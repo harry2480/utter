@@ -71,6 +71,8 @@ struct UtterApp: App {
         holdsSession: { standbyAudio.isHolding }),
       recognizer: Self.makeRecognizer(speechEngine), cloudRefinement: cloudRefinement,
       refinementMode: home.style, storage: storage, copier: PasteboardCopier())
+    // 録音中の途中の文字も Claude で整形して見せる（表示のためだけ。送る条件は止めた後の整形と同じ）
+    model.refinesLiveTranscript = true
     _model = State(initialValue: model)
     _home = State(initialValue: home)
     _speechModel = State(
@@ -142,7 +144,7 @@ struct UtterApp: App {
     let preferences = StandbyPreferences()
     let coordinator = StandbySessionCoordinator(
       signals: NotifyingStandbySignals(store: store, groupIdentifier: appGroupID),
-      audio: audio, capture: RecordingStandbyCapture(model: model),
+      audio: audio, capture: RecordingStandbyCapture(model: model, liveWriter: store),
       configuration: preferences.sessionConfiguration,
       insertionMode: { preferences.insertionMode })
     return StandbyDriver(
