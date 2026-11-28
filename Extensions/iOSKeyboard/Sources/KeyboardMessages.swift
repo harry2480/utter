@@ -23,7 +23,7 @@ enum KeyboardMessages {
     case .speechModelNotDownloadedOffline:
       message = "音声認識モデルが未取得で、オフラインのため取得もできません。"
     case .cloudRefinementOffline:
-      message = "オフラインのため、クラウド AI では整形できません（端末内で整形します）。"
+      message = "オフラインのため、Claude で整形できません。話しても入力せず、認識した文は本体アプリでコピーできます。"
     }
     let remedies = notice.remedies.map(remedy)
     return ([message] + remedies.map { "→ \($0)" }).joined(separator: "\n")
