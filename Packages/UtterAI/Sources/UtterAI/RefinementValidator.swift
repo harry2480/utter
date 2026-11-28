@@ -40,7 +40,8 @@ public struct RefinementValidator: Sendable {
     if !checker.violations(original: original, refined: refined).isEmpty {
       return .protectedContentChanged
     }
-    if let overlap = Self.characterOverlap(of: refinedCharacters, in: originalCharacters),
+    if let overlap = Self.transliterationAwareOverlap(
+      of: refinedCharacters, in: originalCharacters),
       overlap < configuration.minimumOverlap
     {
       return .unrelatedContent
@@ -99,6 +100,30 @@ public struct RefinementValidator: Sendable {
   /// 比較に使う文字（文字と数字）。空白・句読点・記号は除く。
   private static func contentCharacters(of text: String) -> [Character] {
     text.filter { $0.isLetter || $0.isNumber }.map(\.self)
+  }
+
+  /// カタカナで書き起こされた製品名・技術用語を英字に直した整形（TXT-02。クロードコード → Claude Code）を、
+  /// 発話と関係の薄い内容とみなさないための重なり。
+  ///
+  /// 整形後の英字は、整形前のカタカナから直した可能性があるため数えず、残りの文字で重なりを測る。
+  /// 整形後が英字だけになる場合は、整形前がカタカナだけ（長音符を含む）のときだけ重なりありとみなし、
+  /// それ以外（日本語の質問に英語で答えたなど）は英字も含めた通常の重なりで判定する。
+  static func transliterationAwareOverlap(
+    of refined: [Character],
+    in original: [Character]
+  ) -> Double? {
+    let nonLatin = refined.filter { !($0.isASCII && $0.isLetter) }
+    if nonLatin.isEmpty {
+      let isKatakanaOnly =
+        !original.isEmpty && original.allSatisfy { Self.isKatakana($0) }
+      return isKatakanaOnly ? 1 : characterOverlap(of: refined, in: original)
+    }
+    return characterOverlap(of: nonLatin, in: original)
+  }
+
+  /// カタカナ（長音符を含む）か
+  private static func isKatakana(_ character: Character) -> Bool {
+    character.unicodeScalars.allSatisfy { (0x30A0...0x30FF).contains($0.value) }
   }
 
   /// 整形後に現れる文字の種類のうち、整形前にも現れるものの割合。どちらかが文字を持たない場合は `nil`。

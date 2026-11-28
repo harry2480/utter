@@ -72,9 +72,10 @@ public struct NotifyingKeyboardStandbySignals: KeyboardStandbySignals {
   }
 
   public func issueCommand(
-    _ action: StandbyCommand.Action, sessionID: SessionID, at now: Date
+    _ action: StandbyCommand.Action, sessionID: SessionID, at now: Date, purpose: StandbyPurpose
   ) async throws -> StandbyCommand {
-    let command = try await store.issueCommand(action, sessionID: sessionID, at: now)
+    let command = try await store.issueCommand(
+      action, sessionID: sessionID, at: now, purpose: purpose)
     StandbyDarwinSignal.command.post(groupIdentifier: groupIdentifier)
     return command
   }

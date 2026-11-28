@@ -19,11 +19,11 @@ public struct StandbyPreferences {
     self.defaults = defaults
   }
 
-  /// 停止後の挿入のしかた。既定は自動挿入
+  /// 停止後の挿入のしかた。既定は確かめてから挿入（挿入前に声・手で直せるようにする, iOS-05）
   public var insertionMode: StandbyInsertionMode {
     get {
       defaults.string(forKey: Self.insertionModeKey).flatMap(StandbyInsertionMode.init)
-        ?? .automatic
+        ?? .preview
     }
     nonmutating set { defaults.set(newValue.rawValue, forKey: Self.insertionModeKey) }
   }

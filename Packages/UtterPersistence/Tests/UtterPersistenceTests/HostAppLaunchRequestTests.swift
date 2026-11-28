@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UtterCore
 
 @testable import UtterPersistence
 
@@ -17,6 +18,19 @@ struct HostAppLaunchRequestTests {
     #expect(
       HostAppLaunchRequest(url: url, scheme: "utterapp")
         == .startStandby(requestID: Self.requestID))
+  }
+
+  @Test("iOS-05: result/edit は手で直す結果の ID として読み、作った URL を読み戻せる")
+  func editsResult() throws {
+    let id = SessionID(rawValue: Self.requestID)
+    let url = try #require(HostAppLaunchRequest.editResultURL(scheme: "utterapp", sessionID: id))
+
+    #expect(url.absoluteString.hasPrefix("utterapp://result/edit?session="))
+    #expect(HostAppLaunchRequest(url: url, scheme: "utterapp") == .editResult(sessionID: id))
+    #expect(HostAppLaunchRequest(url: url, scheme: "other") == nil)
+    let broken = try #require(URL(string: "utterapp://result/edit?session=not-a-uuid"))
+    #expect(HostAppLaunchRequest(url: broken, scheme: "utterapp") == nil)
+    #expect(HostAppLaunchRequest.editResultURL(scheme: " ", sessionID: id) == nil)
   }
 
   @Test("iOS-04: スキームと host の大文字・小文字は区別しない")
@@ -138,5 +152,31 @@ struct HostAppLaunchRequestTests {
     try Data("{".utf8).write(to: directory.url.appendingPathComponent("start-request.json"))
 
     #expect(await !store.consumeStartRequest(Self.requestID, at: now))
+  }
+
+  @Test("iOS-05: 本体アプリで直した結果の自動挿入の要求は、有効なうちに1回だけ消費できる")
+  func editedInsertRequestIsConsumedOnce() async throws {
+    let store = StandbySessionStore(directory: directory.url)
+    let id = SessionID()
+    #expect(await store.consumeEditedInsertRequest(at: now) == nil)
+
+    try await store.saveEditedInsertRequest(EditedResultInsertRequest(sessionID: id, at: now))
+    #expect(await store.consumeEditedInsertRequest(at: now.addingTimeInterval(60)) == id)
+    #expect(await store.consumeEditedInsertRequest(at: now.addingTimeInterval(60)) == nil)
+  }
+
+  @Test("iOS-05: 期限を過ぎた自動挿入の要求では入れず、読んだら消す")
+  func expiredEditedInsertRequestIsDropped() async throws {
+    let store = StandbySessionStore(directory: directory.url)
+    try await store.saveEditedInsertRequest(
+      EditedResultInsertRequest(sessionID: SessionID(), at: now))
+
+    #expect(
+      await store.consumeEditedInsertRequest(
+        at: now.addingTimeInterval(EditedResultInsertRequest.validity + 1)) == nil)
+    try await store.saveEditedInsertRequest(
+      EditedResultInsertRequest(sessionID: SessionID(), at: now.addingTimeInterval(60)))
+    // 書いた時刻が大きく先（時計のずれを超える）でも入れない
+    #expect(await store.consumeEditedInsertRequest(at: now) == nil)
   }
 }

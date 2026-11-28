@@ -19,9 +19,13 @@ extension KeyboardInputField {
 /// #271）と、その時点の入力欄の制限をもう一度確かめ、どちらかに通らなければ挿入しない。
 /// 挿入できたかは、挿入の前後のカーソルより前の文脈を UtterPersistence の判定に渡して決める。
 /// 文脈は判定にだけ使い、保存・記録しない。
+///
+/// 最後に入れた本文はキーボードの中でだけ覚え、「取り消す」に使う（保存・記録しない）。
 @MainActor
 final class TextDocumentProxyInserter: SharedResultTextInserter {
   private weak var controller: UIInputViewController?
+  /// 最後に入れた本文。取り消した・忘れたら `nil`
+  private(set) var lastInsertedText: String?
 
   init(controller: UIInputViewController) {
     self.controller = controller
@@ -43,7 +47,36 @@ final class TextDocumentProxyInserter: SharedResultTextInserter {
     }
     let before = proxy.documentContextBeforeInput
     proxy.insertText(text)
+    lastInsertedText = text
     return SharedResultInsertionConfirmation(
       insertedText: text, contextBefore: before, contextAfter: proxy.documentContextBeforeInput)
+  }
+
+  /// 最後に入れた本文を入力欄から消す（入れてから直す）。
+  ///
+  /// カーソルの直前がまだその本文のときだけ消す。入れた後に文字を打った・カーソルを動かした・別の入力欄に移った・
+  /// 制限のある入力欄では消さない。カーソルより前の文脈が本文より短く返る場合は、文脈が本文の末尾と一致するときだけ消す。
+  /// - Returns: 消したら `true`。消さなかったら `false`（どちらでも、覚えていた本文は忘れる）
+  func undoLastInsertion() -> Bool {
+    guard let text = lastInsertedText, !text.isEmpty, let proxy = controller?.textDocumentProxy
+    else {
+      return false
+    }
+    lastInsertedText = nil
+    guard KeyboardInputField(proxy).restrictions.isEmpty else { return false }
+    let context = proxy.documentContextBeforeInput ?? ""
+    let matches =
+      context.count >= text.count
+      ? context.hasSuffix(text) : !context.isEmpty && text.hasSuffix(context)
+    guard matches else { return false }
+    for _ in 0..<text.count {
+      proxy.deleteBackward()
+    }
+    return true
+  }
+
+  /// 最後に入れた本文を忘れる（キーボードを閉じた・次の録音を始めたとき）
+  func forgetLastInsertion() {
+    lastInsertedText = nil
   }
 }

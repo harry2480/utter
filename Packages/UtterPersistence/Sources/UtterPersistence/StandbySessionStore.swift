@@ -1,10 +1,10 @@
 import Foundation
 import UtterCore
 
-/// 待機セッション（iOS-04, #247）の合図・本体アプリの状態・キーボードの生存の印を App Group に置く。
+/// 待機セッション（iOS-04, #247）の合図・本体アプリの状態・録音中の様子（音量と途中の文字）・キーボードの生存の印を App Group に置く。
 ///
 /// それぞれ1つのファイルを丸ごと書き換えるだけで、書くプロセスは値ごとに1つ（合図と生存の印はキーボード、
-/// 状態は本体アプリ）に決まっているため、比較交換はせず、書き込みはアトミックに行う。
+/// 状態と録音中の様子は本体アプリ）に決まっているため、比較交換はせず、書き込みはアトミックに行う。
 /// 読む側は、ファイルを正とし、プロセス間の通知を読み直しのきっかけにだけ使う。
 public actor StandbySessionStore {
   private let directory: URL
@@ -14,6 +14,8 @@ public actor StandbySessionStore {
   private static let hostStateFileName = "host.json"
   private static let heartbeatFileName = "keyboard-heartbeat.json"
   private static let startRequestFileName = "start-request.json"
+  private static let liveCaptureFileName = "live-capture.json"
+  private static let editedInsertRequestFileName = "edited-insert-request.json"
 
   /// App Group 経由のディレクトリを使用して初期化する。コンテナを取得できなければ `nil`
   public init?(
@@ -45,12 +47,13 @@ public actor StandbySessionStore {
   /// - Throws: 読み書きできなければ `SharedResultStoreError.fileAccessDenied`
   @discardableResult
   public func issueCommand(
-    _ action: StandbyCommand.Action, sessionID: SessionID, at now: Date
+    _ action: StandbyCommand.Action, sessionID: SessionID, at now: Date,
+    purpose: StandbyPurpose = .dictation
   ) throws -> StandbyCommand {
     // 前の合図が壊れていても、新しい合図は時刻を元にした番号で書ける
     let previous = try? loadCommand()
     let command = StandbyCommand.next(
-      after: previous, action: action, sessionID: sessionID, at: now)
+      after: previous, action: action, sessionID: sessionID, at: now, purpose: purpose)
     try write(command, to: Self.commandFileName)
     return command
   }
@@ -80,7 +83,56 @@ public actor StandbySessionStore {
     try read(KeyboardHeartbeat.self, from: Self.heartbeatFileName)
   }
 
+  // MARK: 録音中の様子（本体アプリが書き、キーボードが波形と途中の文字を出す）
+
+  public func saveLiveCapture(_ live: StandbyLiveCapture) throws {
+    try write(live, to: Self.liveCaptureFileName)
+  }
+
+  public func loadLiveCapture() throws -> StandbyLiveCapture? {
+    try read(StandbyLiveCapture.self, from: Self.liveCaptureFileName)
+  }
+
+  /// 録音を止めた・捨てたら消す（途中の文字を App Group に残さない）。なければ何もしない
+  public func clearLiveCapture() throws {
+    do {
+      try FileManager.default.removeItem(
+        at: directory.appendingPathComponent(Self.liveCaptureFileName))
+    } catch let error as CocoaError where error.code == .fileNoSuchFile {
+      return
+    } catch let error as CocoaError where error.code == .fileWriteNoPermission {
+      throw SharedResultStoreError.fileAccessDenied
+    }
+  }
+
   // MARK: 待機の開始の要求（キーボードが書き、本体アプリが1回だけ消費する, #267）
+
+  // MARK: 本体アプリで直した結果の自動挿入（本体アプリが書き、キーボードが1回だけ消費する, iOS-05）
+
+  public func saveEditedInsertRequest(_ request: EditedResultInsertRequest) throws {
+    try write(request, to: Self.editedInsertRequestFileName)
+  }
+
+  /// 有効な自動挿入の要求があれば消費して、挿入する結果のセッションを返す。ない・期限切れ・壊れていれば `nil`。
+  /// 有効かどうかにかかわらず、読んだ要求は消す（同じ要求で2回入れない）。消せなければ、残った要求で
+  /// もう一度入れてしまうため `nil` を返す
+  public func consumeEditedInsertRequest(at now: Date) -> SessionID? {
+    guard
+      let request = try? read(
+        EditedResultInsertRequest.self, from: Self.editedInsertRequestFileName)
+    else {
+      return nil
+    }
+    do {
+      try FileManager.default.removeItem(
+        at: directory.appendingPathComponent(Self.editedInsertRequestFileName))
+    } catch {
+      return nil
+    }
+    return request.isValid(at: now) ? request.sessionID : nil
+  }
+
+  // MARK: 待機の開始の要求（本体の続き）
 
   public func saveStartRequest(_ request: StandbyStartRequest) throws {
     try write(request, to: Self.startRequestFileName)
