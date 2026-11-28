@@ -42,6 +42,8 @@ enum LocalBasicFillerEvaluationSet {
     .init(id: "FP08", kind: .punctuated, utterance: "Um, I think so", fillers: ["Um"]),
     .init(id: "FP09", kind: .punctuated, utterance: "会議は、んーと、午後です", fillers: ["んーと"]),
     .init(id: "FP10", kind: .punctuated, utterance: "了解です。えーっと、次は何ですか", fillers: ["えーっと"]),
+    // 全角チルダ（U+FF5E）の波線
+    .init(id: "FP11", kind: .punctuated, utterance: "う～ん、どうかな", fillers: ["う～ん"]),
   ]
 
   static let unpunctuated: [LocalBasicFillerSample] = [
@@ -63,6 +65,11 @@ enum LocalBasicFillerEvaluationSet {
     .init(id: "FU12", kind: .unpunctuated, utterance: "明日はえー休みます", fillers: ["えー"]),
     // 「ええと」は句読点がないと「ええとても」と区別できず残す（迷う形は残す）
     .init(id: "FU13", kind: .unpunctuated, utterance: "ええと明日は休みです", fillers: ["ええと"]),
+    // 長音・波線の表記ゆれと連続
+    .init(id: "FU14", kind: .unpunctuated, utterance: "えーーと明日は休みです", fillers: ["えーーと"]),
+    .init(id: "FU15", kind: .unpunctuated, utterance: "え〜と資料を送ります", fillers: ["え〜と"]),
+    .init(id: "FU16", kind: .unpunctuated, utterance: "うーーーん難しいですね", fillers: ["うーーーん"]),
+    .init(id: "FU17", kind: .unpunctuated, utterance: "えｰと会議は三時です", fillers: ["えｰと"]),
   ]
 
   static let consecutive: [LocalBasicFillerSample] = [
@@ -110,6 +117,21 @@ enum LocalBasicFillerEvaluationSet {
     .init(id: "FK16", kind: .keep, utterance: "umbrella を持っていきます", keeps: ["umbrella"]),
     // 辞書語に含まれるフィラーと同じ文字列
     .init(id: "FK17", kind: .keep, utterance: "えーと株式会社に連絡します", keeps: ["えーと株式会社"]),
+    // 文の途中の、語の一部に読める長音の形
+    .init(id: "FK18", kind: .keep, utterance: "いえーいと叫んだ", keeps: ["いえーい"]),
+    .init(id: "FK19", kind: .keep, utterance: "夜道はこえーよ", keeps: ["こえーよ"]),
+    .init(id: "FK20", kind: .keep, utterance: "それはこえー話だね", keeps: ["こえー話"]),
+    .init(id: "FK21", kind: .keep, utterance: "うえーんと泣いた", keeps: ["うえーん"]),
+    .init(id: "FK22", kind: .keep, utterance: "それほんーとに？", keeps: ["ほんーと"]),
+    .init(id: "FK23", kind: .keep, utterance: "ゆーえーの話です", keeps: ["ゆーえー"]),
+    // 規則（直後が読点なら除く）どおりに除くが、ここでは普通の語として使った発話。誤除去として数える
+    .init(id: "FK24", kind: .keep, utterance: "なんか、ある？", keeps: ["なんか"]),
+    .init(id: "FK25", kind: .keep, utterance: "まあ、きれい", keeps: ["まあ"]),
+    .init(id: "FK26", kind: .keep, utterance: "その、赤い車です", keeps: ["その"]),
+    // 括弧・引用符・泣き声
+    .init(id: "FK27", kind: .keep, utterance: "“えー”と言った", keeps: ["えー"]),
+    .init(id: "FK28", kind: .keep, utterance: "echo 'えー' と打つ", keeps: ["えー"]),
+    .init(id: "FK29", kind: .keep, utterance: "えーんと泣いた", keeps: ["えーん"]),
   ]
 
   /// 辞書語（FK17）
