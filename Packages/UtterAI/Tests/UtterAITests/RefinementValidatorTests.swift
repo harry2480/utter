@@ -25,7 +25,6 @@ struct RefinementValidatorTests {
       ("クロードコードで書いた", "Claude Codeで書いた。"),
       ("クロードコード", "Claude Code"),
       ("チャットジーピーティーとクロードコードを比べる", "ChatGPTとClaude Codeを比べる。"),
-      ("くろーどこーど", "Claude Code"),
     ]
   )
   func acceptsRefinement(_ original: String, _ refined: String) {
@@ -106,8 +105,12 @@ struct RefinementValidatorTests {
       ("このコードのバグを直して", "修正版です。func main() { print(1) }"),
       ("日本の首都を教えて", "東京です。"),
       ("日本の首都を教えて", "Tokyo"),
-      // 変換元のかながない英字は、英字に直した語とみなさない
+      // 変換元のカタカナがない・少なすぎる英字は、英字に直した語とみなさない
       ("version 5", "buy gold 5"),
+      ("あ version 5", "buy gold 5"),
+      ("ア version 5", "buy gold 5"),
+      // ひらがなの命令に英語で答えた応答は、書き換えとみなさない
+      ("にほんのしゅとをおしえて", "Tokyo"),
     ]
   )
   func rejectsExecutedCommand(_ original: String, _ refined: String) {
