@@ -57,5 +57,7 @@ struct StandbyLiveCaptureTests {
       sessionID: SessionID(), levels: [], transcript: "秘密の話", updatedAt: now)
     #expect(!String(describing: live).contains("秘密"))
     #expect(!String(reflecting: live).contains("秘密"))
+    #expect(!String(describing: Mirror(reflecting: live).children.map(\.value)).contains("秘密"))
+    #expect(Mirror(reflecting: live).children.compactMap(\.label) == ["description"])
   }
 }
