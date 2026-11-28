@@ -178,9 +178,9 @@ struct RecordingSessionRevisionTests {
     let saved = try await store.load(sessionID: replacement.sessionID)
     #expect(saved?.text == "手で直した文。")
     #expect(saved?.status == .ready)
-    // 消したのか、入れた後に削除されたのかは区別できないため、自動では入れない（確かめる画面から入れてもらう）
+    // 直している間にキーボードで消していても、戻ったら直した文章を入れる（#299）
     #expect(replacement.original == .notFound)
-    #expect(!replacement.allowsAutomaticInsertion)
+    #expect(replacement.allowsAutomaticInsertion)
   }
 
   /// キーボードが直す前の結果の挿入を始めた状態にする。`completes` なら挿入済みまで記録し、削除はしない
