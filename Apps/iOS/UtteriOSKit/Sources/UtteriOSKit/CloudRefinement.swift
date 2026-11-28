@@ -29,6 +29,9 @@ public struct CloudRefinement {
   private let timeout: Duration
   private let date: @Sendable () -> Date
   private let sensitivity: @Sendable () -> SensitiveInputDecision
+  /// 整形を Claude に限るか（iOS-10）。限るなら、Claude で整形できなかった録音は端末内の整形の結果を入れず、失敗として知らせる
+  /// （判定は `RecordingSessionModel` が行う）
+  public let requiresCloud: Bool
 
   /// - Parameters:
   ///   - settingsStore: 同意状態・モデル名・予算の設定の保存先。同意の画面と同じものを渡す
@@ -39,6 +42,7 @@ public struct CloudRefinement {
   ///   - date: 実時刻（費用を計上する月の判定）
   ///   - sensitivity: 送信前に確かめる機密入力の判定（7章, AC-12）。本番は `ownAppSensitivity()`（自アプリの画面で録音・整形するため、
   ///     入力欄・セキュア入力は `off`、アプリは自アプリの bundle ID で判定する）
+  ///   - requiresCloud: 整形を Claude に限るか。既定は限らない（Claude で整形できなければ端末内の整形に退避する, 4.1節）
   public init(
     settingsStore: AppSettingsStore,
     apiKeyStore: any APIKeyStore,
@@ -50,7 +54,8 @@ public struct CloudRefinement {
     date: @escaping @Sendable () -> Date = { Date() },
     sensitivity: @escaping @Sendable () -> SensitiveInputDecision =
       CloudRefinement
-      .ownAppSensitivity()
+      .ownAppSensitivity(),
+    requiresCloud: Bool = false
   ) {
     self.settingsStore = settingsStore
     self.apiKeyStore = apiKeyStore
@@ -59,6 +64,7 @@ public struct CloudRefinement {
     self.timeout = timeout > .zero ? timeout : RefinementRouter.defaultTimeout
     self.date = date
     self.sensitivity = sensitivity
+    self.requiresCloud = requiresCloud
   }
 
   /// iOS 本体アプリの機密入力の判定（7章, AC-12）。

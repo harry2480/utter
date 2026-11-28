@@ -9,7 +9,7 @@ import UtteriOSKit
 /// - キーボードの追加・フルアクセスは本体アプリから確かめられないため、キーボードからの報告（App Group を設定したビルドだけ）か、
 ///   利用者の「済んだ」で済んだことにする
 /// - 設定アプリは公開 API（`UIApplication.openSettingsURLString`）で、このアプリの設定のページだけを開く（iOS-03）
-/// - 整形の実行先は飛ばせる。飛ばしても端末内の整形（Local Basic）で使え、クラウドへは送らない（AC-06）
+/// - 整形の実行先は飛ばせる。整形は Claude に限るため（iOS-10）、同意と API キーを設定するまで入力しない。同意しなければクラウドへは送らない（AC-06）
 /// - 個人署名の期限を読めたときだけ、残り日数を出す（12.6節）
 struct SetupView: View {
   let setup: SetupChecklistModel
@@ -229,7 +229,9 @@ struct SetupView: View {
     Text("今の実行先: \(home.refinementDestination.name)")
       .font(.system(size: 15))
       .foregroundStyle(Color.utterText)
-    Text("この手順は飛ばせます。飛ばしても、端末内の整形（Local Basic）で使えます。クラウド AI は設定で選び、送信に同意したときだけ使います。")
+    Text(
+      "この手順は飛ばせます。ただし整形は Claude だけで行うため、Claude への送信に同意して API キーを設定するまで、文体が「そのまま（Raw）」以外では話しても入力しません（認識した文は本体アプリでコピーできます）。「そのまま」は整形しないため、設定しなくても入力できます。"
+    )
     NavigationLink("整形と予算") {
       RefinementSettingsView(model: refinementSettings)
     }

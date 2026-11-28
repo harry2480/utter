@@ -44,6 +44,12 @@ struct UtterApp: App {
       appGroupIdentifier: appGroupIdentifier, appLocalDirectory: Self.appLocalResultsDirectory())
     // 整形と予算・同意の画面とクラウド整形で同じ保存先を使い、変更・撤回を次の送信から反映する（AC-06）
     let settingsStore = AppSettingsStore(defaults: .standard)
+    // 整形は Claude に限る（iOS-10）。以前に端末内の整形（Local Basic）を選んでいた設定は Claude に切り替える
+    var savedSettings = settingsStore.load()
+    if savedSettings.refinementEngine != .cloudAI {
+      savedSettings.refinementEngine = .cloudAI
+      try? settingsStore.save(savedSettings)
+    }
     let claudeAPIKeyStore = KeychainAPIKeyStore.claude()
     let databaseURL = Self.databaseURL()
     let cloudRefinement = CloudRefinement(
@@ -52,7 +58,9 @@ struct UtterApp: App {
       budgetSource: UsageStoreBudgetSource(
         makeStore: { MonthlyUsageStore(database: try UtterDatabase.open(at: databaseURL)) },
         pendingReservationURL: URL.applicationSupportDirectory.appending(
-          path: "PendingCloudRefinementCost.json")))
+          path: "PendingCloudRefinementCost.json")),
+      // Claude で整形できなければ、端末内の整形の結果を入れずに失敗として知らせる
+      requiresCloud: true)
     // ホームで選んだ文体（整形モード）は同じ保存先に書き、次の録音から使う
     let home = HomeSettingsModel(store: settingsStore, speechEngine: speechEngine)
     // 待機セッションがオーディオセッションを保っている間は、録音がカテゴリを変えず、セッションを手放さない
