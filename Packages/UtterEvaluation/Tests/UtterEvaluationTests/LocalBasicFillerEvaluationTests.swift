@@ -10,6 +10,8 @@ import UtterText
 struct LocalBasicFillerEvaluationTests {
   /// 規則で除けないと分かっている発話（迷う形は残す）。除けるようになったらテストが失敗して知らせる
   private static let knownFailures: Set<String> = ["FU13", "FC08"]
+  /// 規則どおりに除くが、残すべき語だった発話（誤除去）。規則を変えたらここも見直す
+  private static let knownFalseRemovals: Set<String> = ["FK24", "FK25", "FK26"]
 
   private static func evaluationSamples(
     _ samples: [LocalBasicFillerSample] = LocalBasicFillerEvaluationSet.samples
@@ -31,11 +33,25 @@ struct LocalBasicFillerEvaluationTests {
     let report = try EvaluationReport(samples: Self.evaluationSamples())
 
     let removals = report.overall.fillerRemovals
-    #expect(removals.total == 41)
+    #expect(removals.total == 46)
     #expect(removals.errors == Self.knownFailures.count)
     #expect(try #require(removals.accuracy) >= 0.95)
     // 誤除去（残すべき語が整形後に減った件数）
-    #expect(report.overall.refinedTermErrors == ErrorCount(errors: 0, total: 20))
+    #expect(
+      report.overall.refinedTermErrors
+        == ErrorCount(errors: Self.knownFalseRemovals.count, total: 32))
+  }
+
+  @Test("9章: 誤除去は既知のものだけ")
+  func falseRemovalsAreKnown() {
+    let falselyRemoved = Set(
+      Self.evaluationSamples().filter { sample in
+        TermAccuracy.count(
+          terms: sample.terms ?? [], reference: sample.reference, hypothesis: sample.refinedOutput!
+        ).errors > 0
+      }.map(\.id))
+
+    #expect(falselyRemoved == Self.knownFalseRemovals)
   }
 
   @Test("9章: フィラーが残る発話は既知のものだけ")
@@ -56,13 +72,13 @@ struct LocalBasicFillerEvaluationTests {
     let samples = LocalBasicFillerEvaluationSet.samples.filter { $0.kind == kind }
     let report = try EvaluationReport(samples: Self.evaluationSamples(samples))
     let expected: [LocalBasicFillerSample.Kind: (total: Int, errors: Int)] = [
-      .punctuated: (10, 0), .unpunctuated: (13, 1), .consecutive: (8, 1), .contextual: (10, 0),
+      .punctuated: (11, 0), .unpunctuated: (17, 1), .consecutive: (8, 1), .contextual: (10, 0),
       .keep: (0, 0),
     ]
 
     let removals = report.overall.fillerRemovals
     #expect(removals.total == expected[kind]?.total)
     #expect(removals.errors == expected[kind]?.errors)
-    #expect(report.overall.refinedTermErrors.errors == 0)
+    #expect(report.overall.refinedTermErrors.errors == (kind == .keep ? 3 : 0))
   }
 }

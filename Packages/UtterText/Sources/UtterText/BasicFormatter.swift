@@ -10,7 +10,7 @@ public struct BasicFormatter: Sendable {
   public struct Options: Hashable, Sendable {
     /// 日本語で終わる文の末尾に「。」を補う。チャットやターミナル向けには `false` にする
     public var addsSentenceEnd: Bool
-    /// ターミナル向け。日本語のフィラー（普通の語にもなるものを含む）の除去と前後の空白の除去だけを行い、
+    /// ターミナル向け。文頭・空白・句読点の後の紛れのない日本語のフィラーの除去と前後の空白の除去だけを行い、
     /// 英語のフィラー・空白の連続・句読点・改行は変えない（CTX-01 のコマンド保護）
     public var preservesCommands: Bool
 
@@ -63,17 +63,24 @@ public struct BasicFormatter: Sendable {
     return Self.trimmingWhitespace(mask.unmask(transform(mask.text, mask)))
   }
 
-  /// 規則は `FillerRemover` を参照。保護対象は `format` で目印に置き換え済み
-  private func fillerRemover(includesLatin: Bool) -> FillerRemover {
-    FillerRemover(extractor: extractor, scope: .all, includesLatin: includesLatin)
+  /// 規則は `FillerRemover` を参照。保護対象は `format` で目印に置き換え済み。
+  ///
+  /// コマンド保護では安全側に倒し、紛れのない日本語のフィラーを文頭・空白・句読点の後でだけ除く（CTX-01）。
+  private var fillerRemover: FillerRemover {
+    options.preservesCommands
+      ? FillerRemover(
+        extractor: extractor, scope: .unambiguousOnly, includesLatin: false,
+        removesMidSentence: false)
+      : FillerRemover(
+        extractor: extractor, scope: .all, includesLatin: true, removesMidSentence: true)
   }
 
   private func naturalize(_ text: String) -> String {
     if options.preservesCommands {
-      return fillerRemover(includesLatin: false).removingFillers(fromMasked: text)
+      return fillerRemover.removingFillers(fromMasked: text)
     }
     var result = Self.normalizingSpaces(text)
-    result = fillerRemover(includesLatin: true).removingFillers(fromMasked: result)
+    result = fillerRemover.removingFillers(fromMasked: result)
     result = Self.correctingPunctuation(result)
     if options.addsSentenceEnd {
       result = Self.addingSentenceEnds(result)

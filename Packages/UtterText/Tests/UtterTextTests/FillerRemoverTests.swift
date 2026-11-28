@@ -33,6 +33,7 @@ struct FillerRemoverTests {
       ("明日はえーと、休みます", "明日は休みます"),
       ("予定はあーっと来週です", "予定は来週です"),
       ("それがあー違うんです", "それが違うんです"),
+      ("次の sprint はえーと二週間です", "次の sprint は二週間です"),
     ])
   func removesUnambiguousFillersMidSentence(_ input: String, _ expected: String) {
     #expect(remover.removingFillers(from: input) == expected)
@@ -65,11 +66,60 @@ struct FillerRemoverTests {
       "あーあ失敗した",
       "ねーえーどうするの",
       "はあー疲れた",
+      "了解。はあー疲れた",
       "ぱあーっと遊ぼう",
       "いいなあー",
+      "えーん泣く",
+      "えー…そうかな",
+      "えー‥",
+      "あーあ♪",
     ])
   func keepsInterjectionsAndQuotes(_ input: String) {
     #expect(remover.removingFillers(from: input) == input)
+  }
+
+  @Test(
+    "TXT-02: 文の途中で語の一部に読める形は残す（直前が助詞・仮名以外でない、短い形の直後がひらがな）",
+    arguments: ["いえーい", "こえーよ", "それはこえー話", "うえーん", "それほんーとに", "ゆーえー"])
+  func keepsWordPartsMidSentence(_ input: String) {
+    #expect(remover.removingFillers(from: input) == input)
+    #expect(formatter.natural(input) == input + "。")
+  }
+
+  @Test(
+    "TXT-02: 括弧・引用符の中のフィラーは引用とみなして残す",
+    arguments: [
+      "“えー”と言った", "‘えーと’と書く", "〈えーと〉", "《えー》", "［えー］", "[えーと]", "｛えー｝",
+      "{えー}", "〔えー〕", "echo 'えー'", "\"えーと\"と言った", "'えー と",
+    ])
+  func keepsQuotedFillers(_ input: String) {
+    #expect(remover.removingFillers(from: input) == input)
+  }
+
+  @Test(
+    "TXT-02: 長音・波線の種類と連続の違いは同じとみなす",
+    arguments: [
+      ("えーーと明日です", "明日です"),
+      ("う～ん、どうかな", "どうかな"),
+      ("えｰと明日です", "明日です"),
+      ("え〜と明日です", "明日です"),
+      ("うーーーん難しい", "難しい"),
+      ("あの〜、すみません", "すみません"),
+      ("これはえ~とテストです", "これはテストです"),
+    ])
+  func normalizesProlongationMarks(_ input: String, _ expected: String) {
+    #expect(remover.removingFillers(from: input) == expected)
+  }
+
+  @Test("TXT-02: 数千字の入力でも落ちない（先読みは再帰しない）")
+  func longInput() {
+    let spaced = String(repeating: "あの ", count: 3000)
+    let commas = String(repeating: "あの、", count: 3000)
+
+    #expect(remover.removingFillers(from: spaced) == spaced)
+    #expect(remover.removingFillers(from: commas).isEmpty)
+    // Natural は先に日本語の間の空白を詰めるため、文の途中の「あの」は残る
+    #expect(formatter.natural(spaced + "えーと明日") == String(repeating: "あの", count: 3000) + "明日。")
   }
 
   // MARK: 普通の語にもなるもの
@@ -135,6 +185,8 @@ struct FillerRemoverTests {
       ("I uh think so", "I think so", "I uh think so"),
       ("umbrella is here", "umbrella is here", "umbrella is here"),
       ("UH students", "UH students", "UH students"),
+      ("uh huh, I see", "uh huh, I see", "uh huh, I see"),
+      ("Uh  huh", "Uh  huh", "Uh  huh"),
     ])
   func latinFillers(_ input: String, _ removed: String, _ kept: String) {
     #expect(remover.removingFillers(from: input) == removed)
@@ -185,12 +237,15 @@ struct FillerRemoverTests {
     #expect(formatter.natural(input) == expected)
   }
 
-  @Test("CTX-01: コマンド保護では日本語のフィラーだけを除き、英語のフィラーと空白は変えない")
+  @Test("CTX-01: コマンド保護では紛れのない日本語のフィラーを文頭・空白・句読点の後でだけ除き、英語のフィラーと空白は変えない")
   func preservesCommands() {
     let formatter = BasicFormatter(options: .init(addsSentenceEnd: false, preservesCommands: true))
 
     #expect(formatter.natural("えーと git  log um") == "git  log um")
     #expect(formatter.natural("ls えー -la") == "ls -la")
-    #expect(formatter.natural("あの、 ls  -la") == "ls  -la")
+    // 普通の語にもなるもの・文の途中のフィラーは除かず、改行の前の空白も変えない
+    #expect(formatter.natural("あの、 ls  -la") == "あの、 ls  -la")
+    #expect(formatter.natural("echo これはえーとテスト") == "echo これはえーとテスト")
+    #expect(formatter.natural("ls えー\npwd") == "ls \npwd")
   }
 }
