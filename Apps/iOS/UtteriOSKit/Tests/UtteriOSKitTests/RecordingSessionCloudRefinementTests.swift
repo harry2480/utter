@@ -202,6 +202,10 @@ struct RecordingSessionCloudRefinementTests {
     #expect(RefinementNotice.authenticationFailed.isConfigurationIssue)
     #expect(!RefinementNotice.networkUnavailable.isConfigurationIssue)
     #expect(!RefinementNotice.unusableResponse.isConfigurationIssue)
+    #expect(RefinementNotice.budgetUnavailable(.notConfigured).isConfigurationIssue)
+    #expect(RefinementNotice.budgetUnavailable(.modelNotPriced).isConfigurationIssue)
+    #expect(!RefinementNotice.budgetUnavailable(.usageUnavailable).isConfigurationIssue)
+    #expect(!RefinementNotice.budgetUnavailable(.previousRefinementInProgress).isConfigurationIssue)
   }
 
   @Test("REC-01: クラウド整形を待つ間にキャンセルしたら結果を保存せず、推定費用の記録は済ませる")

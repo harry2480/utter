@@ -77,6 +77,8 @@ struct RefinementRouterTests {
     arguments: [
       ("明日の会議", "明日の会議"),
       ("一行目\n二行目", "一行目\n二行目\n一行目"),
+      // CRLF の空行しか残らない応答（整形で変わらなかった）は除かない
+      ("明日の会議", "明日の会議\r\n\r\n"),
     ])
   func keepsUnchangedOrMultilineUtterance(_ spoken: String, _ response: String) {
     #expect(RefinementRouter.removingEchoedUtterance(response, utterance: spoken) == response)

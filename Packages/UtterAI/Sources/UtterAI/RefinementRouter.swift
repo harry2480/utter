@@ -200,7 +200,7 @@ public struct RefinementRouter: Sendable {
     let lines = text.components(separatedBy: "\n")
     let kept = lines.filter { $0.trimmingCharacters(in: .whitespacesAndNewlines) != echoed }
     guard kept.count < lines.count,
-      kept.contains(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty })
+      kept.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
     else {
       return text
     }

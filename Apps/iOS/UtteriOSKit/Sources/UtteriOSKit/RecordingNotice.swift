@@ -153,14 +153,18 @@ public enum RefinementNotice: Hashable, Sendable {
     }
   }
 
-  /// 利用者が設定を直せば解ける理由か（同意・API キー・モデル名・予算の設定）
+  /// 利用者が設定を直せば解ける理由か（同意・API キー・モデル名・予算の設定）。
+  /// 予算は、単価表の未設定・通貨の不一致・単価表にないモデルだけを設定の不足とし、累計の読み書きの失敗・
+  /// 前の整形の記録中・確認中の変更は、設定では直せない実行時の失敗とする
   public var isConfigurationIssue: Bool {
     switch self {
-    case .consentNotGranted, .configurationUnavailable, .apiKeyNotSet, .budgetUnavailable,
-      .authenticationFailed:
+    case .consentNotGranted, .configurationUnavailable, .apiKeyNotSet, .authenticationFailed,
+      .budgetUnavailable(.notConfigured), .budgetUnavailable(.currencyMismatch),
+      .budgetUnavailable(.modelNotPriced):
       true
-    case .apiKeyUnavailable, .sensitiveInput, .budgetExceeded, .quotaExceeded, .timeout,
-      .networkUnavailable, .unusableResponse:
+    case .budgetUnavailable(.usageUnavailable), .budgetUnavailable(.previousRefinementInProgress),
+      .budgetUnavailable(.settingsChangedWhileChecking), .apiKeyUnavailable, .sensitiveInput,
+      .budgetExceeded, .quotaExceeded, .timeout, .networkUnavailable, .unusableResponse:
       false
     }
   }

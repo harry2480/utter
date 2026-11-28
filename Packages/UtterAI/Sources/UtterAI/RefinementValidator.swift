@@ -102,28 +102,35 @@ public struct RefinementValidator: Sendable {
     text.filter { $0.isLetter || $0.isNumber }.map(\.self)
   }
 
-  /// カタカナで書き起こされた製品名・技術用語を英字に直した整形（TXT-02。クロードコード → Claude Code）を、
+  /// カタカナ・ひらがなで書き起こされた製品名・技術用語を英字に直した整形（TXT-02。クロードコード → Claude Code）を、
   /// 発話と関係の薄い内容とみなさないための重なり。
   ///
-  /// 整形後の英字は、整形前のカタカナから直した可能性があるため数えず、残りの文字で重なりを測る。
-  /// 整形後が英字だけになる場合は、整形前がカタカナだけ（長音符を含む）のときだけ重なりありとみなし、
+  /// 英字に直した可能性があるのは、整形前にあって整形後に消えたかな（カタカナ・ひらがな）があるときだけ。
+  /// そのときに限り、整形前になかった英字を数えず、残りの文字で重なりを測る。整形前にあった英字と、変換元の
+  /// かながない英字（英語の発話に別の英語で答えたなど）は、通常の重なりで判定する。
+  /// 整形後が新しい英字だけになる場合は、整形前がかなだけ（長音符を含む）のときだけ重なりありとみなし、
   /// それ以外（日本語の質問に英語で答えたなど）は英字も含めた通常の重なりで判定する。
   static func transliterationAwareOverlap(
     of refined: [Character],
     in original: [Character]
   ) -> Double? {
-    let nonLatin = refined.filter { !($0.isASCII && $0.isLetter) }
-    if nonLatin.isEmpty {
-      let isKatakanaOnly =
-        !original.isEmpty && original.allSatisfy { Self.isKatakana($0) }
-      return isKatakanaOnly ? 1 : characterOverlap(of: refined, in: original)
+    let originalSet = Set(original)
+    let refinedSet = Set(refined)
+    let hasDisappearedKana = originalSet.contains { Self.isKana($0) && !refinedSet.contains($0) }
+    guard hasDisappearedKana else { return characterOverlap(of: refined, in: original) }
+    let withoutNewLatin = refined.filter {
+      !($0.isASCII && $0.isLetter && !originalSet.contains($0))
     }
-    return characterOverlap(of: nonLatin, in: original)
+    if withoutNewLatin.isEmpty {
+      let isKanaOnly = !original.isEmpty && original.allSatisfy { Self.isKana($0) }
+      return isKanaOnly ? 1 : characterOverlap(of: refined, in: original)
+    }
+    return characterOverlap(of: withoutNewLatin, in: original)
   }
 
-  /// カタカナ（長音符を含む）か
-  private static func isKatakana(_ character: Character) -> Bool {
-    character.unicodeScalars.allSatisfy { (0x30A0...0x30FF).contains($0.value) }
+  /// カタカナ・ひらがな（長音符を含む）か
+  private static func isKana(_ character: Character) -> Bool {
+    character.unicodeScalars.allSatisfy { (0x3040...0x30FF).contains($0.value) }
   }
 
   /// 整形後に現れる文字の種類のうち、整形前にも現れるものの割合。どちらかが文字を持たない場合は `nil`。
