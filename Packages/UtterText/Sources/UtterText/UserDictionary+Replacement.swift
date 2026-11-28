@@ -6,16 +6,26 @@ extension UserDictionary {
   ///   境界は置換前のテキストで判定するため、空文字への置換で前後の英字がつながることがある
   /// - URL・インラインコード・コードブロックの中は置換しない。置換結果が新たにコードや URL になることはある
   public func applyingReplacements(to text: String) -> String {
-    guard !rules.isEmpty else { return text }
+    applyingReplacementsWithRanges(to: text).text
+  }
+
+  /// 置換ルールを適用したテキストと、置換結果の範囲を返す（TXT-03, TXT-05）。規則は `applyingReplacements(to:)` と同じ。
+  ///
+  /// 範囲は置換後のテキスト上の範囲で、空文字への置換は含めない。記号の名前の変換（`SpokenSymbolConverter`）で置換結果を変えないために使う
+  public func applyingReplacementsWithRanges(to text: String) -> ReplacementResult {
+    guard !rules.isEmpty else { return ReplacementResult(text: text, replacedRanges: []) }
     let protected = ProtectedSpanExtractor().extract(from: text)
       .filter { [.url, .inlineCode, .codeBlock].contains($0.kind) && !$0.range.isEmpty }
       .map(\.range)
 
     var result = ""
+    var replacedOffsets: [Range<Int>] = []
+    var resultCount = 0
     var index = text.startIndex
     while index < text.endIndex {
       if let range = protected.first(where: { $0.lowerBound == index }) {
         result += text[range]
+        resultCount += text[range].count
         index = range.upperBound
         continue
       }
@@ -24,13 +34,27 @@ extension UserDictionary {
       }.first { _, range in !protected.contains { $0.overlaps(range) } }
       if let (rule, range) = match {
         result += rule.replacement
+        let length = rule.replacement.count
+        if length > 0 {
+          replacedOffsets.append(resultCount..<(resultCount + length))
+        }
+        resultCount += length
         index = range.upperBound
       } else {
         result.append(text[index])
+        resultCount += 1
         index = text.index(after: index)
       }
     }
-    return result
+    // 置換結果が前後の文字と結合して文字数が変わることがあるため、範囲は組み立て後のテキストの文字数に収める
+    let total = result.count
+    let ranges = replacedOffsets.compactMap { offsets -> Range<String.Index>? in
+      guard offsets.lowerBound < total else { return nil }
+      let lower = result.index(result.startIndex, offsetBy: offsets.lowerBound)
+      let upper = result.index(result.startIndex, offsetBy: min(offsets.upperBound, total))
+      return lower..<upper
+    }
+    return ReplacementResult(text: result, replacedRanges: ranges)
   }
 
   /// `character` で始まりうるルールを、パターンの長い順に返す。
@@ -72,5 +96,28 @@ struct ReplacementMatcher: Hashable, Sendable {
       ? candidate.lowercased() == comparablePattern : candidate == comparablePattern
     guard isEqual, ProtectedSpanExtractor.isDelimited(index..<end, in: text) else { return nil }
     return index..<end
+  }
+}
+
+/// 置換ルールを適用した結果（TXT-03）。
+public struct ReplacementResult: Hashable, Sendable {
+  public let text: String
+  /// 置換結果の範囲（`text` 上）
+  public let replacedRanges: [Range<String.Index>]
+
+  public init(text: String, replacedRanges: [Range<String.Index>]) {
+    self.text = text
+    self.replacedRanges = replacedRanges
+  }
+}
+
+// 発話本文をログに出さないよう、文字列表現とリフレクションには文字数と件数だけを出す。
+extension ReplacementResult: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "ReplacementResult(length: \(text.count), replacedRanges: \(replacedRanges.count))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(self, children: ["length": text.count, "replacedRanges": replacedRanges.count])
   }
 }

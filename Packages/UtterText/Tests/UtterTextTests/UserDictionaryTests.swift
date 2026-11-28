@@ -296,4 +296,18 @@ struct UserDictionaryTests {
 
     #expect(!"\(String(describing: error))".contains("secret"))
   }
+
+  @Test("TXT-03, TXT-05: 置換結果の範囲を返す。空文字への置換は範囲に含めない")
+  func replacedRanges() throws {
+    let dictionary = try UserDictionary(rules: [
+      ReplacementRule(pattern: "くろーど", replacement: "Claude"),
+      ReplacementRule(pattern: "えーと", replacement: ""),
+    ])
+
+    let result = dictionary.applyingReplacementsWithRanges(to: "えーとくろーどスラッシュくろーど")
+
+    #expect(result.text == "Claudeスラッシュ" + "Claude")
+    #expect(result.replacedRanges.map { String(result.text[$0]) } == ["Claude", "Claude"])
+    #expect(dictionary.applyingReplacements(to: "えーとくろーど") == "Claude")
+  }
 }

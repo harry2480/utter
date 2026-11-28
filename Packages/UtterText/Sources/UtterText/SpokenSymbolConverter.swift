@@ -1,0 +1,473 @@
+/// 話した記号の名前を記号にする（TXT-05）。
+///
+/// 迷う形は語のまま残す。規則（名前の前後の空白を除いた隣の文字で判定する）:
+/// 1. 前か後ろが英数字・記号（変えた記号を含む）のとき、または発話が記号の名前だけのときは変える（表の条件があればそれに従う）
+/// 2. 前後とも日本語の文字（文の端・改行・和文の句読点を含む）のときは、表で `convertsBetweenJapanese` の名前だけ変える
+/// 3. 次のときは変えない
+///    - 名前に空白なしでカタカナが続く・先立つ（スラッシュメタル、ハッシュタグ）
+///    - 直後が「という」「と言う」「って」「の意味」「とは」「記号」（スラッシュという記号）
+///    - 表の `keptPhrases`（大なり小なり）・保護する範囲（呼び出し側が渡す範囲・辞書語・URL・コード）に重なる
+///    - 設定でオフにした記号
+///
+/// 空白と全角・半角:
+/// - 変えた記号と、英数字・記号との間の空白は除く（`src / app` → `src/app`）。日本語と接する側の空白は残し、`BasicFormatter` の規則に任せる
+/// - ただし、英字の後の空白に続く `--` は、オプションとみなして前の空白を残す（`npm install --save`）。
+///   `preservesCommands` のときは、英字の後の空白に続く `-` `$` と、直後が英数字でない `.` `~` `/` `*` も、
+///   コマンドの引数の始まりとみなして前の空白を残す（`ls -la`、`echo $HOME`、`cd ../src`、`git add .`。`main.py` は詰める）
+/// - 記号は半角にする。`?` `!` は直前が日本語の文字なら全角にする
+///
+/// 外部依存はない。発話本文はログ・エラーに出さない。
+public struct SpokenSymbolConverter: Sendable {
+  public struct Options: Hashable, Sendable {
+    /// ターミナル向け（CTX-01）。コマンドの引数の始まりに見える記号（`-` `$`、直後が英数字でない `.` `~` `/` `*`）の前の空白を残す
+    public var preservesCommands: Bool
+
+    public init(preservesCommands: Bool = false) {
+      self.preservesCommands = preservesCommands
+    }
+  }
+
+  public let settings: SpokenSymbolSettings
+  public let table: SpokenSymbolTable
+  public let options: Options
+  private let extractor: ProtectedSpanExtractor
+  /// 先頭文字ごとに、名前の長い順に並べた行
+  private let entriesByFirstCharacter: [Character: [SpokenSymbolTable.Entry]]
+
+  /// - Parameters:
+  ///   - settings: 全体と記号ごとのオン・オフ。既定はすべてオン
+  ///   - dictionaryTerms: 変えずに残す辞書語
+  public init(
+    settings: SpokenSymbolSettings = SpokenSymbolSettings(),
+    table: SpokenSymbolTable = .builtIn,
+    dictionaryTerms: [String] = [],
+    options: Options = Options()
+  ) {
+    self.settings = settings
+    self.table = table
+    self.options = options
+    extractor = ProtectedSpanExtractor(dictionaryTerms: dictionaryTerms)
+    entriesByFirstCharacter = Dictionary(
+      grouping: table.entries.filter { !$0.name.isEmpty }, by: { $0.name.first! }
+    ).mapValues { $0.sorted { $0.name.count > $1.name.count } }
+  }
+
+  /// 記号の名前を記号にする。
+  ///
+  /// - Parameter preservedRanges: 変えない範囲（置換ルールで置き換えた範囲など）。`text` の範囲で渡す
+  public func convert(
+    _ text: String, preserving preservedRanges: [Range<String.Index>] = []
+  ) -> SpokenSymbolConversion {
+    let unchanged = SpokenSymbolConversion(text: text, protectedTerms: [])
+    guard settings.isEnabled, !text.isEmpty else { return unchanged }
+    let characters = Array(text)
+    let protected = protectedFlags(in: text, count: characters.count, preserving: preservedRanges)
+    let candidates = findCandidates(in: characters, protected: protected)
+    guard !candidates.isEmpty else { return unchanged }
+    let layout = Layout(characters: characters, candidates: candidates)
+    let converted = decide(layout)
+    guard converted.contains(true) else { return unchanged }
+    return render(layout, converted: converted)
+  }
+}
+
+/// 変換の結果。
+public struct SpokenSymbolConversion: Hashable, Sendable {
+  public let text: String
+  /// 変えた記号を含む語（前後に続く英数字・記号を含む。`src/app`・`user@example.com`）。出現順で重複なし。
+  /// 文末の `?` `!` だけの語と全角の記号は含めない。保護対象（TXT-02）として整形と検証に渡す
+  public let protectedTerms: [String]
+
+  public init(text: String, protectedTerms: [String]) {
+    self.text = text
+    self.protectedTerms = protectedTerms
+  }
+}
+
+// 発話本文をログに出さないよう、文字列表現とリフレクションには文字数と件数だけを出す。
+extension SpokenSymbolConversion: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "SpokenSymbolConversion(length: \(text.count), protectedTerms: \(protectedTerms.count))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(self, children: ["length": text.count, "protectedTerms": protectedTerms.count])
+  }
+}
+
+// MARK: - 候補
+
+extension SpokenSymbolConverter {
+  fileprivate struct Candidate {
+    let start: Int
+    let end: Int
+    let entry: SpokenSymbolTable.Entry
+  }
+
+  /// 名前の位置と、各文字がどの候補に含まれるか。
+  fileprivate struct Layout {
+    let characters: [Character]
+    let candidates: [Candidate]
+    /// 文字の位置ごとの候補の番号
+    let owner: [Int?]
+
+    init(characters: [Character], candidates: [Candidate]) {
+      self.characters = characters
+      self.candidates = candidates
+      var owner = [Int?](repeating: nil, count: characters.count)
+      for (number, candidate) in candidates.enumerated() {
+        for position in candidate.start..<candidate.end {
+          owner[position] = number
+        }
+      }
+      self.owner = owner
+    }
+
+    /// 空白（改行を除く）を飛ばした隣
+    enum Side {
+      case character(Character)
+      case candidate(Int)
+      /// 文の端・改行
+      case boundary
+    }
+
+    func left(of candidate: Candidate) -> Side {
+      var position = candidate.start - 1
+      while position >= 0, characters[position].isSpace {
+        position -= 1
+      }
+      return side(at: position)
+    }
+
+    func right(of candidate: Candidate) -> Side {
+      var position = candidate.end
+      while position < characters.count, characters[position].isSpace {
+        position += 1
+      }
+      return side(at: position)
+    }
+
+    private func side(at position: Int) -> Side {
+      guard characters.indices.contains(position), characters[position] != "\n" else {
+        return .boundary
+      }
+      if let number = owner[position] { return .candidate(number) }
+      return .character(characters[position])
+    }
+  }
+
+  /// 保護する範囲（呼び出し側の範囲・辞書語・URL・コード）に含まれる文字の位置。
+  private func protectedFlags(
+    in text: String, count: Int, preserving preservedRanges: [Range<String.Index>]
+  ) -> [Bool] {
+    var flags = [Bool](repeating: false, count: count)
+    let spans = extractor.extract(from: text)
+      .filter { [.codeBlock, .inlineCode, .url, .dictionaryTerm].contains($0.kind) }
+      .map(\.range)
+    for range in spans + preservedRanges
+    where range.lowerBound >= text.startIndex && range.upperBound <= text.endIndex {
+      let lower = text.distance(from: text.startIndex, to: range.lowerBound)
+      let upper = text.distance(from: text.startIndex, to: range.upperBound)
+      for position in max(0, lower)..<min(count, upper) {
+        flags[position] = true
+      }
+    }
+    return flags
+  }
+
+  /// 先頭から走査し、各位置で最も長く一致する名前を候補にする。保護する範囲に重なる名前と、語のまま残す言い回しは除く。
+  private func findCandidates(in characters: [Character], protected: [Bool]) -> [Candidate] {
+    func matches(_ name: String, at position: Int) -> Bool {
+      let length = name.count
+      guard position + length <= characters.count else { return false }
+      return zip(characters[position..<(position + length)], name).allSatisfy { $0 == $1 }
+        && !protected[position..<(position + length)].contains(true)
+    }
+
+    var candidates: [Candidate] = []
+    var position = 0
+    while position < characters.count {
+      if let phrase = table.keptPhrases.first(where: { matches($0, at: position) }) {
+        position += phrase.count
+        continue
+      }
+      if let entry = entriesByFirstCharacter[characters[position]]?.first(where: {
+        matches($0.name, at: position)
+      }) {
+        candidates.append(
+          Candidate(start: position, end: position + entry.name.count, entry: entry))
+        position += entry.name.count
+      } else {
+        position += 1
+      }
+    }
+    return candidates
+  }
+}
+
+// MARK: - 判定
+
+extension SpokenSymbolConverter {
+  /// 語として話した印（直後に続くとき変えない）
+  static let wordUseMarkers = ["という", "と言う", "って", "の意味", "とは", "記号"]
+
+  /// 候補ごとに変えるかを決める。隣の候補を変えると変わる判定があるため、変わらなくなるまで繰り返す。
+  private func decide(_ layout: Layout) -> [Bool] {
+    let eligible = layout.candidates.map { isEligible($0, in: layout) }
+    let isNamesOnly = layout.characters.indices.allSatisfy {
+      layout.characters[$0].isWhitespace || layout.owner[$0] != nil
+    }
+    if isNamesOnly { return eligible }
+
+    var converted = [Bool](repeating: false, count: layout.candidates.count)
+    var changed = true
+    while changed {
+      changed = false
+      for (number, candidate) in layout.candidates.enumerated()
+      where eligible[number] && !converted[number] {
+        let touchesSymbol =
+          isSymbolLike(layout.left(of: candidate), converted: converted)
+          || isSymbolLike(layout.right(of: candidate), converted: converted)
+        if touchesSymbol || candidate.entry.convertsBetweenJapanese {
+          converted[number] = true
+          changed = true
+        }
+      }
+    }
+    return converted
+  }
+
+  /// 設定・語として話した印・表の条件で、変えてよい候補か。
+  private func isEligible(_ candidate: Candidate, in layout: Layout) -> Bool {
+    let characters = layout.characters
+    guard settings.converts(candidate.entry.symbol) else { return false }
+    // カタカナの語の一部（スラッシュメタル、ハッシュタグ）
+    let before = candidate.start > 0 ? candidate.start - 1 : nil
+    let after = candidate.end < characters.count ? candidate.end : nil
+    for position in [before, after].compactMap(\.self)
+    where layout.owner[position] == nil && characters[position].isKatakana {
+      return false
+    }
+    // 語として話した（スラッシュという記号）
+    var next = candidate.end
+    while next < characters.count, characters[next].isSpace {
+      next += 1
+    }
+    let rest = characters[next...]
+    if Self.wordUseMarkers.contains(where: { rest.starts(with: $0) }) {
+      return false
+    }
+
+    switch candidate.entry.condition {
+    case .none:
+      return true
+    case .beforeDigit:
+      guard case .character(let character) = layout.right(of: candidate) else { return false }
+      return character.isDigit
+    case .afterDigit:
+      guard case .character(let character) = layout.left(of: candidate) else { return false }
+      return character.isDigit
+    case .betweenAlphanumerics:
+      guard case .character(let left) = layout.left(of: candidate),
+        case .character(let right) = layout.right(of: candidate)
+      else { return false }
+      return left.isASCIIAlphanumericOrDigit && right.isASCIIAlphanumericOrDigit
+    }
+  }
+
+  private func isSymbolLike(_ side: Layout.Side, converted: [Bool]) -> Bool {
+    switch side {
+    case .character(let character): character.isAlphanumericOrASCIISymbol
+    case .candidate(let number): converted[number]
+    case .boundary: false
+    }
+  }
+}
+
+// MARK: - 組み立て
+
+extension SpokenSymbolConverter {
+  /// コマンド保護のとき、直後が英数字でなければ前の空白を残す記号
+  private static let pathStartSymbols: Set<SpokenSymbol> = [.dot, .tilde, .slash, .asterisk]
+
+  private enum Token {
+    case text(Character)
+    /// 空白（改行を除く）の並び
+    case space(String)
+    /// 変えた記号
+    case symbol(Character, SpokenSymbol)
+  }
+
+  private func render(_ layout: Layout, converted: [Bool]) -> SpokenSymbolConversion {
+    let characters = layout.characters
+    var tokens: [Token] = []
+    var position = 0
+    while position < characters.count {
+      if let number = layout.owner[position], converted[number] {
+        let candidate = layout.candidates[number]
+        tokens.append(.symbol(candidate.entry.output, candidate.entry.symbol))
+        position = candidate.end
+      } else if characters[position].isSpace {
+        var space = ""
+        while position < characters.count, characters[position].isSpace {
+          space.append(characters[position])
+          position += 1
+        }
+        tokens.append(.space(space))
+      } else {
+        tokens.append(.text(characters[position]))
+        position += 1
+      }
+    }
+
+    var output: [Character] = []
+    var symbolPositions: [Int] = []
+    for (index, token) in tokens.enumerated() {
+      switch token {
+      case .text(let character):
+        output.append(character)
+      case .space(let space):
+        if !removesSpace(at: index, in: tokens) {
+          output.append(contentsOf: space)
+        }
+      case .symbol(let symbol, let kind):
+        if kind == .question || kind == .exclamation, usesFullWidth(at: index, in: tokens, output) {
+          output.append(symbol == "?" ? "？" : "！")
+        } else {
+          symbolPositions.append(output.count)
+          output.append(symbol)
+        }
+      }
+    }
+    return SpokenSymbolConversion(
+      text: String(output), protectedTerms: Self.terms(around: symbolPositions, in: output))
+  }
+
+  /// 変えた記号と、英数字・記号との間の空白を除く。オプションとみなす `-` の前の空白は残す。
+  private func removesSpace(at index: Int, in tokens: [Token]) -> Bool {
+    guard index > 0, index + 1 < tokens.count else { return false }
+    let previous = tokens[index - 1]
+    let next = tokens[index + 1]
+    func isSymbol(_ token: Token) -> Bool {
+      if case .symbol = token { return true }
+      return false
+    }
+    func isSymbolLike(_ token: Token) -> Bool {
+      switch token {
+      case .symbol: true
+      case .text(let character): character.isAlphanumericOrASCIISymbol
+      case .space: false
+      }
+    }
+    guard (isSymbol(previous) && isSymbolLike(next)) || (isSymbol(next) && isSymbolLike(previous))
+    else { return false }
+
+    // 英字の後の空白に続く記号が、コマンドの引数の始まりに見えるときは前の空白を残す
+    if case .text(let character) = previous, character.isASCII, character.isLetter,
+      case .symbol(_, let kind) = next
+    {
+      var following = index + 2
+      while following < tokens.count, case .space = tokens[following] {
+        following += 1
+      }
+      let after = following < tokens.count ? tokens[following] : nil
+      var isFollowedByAlphanumeric = false
+      if case .text(let character) = after, character.isASCIIAlphanumericOrDigit {
+        isFollowedByAlphanumeric = true
+      }
+      var isFollowedByHyphen = false
+      if case .symbol(_, .hyphen) = after {
+        isFollowedByHyphen = true
+      }
+      // オプション（--version）
+      if kind == .hyphen, isFollowedByHyphen { return false }
+      if options.preservesCommands {
+        // オプション（ls -la）と変数（echo $HOME）
+        if kind == .hyphen || kind == .dollar { return false }
+        // パス・ワイルドカードの始まり（cd ../src、cd ~/、git add .、rm *.txt）。直後が英数字なら語の続き（main.py）とみなす
+        if Self.pathStartSymbols.contains(kind), !isFollowedByAlphanumeric { return false }
+      }
+    }
+    return true
+  }
+
+  /// 直前（空白を除く）が日本語の文字か、全角にした `?` `!` なら全角にする。
+  private func usesFullWidth(at index: Int, in tokens: [Token], _ output: [Character]) -> Bool {
+    var previous = index - 1
+    while previous >= 0, case .space = tokens[previous] {
+      previous -= 1
+    }
+    guard previous >= 0 else { return false }
+    switch tokens[previous] {
+    case .text(let character):
+      return character.isJapaneseLetter
+    case .symbol(_, let kind) where kind == .question || kind == .exclamation:
+      return output.last(where: { !$0.isSpace }).map { "？！".contains($0) } ?? false
+    default:
+      return false
+    }
+  }
+
+  /// 変えた記号の前後に続く ASCII の文字（空白を除く）をつなげた語。`?` `!` だけの語は除く。
+  private static func terms(around positions: [Int], in output: [Character]) -> [String] {
+    var terms: [String] = []
+    var covered = -1
+    for position in positions where position > covered {
+      var start = position
+      while start > 0, output[start - 1].isTermCharacter {
+        start -= 1
+      }
+      var end = position + 1
+      while end < output.count, output[end].isTermCharacter {
+        end += 1
+      }
+      covered = end - 1
+      let term = String(output[start..<end])
+      if !term.allSatisfy({ "?!".contains($0) }), !terms.contains(term) {
+        terms.append(term)
+      }
+    }
+    return terms
+  }
+}
+
+// MARK: - 文字の分類
+
+extension Character {
+  /// 改行以外の空白
+  fileprivate var isSpace: Bool {
+    isWhitespace && !isNewline
+  }
+
+  /// 半角・全角の数字
+  fileprivate var isDigit: Bool {
+    ("0"..."9").contains(self) || ("０"..."９").contains(self)
+  }
+
+  /// 英数字か ASCII の記号
+  fileprivate var isAlphanumericOrASCIISymbol: Bool {
+    isASCIIAlphanumericOrDigit || (isASCII && !isWhitespace && !isLetter && !isNumber)
+  }
+
+  /// 保護する語に含める文字（空白以外の ASCII）
+  fileprivate var isTermCharacter: Bool {
+    isASCII && !isWhitespace
+  }
+
+  /// カタカナ（長音記号を含む）
+  fileprivate var isKatakana: Bool {
+    unicodeScalars.allSatisfy { (0x30A0...0x30FF).contains($0.value) }
+  }
+
+  /// ひらがな・カタカナ・漢字
+  fileprivate var isJapaneseLetter: Bool {
+    guard let scalar = unicodeScalars.first else { return false }
+    switch scalar.value {
+    case 0x3041...0x309F, 0x30A0...0x30FF, 0x3400...0x4DBF, 0x4E00...0x9FFF, 0xF900...0xFAFF,
+      0x3005:
+      return true
+    default:
+      return false
+    }
+  }
+}
