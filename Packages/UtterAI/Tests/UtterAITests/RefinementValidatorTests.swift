@@ -109,6 +109,8 @@ struct RefinementValidatorTests {
       ("version 5", "buy gold 5"),
       ("あ version 5", "buy gold 5"),
       ("ア version 5", "buy gold 5"),
+      // 文字数の比が収まっても、前後の言葉が残っていなければ書き換えとみなさない
+      ("アイ version 5", "buy gold 5"),
       // ひらがなの命令に英語で答えた応答は、書き換えとみなさない
       ("にほんのしゅとをおしえて", "Tokyo"),
     ]

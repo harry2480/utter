@@ -106,7 +106,7 @@ public struct RefinementValidator: Sendable {
   /// 発話と関係の薄い内容とみなさないための重なり。
   ///
   /// 英字に直したとみなすのは、整形前にあって整形後に消えたカタカナ（長音符を含む）があり、整形前になかった英字の数が
-  /// 消えたカタカナの数の 1/3〜3 倍に収まるときだけ（ひらがなの命令に英語で答えた・かなが1文字消えただけで長い英語を
+  /// 消えたカタカナの数の 1/3〜3 倍に収まり、整形前のカタカナ以外の文字の種類が整形後にも半分以上残るときだけ（ひらがなの命令に英語で答えた・かなが1文字消えただけで長い英語を
   /// 返したなどは、書き換えとみなさない）。そのときに限り、整形前になかった英字を数えずに重なりを測る。
   /// 整形後が新しい英字だけになる場合は、整形前がカタカナだけのときだけ重なりありとみなす。
   /// 書き換えとみなさないときは、英字も含めた通常の重なりで判定する。
@@ -125,6 +125,15 @@ public struct RefinementValidator: Sendable {
     else {
       return characterOverlap(of: refined, in: original)
     }
+    // 文字数の比だけでは英字と変換元のカタカナの対応を確かめられないため、カタカナ以外の部分（前後の言葉）が
+    // 整形後にも半分以上残っているときだけ書き換えとみなす（アイ version 5 → buy gold 5 を通さない）
+    let context = originalSet.filter { !Self.isKatakana($0) }
+    if !context.isEmpty,
+      Double(context.filter(refinedSet.contains).count) / Double(context.count)
+        < Self.minimumContextKept
+    {
+      return characterOverlap(of: refined, in: original)
+    }
     let withoutNewLatin = refined.filter { !isNewLatin($0) }
     if withoutNewLatin.isEmpty {
       let isKatakanaOnly = !original.isEmpty && original.allSatisfy { Self.isKatakana($0) }
@@ -135,6 +144,8 @@ public struct RefinementValidator: Sendable {
 
   /// カタカナから英字に書き換えたとみなす、文字数の比の上限（とその逆数の下限）
   private static let transliterationRatio = 3
+  /// 書き換えとみなすために、整形前のカタカナ以外の文字の種類が整形後に残っている割合の下限
+  private static let minimumContextKept = 0.5
 
   /// カタカナ（長音符を含む）か
   private static func isKatakana(_ character: Character) -> Bool {
