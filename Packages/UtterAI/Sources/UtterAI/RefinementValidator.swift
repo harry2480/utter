@@ -36,7 +36,7 @@ public struct RefinementValidator: Sendable {
     if Self.isQuestion(original) && !Self.isQuestion(refined) {
       return .questionAnswered
     }
-    let checker = ProtectionChecker(dictionaryTerms: request.dictionaryTerms)
+    let checker = ProtectionChecker(dictionaryTerms: request.termsToPreserve)
     if !checker.violations(original: original, refined: refined).isEmpty {
       return .protectedContentChanged
     }

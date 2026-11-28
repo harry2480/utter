@@ -520,7 +520,8 @@ public final class RecordingSessionModel {
   private func refineAndSave(_ text: String) async {
     guard stateMachine.phase == .refining, let refining = stateMachine.currentToken else { return }
     let mode = sessionRefinementMode ?? refinementMode
-    let request = RefinementRequest(text: text, mode: mode)
+    // iOS には辞書がないため、記号の名前の変換（TXT-05。設定画面 #289 までは既定のすべてオン）だけを行う。Raw では変えない
+    let request = RefinementRequestPreparer(dictionary: nil).prepare(transcript: text, mode: mode)
     let refined: String
     let route: SessionRefinementRoute
     if let cloud = dependencies.cloudRefinement {
