@@ -10,7 +10,7 @@ let package = Package(
     .library(name: "UtterEvaluation", targets: ["UtterEvaluation"]),
     .executable(name: "utter-eval", targets: ["utter-eval"]),
   ],
-  // Local Basic のフィラー除去の評価セット（テストだけ）で BasicFormatter を使う
+  // Local Basic のフィラー除去と話した記号の名前の変換の評価セット（テストだけ）で BasicFormatter・SpokenSymbolConverter を使う
   dependencies: [
     .package(path: "../UtterText")
   ],
