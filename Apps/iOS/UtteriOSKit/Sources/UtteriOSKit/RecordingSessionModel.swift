@@ -587,9 +587,10 @@ public final class RecordingSessionModel {
     if let liveRefineTask {
       liveRefineTask.cancel()
       await liveRefineTask.value
-      self.liveRefineTask = nil
-      // 待つ間に取り消され、別の録音が整形に進んでいれば、この本文を使わない
+      // 待つ間に取り消され、別の録音が始まっていれば、この本文を使わない。
+      // 次の録音の途中の文字の整形を消さないよう、外すのは同じ録音のままだと確かめてから
       guard stateMachine.phase == .refining, stateMachine.currentToken == refining else { return }
+      self.liveRefineTask = nil
     }
     let mode = sessionRefinementMode ?? refinementMode
     let request = RefinementRequest(text: text, mode: mode)

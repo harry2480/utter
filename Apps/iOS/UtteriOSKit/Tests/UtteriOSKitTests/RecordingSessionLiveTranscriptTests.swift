@@ -26,13 +26,17 @@ struct RecordingSessionLiveTranscriptTests {
     try keyStore.save(APIKey("sk-ant-test"))
   }
 
-  private func model(provider: StubAIProvider) throws -> RecordingSessionModel {
+  private func model(
+    provider: StubAIProvider, steps: [StubSpeechRecognizer.Step] = [.partial("クロードコードで書いた")],
+    onBudgetBegin: @escaping @Sendable () async -> Void = {}
+  ) throws -> RecordingSessionModel {
     let createdAt = createdAt
     let budget = StubBudgetSource(
-      budget: try CloudFixtures.generousBudget(month: YearMonth(year: 2027, month: 1)))
+      budget: try CloudFixtures.generousBudget(month: YearMonth(year: 2027, month: 1)),
+      onBegin: onBudgetBegin)
     return RecordingSessionModel(
       recorder: recorder,
-      recognizer: StubSpeechRecognizer(steps: [.partial("クロードコードで書いた")]),
+      recognizer: StubSpeechRecognizer(steps: steps),
       cloudRefinement: CloudRefinement(
         settingsStore: settingsStore, apiKeyStore: keyStore, budgetSource: budget,
         makeProvider: { _, _ in provider }, date: { createdAt },
@@ -70,6 +74,65 @@ struct RecordingSessionLiveTranscriptTests {
     try? await Task.sleep(for: .milliseconds(50))
     #expect(await provider.callCount == 0)
     model.cancel()
+  }
+
+  @Test("iOS-04: 途中の文字の整形を待つ間に取り消して次の録音を始めても、次の録音の途中の整形を待ってから整形する")
+  func cancelledRecordingDoesNotDropNextLiveRefinement() async throws {
+    let gate = BudgetBeginGate()
+    let provider = StubAIProvider(behavior: .echo)
+    let model = try model(
+      provider: provider, steps: [.confirmed("クロードコードで書いた")],
+      onBudgetBegin: { await gate.wait() })
+    model.refinesLiveTranscript = true
+
+    // 録音A：途中の文字の整形が予算の確認で止まっている間に止め、止めた後の整形をその完了待ちにする
+    await model.startRecording()
+    #expect(await waitUntilAsync { await gate.waitingCount == 1 })
+    model.stopRecording()
+    #expect(await waitUntil { model.phase == .refining })
+    // 待つ間にAを取り消し、録音Bを始める。Bの途中の文字の整形も予算の確認で止まる
+    model.cancel()
+    await model.startRecording()
+    #expect(await waitUntilAsync { await gate.waitingCount == 2 })
+
+    // Aの途中の整形を終わらせる。Aの止めた後の整形は、Bの途中の整形を外さずに抜ける
+    await gate.releaseFirst()
+    #expect(await waitUntilAsync { await gate.waitingCount == 1 })
+    try? await Task.sleep(for: .milliseconds(50))
+
+    // Bを止めると、Bの途中の整形が終わるのを待つため、止めた後の整形はまだ予算の確認に進まない
+    model.stopRecording()
+    #expect(await waitUntil { model.phase == .refining })
+    try? await Task.sleep(for: .milliseconds(100))
+    #expect(await gate.waitingCount == 1)
+
+    await gate.open()
+    #expect(await waitUntil { model.phase != .refining })
+  }
+}
+
+/// 予算の確認（`begin`）を、開けるまで止めておく
+private actor BudgetBeginGate {
+  private var waiters: [CheckedContinuation<Void, Never>] = []
+  private var isOpen = false
+
+  var waitingCount: Int { waiters.count }
+
+  func wait() async {
+    guard !isOpen else { return }
+    await withCheckedContinuation { waiters.append($0) }
+  }
+
+  func releaseFirst() {
+    guard !waiters.isEmpty else { return }
+    waiters.removeFirst().resume()
+  }
+
+  func open() {
+    isOpen = true
+    let waiters = waiters
+    self.waiters = []
+    for waiter in waiters { waiter.resume() }
   }
 }
 
