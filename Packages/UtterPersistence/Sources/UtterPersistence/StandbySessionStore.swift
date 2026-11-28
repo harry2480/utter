@@ -15,6 +15,7 @@ public actor StandbySessionStore {
   private static let heartbeatFileName = "keyboard-heartbeat.json"
   private static let startRequestFileName = "start-request.json"
   private static let liveCaptureFileName = "live-capture.json"
+  private static let editedInsertRequestFileName = "edited-insert-request.json"
 
   /// App Group 経由のディレクトリを使用して初期化する。コンテナを取得できなければ `nil`
   public init?(
@@ -46,12 +47,13 @@ public actor StandbySessionStore {
   /// - Throws: 読み書きできなければ `SharedResultStoreError.fileAccessDenied`
   @discardableResult
   public func issueCommand(
-    _ action: StandbyCommand.Action, sessionID: SessionID, at now: Date
+    _ action: StandbyCommand.Action, sessionID: SessionID, at now: Date,
+    purpose: StandbyPurpose = .dictation
   ) throws -> StandbyCommand {
     // 前の合図が壊れていても、新しい合図は時刻を元にした番号で書ける
     let previous = try? loadCommand()
     let command = StandbyCommand.next(
-      after: previous, action: action, sessionID: sessionID, at: now)
+      after: previous, action: action, sessionID: sessionID, at: now, purpose: purpose)
     try write(command, to: Self.commandFileName)
     return command
   }
@@ -104,6 +106,33 @@ public actor StandbySessionStore {
   }
 
   // MARK: 待機の開始の要求（キーボードが書き、本体アプリが1回だけ消費する, #267）
+
+  // MARK: 本体アプリで直した結果の自動挿入（本体アプリが書き、キーボードが1回だけ消費する, iOS-05）
+
+  public func saveEditedInsertRequest(_ request: EditedResultInsertRequest) throws {
+    try write(request, to: Self.editedInsertRequestFileName)
+  }
+
+  /// 有効な自動挿入の要求があれば消費して、挿入する結果のセッションを返す。ない・期限切れ・壊れていれば `nil`。
+  /// 有効かどうかにかかわらず、読んだ要求は消す（同じ要求で2回入れない）。消せなければ、残った要求で
+  /// もう一度入れてしまうため `nil` を返す
+  public func consumeEditedInsertRequest(at now: Date) -> SessionID? {
+    guard
+      let request = try? read(
+        EditedResultInsertRequest.self, from: Self.editedInsertRequestFileName)
+    else {
+      return nil
+    }
+    do {
+      try FileManager.default.removeItem(
+        at: directory.appendingPathComponent(Self.editedInsertRequestFileName))
+    } catch {
+      return nil
+    }
+    return request.isValid(at: now) ? request.sessionID : nil
+  }
+
+  // MARK: 待機の開始の要求（本体の続き）
 
   public func saveStartRequest(_ request: StandbyStartRequest) throws {
     try write(request, to: Self.startRequestFileName)

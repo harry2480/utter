@@ -1,0 +1,146 @@
+import Foundation
+import UtterAI
+import UtterCore
+import UtterPersistence
+import UtterText
+
+/// 挿入前の結果を、声の指示で Claude に書き換えてもらう（iOS-04, AC-06, AI-04）。
+///
+/// 書き換えるのは、利用者が今話して整形した自分の文章（共有結果の本文）だけで、入力欄の既存の本文は送らない（CTX-03）。
+/// 自分の発話を整形のために送るのと同じ範囲のため、整形（`textRefinement`）への同意で送る
+/// （`OwnUtteranceRevisionTransmission` からしか送信の入力を作れない）。声の指示は書き換え方としてだけ扱う（TXT-04 の例外）。
+///
+/// 次の順で確かめ、どれかが欠ければ送信せずに理由を返す。端末内で代わりに書き換えることはしない。
+/// 1. 整形用モデル名を使える
+/// 2. Claude への整形の送信に同意している（AC-06）
+/// 3. API キーが保存されていて読み出せる（AC-12）
+/// 4. 月次予算を設定していれば、予算上限を確かめられる（AI-04）。未設定なら上限なしで送る
+///
+/// 送信の直前には `EditRouter` が同意と機密入力の判定を確かめ直す。
+/// `AppSettingsStore` が `Sendable` でないため、`@MainActor` から使う。
+@MainActor
+public struct CloudRevision {
+  /// 送信先のプロバイダーを作る。本番は `ClaudeProvider(apiKeyStore:configuration:)`、テストは Stub を返す
+  public typealias MakeProvider =
+    @Sendable (ClaudeProvider.Configuration, any APIKeyStore) -> any AIEditProvider
+
+  private let settingsStore: AppSettingsStore
+  private let apiKeyStore: any APIKeyStore
+  private let budgetSource: any CloudRefinementBudgetSource
+  private let makeProvider: MakeProvider
+  private let timeout: Duration
+  private let date: @Sendable () -> Date
+  private let sensitivity: @Sendable () -> SensitiveInputDecision
+
+  /// - Parameters: 意味は `CloudRefinement` と同じ。同じ保存先・予算の記録先を渡す
+  public init(
+    settingsStore: AppSettingsStore,
+    apiKeyStore: any APIKeyStore,
+    budgetSource: any CloudRefinementBudgetSource,
+    makeProvider: @escaping MakeProvider = { configuration, store in
+      ClaudeProvider(apiKeyStore: store, configuration: configuration)
+    },
+    timeout: Duration = RefinementRouter.defaultTimeout,
+    date: @escaping @Sendable () -> Date = { Date() },
+    sensitivity: @escaping @Sendable () -> SensitiveInputDecision =
+      CloudRefinement.ownAppSensitivity()
+  ) {
+    self.settingsStore = settingsStore
+    self.apiKeyStore = apiKeyStore
+    self.budgetSource = budgetSource
+    self.makeProvider = makeProvider
+    self.timeout = timeout > .zero ? timeout : RefinementRouter.defaultTimeout
+    self.date = date
+    self.sensitivity = sensitivity
+  }
+
+  /// `original` を `instruction` に従って書き換える。
+  ///
+  /// - Throws: 呼び出し元の Task がキャンセルされた場合。キャンセルされたセッションの結果は使わない
+  public func revise(
+    _ original: String, instruction: String
+  ) async throws(CancellationError) -> CloudRevisionOutcome {
+    let settings = settingsStore.load()
+    guard let configuration = try? ClaudeProvider.Configuration(model: settings.refinementModel)
+    else {
+      return .failed(.configurationUnavailable)
+    }
+    let provider = makeProvider(configuration, apiKeyStore)
+    let transmission: OwnUtteranceRevisionTransmission
+    do {
+      transmission = try OwnUtteranceRevisionTransmission(
+        text: original, to: provider.destination, consent: settings.consentState)
+    } catch .transmissionNotConsented {
+      return .failed(.consentNotGranted)
+    } catch {
+      return .failed(.unusableResponse)
+    }
+    // キーがなければ予算の予約も送信もしない。キーの値はここでは使わない（送信時にプロバイダーが読み出す）
+    let hasKey: Bool
+    do {
+      hasKey = try apiKeyStore.load() != nil
+    } catch {
+      return .failed(.apiKeyUnavailable)
+    }
+    guard hasKey else { return .failed(.apiKeyNotSet) }
+    guard let router = try? EditRouter(provider: provider, timeout: timeout) else {
+      return .failed(.configurationUnavailable)
+    }
+
+    // 見込みの入力トークン数は、送る文章と指示から推定する
+    let estimate = RefinementRequest(text: original + "\n" + instruction, mode: .natural)
+    var budget: CloudRefinementBudget?
+    switch await budgetSource.begin(
+      model: configuration.model, maxOutputTokens: configuration.maxTokens, request: estimate,
+      settings: settings, at: date())
+    {
+    case .ready(let ready):
+      budget = ready
+    case .unlimited:
+      budget = nil
+    case .unavailable(let reason):
+      if Task.isCancelled { throw CancellationError() }
+      return .failed(.budgetUnavailable(reason))
+    }
+    // 予算の確認を待つ間の撤回も反映するよう、送信の直前に読み直した同意状態を渡す
+    let consentState = settingsStore.load().consentState
+    let outcome: EditOutcome
+    do throws(CancellationError) {
+      outcome = try await router.edit(
+        EditRequest(transmission, instruction: instruction), consent: { consentState },
+        budget: budget?.budget, sensitivity: sensitivity)
+    } catch {
+      // 送信後にキャンセルされても課金されている可能性があるため、推定費用は記録する
+      await budget?.finish()
+      throw error
+    }
+    await budget?.finish()
+
+    switch outcome.content {
+    case .proposal(let text): return .revised(text)
+    case .notEdited(let reason): return .failed(RefinementNotice(editFailure: reason))
+    }
+  }
+}
+
+/// 声で直した結果。本文は書き換えた文章だけを持つ。
+public enum CloudRevisionOutcome: Hashable, Sendable {
+  /// 書き換えた文章
+  case revised(String)
+  /// 書き換えられなかった理由
+  case failed(RefinementNotice)
+}
+
+// 書き換えた文章をログに出さないよう、文字列表現とリフレクションには種類と文字数だけを出す。
+extension CloudRevisionOutcome: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    switch self {
+    case .revised(let text): "CloudRevisionOutcome.revised(length: \(text.count))"
+    case .failed(let notice): "CloudRevisionOutcome.failed(\(notice))"
+    }
+  }
+
+  public var customMirror: Mirror {
+    Mirror(self, children: ["description": description])
+  }
+}

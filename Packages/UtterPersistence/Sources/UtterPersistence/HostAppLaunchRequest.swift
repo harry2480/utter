@@ -1,18 +1,25 @@
 import Foundation
+import UtterCore
 
 /// キーボードが本体アプリを開くときの URL が求めること（iOS-03・iOS-04）。
 ///
 /// 本体アプリが登録した自アプリの URL スキームだけを読む。`<scheme>://standby/start?request=<ID>` は、キーボードのマイクの操作で
-/// 待機を始めることを求める。それ以外（`<scheme>://` を含む）は、本体アプリを開くだけで何もしない。
+/// 待機を始めることを求める。`<scheme>://result/edit?session=<ID>` は、挿入前の結果を本体アプリで手で直すことを求める
+/// （本文は URL に載せない。本体アプリが自分の保存した結果を読む）。それ以外（`<scheme>://` を含む）は、本体アプリを開くだけで何もしない。
 /// URL は他のアプリからも開けるため、URL だけでは待機を始めない。キーボードが App Group に書いた同じ ID の
 /// 開始の要求（`StandbyStartRequest`）を本体アプリが消費できたときだけ始める（`StandbySessionStore.consumeStartRequest`）。
 public enum HostAppLaunchRequest: Equatable, Sendable {
   /// 待機を始める。`requestID` はキーボードが App Group に書いた開始の要求の ID
   case startStandby(requestID: UUID)
+  /// 挿入前の結果（`sessionID`）を本体アプリで手で直す（iOS-05）
+  case editResult(sessionID: SessionID)
 
   static let standbyHost = "standby"
   static let startPath = "/start"
   static let requestQueryName = "request"
+  static let resultHost = "result"
+  static let editPath = "/edit"
+  static let sessionQueryName = "session"
 
   /// - Parameters:
   ///   - url: 開かれた URL
@@ -20,15 +27,37 @@ public enum HostAppLaunchRequest: Equatable, Sendable {
   public init?(url: URL, scheme: String?) {
     guard let scheme = scheme?.trimmingCharacters(in: .whitespaces), !scheme.isEmpty,
       url.scheme?.lowercased() == scheme.lowercased(),
-      url.host()?.lowercased() == Self.standbyHost,
-      url.path() == Self.startPath,
-      let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
-      let value = items.first(where: { $0.name == Self.requestQueryName })?.value,
-      let requestID = UUID(uuidString: value)
+      let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
     else {
       return nil
     }
-    self = .startStandby(requestID: requestID)
+    func uuid(_ name: String) -> UUID? {
+      items.first(where: { $0.name == name })?.value.flatMap(UUID.init(uuidString:))
+    }
+    switch (url.host()?.lowercased(), url.path()) {
+    case (Self.standbyHost, Self.startPath):
+      guard let requestID = uuid(Self.requestQueryName) else { return nil }
+      self = .startStandby(requestID: requestID)
+    case (Self.resultHost, Self.editPath):
+      guard let id = uuid(Self.sessionQueryName) else { return nil }
+      self = .editResult(sessionID: SessionID(rawValue: id))
+    default:
+      return nil
+    }
+  }
+
+  /// キーボードが開く、挿入前の結果を手で直す URL。スキームが空・URL にできなければ `nil`
+  public static func editResultURL(scheme: String, sessionID: SessionID) -> URL? {
+    let scheme = scheme.trimmingCharacters(in: .whitespaces)
+    guard !scheme.isEmpty else { return nil }
+    var components = URLComponents()
+    components.scheme = scheme
+    components.host = resultHost
+    components.path = editPath
+    components.queryItems = [
+      URLQueryItem(name: sessionQueryName, value: sessionID.rawValue.uuidString)
+    ]
+    return components.url
   }
 
   /// キーボードが開く、待機を始める URL。スキームが空・URL にできなければ `nil`
@@ -66,5 +95,30 @@ public struct StandbyStartRequest: Hashable, Sendable, Codable {
   func accepts(_ requestID: UUID, at now: Date) -> Bool {
     let elapsed = now.timeIntervalSince(at)
     return id == requestID && elapsed >= -Self.clockSkewTolerance && elapsed <= Self.validity
+  }
+}
+
+/// 本体アプリで手で直した結果を、元のアプリに戻ってキーボードが表示されたときに自動で入れる要求（iOS-05）。
+///
+/// 利用者が本体アプリで「保存」したときに書き、キーボードが次に表示されたときに1回だけ消費する。
+/// 別の入力欄に入れてしまわないよう、書いてから短い間だけ有効にする。本文は持たず、結果はセッションIDで指す。
+public struct EditedResultInsertRequest: Hashable, Sendable, Codable {
+  public let sessionID: SessionID
+  public let at: Date
+
+  /// 書いてから元のアプリに戻ってキーボードが表示されるまでに待つ長さ
+  public static let validity: TimeInterval = 120
+  /// 端末の時計のずれを許す長さ
+  static let clockSkewTolerance: TimeInterval = 5
+
+  public init(sessionID: SessionID, at: Date) {
+    self.sessionID = sessionID
+    self.at = at
+  }
+
+  /// `now` の時点で有効か
+  func isValid(at now: Date) -> Bool {
+    let elapsed = now.timeIntervalSince(at)
+    return elapsed >= -Self.clockSkewTolerance && elapsed <= Self.validity
   }
 }

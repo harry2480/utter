@@ -94,8 +94,15 @@ public final class RecordingStandbyCapture: StandbyCapturing {
     }
   }
 
-  /// キーボードが作ったIDで録音を始める
+  /// キーボードが作ったIDで、音声入力の録音を始める
   public func beginCapture(_ sessionID: SessionID) {
+    beginCapture(sessionID, purpose: .dictation)
+  }
+
+  /// キーボードが作ったIDで録音を始める。声で直すときは、認識した内容を `target` の結果の直し方の指示として扱う
+  public func beginCapture(_ sessionID: SessionID, purpose: StandbyPurpose) {
+    let revisionTarget: SessionID? =
+      if case .revision(let target) = purpose { target } else { nil }
     capturing.insert(sessionID)
     let model = model
     let previous = lastOperation
@@ -104,7 +111,7 @@ public final class RecordingStandbyCapture: StandbyCapturing {
       // 開始の順番を待つ間に取り消されていたら、キーボードが閉じた後にマイクを開かない
       guard let self, !abandoned.contains(sessionID) else { return }
       startingNow = sessionID
-      await model.startRecording(sessionID: sessionID)
+      await model.startRecording(sessionID: sessionID, revising: revisionTarget)
       if startingNow == sessionID { startingNow = nil }
     }
     starting[sessionID] = start
@@ -125,6 +132,9 @@ public final class RecordingStandbyCapture: StandbyCapturing {
     case .failed(.noSpeech): return .noSpeech
     case .failed(.refinementFailed(let notice)):
       return notice.isConfigurationIssue ? .refinementNotConfigured : .refinementFailed
+    case .failed(.revisionFailed(let notice)):
+      return notice.isConfigurationIssue ? .refinementNotConfigured : .revisionFailed
+    case .failed(.revisionTargetMissing): return .revisionTargetMissing
     case .failed, .cancelled: return .processingFailed
     }
   }

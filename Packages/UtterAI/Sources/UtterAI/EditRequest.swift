@@ -16,6 +16,9 @@ public struct EditRequest: Hashable, Sendable {
   public let instruction: String
   /// 表記を保つ辞書語
   public let dictionaryTerms: [String]
+  /// 送信の直前に `EditRouter` が確かめる同意。選択テキストなら `editSelection`、
+  /// 自分の発話の書き換え（iOS）なら `textRefinement`
+  public let requiredConsent: CloudTransmission
 
   public init(
     _ transmission: EditSelectionTransmission,
@@ -26,6 +29,20 @@ public struct EditRequest: Hashable, Sendable {
     selection = transmission.selection
     self.instruction = instruction
     self.dictionaryTerms = dictionaryTerms
+    requiredConsent = .editSelection(transmission.provider)
+  }
+
+  /// 自分の発話の整形結果を、声の指示で書き換える（iOS-04）。整形への同意を確かめた送信内容からだけ作る
+  public init(
+    _ transmission: OwnUtteranceRevisionTransmission,
+    instruction: String,
+    dictionaryTerms: [String] = []
+  ) {
+    destination = transmission.provider
+    selection = transmission.text
+    self.instruction = instruction
+    self.dictionaryTerms = dictionaryTerms
+    requiredConsent = .textRefinement(transmission.provider)
   }
 }
 

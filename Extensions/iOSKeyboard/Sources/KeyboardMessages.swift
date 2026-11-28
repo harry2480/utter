@@ -105,8 +105,8 @@ enum KeyboardMessages {
       "閉じる前からの録音を続けています。話し終えたら押してください。結果は、確かめてから入れます。"
     case .recording: "録音中です。話し終えたらもう一度押してください。"
     case .processing: "文字にしています。"
-    case .resultReady: "結果ができました。内容を確かめて「挿入」を押してください。"
-    case .inserted: "挿入しました。"
+    // 結果の確認・挿入後は画面の見出しとボタンで分かるため、文は出さない（スクロールさせない）
+    case .resultReady, .inserted: nil
     case .insertionUnknown: "挿入できたか確認できません。下で確かめてください。"
     case .failed(let failure): standbyFailure(failure)
     }
@@ -118,6 +118,15 @@ enum KeyboardMessages {
       ? "閉じても録音は続きます。戻って止めてください"
       : "閉じるとこの録音は捨てます"
   }
+
+  /// 声で直す録音中の案内
+  static let revisionRecordingTitle = "直し方を話してください（例: 会議を打ち合わせに変えて）"
+
+  /// 最後に入れた文章を取り消した
+  static let insertionUndone = "入れた文章を取り消しました。"
+
+  /// 入れた後に入力欄が変わったため、取り消さなかった
+  static let insertionNotUndone = "入れた後に入力欄が変わったため、取り消していません。"
 
   /// 処理中の注意書き
   static let processingCaption = "閉じても結果は残ります"
@@ -137,6 +146,8 @@ enum KeyboardMessages {
       case .refinementNotConfigured:
         "Claude の設定（同意・API キー・予算の単価表など）が足りないため、入れていません。utter で確かめてください。"
       case .refinementFailed: "Claude で整形できなかったため、入れていません。utter を開くと理由と話した文を確かめられます。"
+      case .revisionFailed: "Claude で直せませんでした。直す前の文章はそのまま残っています。utter を開くと理由を確かめられます。"
+      case .revisionTargetMissing: "直す文章が見つかりませんでした（期限切れ・挿入済みなど）。"
       }
     case .hostLost: "本体アプリの待機が途絶えました。本体アプリで待機を始め直してください。"
     case .startTimedOut: "本体アプリが応えませんでした。本体アプリで待機を始め直してください。"
