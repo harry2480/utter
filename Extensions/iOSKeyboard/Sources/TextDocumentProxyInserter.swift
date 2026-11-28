@@ -51,14 +51,18 @@ final class TextDocumentProxyInserter: SharedResultTextInserter {
     let before = proxy.documentContextBeforeInput
     let document = proxy.documentIdentifier
     proxy.insertText(text)
-    lastInsertion = KeyboardInsertionUndo(text: text, documentIdentifier: document)
+    let after = proxy.documentContextBeforeInput
+    lastInsertion = KeyboardInsertionUndo(
+      text: text, documentIdentifier: document, contextBeforeAfterInsertion: after ?? "",
+      contextAfterAfterInsertion: proxy.documentContextAfterInput)
     return SharedResultInsertionConfirmation(
-      insertedText: text, contextBefore: before, contextAfter: proxy.documentContextBeforeInput)
+      insertedText: text, contextBefore: before, contextAfter: after)
   }
 
   /// 最後に入れた本文を入力欄から消す（入れてから直す）。
   ///
-  /// 入れた入力欄と同じ欄で、カーソルの直前がまだその本文のときだけ消す（判定は `KeyboardInsertionUndo`）。
+  /// 入れた入力欄と同じ欄で、カーソルの前後の文脈が入れた直後のままで、カーソルの直前がまだその本文のときだけ消す
+  /// （判定は `KeyboardInsertionUndo`）。
   /// 入れた後に文字を打った・カーソルを動かした・別の入力欄に移った・制限のある入力欄では消さない。迷えば消さない。
   /// - Returns: 消したら `true`。消さなかったら `false`（どちらでも、覚えていた本文は忘れる）
   func undoLastInsertion() -> Bool {
@@ -70,7 +74,8 @@ final class TextDocumentProxyInserter: SharedResultTextInserter {
     guard
       let count = insertion.deletionCount(
         currentDocument: proxy.documentIdentifier,
-        contextBeforeInput: proxy.documentContextBeforeInput)
+        contextBeforeInput: proxy.documentContextBeforeInput,
+        contextAfterInput: proxy.documentContextAfterInput)
     else {
       return false
     }

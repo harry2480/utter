@@ -756,6 +756,8 @@ public final class RecordingSessionModel {
     let mode = sessionRefinementMode ?? refinementMode
     // 挿入を待っている結果だけを直す（挿入済み・挿入中・消された結果は直さない）
     let original = try? await dependencies.store.load(sessionID: target)
+    // 読み込みを待つ間に取り消され、次の録音が始まっていれば、この録音の失敗を表示しない
+    guard stateMachine.currentToken == refining else { return }
     guard let original, original.status == .ready, original.expiresAt > dependencies.date() else {
       failure = .revisionTargetMissing
       apply(.failed, token: refining)

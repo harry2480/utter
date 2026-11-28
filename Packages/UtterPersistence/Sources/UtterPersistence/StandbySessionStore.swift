@@ -132,19 +132,22 @@ public actor StandbySessionStore {
   }
 
   /// 有効な自動挿入の要求があれば消費して、挿入する結果のセッションを返す。ない・期限切れ・壊れていれば `nil`。
-  /// 有効かどうかにかかわらず、読んだ要求は消す（同じ要求で2回入れない）。消せなければ、残った要求で
-  /// もう一度入れてしまうため `nil` を返す
+  /// 有効かどうかにかかわらず、読んだ要求は消す（同じ要求で2回入れない）。
+  ///
+  /// 本体アプリは別のプロセスで要求を書くため、読んでから消すまでの間に書かれた要求まで消さないよう、
+  /// 先に要求を消費用の別名へ移してから（名前の変更は1回で済む）、移した要求だけを読んで消す。
+  /// 移した後に書かれた要求は元の名前に残り、次の消費で使う。移せなければ `nil` を返す
   public func consumeEditedInsertRequest(at now: Date) -> SessionID? {
-    guard
-      let request = try? read(
-        EditedResultInsertRequest.self, from: Self.editedInsertRequestFileName)
-    else {
+    let source = directory.appendingPathComponent(Self.editedInsertRequestFileName)
+    let claimedName = Self.editedInsertRequestFileName + ".consuming-" + UUID().uuidString
+    let claimed = directory.appendingPathComponent(claimedName)
+    do {
+      try FileManager.default.moveItem(at: source, to: claimed)
+    } catch {
       return nil
     }
-    do {
-      try FileManager.default.removeItem(
-        at: directory.appendingPathComponent(Self.editedInsertRequestFileName))
-    } catch {
+    defer { try? FileManager.default.removeItem(at: claimed) }
+    guard let request = try? read(EditedResultInsertRequest.self, from: claimedName) else {
       return nil
     }
     return request.isValid(at: now) ? request.sessionID : nil

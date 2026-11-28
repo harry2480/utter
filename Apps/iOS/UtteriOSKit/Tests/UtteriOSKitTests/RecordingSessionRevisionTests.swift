@@ -241,13 +241,16 @@ struct RecordingSessionRevisionTests {
   @Test("iOS-04: 声で直している間に直す前の結果を消しても、直した結果は確かめてから入れられるよう保存する")
   func revisionSavedEvenIfOriginalDiscardedWhileRevising() async throws {
     try grantConsentAndKey()
-    let provider = StubAIProvider(behavior: .respond(revisedText), delay: .milliseconds(300))
+    let provider = StubAIProvider(behavior: .respond(revisedText))
+    // 直す前の結果を消すまで、書き換えの応答を止める
+    await provider.holdResponses()
     let model = try model(provider: provider)
     let original = try await saveOriginal()
 
     let id = await revise(model, target: original)
     #expect(await waitUntilAsync { await provider.editCallCount == 1 })
     #expect(await model.discardResult(original))
+    await provider.releaseResponses()
 
     #expect(await waitUntil { model.phase == .idle })
     #expect(model.failure == nil)
@@ -258,13 +261,16 @@ struct RecordingSessionRevisionTests {
   @Test("iOS-04: 声で直している間に直す前の結果が入っても、直した結果は保存し、直す前の結果には触れない")
   func revisionSavedEvenIfOriginalInsertedWhileRevising() async throws {
     try grantConsentAndKey()
-    let provider = StubAIProvider(behavior: .respond(revisedText), delay: .milliseconds(300))
+    let provider = StubAIProvider(behavior: .respond(revisedText))
+    // 直す前の結果が入るまで、書き換えの応答を止める
+    await provider.holdResponses()
     let model = try model(provider: provider)
     let original = try await saveOriginal()
 
     let id = await revise(model, target: original)
     #expect(await waitUntilAsync { await provider.editCallCount == 1 })
     try await beginInsertingOriginal(original, completes: true)
+    await provider.releaseResponses()
 
     #expect(await waitUntil { model.phase == .idle })
     #expect(model.failure == nil)

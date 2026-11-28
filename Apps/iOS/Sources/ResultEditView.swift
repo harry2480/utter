@@ -51,7 +51,9 @@ struct ResultEditView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
+            // 保存中に閉じると、閉じた画面から保存を終えて自動で入れる要求を書いてしまうため、保存中は閉じさせない
             Button(phase == .saved ? "閉じる" : "やめる") { dismiss() }
+              .disabled(phase == .saving)
           }
           if phase == .editing || phase == .failed || phase == .saving {
             ToolbarItem(placement: .confirmationAction) {
@@ -62,6 +64,8 @@ struct ResultEditView: View {
           }
         }
     }
+    // 保存中はスワイプでも閉じさせない（失敗したら閉じられる）
+    .interactiveDismissDisabled(phase == .saving)
     .task { await load() }
   }
 
@@ -77,6 +81,8 @@ struct ResultEditView: View {
           .padding(8)
           .background(Color.utterCard, in: RoundedRectangle(cornerRadius: 12))
           .foregroundStyle(Color.utterText)
+          // 保存するのは「保存」を押したときの本文のため、保存中は書き足せないようにする（失敗したら直せる）
+          .disabled(phase == .saving)
         if phase == .failed {
           Text("保存できませんでした。もう一度「保存」を押してください。")
             .font(.footnote)

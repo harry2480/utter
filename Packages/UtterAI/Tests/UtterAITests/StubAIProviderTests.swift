@@ -164,4 +164,19 @@ struct StubAIProviderTests {
     #expect(String(describing: behaviors[1]) == "respond(length: 7, usage: nil)")
     #expect(String(describing: behaviors[2]) == "fail(timeout)")
   }
+
+  @Test("AI-06: 止めた応答は、テストが返すまで返らない")
+  func holdsResponsesUntilReleased() async throws {
+    let stub = StubAIProvider(behavior: .respond("整形済み"))
+    await stub.holdResponses()
+    let request = request
+    let response = Task { try await stub.refine(request) }
+    // 呼び出しは記録されるが、返すまで応答しない
+    while await stub.callCount == 0 { await Task.yield() }
+    await stub.releaseResponses()
+
+    #expect(try await response.value.text == "整形済み")
+    // 返した後の呼び出しは止めない
+    #expect(try await stub.refine(request).text == "整形済み")
+  }
 }

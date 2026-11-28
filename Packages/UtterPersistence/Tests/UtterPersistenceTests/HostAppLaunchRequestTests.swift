@@ -179,4 +179,22 @@ struct HostAppLaunchRequestTests {
     // 書いた時刻が大きく先（時計のずれを超える）でも入れない
     #expect(await store.consumeEditedInsertRequest(at: now) == nil)
   }
+
+  @Test("iOS-05: 自動挿入の要求を消費しても、別のプロセスが後から書いた要求と消費用のファイルは残さない・消さない")
+  func editedInsertRequestConsumptionKeepsLaterRequest() async throws {
+    // 本体アプリとキーボードは別の保存先の値（別のプロセス）で同じフォルダを使う
+    let keyboard = StandbySessionStore(directory: directory.url)
+    let app = StandbySessionStore(directory: directory.url)
+    let first = SessionID()
+    let second = SessionID()
+
+    try await app.saveEditedInsertRequest(EditedResultInsertRequest(sessionID: first, at: now))
+    #expect(await keyboard.consumeEditedInsertRequest(at: now) == first)
+    try await app.saveEditedInsertRequest(EditedResultInsertRequest(sessionID: second, at: now))
+    #expect(await keyboard.consumeEditedInsertRequest(at: now) == second)
+
+    let leftovers = try FileManager.default.contentsOfDirectory(atPath: directory.url.path)
+      .filter { $0.contains("edited-insert-request") }
+    #expect(leftovers.isEmpty)
+  }
 }

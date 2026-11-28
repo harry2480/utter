@@ -455,7 +455,8 @@ final class KeyboardViewController: UIInputViewController {
     Task {
       guard let sessionID = await store.consumeEditedInsertRequest(at: Date()) else { return }
       // 閉じた・入れてはいけない入力欄なら入れず、確かめる画面に出す
-      guard displayGeneration == display, !isBusy,
+      // 要求を受け取るまでの間に録音を始めていたら、録音中に入れず確かめる画面に出す
+      guard displayGeneration == display, !isBusy, standby?.isBusy != true,
         currentAvailability().actions.contains(.sharedResult)
       else {
         reload()
@@ -811,19 +812,22 @@ final class KeyboardViewController: UIInputViewController {
     }
     let hasResultToHandle = actions.contains { $0 != .discard }
     primaryButtons.isHidden = !hasResultToHandle
-    // 声で直せるのは、挿入を待っている結果を出していて、待機中で録音していないときだけ
-    var showsRevise = false
+    // 直せるのは、挿入を待っている結果を出していて、録音していないときだけ
+    // （録音中に本体アプリを開いたり、キーボードを切り替えたりすると、録音を捨てうる）
+    var showsFix = false
     if case .loaded(.insertable) = snapshot.preview, actions.contains(.insert),
-      let standby, standby.state != .unavailable, !standby.isBusy
+      standby?.isBusy != true
     {
-      showsRevise = true
+      showsFix = true
     }
+    // 声で直すのは、本体アプリが待機していて録音を始められるときだけ
+    let showsRevise = showsFix && standby.map { $0.state != .unavailable } == true
     reviseButton.isHidden = !showsRevise
     reviseButton.isEnabled = !isBusy
-    // 手で直すのは本体アプリを開けるビルドだけ
-    editButton.isHidden = !showsRevise || configuration.hostAppURLScheme == nil
+    // 入れて直す・アプリで直すは録音を使わないため、待機していなくても出す。アプリで直すのは本体アプリを開けるビルドだけ
+    editButton.isHidden = !showsFix || configuration.hostAppURLScheme == nil
     editButton.isEnabled = !isBusy
-    insertAndEditButton.isHidden = !showsRevise
+    insertAndEditButton.isHidden = !showsFix
     insertAndEditButton.isEnabled = !isBusy
     fixButtons.isHidden =
       reviseButton.isHidden && editButton.isHidden && insertAndEditButton.isHidden
@@ -847,9 +851,9 @@ final class KeyboardViewController: UIInputViewController {
       standbyState == .unavailable && (configuration.hostAppURLScheme == nil || hostAppOpenFailed)
     // 挿入前の結果を出している間はマイクの行を隠し、結果の操作だけを出す（入れるか消すと戻る）
     renderMicRow(standbyState, visible: offersMic && !hasResultToHandle)
-    // 待機セッションでは状態を読み直し続けるため「更新」は要らない
-    reloadButton.isHidden = offersMic
-    secondaryButtons.isHidden = offersMic
+    // 待機セッションでは状態を読み直し続けるため「更新」は要らない。読み込みに失敗したときは、案内どおり読み直せるよう出す
+    reloadButton.isHidden = offersMic && !previewLoadFailed
+    secondaryButtons.isHidden = reloadButton.isHidden
     renderBusyCard(standbyState, visible: offersMic)
     // 開く URL を設定したビルドで、本体アプリへの移動を出せる入力欄だけ出す（制限のある入力欄では出さない）。
     // 録音中・処理中は開かない（開くとキーボードが閉じて録音を捨てうる）
