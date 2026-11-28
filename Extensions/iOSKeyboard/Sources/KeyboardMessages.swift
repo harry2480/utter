@@ -23,7 +23,7 @@ enum KeyboardMessages {
     case .speechModelNotDownloadedOffline:
       message = "音声認識モデルが未取得で、オフラインのため取得もできません。"
     case .cloudRefinementOffline:
-      message = "オフラインのため、Claude で整形できません。話しても入力せず、認識した文は本体アプリでコピーできます。"
+      message = "オフラインのため、Claude で整形できません。文体が「そのまま」以外では話しても入力せず、認識した文は本体アプリでコピーできます。"
     }
     let remedies = notice.remedies.map(remedy)
     return ([message] + remedies.map { "→ \($0)" }).joined(separator: "\n")
@@ -131,7 +131,8 @@ enum KeyboardMessages {
       case .deviceLocked: "画面がロックされたため、録音を捨てました。"
       case .noSpeech: "話した内容を認識できませんでした。"
       case .processingFailed: "文字にできませんでした。本体アプリで確かめてください。"
-      case .refinementNotConfigured: "Claude の設定（同意・API キー）が足りないため、入れていません。utter で確かめてください。"
+      case .refinementNotConfigured:
+        "Claude の設定（同意・API キー・予算の単価表など）が足りないため、入れていません。utter で確かめてください。"
       case .refinementFailed: "Claude で整形できなかったため、入れていません。utter を開くと理由と話した文を確かめられます。"
       }
     case .hostLost: "本体アプリの待機が途絶えました。本体アプリで待機を始め直してください。"

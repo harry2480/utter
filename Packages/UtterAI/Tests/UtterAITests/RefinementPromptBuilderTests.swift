@@ -36,6 +36,10 @@ struct RefinementPromptBuilderTests {
     #expect(prompt.system.contains("確信がない語・人名・一般の日本語の語は、発話の表記のとおりに保つ"))
     #expect(prompt.system.contains("数字・URL・コード・コマンド・ファイルパスは、発話の表記のとおりに保つ"))
     #expect(prompt.system.contains("整形前の発話を出力に含めない"))
+    // 開発者向けの文体でも、カタカナで書き起こされた技術用語は正式な表記に直す（英字・識別子は保つ）
+    #expect(
+      RefinementPromptBuilder.instruction(for: .technical).contains("カタカナで書き起こされた技術用語は")
+    )
   }
 
   @Test("TXT-01: Raw はプロンプトを組み立てない")

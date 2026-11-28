@@ -230,7 +230,7 @@ struct SetupView: View {
       .font(.system(size: 15))
       .foregroundStyle(Color.utterText)
     Text(
-      "この手順は飛ばせます。ただし整形は Claude だけで行うため、Claude への送信に同意して API キーを設定するまで、話しても入力しません（認識した文は本体アプリでコピーできます）。"
+      "この手順は飛ばせます。ただし整形は Claude だけで行うため、Claude への送信に同意して API キーを設定するまで、文体が「そのまま（Raw）」以外では話しても入力しません（認識した文は本体アプリでコピーできます）。「そのまま」は整形しないため、設定しなくても入力できます。"
     )
     NavigationLink("整形と予算") {
       RefinementSettingsView(model: refinementSettings)
