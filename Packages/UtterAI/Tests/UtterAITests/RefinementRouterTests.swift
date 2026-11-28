@@ -58,6 +58,30 @@ struct RefinementRouterTests {
     #expect(outcome.source == .cloud)
   }
 
+  @Test("TXT-02: 整形後の文と整形前の発話を改行で並べた応答は、整形前の発話の行を除いて返す")
+  func removesEchoedUtterance() async throws {
+    let spoken = "クロードコードで書いた"
+    let stub = StubAIProvider(behavior: .respond("Claude Codeで書いた。\n\(spoken)\n"))
+    let router = try RefinementRouter(provider: stub)
+
+    let outcome = try await router.refine(
+      RefinementRequest(text: spoken, mode: .natural), consent: { .refinementGranted() },
+      budget: nil, sensitivity: { .allowedInput })
+
+    #expect(outcome.text == "Claude Codeで書いた。")
+    #expect(outcome.source == .cloud)
+  }
+
+  @Test(
+    "TXT-02: 整形で変わらなかった応答・発話自体が複数行の場合は、行を除かない",
+    arguments: [
+      ("明日の会議", "明日の会議"),
+      ("一行目\n二行目", "一行目\n二行目\n一行目"),
+    ])
+  func keepsUnchangedOrMultilineUtterance(_ spoken: String, _ response: String) {
+    #expect(RefinementRouter.removingEchoedUtterance(response, utterance: spoken) == response)
+  }
+
   @Test("AC-06: Raw モードは送信せず STT テキストをそのまま返す")
   func skipsProviderInRawMode() async throws {
     let stub = StubAIProvider(behavior: .echo)

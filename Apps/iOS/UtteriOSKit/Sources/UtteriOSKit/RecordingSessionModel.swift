@@ -536,6 +536,15 @@ public final class RecordingSessionModel {
       }
       // 整形を待つ間にキャンセルされたセッションの結果は使わない
       guard stateMachine.currentToken == refining else { return }
+      // 整形を Claude に限るなら、Claude で整形できなかった結果は入れない。認識した文はこの画面でだけコピーできる
+      if cloud.requiresCloud, mode != .raw, result.route != .cloud {
+        refinementNotice = nil
+        unsavedText = text
+        failure = .refinementFailed(
+          RefinementNotice(route: result.route) ?? .configurationUnavailable)
+        apply(.failed, token: refining)
+        return
+      }
       refined = result.text
       route = result.route
       refinementNotice = RefinementNotice(route: result.route)

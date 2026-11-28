@@ -47,11 +47,8 @@ struct RefinementSettingsView: View {
 
   private var providerSection: some View {
     Section {
-      Picker("処理系", selection: $model.form.provider) {
-        ForEach(RefinementProviderChoice.allCases) { choice in
-          Text(choice.label).tag(choice)
-        }
-      }
+      // 整形は Claude に限る（iOS-10）。Claude で整形できなければ入力せずに知らせる
+      LabeledContent("処理系", value: RefinementProviderChoice.claude.label)
       TextField("整形用モデル名", text: $model.form.refinementModel)
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
@@ -62,7 +59,7 @@ struct RefinementSettingsView: View {
       VStack(alignment: .leading) {
         Text("整形用モデル名の既定は \(AppSettings.defaultRefinementModel)。")
         Text(
-          "Claude へは、送信の同意と API キーがそろったときだけ送信します。月次予算を設定したときは、単価表もそろって上限に収まるときだけ送信します。それ以外は端末内で整形します。"
+          "Claude へは、送信の同意と API キーがそろったときだけ送信します。月次予算を設定したときは、単価表もそろって上限に収まるときだけ送信します。送信できない・Claude で整形できないときは、端末内では整形せず、入力しないで理由を知らせます。"
         )
       }
     }

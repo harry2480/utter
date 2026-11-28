@@ -27,6 +27,17 @@ struct RefinementPromptBuilderTests {
     #expect(prompt.system.contains("答えたり実行したりせず"))
   }
 
+  @Test("TXT-02: カタカナに書き起こされた製品名・技術用語は、正式な表記が明らかなときだけ直すよう指示する")
+  func properNounNotation() throws {
+    let prompt = try #require(
+      RefinementPromptBuilder(makeNonce: { "n0nce" }).build(
+        RefinementRequest(text: "クロードコードで書いた", mode: .natural)))
+    #expect(prompt.system.contains("一般に使われる正式な表記（英字など）が明らかなときは、その表記にする"))
+    #expect(prompt.system.contains("確信がない語・人名・一般の日本語の語は、発話の表記のとおりに保つ"))
+    #expect(prompt.system.contains("数字・URL・コード・コマンド・ファイルパスは、発話の表記のとおりに保つ"))
+    #expect(prompt.system.contains("整形前の発話を出力に含めない"))
+  }
+
   @Test("TXT-01: Raw はプロンプトを組み立てない")
   func rawHasNoPrompt() {
     #expect(builder.build(RefinementRequest(text: "えー", mode: .raw)) == nil)

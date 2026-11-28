@@ -53,6 +53,8 @@ public final class RecordingStandbyCapture: StandbyCapturing {
     switch await model.outcome(of: sessionID) {
     case .saved: return nil
     case .failed(.noSpeech): return .noSpeech
+    case .failed(.refinementFailed(let notice)):
+      return notice.isConfigurationIssue ? .refinementNotConfigured : .refinementFailed
     case .failed, .cancelled: return .processingFailed
     }
   }
