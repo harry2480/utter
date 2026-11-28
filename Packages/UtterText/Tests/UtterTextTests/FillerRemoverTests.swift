@@ -1,0 +1,196 @@
+import Testing
+
+@testable import UtterText
+
+struct FillerRemoverTests {
+  private let remover = FillerRemover()
+  private let formatter = BasicFormatter()
+
+  // MARK: 紛れのないフィラー
+
+  @Test(
+    "TXT-02: 紛れのないフィラーは文頭・句読点の後で除く",
+    arguments: [
+      ("えーと明日は休みです", "明日は休みです"),
+      ("えー、明日は休みです", "明日は休みです"),
+      ("あーっと、資料を送ります", "資料を送ります"),
+      ("う〜ん、どうしよう", "どうしよう"),
+      ("んーと、三時です", "三時です"),
+      ("あーーー疲れた。えーっと帰ります", "疲れた。帰ります"),
+    ])
+  func removesUnambiguousFillersAtBoundary(_ input: String, _ expected: String) {
+    #expect(remover.removingFillers(from: input) == expected)
+  }
+
+  @Test(
+    "TXT-02: 紛れのないフィラーは句読点・空白がなくても文の途中で除く",
+    arguments: [
+      ("これはえーとテストです", "これはテストです"),
+      ("明日うーん雨かもしれない", "明日雨かもしれない"),
+      ("会議はえっと三時からです", "会議は三時からです"),
+      ("資料をんーと送ります", "資料を送ります"),
+      ("今日はえー晴れです", "今日は晴れです"),
+      ("明日はえーと、休みます", "明日は休みます"),
+      ("予定はあーっと来週です", "予定は来週です"),
+      ("それがあー違うんです", "それが違うんです"),
+    ])
+  func removesUnambiguousFillersMidSentence(_ input: String, _ expected: String) {
+    #expect(remover.removingFillers(from: input) == expected)
+  }
+
+  @Test(
+    "TXT-02: 連続するフィラーはまとめて除く",
+    arguments: [
+      ("えーとあのー明日は休みです", "明日は休みです"),
+      ("えーえーと資料です", "資料です"),
+      ("これはえーとうーんテストです", "これはテストです"),
+      ("あの、えーと、その、明日です", "明日です"),
+    ])
+  func removesConsecutiveFillers(_ input: String, _ expected: String) {
+    #expect(remover.removingFillers(from: input) == expected)
+  }
+
+  @Test(
+    "TXT-02: 感嘆・引用・別の語の一部に読める形は残す",
+    arguments: [
+      "えー！本当？",
+      "「えー」と言った",
+      "「えーと、明日」と書いた",
+      "えーっ本当に",
+      "へえーそうなんだ",
+      "まあーいいか",
+      "ふうーんそうなの",
+      "うんーわかった",
+      "あーいう人が好き",
+      "あーあ失敗した",
+      "ねーえーどうするの",
+      "はあー疲れた",
+      "ぱあーっと遊ぼう",
+      "いいなあー",
+    ])
+  func keepsInterjectionsAndQuotes(_ input: String) {
+    #expect(remover.removingFillers(from: input) == input)
+  }
+
+  // MARK: 普通の語にもなるもの
+
+  @Test(
+    "TXT-02: 普通の語にもなるものは、直後が読点か別のフィラーのときだけ除く",
+    arguments: [
+      ("あの、明日の件です", "明日の件です"),
+      ("その、資料を送ります", "資料を送ります"),
+      ("まあ、いいでしょう", "いいでしょう"),
+      ("なんか、変な音がする", "変な音がする"),
+      ("っていうか、明日休みです", "明日休みです"),
+      ("ええと、確認します", "確認します"),
+      ("あのう、すみません", "すみません"),
+      ("そのう、えーと、遅れます", "遅れます"),
+      ("あのえーと明日です", "明日です"),
+      ("明日は、あの、雨です", "明日は、雨です"),
+      ("えーとあの、明日です", "明日です"),
+    ])
+  func removesContextualFillers(_ input: String, _ expected: String) {
+    #expect(remover.removingFillers(from: input) == expected)
+  }
+
+  @Test(
+    "TXT-02: 後ろに語が続く普通の語は残す",
+    arguments: [
+      "あの人に聞きます",
+      "その件は了解です",
+      "まあまあの出来です",
+      "なんか変だね",
+      "っていうかさ明日休み",
+      "ええとても良いです",
+      "そのうち行きます",
+      "これはあのえーとテストです",
+      "あのその件ですが",
+      "これっていうか、あれ",
+      "それでまあいいか",
+    ])
+  func keepsContextualWordsFollowedByWords(_ input: String) {
+    let expected = input.replacingOccurrences(of: "えーと", with: "")
+    #expect(remover.removingFillers(from: input) == expected)
+  }
+
+  @Test(
+    "TXT-02: 紛れのないフィラーだけのモードでは、普通の語にもなるものは位置によらず残す",
+    arguments: [
+      ("あの、明日の件です", "あの、明日の件です"),
+      ("まあ、えーと、いいでしょう", "まあ、いいでしょう"),
+      ("これはえーとテストです", "これはテストです"),
+    ])
+  func unambiguousOnlyScope(_ input: String, _ expected: String) {
+    let remover = FillerRemover(scope: .unambiguousOnly)
+
+    #expect(remover.removingFillers(from: input) == expected)
+  }
+
+  // MARK: 英語のフィラー
+
+  @Test(
+    "TXT-02: 英語のフィラーは独立した語のときだけ除き、除かない設定も選べる",
+    arguments: [
+      ("Um, I think so", "I think so", "Um, I think so"),
+      ("I uh think so", "I think so", "I uh think so"),
+      ("umbrella is here", "umbrella is here", "umbrella is here"),
+      ("UH students", "UH students", "UH students"),
+    ])
+  func latinFillers(_ input: String, _ removed: String, _ kept: String) {
+    #expect(remover.removingFillers(from: input) == removed)
+    #expect(FillerRemover(includesLatin: false).removingFillers(from: input) == kept)
+  }
+
+  // MARK: 保護対象
+
+  @Test(
+    "TXT-02: 保護対象（数字・URL・コード・辞書語）の中のフィラーは変えない",
+    arguments: [
+      ("えーと `えーと a` を実行", "`えーと a` を実行"),
+      ("あの、https://example.com/ano を開く", "https://example.com/ano を開く"),
+      ("えーとあのー株式会社です", "えーとあのー株式会社です"),
+      ("あの、10人です", "10人です"),
+    ])
+  func preservesProtectedSpans(_ input: String, _ expected: String) {
+    let remover = FillerRemover(dictionaryTerms: ["えーとあのー株式会社"])
+
+    #expect(remover.removingFillers(from: input) == expected)
+  }
+
+  @Test("TXT-02: 目印と同じ私用領域の文字を含む入力は変えない")
+  func returnsInputWhenMaskFails() {
+    let input = "えー\u{F0000}明日"
+
+    #expect(remover.removingFillers(from: input) == input)
+  }
+
+  @Test("TXT-02: フィラーを除いて行末・文末の前に残った空白は除き、改行は残す")
+  func trimsSpaceLeftBeforeLineEnd() {
+    #expect(remover.removingFillers(from: "Swift えーと\n明日") == "Swift\n明日")
+    #expect(remover.removingFillers(from: "Swift えーと") == "Swift")
+  }
+
+  // MARK: BasicFormatter からの利用
+
+  @Test(
+    "TXT-02: Natural では除いた後の空白・読点の連続を整える",
+    arguments: [
+      ("えーと、、あの、明日は休みです", "明日は休みです。"),
+      ("明日は、えーと、、休みです", "明日は、休みです。"),
+      ("これはえーとテストです", "これはテストです。"),
+      ("まあまあの出来です", "まあまあの出来です。"),
+      ("Swift えーと と Kotlin", "Swift と Kotlin"),
+    ])
+  func naturalFormatting(_ input: String, _ expected: String) {
+    #expect(formatter.natural(input) == expected)
+  }
+
+  @Test("CTX-01: コマンド保護では日本語のフィラーだけを除き、英語のフィラーと空白は変えない")
+  func preservesCommands() {
+    let formatter = BasicFormatter(options: .init(addsSentenceEnd: false, preservesCommands: true))
+
+    #expect(formatter.natural("えーと git  log um") == "git  log um")
+    #expect(formatter.natural("ls えー -la") == "ls -la")
+    #expect(formatter.natural("あの、 ls  -la") == "ls  -la")
+  }
+}

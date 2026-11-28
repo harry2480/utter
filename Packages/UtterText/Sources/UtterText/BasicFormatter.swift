@@ -1,6 +1,6 @@
 /// ネットワークを使わないルールベースの整形（Local Basic, AI-03, TXT-01, TXT-02）。
 ///
-/// - Natural: フィラーの除去、空白と句読点の補正
+/// - Natural: フィラーの除去（`FillerRemover`）、空白と句読点の補正
 /// - Structured: Natural に加えて、列挙を箇条書きに、話題の切り替えを段落に分ける
 ///
 /// 数字・URL・コード・辞書語は目印に置き換えてから規則を適用するため変わらない。
@@ -10,7 +10,7 @@ public struct BasicFormatter: Sendable {
   public struct Options: Hashable, Sendable {
     /// 日本語で終わる文の末尾に「。」を補う。チャットやターミナル向けには `false` にする
     public var addsSentenceEnd: Bool
-    /// ターミナル向け。日本語のフィラーの除去と前後の空白の除去だけを行い、
+    /// ターミナル向け。日本語のフィラー（普通の語にもなるものを含む）の除去と前後の空白の除去だけを行い、
     /// 英語のフィラー・空白の連続・句読点・改行は変えない（CTX-01 のコマンド保護）
     public var preservesCommands: Bool
 
@@ -63,12 +63,17 @@ public struct BasicFormatter: Sendable {
     return Self.trimmingWhitespace(mask.unmask(transform(mask.text, mask)))
   }
 
+  /// 規則は `FillerRemover` を参照。保護対象は `format` で目印に置き換え済み
+  private func fillerRemover(includesLatin: Bool) -> FillerRemover {
+    FillerRemover(extractor: extractor, scope: .all, includesLatin: includesLatin)
+  }
+
   private func naturalize(_ text: String) -> String {
     if options.preservesCommands {
-      return Self.removingFillers(text, includesLatin: false)
+      return fillerRemover(includesLatin: false).removingFillers(fromMasked: text)
     }
     var result = Self.normalizingSpaces(text)
-    result = Self.removingFillers(result, includesLatin: true)
+    result = fillerRemover(includesLatin: true).removingFillers(fromMasked: result)
     result = Self.correctingPunctuation(result)
     if options.addsSentenceEnd {
       result = Self.addingSentenceEnds(result)
@@ -114,84 +119,6 @@ extension BasicFormatter {
 
   static func trimmingWhitespace(_ text: String) -> String {
     String(text.drop(while: \.isWhitespace).reversed().drop(while: \.isWhitespace).reversed())
-  }
-}
-
-// MARK: - フィラー
-
-extension BasicFormatter {
-  /// 除去するフィラー（TXT-02）。長いものから照合する。
-  ///
-  /// 「あの」「その」のように指示語として意味を持つ語は、長音つきの形だけを対象にする。
-  /// 「ええと」は相づちの「ええ」に続く語（ええとても）と区別できないため対象にしない。
-  /// 長音つきの指示語に名詞が続く発話（そのー件）は、指示語ごと除かれる（AI-03 の限界）。
-  static let fillers: [String] = [
-    "えーっと", "えーと", "えっと", "えー",
-    "あのー", "あの〜", "そのー", "その〜",
-    "うーんと", "うーん", "んー",
-  ].sorted { $0.count > $1.count }
-  /// 除去する英語のフィラー。小文字か先頭だけ大文字のときに限る（UH などの略語は除かない）
-  static let latinFillers: [String] = ["umm", "uhm", "um", "uh"]
-
-  /// 文頭・空白・句読点の直後にあるフィラーを、後に続く長音・空白・読点ごと除く。
-  ///
-  /// 直後が文末記号・閉じ括弧のもの（えー！、「えー」）は感嘆や引用とみなして除かない。
-  static func removingFillers(_ text: String, includesLatin: Bool) -> String {
-    let characters = Array(text)
-    var result: [Character] = []
-    var index = 0
-    while index < characters.count {
-      let atBoundary = result.last.map { $0.isWhitespace || $0.isFillerBoundary } ?? true
-      if atBoundary, let end = fillerEnd(in: characters, at: index, includesLatin: includesLatin) {
-        index = end
-        while index < characters.count,
-          (characters[index].isWhitespace && !characters[index].isNewline)
-            || characters[index] == "、" || characters[index] == ","
-        {
-          index += 1
-        }
-        continue
-      }
-      result.append(characters[index])
-      index += 1
-    }
-    return String(result)
-  }
-
-  /// `index` から始まるフィラーの終端。フィラーでなければ `nil`。
-  private static func fillerEnd(
-    in characters: [Character], at index: Int, includesLatin: Bool
-  ) -> Int? {
-    for filler in fillers {
-      let candidate = Array(filler)
-      guard index + candidate.count <= characters.count,
-        characters[index..<(index + candidate.count)].elementsEqual(candidate)
-      else { continue }
-      var end = index + candidate.count
-      while end < characters.count, "ー〜~".contains(characters[end]) {
-        end += 1
-      }
-      guard end == characters.count || !characters[end].isFillerTerminator else { return nil }
-      return end
-    }
-    guard includesLatin else { return nil }
-    for filler in latinFillers {
-      let end = index + filler.count
-      guard end <= characters.count else { continue }
-      let word = String(characters[index..<end])
-      guard word == filler || word == filler.prefix(1).uppercased() + filler.dropFirst() else {
-        continue
-      }
-      // 単語の途中（umbrella）、ハイフンや省略記号でつながる語（uh-oh, umm...）は除かない
-      if end < characters.count,
-        characters[end].isLetter || "-'.’".contains(characters[end])
-          || characters[end].isFillerTerminator
-      {
-        continue
-      }
-      return end
-    }
-    return nil
   }
 }
 
@@ -419,16 +346,6 @@ extension Character {
   /// 読点
   fileprivate var isComma: Bool {
     "、，,".contains(self)
-  }
-
-  /// フィラーの直前とみなす句読点。開き括弧は引用（「えー」と言った）を残すため含めない
-  fileprivate var isFillerBoundary: Bool {
-    isSentenceEnd || isComma || isClosingBracket
-  }
-
-  /// 直後に来たらフィラーとみなさない文字（感嘆の「えー！」、引用の「えー」）
-  fileprivate var isFillerTerminator: Bool {
-    isSentenceEnd || isClosingBracket
   }
 
   fileprivate var isHiragana: Bool {
