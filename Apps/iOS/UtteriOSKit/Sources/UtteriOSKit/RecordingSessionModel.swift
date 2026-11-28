@@ -68,6 +68,8 @@ public final class RecordingSessionModel {
   @ObservationIgnored public var refinesLiveTranscript = false
   /// 録音中に整形した途中の文字。`source` は整形に送った途中の文字
   @ObservationIgnored private var liveRefinement: (source: String, refined: String)?
+  /// 最後に途中の文字の整形へ送った文字数（整形に失敗しても同じ入力を送り直さないよう、送り始めたときに更新する）
+  @ObservationIgnored private var liveRefineSentCount = 0
   /// 録音中の途中の文字の整形（同時に1件まで）
   @ObservationIgnored private var liveRefineTask: Task<Void, Never>?
   /// 最後に途中の文字の整形を始めた時刻
@@ -232,6 +234,7 @@ public final class RecordingSessionModel {
     liveRefineTask?.cancel()
     liveRefineTask = nil
     liveRefinement = nil
+    liveRefineSentCount = 0
     lastLiveRefineAt = nil
     sessionRefinementMode = refinementMode
     transcript = TranscriptPreview()
@@ -556,11 +559,11 @@ public final class RecordingSessionModel {
       return
     }
     let source = transcript.confirmedText + transcript.provisionalText
-    let sent = liveRefinement?.source.count ?? 0
-    guard source.count >= sent + Self.liveRefineMinimumGrowth else { return }
+    guard source.count >= liveRefineSentCount + Self.liveRefineMinimumGrowth else { return }
     let now = dependencies.now()
     if let lastLiveRefineAt, lastLiveRefineAt.duration(to: now) < Self.liveRefineInterval { return }
     lastLiveRefineAt = now
+    liveRefineSentCount = source.count
     let request = RefinementRequest(text: source, mode: sessionRefinementMode ?? refinementMode)
     let refiner = dependencies.refiner
     liveRefineTask = Task { [weak self] in
@@ -579,13 +582,15 @@ public final class RecordingSessionModel {
   }
 
   private func refineAndSave(_ text: String) async {
+    guard stateMachine.phase == .refining, let refining = stateMachine.currentToken else { return }
     // 録音中の途中の文字の整形が残っていれば止めてから整形する（予算の予約が重ならないように）
     if let liveRefineTask {
       liveRefineTask.cancel()
       await liveRefineTask.value
       self.liveRefineTask = nil
+      // 待つ間に取り消され、別の録音が整形に進んでいれば、この本文を使わない
+      guard stateMachine.phase == .refining, stateMachine.currentToken == refining else { return }
     }
-    guard stateMachine.phase == .refining, let refining = stateMachine.currentToken else { return }
     let mode = sessionRefinementMode ?? refinementMode
     let request = RefinementRequest(text: text, mode: mode)
     let refined: String

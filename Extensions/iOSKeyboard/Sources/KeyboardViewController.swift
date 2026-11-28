@@ -704,12 +704,24 @@ final class KeyboardViewController: UIInputViewController {
     let offersMic = showsSharedResult && standby != nil
     // マイクの行を出すときは、そこで待機を始めて録音から挿入まで済むため、従来の経路（共有結果の欄・本体アプリへ
     // 切り替える案内）は出さない。共有結果の欄は、挿入・確認する結果があるときだけ出す
-    sharedResultSection.isHidden = !showsSharedResult || (offersMic && !hasResultToHandle)
+    // 読み込みに失敗したときは、読み直せるよう失敗の案内と「更新」を出す
+    let previewLoadFailed: Bool
+    if case .failed = snapshot.preview {
+      previewLoadFailed = true
+    } else {
+      previewLoadFailed = false
+    }
+    sharedResultSection.isHidden =
+      !showsSharedResult || (offersMic && !hasResultToHandle && !previewLoadFailed)
     // 待機していなくて、マイクから本体アプリを開けない（URL を設定していない・開けなかった）ときだけ、手動で切り替える案内を出す
     let needsManualGuide =
       standbyState == .unavailable && (configuration.hostAppURLScheme == nil || hostAppOpenFailed)
     renderMicRow(standbyState, visible: offersMic)
     renderBusyCard(standbyState, visible: offersMic)
+    // 開く URL を設定したビルドで、本体アプリへの移動を出せる入力欄だけ出す（制限のある入力欄では出さない）。
+    // 録音中・処理中は開かない（開くとキーボードが閉じて録音を捨てうる）
+    openHostAppButton.isHidden =
+      configuration.hostAppURL == nil || !availability.actions.contains(.openHostApp) || paneLocked
     micButton.isEnabled = !isBusy
     let standbyMessage = KeyboardMessages.standbyStatus(
       standbyState, resumed: standby?.isResumedRecording ?? false)
@@ -1080,8 +1092,6 @@ final class KeyboardViewController: UIInputViewController {
     paneKeysButton.isEnabled = !paneLocked
     // 録音中・処理中は切り替えられないので、切替を隠す（録音中は代わりに経過時間を出す）
     paneTrack.isHidden = paneLocked
-    // 開く URL を設定したビルドだけ出す。録音中・処理中は開かない（開くとキーボードが閉じて録音を捨てうる）
-    openHostAppButton.isHidden = configuration.hostAppURL == nil || paneLocked
   }
 
   // MARK: マイクの行と録音中のカード
