@@ -133,11 +133,18 @@ struct UtterApp: App {
         ResultEditView(
           model: model, sessionID: editing.sessionID,
           insertsOnReturn: editedInsertStore != nil
-        ) { saved in
-          // 元のアプリに戻ってキーボードが出たら、直した結果を自動で入れてもらう
-          guard let editedInsertStore else { return }
-          try? await editedInsertStore.saveEditedInsertRequest(
-            EditedResultInsertRequest(sessionID: saved, at: Date()))
+        ) { replacement in
+          // 元のアプリに戻ってキーボードが出たら、直した結果を自動で入れてもらう。
+          // 直す前の結果がすでに入っている・入れている・確かめる必要があるときは、同じ発話を2回入れないよう
+          // 要求を書かず、キーボードの確かめる画面から入れてもらう
+          guard let editedInsertStore, replacement.allowsAutomaticInsertion else { return false }
+          do {
+            try await editedInsertStore.saveEditedInsertRequest(
+              EditedResultInsertRequest(sessionID: replacement.sessionID, at: Date()))
+            return true
+          } catch {
+            return false
+          }
         }
       }
     }

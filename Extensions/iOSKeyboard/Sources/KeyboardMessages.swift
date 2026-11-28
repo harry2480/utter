@@ -147,7 +147,7 @@ enum KeyboardMessages {
         "Claude の設定（同意・API キー・予算の単価表など）が足りないため、入れていません。utter で確かめてください。"
       case .refinementFailed: "Claude で整形できなかったため、入れていません。utter を開くと理由と話した文を確かめられます。"
       case .revisionFailed: "Claude で直せませんでした。直す前の文章はそのまま残っています。utter を開くと理由を確かめられます。"
-      case .revisionTargetMissing: "直す文章が見つかりませんでした（期限切れ・挿入済みなど）。"
+      case .revisionTargetMissing: "直す文章が見つかりませんでした（入れた・消されたなど）。"
       }
     case .hostLost: "本体アプリの待機が途絶えました。本体アプリで待機を始め直してください。"
     case .startTimedOut: "本体アプリが応えませんでした。本体アプリで待機を始め直してください。"

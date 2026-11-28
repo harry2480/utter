@@ -12,25 +12,29 @@ struct EditingResult: Identifiable {
 ///
 /// キーボード拡張の中では iOS の日本語入力を使えないため、本体アプリで標準のキーボードを使って直す。
 /// 保存すると、直した本文を新しい結果として保存し、直す前の結果が残っていれば消す。直している間にキーボードで
-/// 直す前の結果を消していても、直した本文は保存する。元のアプリに戻ると、キーボードが直した結果を確かめる画面に出す。
+/// 直す前の結果を消していても、直した本文は保存する。元のアプリに戻ったときにキーボードが自動で入れるのは、
+/// 自動で入れる要求を書けたときだけで、それ以外は utter キーボードの確かめる画面から入れてもらう。
 /// 本文は画面に出すだけで、ログ・記録には出さない。
 struct ResultEditView: View {
   let model: RecordingSessionModel
   let sessionID: SessionID
-  /// 保存後、元のアプリに戻るとキーボードが自動で入れるか（App Group を使えるとき）
+  /// 元のアプリに戻るとキーボードが自動で入れられるか（App Group を使えるとき）。保存する前の案内に使う
   let insertsOnReturn: Bool
-  /// 保存できたときに呼ぶ。直した結果のセッションを渡す
-  let onSaved: (SessionID) async -> Void
+  /// 保存できたときに呼ぶ。置き換えた結果を渡し、元のアプリに戻ったときにキーボードが自動で入れる要求を書けたかを返す
+  /// （直す前の結果がすでに入っている・入れている・確かめる必要があるなどで書かなかったときも `false`）
+  let onSaved: (ResultReplacement) async -> Bool
 
   @Environment(\.dismiss) private var dismiss
   @State private var text = ""
   @State private var phase = Phase.loading
+  /// 保存した後、元のアプリに戻るとキーボードが自動で入れるか
+  @State private var insertsAfterSaving = false
   @FocusState private var focused: Bool
 
   private enum Phase {
     case loading
     case editing
-    /// 挿入を待っている結果がない（挿入済み・消した・期限切れ）
+    /// 挿入を待っている結果がない（挿入済み・消された・見つからない）
     case missing
     case saving
     case saved
@@ -87,11 +91,11 @@ struct ResultEditView: View {
         .foregroundStyle(Color.utterSecondary)
       }
     case .missing:
-      Text("直せる文章が見つかりませんでした（挿入済み・消した・期限切れ）。")
+      Text("直せる文章が見つかりませんでした（入れた・消されたなど）。")
         .foregroundStyle(Color.utterSecondary)
     case .saved:
       Text(
-        insertsOnReturn
+        insertsAfterSaving
           ? "直しました。画面の下端を右へスワイプして元のアプリに戻ると、直した文章が入ります（2分以内）。"
           : "直しました。元のアプリに戻り、utter キーボードから入れてください。"
       )
@@ -115,7 +119,7 @@ struct ResultEditView: View {
       phase = .failed
       return
     }
-    await onSaved(saved)
+    insertsAfterSaving = await onSaved(saved)
     phase = .saved
     focused = false
   }

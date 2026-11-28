@@ -107,6 +107,24 @@ public actor StandbySessionStore {
 
   // MARK: 待機の開始の要求（キーボードが書き、本体アプリが1回だけ消費する, #267）
 
+  public func saveStartRequest(_ request: StandbyStartRequest) throws {
+    try write(request, to: Self.startRequestFileName)
+  }
+
+  /// `requestID` の開始の要求が有効なら消費して `true` を返す。ない・ID が違う・期限切れ・壊れていれば `false`。
+  /// 有効かどうかにかかわらず、読んだ要求は消す（同じ要求で2回始めない）。消せなければ、残った要求を
+  /// もう一度使えてしまうため `false` を返す
+  public func consumeStartRequest(_ requestID: UUID, at now: Date) -> Bool {
+    let request = try? read(StandbyStartRequest.self, from: Self.startRequestFileName)
+    do {
+      try FileManager.default.removeItem(
+        at: directory.appendingPathComponent(Self.startRequestFileName))
+    } catch {
+      return false
+    }
+    return request?.accepts(requestID, at: now) ?? false
+  }
+
   // MARK: 本体アプリで直した結果の自動挿入（本体アプリが書き、キーボードが1回だけ消費する, iOS-05）
 
   public func saveEditedInsertRequest(_ request: EditedResultInsertRequest) throws {
@@ -130,26 +148,6 @@ public actor StandbySessionStore {
       return nil
     }
     return request.isValid(at: now) ? request.sessionID : nil
-  }
-
-  // MARK: 待機の開始の要求（本体の続き）
-
-  public func saveStartRequest(_ request: StandbyStartRequest) throws {
-    try write(request, to: Self.startRequestFileName)
-  }
-
-  /// `requestID` の開始の要求が有効なら消費して `true` を返す。ない・ID が違う・期限切れ・壊れていれば `false`。
-  /// 有効かどうかにかかわらず、読んだ要求は消す（同じ要求で2回始めない）。消せなければ、残った要求を
-  /// もう一度使えてしまうため `false` を返す
-  public func consumeStartRequest(_ requestID: UUID, at now: Date) -> Bool {
-    let request = try? read(StandbyStartRequest.self, from: Self.startRequestFileName)
-    do {
-      try FileManager.default.removeItem(
-        at: directory.appendingPathComponent(Self.startRequestFileName))
-    } catch {
-      return false
-    }
-    return request?.accepts(requestID, at: now) ?? false
   }
 
   // MARK: ファイル

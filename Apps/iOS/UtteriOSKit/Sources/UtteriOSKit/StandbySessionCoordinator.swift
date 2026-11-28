@@ -63,13 +63,6 @@ public protocol StandbyCapturing: AnyObject {
   func abandonCapture(_ sessionID: SessionID)
 }
 
-extension StandbyCapturing {
-  /// 目的を扱わない録音（テストの差し替えなど）は、音声入力として始める
-  public func beginCapture(_ sessionID: SessionID, purpose: StandbyPurpose) {
-    beginCapture(sessionID)
-  }
-}
-
 /// 本体アプリの待機セッション（iOS-04〜06, iAC-03・11）。
 ///
 /// `StandbySessionMachine` が決めた処理を、オーディオセッション・録音・App Group への書き込みにつなぐ。

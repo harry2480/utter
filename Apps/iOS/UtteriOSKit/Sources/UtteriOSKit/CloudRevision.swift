@@ -14,7 +14,8 @@ import UtterText
 /// 1. 整形用モデル名を使える
 /// 2. Claude への整形の送信に同意している（AC-06）
 /// 3. API キーが保存されていて読み出せる（AC-12）
-/// 4. 月次予算を設定していれば、予算上限を確かめられる（AI-04）。未設定なら上限なしで送る
+/// 4. 月次予算を設定していれば、予算上限を確かめられる（AI-04）。未設定なら上限なしで送る。
+///    確かめている間に月次予算・単価表が変わったときの扱いは整形と同じ（`CloudBudgetCheck`）
 ///
 /// 送信の直前には `EditRouter` が同意と機密入力の判定を確かめ直す。
 /// `AppSettingsStore` が `Sendable` でないため、`@MainActor` から使う。
@@ -89,21 +90,25 @@ public struct CloudRevision {
 
     // 見込みの入力トークン数は、送る文章と指示から推定する
     let estimate = RefinementRequest(text: original + "\n" + instruction, mode: .natural)
-    var budget: CloudRefinementBudget?
-    switch await budgetSource.begin(
-      model: configuration.model, maxOutputTokens: configuration.maxTokens, request: estimate,
-      settings: settings, at: date())
+    // 予算の確保は整形と同じ手順にする（確かめている間の月次予算・単価表の変更を反映する, AI-04）
+    let budget: CloudRefinementBudget?
+    let latest: AppSettings
+    switch try await CloudBudgetCheck.reserve(
+      settings: settings, reload: { settingsStore.load() },
+      begin: { settings in
+        await budgetSource.begin(
+          model: configuration.model, maxOutputTokens: configuration.maxTokens, request: estimate,
+          settings: settings, at: date())
+      })
     {
-    case .ready(let ready):
+    case .ready(let ready, let reloaded):
       budget = ready
-    case .unlimited:
-      budget = nil
+      latest = reloaded
     case .unavailable(let reason):
-      if Task.isCancelled { throw CancellationError() }
       return .failed(.budgetUnavailable(reason))
     }
     // 予算の確認を待つ間の撤回も反映するよう、送信の直前に読み直した同意状態を渡す
-    let consentState = settingsStore.load().consentState
+    let consentState = latest.consentState
     let outcome: EditOutcome
     do throws(CancellationError) {
       outcome = try await router.edit(

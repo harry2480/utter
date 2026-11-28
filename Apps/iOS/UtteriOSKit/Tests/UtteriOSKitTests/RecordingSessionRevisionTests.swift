@@ -149,7 +149,10 @@ struct RecordingSessionRevisionTests {
 
     let replacement = try #require(await model.replaceResult(original, with: "  手で直した文。\n"))
 
-    #expect(try await store.load(sessionID: replacement)?.text == "手で直した文。")
+    #expect(try await store.load(sessionID: replacement.sessionID)?.text == "手で直した文。")
+    // 直す前の結果は挿入を待っていたため、元のアプリに戻ったときに自動で入れてよい
+    #expect(replacement.original == .waiting)
+    #expect(replacement.allowsAutomaticInsertion)
     let remaining = try await store.load(sessionID: original)
     #expect(remaining == nil || remaining?.consumedAt != nil)
     #expect(await model.editableText(of: original) == nil)
@@ -172,8 +175,102 @@ struct RecordingSessionRevisionTests {
 
     let replacement = try #require(await model.replaceResult(original, with: "手で直した文。"))
 
-    let saved = try await store.load(sessionID: replacement)
+    let saved = try await store.load(sessionID: replacement.sessionID)
     #expect(saved?.text == "手で直した文。")
     #expect(saved?.status == .ready)
+    // 消したのか、入れた後に削除されたのかは区別できないため、自動では入れない（確かめる画面から入れてもらう）
+    #expect(replacement.original == .notFound)
+    #expect(!replacement.allowsAutomaticInsertion)
+  }
+
+  /// キーボードが直す前の結果の挿入を始めた状態にする。`completes` なら挿入済みまで記録し、削除はしない
+  private func beginInsertingOriginal(_ id: SessionID, completes: Bool = false) async throws {
+    var result = try #require(try await store.load(sessionID: id))
+    let loaded = result.revision
+    try result.beginInsertion(for: id, at: createdAt)
+    if completes {
+      try result.markConsumed(at: createdAt)
+    }
+    try await store.save(result, expectedRevision: loaded)
+  }
+
+  @Test("iOS-05: 直す前の結果がすでに入っていれば、直した本文は保存するが自動では入れない")
+  func replaceAfterOriginalWasInsertedDoesNotInsertAutomatically() async throws {
+    let model = try model(provider: StubAIProvider(behavior: .respond(revisedText)))
+    let original = try await saveOriginal()
+    try await beginInsertingOriginal(original, completes: true)
+
+    let replacement = try #require(await model.replaceResult(original, with: "手で直した文。"))
+
+    #expect(replacement.original == .consumed)
+    #expect(!replacement.allowsAutomaticInsertion)
+    #expect(try await store.load(sessionID: replacement.sessionID)?.status == .ready)
+  }
+
+  @Test("iOS-05: 直す前の結果をキーボードが入れている間は、消さずに残し、自動では入れない")
+  func replaceWhileOriginalIsInsertingDoesNotInsertAutomatically() async throws {
+    let model = try model(provider: StubAIProvider(behavior: .respond(revisedText)))
+    let original = try await saveOriginal()
+    try await beginInsertingOriginal(original)
+
+    let replacement = try #require(await model.replaceResult(original, with: "手で直した文。"))
+
+    #expect(replacement.original == .inserting)
+    #expect(!replacement.allowsAutomaticInsertion)
+    // 挿入と食い違わないよう、挿入中の結果は消さない
+    let remaining = try await store.load(sessionID: original)
+    #expect(remaining?.status == .inserting(startedAt: createdAt))
+  }
+
+  @Test("iOS-05: 直す前の結果が入ったか確かめる必要があれば、自動では入れない")
+  func replaceWhenOriginalNeedsConfirmationDoesNotInsertAutomatically() async throws {
+    let model = try model(provider: StubAIProvider(behavior: .respond(revisedText)))
+    let original = try await saveOriginal()
+    var result = try #require(try await store.load(sessionID: original))
+    try result.beginInsertion(for: original, at: createdAt)
+    try result.markInsertionUnknown()
+    try await store.save(result, expectedRevision: 0)
+
+    let replacement = try #require(await model.replaceResult(original, with: "手で直した文。"))
+
+    #expect(replacement.original == .needsConfirmation)
+    #expect(!replacement.allowsAutomaticInsertion)
+    #expect(try await store.load(sessionID: original)?.status == .insertionUnknown)
+  }
+
+  @Test("iOS-04: 声で直している間に直す前の結果を消しても、直した結果は確かめてから入れられるよう保存する")
+  func revisionSavedEvenIfOriginalDiscardedWhileRevising() async throws {
+    try grantConsentAndKey()
+    let provider = StubAIProvider(behavior: .respond(revisedText), delay: .milliseconds(300))
+    let model = try model(provider: provider)
+    let original = try await saveOriginal()
+
+    let id = await revise(model, target: original)
+    #expect(await waitUntilAsync { await provider.editCallCount == 1 })
+    #expect(await model.discardResult(original))
+
+    #expect(await waitUntil { model.phase == .idle })
+    #expect(model.failure == nil)
+    #expect(try await store.load(sessionID: id)?.status == .ready)
+    #expect(try await store.load(sessionID: original) == nil)
+  }
+
+  @Test("iOS-04: 声で直している間に直す前の結果が入っても、直した結果は保存し、直す前の結果には触れない")
+  func revisionSavedEvenIfOriginalInsertedWhileRevising() async throws {
+    try grantConsentAndKey()
+    let provider = StubAIProvider(behavior: .respond(revisedText), delay: .milliseconds(300))
+    let model = try model(provider: provider)
+    let original = try await saveOriginal()
+
+    let id = await revise(model, target: original)
+    #expect(await waitUntilAsync { await provider.editCallCount == 1 })
+    try await beginInsertingOriginal(original, completes: true)
+
+    #expect(await waitUntil { model.phase == .idle })
+    #expect(model.failure == nil)
+    // 直した結果は、キーボードが確かめる画面に出してから入れる（声で直した結果は自動では入れない）
+    #expect(try await store.load(sessionID: id)?.text == revisedText)
+    let remaining = try await store.load(sessionID: original)
+    #expect(remaining == nil || remaining?.consumedAt != nil)
   }
 }

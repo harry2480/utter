@@ -450,8 +450,8 @@ public final class RecordingSessionModel {
     return notice == .discarded
   }
 
-  /// 手で直す結果の本文（iOS-05）。挿入を待っている期限内の結果だけを返し、それ以外（挿入済み・消した・期限切れ・
-  /// 読めない）は `nil`。本文は画面に出すだけで、保存・記録しない
+  /// 手で直す結果の本文（iOS-05）。挿入を待っている結果だけを返し、それ以外（挿入済み・挿入中・消した・
+  /// 見つからない・読めない）は `nil`。本文は画面に出すだけで、保存・記録しない
   public func editableText(of sessionID: SessionID) async -> String? {
     guard let result = try? await dependencies.store.load(sessionID: sessionID),
       result.status == .ready, result.expiresAt > dependencies.date()
@@ -463,11 +463,13 @@ public final class RecordingSessionModel {
 
   /// 手で直した本文で、挿入前の結果を置き換える（iOS-05）。
   ///
-  /// 直した本文を新しいセッションの結果として保存してから、直す前の結果を消す。キーボードは新しいほうを挿入候補にする。
-  /// 直している間に直す前の結果がなくなっていても（キーボードで消した・挿入した）、直した本文は保存して挿入できるようにする。
-  /// - Returns: 保存した結果のセッション。本文が空・保存できなければ `nil`
+  /// 直した本文を新しいセッションの結果として保存してから、直す前の結果が挿入を待っていれば消す。
+  /// キーボードは新しいほうを挿入候補にする。直している間に直す前の結果がなくなっていても（キーボードで消した・
+  /// 挿入した）、直した本文は保存して挿入できるようにする。直す前の結果がどうなっていたかを返し、呼ぶ側はそれを見て
+  /// 元のアプリに戻ったときに自動で入れてもらうかを決める（`ResultReplacement.allowsAutomaticInsertion`）。
+  /// - Returns: 保存した結果と、直す前の結果の状態。本文が空・保存できなければ `nil`
   @discardableResult
-  public func replaceResult(_ sessionID: SessionID, with text: String) async -> SessionID? {
+  public func replaceResult(_ sessionID: SessionID, with text: String) async -> ResultReplacement? {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return nil }
     let replacement = SessionID()
@@ -480,13 +482,45 @@ public final class RecordingSessionModel {
     } catch {
       return nil
     }
-    // 直す前の結果が残っていれば消す。消せなくても、直した結果のほうが新しいためキーボードはそちらを出す
-    if await editableText(of: sessionID) != nil {
-      _ = try? await dependencies.insertion.discard(sessionID: sessionID)
-    }
+    let original = await retireOriginal(sessionID)
     resultContexts[replacement] = resultContexts.removeValue(forKey: sessionID)
     await refreshResults()
-    return replacement
+    return ResultReplacement(sessionID: replacement, original: original)
+  }
+
+  /// 直す前の結果が挿入を待っていれば消し、直す前の結果がどうなっていたかを返す。
+  /// 消せなくても、直した結果のほうが新しいためキーボードはそちらを出す
+  private func retireOriginal(_ sessionID: SessionID) async -> ResultReplacement.Original {
+    let loaded: SharedResult?
+    do {
+      loaded = try await dependencies.store.load(sessionID: sessionID)
+    } catch {
+      return .unknown
+    }
+    guard let loaded else { return .notFound }
+    switch loaded.insertability(for: sessionID, at: dependencies.date()) {
+    case .consumed:
+      return .consumed
+    case .inProgress:
+      return .inserting
+    case .needsConfirmation:
+      return .needsConfirmation
+    case .insertable, .expired, .invalidTimestamp, .sessionMismatch:
+      break
+    }
+    // 読んだ後にキーボードが挿入を始めていれば消さず、その状態を返す
+    do {
+      switch try await dependencies.insertion.discard(sessionID: sessionID) {
+      case .dismissed: return .waiting
+      case .notFound: return .notFound
+      case .notDismissed(.consumed): return .consumed
+      case .notDismissed(.inProgress): return .inserting
+      case .notDismissed(.needsConfirmation): return .needsConfirmation
+      case .notDismissed, .conflicted: return .unknown
+      }
+    } catch {
+      return .unknown
+    }
   }
 
   /// 利用者の「録音し直す」操作を受けて、保存済みの結果を消してから新しい録音を始める。
@@ -720,7 +754,7 @@ public final class RecordingSessionModel {
     async
   {
     let mode = sessionRefinementMode ?? refinementMode
-    // 挿入待ちで期限内の結果だけを直す（挿入済み・消した・期限切れの結果は直さない）
+    // 挿入を待っている結果だけを直す（挿入済み・挿入中・消された結果は直さない）
     let original = try? await dependencies.store.load(sessionID: target)
     guard let original, original.status == .ready, original.expiresAt > dependencies.date() else {
       failure = .revisionTargetMissing
@@ -804,5 +838,43 @@ private struct MainAppDoesNotInsert: SharedResultTextInserter {
     _ text: String, isStillTarget: @escaping SharedResultInsertionTargetCheck
   ) async -> SharedResultInsertionConfirmation {
     .unknown
+  }
+}
+
+/// 手で直した本文で置き換えた結果（iOS-05）。
+public struct ResultReplacement: Hashable, Sendable {
+  /// 直した本文を保存した結果のセッション
+  public let sessionID: SessionID
+  /// 置き換えたときに、直す前の結果がどうなっていたか
+  public let original: Original
+
+  public init(sessionID: SessionID, original: Original) {
+    self.sessionID = sessionID
+    self.original = original
+  }
+
+  /// 直す前の結果の状態
+  public enum Original: Hashable, Sendable {
+    /// 挿入を待っていた（置き換えるときに消した）
+    case waiting
+    /// 見つからなかった。消されたか、挿入済みの記録の後に削除されたかは区別できない
+    case notFound
+    /// 挿入済み（消した・コピーした記録を含む）
+    case consumed
+    /// キーボードが挿入中（猶予時間内）
+    case inserting
+    /// 挿入したかを確かめる必要がある（挿入結果が不明）
+    case needsConfirmation
+    /// 読めない・消せないなどで状態がわからない
+    case unknown
+  }
+
+  /// 元のアプリに戻ったときに、キーボードに自動で入れてもらってよいか。
+  ///
+  /// 直す前の結果が入っていない（挿入を待っていた）と言えるときだけ `true`。挿入済み・挿入中・確かめる必要がある・
+  /// 見つからない（挿入済みで削除された場合と区別できない）・わからないときは、同じ発話を2回入れないよう `false` にし、
+  /// 利用者がキーボードの確かめる画面から入れる
+  public var allowsAutomaticInsertion: Bool {
+    original == .waiting
   }
 }

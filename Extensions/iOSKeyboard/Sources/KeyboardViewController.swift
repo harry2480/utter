@@ -811,7 +811,7 @@ final class KeyboardViewController: UIInputViewController {
     }
     let hasResultToHandle = actions.contains { $0 != .discard }
     primaryButtons.isHidden = !hasResultToHandle
-    // 声で直せるのは、挿入を待っている期限内の結果を出していて、待機中で録音していないときだけ
+    // 声で直せるのは、挿入を待っている結果を出していて、待機中で録音していないときだけ
     var showsRevise = false
     if case .loaded(.insertable) = snapshot.preview, actions.contains(.insert),
       let standby, standby.state != .unavailable, !standby.isBusy

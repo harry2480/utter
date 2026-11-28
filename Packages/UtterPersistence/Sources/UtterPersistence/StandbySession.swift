@@ -196,7 +196,7 @@ public enum StandbyFailure: String, Hashable, Sendable, Codable {
   case refinementFailed
   /// 声で直そうとしたが、Claude で書き換えられなかった。直す前の結果はそのまま残す
   case revisionFailed
-  /// 声で直そうとした結果が見つからなかった（期限切れ・挿入済み・消した）
+  /// 声で直そうとした結果が見つからなかった（挿入済み・消された）
   case revisionTargetMissing
 }
 

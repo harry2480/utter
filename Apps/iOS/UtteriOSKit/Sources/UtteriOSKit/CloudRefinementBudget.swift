@@ -253,3 +253,71 @@ struct PendingReservation: Codable, Hashable, Sendable {
   let currencyCode: String
   let amount: Decimal
 }
+
+/// クラウドへ送る直前までの予算の確保（AI-04）。整形（`CloudRefinement`）と声で直す書き換え（`CloudRevision`）で同じ手順を使う。
+///
+/// 1. 確かめた時点の設定で予算を用意する。上限を確かめられなければ送らない
+/// 2. 予算が未設定で許可された後に月次予算が設定されていたら、最新の予算で上限を確かめ直す
+/// 3. 上限の確認に使った月次予算・単価表が送る直前までに変わっていたら、古い上限で送らない
+///    （`.settingsChangedWhileChecking`。用意した予算は記録を終えてから返す）
+enum CloudBudgetCheck {
+  /// 送ってよい。`budget` が `nil` なら上限なし。`latest` は送る直前に読み直した設定
+  case ready(budget: CloudRefinementBudget?, latest: AppSettings)
+  /// 上限を確かめられないため送らない。用意した予算があれば記録を終えている
+  case unavailable(CloudBudgetUnavailableReason)
+
+  /// - Parameters:
+  ///   - settings: 送ると決めたときに読んだ設定
+  ///   - reload: 保存済みの最新の設定を読み直す
+  ///   - begin: 渡した設定で予算を用意する
+  /// - Throws: 上限を確かめられなかったときに、呼び出し元の Task がキャンセルされていた場合
+  @MainActor
+  static func reserve(
+    settings: AppSettings, reload: () -> AppSettings,
+    begin: (AppSettings) async -> CloudRefinementBudgetResult
+  ) async throws(CancellationError) -> CloudBudgetCheck {
+    // 月次予算が未設定なら nil（上限の確認と推定費用の記録をしない, AI-04）
+    var budget: CloudRefinementBudget?
+    switch await begin(settings) {
+    case .ready(let ready):
+      budget = ready
+    case .unlimited:
+      budget = nil
+    case .unavailable(let reason):
+      if Task.isCancelled { throw CancellationError() }
+      return .unavailable(reason)
+    }
+    // 予算の確認を待つ間の変更も反映するよう、送信の直前に最新の設定を読み直す
+    var latest = reload()
+    // 上限の確認に使った設定（月次予算・単価表）
+    var checked = settings
+    // 予算なしで許可された後に月次予算が設定されたら、最新の予算で上限を確かめ直す（確かめられなければ送信しない）
+    if budget == nil, latest.monthlyBudget != nil {
+      checked = latest
+      switch await begin(latest) {
+      case .ready(let ready):
+        budget = ready
+      case .unlimited:
+        break
+      case .unavailable(let reason):
+        if Task.isCancelled { throw CancellationError() }
+        return .unavailable(reason)
+      }
+      latest = reload()
+    }
+    // 確認に使った月次予算・単価表が送信の直前までに変わったら、古い上限で送らない（AI-04）
+    if budgetSettingsChanged(from: checked, to: latest) {
+      await budget?.finish()
+      return .unavailable(.settingsChangedWhileChecking)
+    }
+    return .ready(budget: budget, latest: latest)
+  }
+
+  /// 上限の確認に使った月次予算・単価表と、最新の設定とで違うか。予算がないまま変わらなければ単価表の変更は問わない
+  nonisolated static func budgetSettingsChanged(
+    from checked: AppSettings, to latest: AppSettings
+  ) -> Bool {
+    guard checked.monthlyBudget == latest.monthlyBudget else { return true }
+    return checked.monthlyBudget != nil && checked.priceTable != latest.priceTable
+  }
+}
