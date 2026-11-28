@@ -74,6 +74,12 @@ public final class RecordingSessionModel {
   @ObservationIgnored private var liveRefineTask: Task<Void, Never>?
   /// 最後に途中の文字の整形を始めた時刻
   @ObservationIgnored private var lastLiveRefineAt: ContinuousClock.Instant?
+  /// 止めた後の整形が、途中の文字の整形の完了を待ち始めた・待ち終えたときに呼ぶ（テストで順序を確かめるため）
+  @ObservationIgnored var onLiveRefinementWait: (@MainActor (LiveRefinementWait) -> Void)?
+  enum LiveRefinementWait: Hashable, Sendable {
+    case began
+    case ended
+  }
   /// 途中の文字の整形を始める最短の間隔と、前に送った文字から増えた最小の文字数（送りすぎない）
   static let liveRefineInterval: Duration = .milliseconds(1500)
   static let liveRefineMinimumGrowth = 4
@@ -586,11 +592,14 @@ public final class RecordingSessionModel {
     // 録音中の途中の文字の整形が残っていれば止めてから整形する（予算の予約が重ならないように）
     if let liveRefineTask {
       liveRefineTask.cancel()
+      onLiveRefinementWait?(.began)
       await liveRefineTask.value
       // 待つ間に取り消され、別の録音が始まっていれば、この本文を使わない。
       // 次の録音の途中の文字の整形を消さないよう、外すのは同じ録音のままだと確かめてから
-      guard stateMachine.phase == .refining, stateMachine.currentToken == refining else { return }
-      self.liveRefineTask = nil
+      let isSameSession = stateMachine.phase == .refining && stateMachine.currentToken == refining
+      if isSameSession { self.liveRefineTask = nil }
+      onLiveRefinementWait?(.ended)
+      guard isSameSession else { return }
     }
     let mode = sessionRefinementMode ?? refinementMode
     let request = RefinementRequest(text: text, mode: mode)

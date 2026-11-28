@@ -84,31 +84,37 @@ struct RecordingSessionLiveTranscriptTests {
       provider: provider, steps: [.confirmed("クロードコードで書いた")],
       onBudgetBegin: { await gate.wait() })
     model.refinesLiveTranscript = true
+    let waits = LiveRefinementWaitLog()
+    model.onLiveRefinementWait = { waits.events.append($0) }
 
     // 録音A：途中の文字の整形が予算の確認で止まっている間に止め、止めた後の整形をその完了待ちにする
     await model.startRecording()
     #expect(await waitUntilAsync { await gate.waitingCount == 1 })
     model.stopRecording()
-    #expect(await waitUntil { model.phase == .refining })
+    #expect(await waitUntil { waits.events == [.began] })
     // 待つ間にAを取り消し、録音Bを始める。Bの途中の文字の整形も予算の確認で止まる
     model.cancel()
     await model.startRecording()
     #expect(await waitUntilAsync { await gate.waitingCount == 2 })
 
-    // Aの途中の整形を終わらせる。Aの止めた後の整形は、Bの途中の整形を外さずに抜ける
+    // Aの途中の整形を終わらせ、Aの止めた後の整形が待ち終える（Bの途中の整形を外さずに抜ける）まで待つ
     await gate.releaseFirst()
-    #expect(await waitUntilAsync { await gate.waitingCount == 1 })
-    try? await Task.sleep(for: .milliseconds(50))
+    #expect(await waitUntil { waits.events == [.began, .ended] })
 
-    // Bを止めると、Bの途中の整形が終わるのを待つため、止めた後の整形はまだ予算の確認に進まない
+    // Bを止めると、止めた後の整形はBの途中の整形の完了を待ち始め、予算の確認には進まない
     model.stopRecording()
-    #expect(await waitUntil { model.phase == .refining })
-    try? await Task.sleep(for: .milliseconds(100))
+    #expect(await waitUntil { waits.events == [.began, .ended, .began] })
     #expect(await gate.waitingCount == 1)
 
     await gate.open()
     #expect(await waitUntil { model.phase != .refining })
   }
+}
+
+/// 止めた後の整形が途中の文字の整形を待ち始めた・待ち終えた順
+@MainActor
+private final class LiveRefinementWaitLog {
+  var events: [RecordingSessionModel.LiveRefinementWait] = []
 }
 
 /// 予算の確認（`begin`）を、開けるまで止めておく
