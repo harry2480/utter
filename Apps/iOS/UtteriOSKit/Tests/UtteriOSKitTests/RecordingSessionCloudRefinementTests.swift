@@ -34,7 +34,7 @@ struct RecordingSessionCloudRefinementTests {
 
   private func model(
     provider: StubAIProvider, budget: StubBudgetSource,
-    recognizer: (any SpeechRecognizer)? = nil
+    recognizer: (any SpeechRecognizer)? = nil, requiresCloud: Bool = false
   ) -> RecordingSessionModel {
     let createdAt = createdAt
     return RecordingSessionModel(
@@ -43,7 +43,7 @@ struct RecordingSessionCloudRefinementTests {
       cloudRefinement: CloudRefinement(
         settingsStore: settingsStore, apiKeyStore: keyStore, budgetSource: budget,
         makeProvider: { _, _ in provider }, date: { createdAt },
-        sensitivity: { .allowedInput }),
+        sensitivity: { .allowedInput }, requiresCloud: requiresCloud),
       storage: SharedResultStorage(store: store, sharing: .appGroup),
       copier: RecordingCopier(),
       sleep: { _ in try await Task.sleep(for: .seconds(3600)) },
@@ -147,6 +147,65 @@ struct RecordingSessionCloudRefinementTests {
     #expect(try await storedTexts() == [localText])
     #expect(model.refinementNotice == .authenticationFailed)
     #expect(!model.refinementNotice!.message.contains("sk-ant-test"))
+  }
+
+  @Test("iOS-10: 整形を Claude に限るとき、API キーがなければ送信も保存もせず、理由と認識した文を残す")
+  func requiresCloudWithoutKeyFails() async throws {
+    try grantConsent()
+    let provider = StubAIProvider(behavior: .respond(cloudText))
+    let model = model(provider: provider, budget: try budget(), requiresCloud: true)
+
+    await record(model)
+
+    #expect(await waitUntil { model.failure != nil })
+    #expect(model.failure == .refinementFailed(.apiKeyNotSet))
+    #expect(model.failure?.message.contains("Claude API キーが設定されていない") == true)
+    #expect(model.unsavedText == spoken)
+    #expect(model.refinementNotice == nil)
+    #expect(try await storedTexts().isEmpty)
+    #expect(await provider.callCount == 0)
+  }
+
+  @Test("iOS-10: 整形を Claude に限るとき、Claude で整形できなければ端末内の整形の結果を保存しない")
+  func requiresCloudFailureDoesNotSaveLocal() async throws {
+    try grantConsent()
+    try keyStore.save(APIKey("sk-ant-test"))
+    let provider = StubAIProvider(behavior: .fail(.networkUnavailable))
+    let model = model(provider: provider, budget: try budget(), requiresCloud: true)
+
+    await record(model)
+
+    #expect(await waitUntil { model.failure != nil })
+    #expect(model.failure == .refinementFailed(.networkUnavailable))
+    #expect(!model.failure!.message.contains("sk-ant-test"))
+    #expect(try await storedTexts().isEmpty)
+  }
+
+  @Test("iOS-10: 整形を Claude に限るとき、Claude で整形できればその結果を保存する")
+  func requiresCloudSavesCloudResult() async throws {
+    try grantConsent()
+    try keyStore.save(APIKey("sk-ant-test"))
+    let provider = StubAIProvider(behavior: .respond(cloudText))
+    let model = model(provider: provider, budget: try budget(), requiresCloud: true)
+
+    await record(model)
+
+    #expect(await waitUntil { model.phase == .idle })
+    #expect(try await storedTexts() == [cloudText])
+    #expect(model.failure == nil)
+  }
+
+  @Test("iOS-10: Claude の整形の失敗のうち、設定で直せるものだけを設定の不足として待機の失敗に伝える")
+  func configurationIssues() {
+    #expect(RefinementNotice.apiKeyNotSet.isConfigurationIssue)
+    #expect(RefinementNotice.consentNotGranted.isConfigurationIssue)
+    #expect(RefinementNotice.authenticationFailed.isConfigurationIssue)
+    #expect(!RefinementNotice.networkUnavailable.isConfigurationIssue)
+    #expect(!RefinementNotice.unusableResponse.isConfigurationIssue)
+    #expect(RefinementNotice.budgetUnavailable(.notConfigured).isConfigurationIssue)
+    #expect(RefinementNotice.budgetUnavailable(.modelNotPriced).isConfigurationIssue)
+    #expect(!RefinementNotice.budgetUnavailable(.usageUnavailable).isConfigurationIssue)
+    #expect(!RefinementNotice.budgetUnavailable(.previousRefinementInProgress).isConfigurationIssue)
   }
 
   @Test("REC-01: クラウド整形を待つ間にキャンセルしたら結果を保存せず、推定費用の記録は済ませる")

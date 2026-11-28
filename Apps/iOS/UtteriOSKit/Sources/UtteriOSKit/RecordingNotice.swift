@@ -38,6 +38,8 @@ public enum RecordingFailure: Hashable, Sendable {
   case noSpeech
   /// 結果を保存できなかった。本文はこの画面でだけコピーできる
   case saveFailed
+  /// Claude で整形できなかった（整形を Claude に限る設定のとき, iOS-10）。認識した文はこの画面でだけコピーできる
+  case refinementFailed(RefinementNotice)
 
   public var message: String {
     switch self {
@@ -50,6 +52,8 @@ public enum RecordingFailure: Hashable, Sendable {
     case .recognitionFailed: "音声認識に失敗しました。"
     case .noSpeech: "音声を文字にできませんでした。"
     case .saveFailed: "結果を保存できませんでした。下の本文をコピーできます。"
+    case .refinementFailed(let notice):
+      "\(notice.detail)ため、Claude で整形できず、入力していません。認識した文は下からコピーできます。"
     }
   }
 }
@@ -102,14 +106,19 @@ public enum RefinementNotice: Hashable, Sendable {
     case .cloudFallback(.sensitiveInputSuppressed): self = .sensitiveInput
     case .cloudFallback(.validationFailed): self = .unusableResponse
     case .cloudFallback(.providerFailed(let error)):
-      switch error {
-      case .budgetExceeded: self = .budgetExceeded
-      case .authenticationExpired: self = .authenticationFailed
-      case .quotaExceeded: self = .quotaExceeded
-      case .timeout: self = .timeout
-      case .networkUnavailable: self = .networkUnavailable
-      case .invalidResponse, .cancelled: self = .unusableResponse
-      }
+      self.init(providerError: error)
+    }
+  }
+
+  /// プロバイダーの失敗の理由
+  init(providerError error: AIProviderError) {
+    switch error {
+    case .budgetExceeded: self = .budgetExceeded
+    case .authenticationExpired: self = .authenticationFailed
+    case .quotaExceeded: self = .quotaExceeded
+    case .timeout: self = .timeout
+    case .networkUnavailable: self = .networkUnavailable
+    case .invalidResponse, .cancelled: self = .unusableResponse
     }
   }
 
@@ -118,27 +127,46 @@ public enum RefinementNotice: Hashable, Sendable {
     if self == .consentNotGranted {
       return "Claude への送信に同意していないため、端末内で整形しました。設定の「クラウド送信の同意」で変えられます。"
     }
-    let detail =
-      switch self {
-      case .consentNotGranted: "Claude への送信に同意していない"
-      case .configurationUnavailable: "クラウド整形の設定（モデル名など）を使えなかった"
-      case .apiKeyNotSet: "Claude API キーが設定されていない"
-      case .apiKeyUnavailable: "Claude API キーを読み出せなかった（端末のロック中など）"
-      case .budgetUnavailable(.notConfigured): "単価表（通貨・更新日）が設定されていない"
-      case .budgetUnavailable(.currencyMismatch): "月次予算と単価表の通貨が一致しない"
-      case .budgetUnavailable(.modelNotPriced): "整形に使うモデルの単価が単価表にない"
-      case .budgetUnavailable(.usageUnavailable): "推定費用の累計を読み書きできなかった"
-      case .budgetUnavailable(.previousRefinementInProgress): "前の整形の推定費用をまだ記録している"
-      case .budgetUnavailable(.settingsChangedWhileChecking): "予算の確認中に月次予算か単価表が変わった"
-      case .sensitiveInput: "機密入力と判定した（判定できない場合を含む）"
-      case .budgetExceeded: "今月の予算の上限に達する"
-      case .authenticationFailed: "Claude API キーが正しくないか、使えなくなっている"
-      case .quotaExceeded: "Claude API の利用枠が不足している"
-      case .timeout: "Claude の応答が時間内に返らなかった"
-      case .networkUnavailable: "Claude に接続できなかった"
-      case .unusableResponse: "Claude の応答を整形結果として使えなかった"
-      }
     return "\(detail)ため、Claude では整形せず、端末内の整形（Local Basic）の結果を保存しました。"
+  }
+
+  /// Claude で整形しなかった理由（「〜ため」の前に置く形）
+  public var detail: String {
+    switch self {
+    case .consentNotGranted: "Claude への送信に同意していない"
+    case .configurationUnavailable: "クラウド整形の設定（モデル名など）を使えなかった"
+    case .apiKeyNotSet: "Claude API キーが設定されていない"
+    case .apiKeyUnavailable: "Claude API キーを読み出せなかった（端末のロック中など）"
+    case .budgetUnavailable(.notConfigured): "単価表（通貨・更新日）が設定されていない"
+    case .budgetUnavailable(.currencyMismatch): "月次予算と単価表の通貨が一致しない"
+    case .budgetUnavailable(.modelNotPriced): "整形に使うモデルの単価が単価表にない"
+    case .budgetUnavailable(.usageUnavailable): "推定費用の累計を読み書きできなかった"
+    case .budgetUnavailable(.previousRefinementInProgress): "前の整形の推定費用をまだ記録している"
+    case .budgetUnavailable(.settingsChangedWhileChecking): "予算の確認中に月次予算か単価表が変わった"
+    case .sensitiveInput: "機密入力と判定した（判定できない場合を含む）"
+    case .budgetExceeded: "今月の予算の上限に達する"
+    case .authenticationFailed: "Claude API キーが正しくないか、使えなくなっている"
+    case .quotaExceeded: "Claude API の利用枠が不足している"
+    case .timeout: "Claude の応答が時間内に返らなかった"
+    case .networkUnavailable: "Claude に接続できなかった"
+    case .unusableResponse: "Claude の応答を整形結果として使えなかった"
+    }
+  }
+
+  /// 利用者が設定を直せば解ける理由か（同意・API キー・モデル名・予算の設定）。
+  /// 予算は、単価表の未設定・通貨の不一致・単価表にないモデルだけを設定の不足とし、累計の読み書きの失敗・
+  /// 前の整形の記録中・確認中の変更は、設定では直せない実行時の失敗とする
+  public var isConfigurationIssue: Bool {
+    switch self {
+    case .consentNotGranted, .configurationUnavailable, .apiKeyNotSet, .authenticationFailed,
+      .budgetUnavailable(.notConfigured), .budgetUnavailable(.currencyMismatch),
+      .budgetUnavailable(.modelNotPriced):
+      true
+    case .budgetUnavailable(.usageUnavailable), .budgetUnavailable(.previousRefinementInProgress),
+      .budgetUnavailable(.settingsChangedWhileChecking), .apiKeyUnavailable, .sensitiveInput,
+      .budgetExceeded, .quotaExceeded, .timeout, .networkUnavailable, .unusableResponse:
+      false
+    }
   }
 }
 

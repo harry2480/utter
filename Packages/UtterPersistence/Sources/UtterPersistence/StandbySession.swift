@@ -160,6 +160,10 @@ public enum StandbyFailure: String, Hashable, Sendable, Codable {
   case noSpeech
   /// 認識・整形・保存に失敗した
   case processingFailed
+  /// 整形を Claude に限る設定で、Claude の設定（同意・API キー・モデル名・予算）が足りず整形しなかった（iOS-10）
+  case refinementNotConfigured
+  /// 整形を Claude に限る設定で、Claude で整形できなかった（通信・時間切れ・使えない応答など, iOS-10）
+  case refinementFailed
 }
 
 /// 録音中にキーボードが書く生存の印（iOS-06）。本体アプリは途絶えたら録音を捨てる。
