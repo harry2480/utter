@@ -196,4 +196,74 @@ struct RecordingStandbyCaptureTests {
     #expect(await waiting.value == .saved)
     #expect(await model.outcome(of: sessionID) == .saved)
   }
+
+  @Test("iOS-04: 待機の合図で始めた録音の音量と途中の文字を、そのセッションIDで書く。音声は書かない")
+  func writesLiveCaptureOfStandbyCapture() async {
+    let model = model(recognizer: ManualSpeechRecognizer())
+    let writer = RecordingLiveWriter()
+    let capture = RecordingStandbyCapture(model: model, liveWriter: writer)
+    let sessionID = SessionID()
+
+    capture.beginCapture(sessionID)
+    #expect(await waitUntil { recorder.isRecording })
+    recorder.emit(samples: Array(repeating: 1, count: 1_600))
+
+    #expect(await waitUntilAsync { await writer.latest?.levels == [1] })
+    #expect(await writer.latest?.sessionID == sessionID)
+    capture.abandonCapture(sessionID)
+  }
+
+  @Test("iOS-04: 途中の文字が届いたら、確定した部分と聞き取り中の部分をつなげて書く")
+  func writesTranscript() async {
+    let recognizer = StubSpeechRecognizer(steps: [.confirmed("明日の"), .partial("会議")])
+    let model = model(recognizer: recognizer)
+    let writer = RecordingLiveWriter()
+    let capture = RecordingStandbyCapture(model: model, liveWriter: writer)
+    let sessionID = SessionID()
+
+    capture.beginCapture(sessionID)
+
+    #expect(await waitUntilAsync { await writer.latest?.transcript == "明日の会議" })
+    capture.abandonCapture(sessionID)
+  }
+
+  @Test("iOS-04: 録音を捨てたら録音中の様子を消し、本体アプリで始めた録音・捨てた後の録音の様子は書かない")
+  func clearsAndDoesNotWriteOutsideStandbyCapture() async {
+    let model = model()
+    let writer = RecordingLiveWriter()
+    let capture = RecordingStandbyCapture(model: model, liveWriter: writer)
+
+    await model.startRecording()
+    recorder.emit(samples: Array(repeating: 1, count: 1_600))
+    #expect(await waitUntil { model.levels.levels == [1] })
+    model.cancel()
+    #expect(await writer.saveCount == 0)
+
+    let sessionID = SessionID()
+    capture.beginCapture(sessionID)
+    #expect(await waitUntil { recorder.isRecording })
+    capture.abandonCapture(sessionID)
+    recorder.emit(samples: Array(repeating: 1, count: 1_600))
+
+    #expect(await waitUntilAsync { await writer.cleared })
+    try? await Task.sleep(for: .milliseconds(50))
+    #expect(await writer.latest == nil)
+  }
+}
+
+/// 書いた録音中の様子を控える書き込み先
+private actor RecordingLiveWriter: StandbyLiveCaptureWriting {
+  private(set) var latest: StandbyLiveCapture?
+  private(set) var saveCount = 0
+  private(set) var cleared = false
+
+  func saveLiveCapture(_ live: StandbyLiveCapture) {
+    latest = live
+    saveCount += 1
+  }
+
+  func clearLiveCapture() {
+    latest = nil
+    cleared = true
+  }
 }

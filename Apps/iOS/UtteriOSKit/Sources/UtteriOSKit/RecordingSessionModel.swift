@@ -56,11 +56,25 @@ public final class RecordingSessionModel {
   public private(set) var transcript = TranscriptPreview()
   /// 録音中の音量の波形。録音を始めるたびに空にする
   public private(set) var levels = AudioLevelHistory()
+  /// 録音中のセッションの波形（`levels`）か途中の文字（`transcript`）が変わったときに呼ぶ
+  /// （待機セッションでキーボードへ渡すため, iOS-04）。値は呼ばれた側がこのモデルから読む。音声は渡さない
+  @ObservationIgnored public var onLiveCaptureChanged: (@MainActor (SessionID) -> Void)?
   /// 保存した結果の文体と整形先。このアプリを起動してから保存した結果だけを持つ（本文は持たない）
   public private(set) var resultContexts: [SessionID: SavedResultContext] = [:]
 
   @ObservationIgnored private var stateMachine: SessionStateMachine
   @ObservationIgnored private var capture: Capture?
+  /// 録音中の途中の文字を Claude で整形して表示に使うか（iOS-04）。整形は表示のためだけで、保存する結果は止めた後の整形で作る
+  @ObservationIgnored public var refinesLiveTranscript = false
+  /// 録音中に整形した途中の文字。`source` は整形に送った途中の文字
+  @ObservationIgnored private var liveRefinement: (source: String, refined: String)?
+  /// 録音中の途中の文字の整形（同時に1件まで）
+  @ObservationIgnored private var liveRefineTask: Task<Void, Never>?
+  /// 最後に途中の文字の整形を始めた時刻
+  @ObservationIgnored private var lastLiveRefineAt: ContinuousClock.Instant?
+  /// 途中の文字の整形を始める最短の間隔と、前に送った文字から増えた最小の文字数（送りすぎない）
+  static let liveRefineInterval: Duration = .milliseconds(1500)
+  static let liveRefineMinimumGrowth = 4
   @ObservationIgnored private var isPreparing = false
   /// 準備中（マイクの許可の確認中など）に取り消されたか。許可が返っても録音を始めない
   @ObservationIgnored private var cancelledWhilePreparing = false
@@ -215,6 +229,10 @@ public final class RecordingSessionModel {
     let start = stateMachine.start(at: dependencies.now(), sessionID: requested)
     guard case .started(let token) = start else { return }
     let sessionID = token.sessionID
+    liveRefineTask?.cancel()
+    liveRefineTask = nil
+    liveRefinement = nil
+    lastLiveRefineAt = nil
     sessionRefinementMode = refinementMode
     transcript = TranscriptPreview()
     levels = AudioLevelHistory()
@@ -464,6 +482,7 @@ public final class RecordingSessionModel {
   private func receiveLevel(_ level: Float, for sessionID: SessionID) {
     guard capture?.sessionID == sessionID, stateMachine.phase == .recording else { return }
     levels.append(level)
+    onLiveCaptureChanged?(sessionID)
   }
 
   private func bufferLimitReached(_ sessionID: SessionID) {
@@ -486,8 +505,10 @@ public final class RecordingSessionModel {
     guard capture?.sessionID == event.sessionID else { return }
     switch event.kind {
     case .partial, .confirmed:
-      // 途中の文字は画面に出すだけで、保存・記録しない
+      // 途中の文字は画面（待機セッションではキーボード）に出すだけで、保存・記録しない
       transcript.apply(event.kind)
+      onLiveCaptureChanged?(event.sessionID)
+      scheduleLiveRefinement(for: event.sessionID)
     case .completed(let text):
       finishRecordingEarly()
       guard stateMachine.phase == .recognizing, let token = stateMachine.currentToken else {
@@ -517,7 +538,53 @@ public final class RecordingSessionModel {
     endCapture(cancelsRecognition: false)
   }
 
+  /// 録音中の途中の文字。録音中に Claude で整形できた部分は整形後の表記にし、その後ろは整形前の文字をつなげる。
+  /// 表示だけに使い、保存・挿入には使わない
+  public var liveTranscript: String {
+    let raw = transcript.confirmedText + transcript.provisionalText
+    guard let liveRefinement, raw.hasPrefix(liveRefinement.source) else { return raw }
+    return liveRefinement.refined + raw.dropFirst(liveRefinement.source.count)
+  }
+
+  /// 途中の文字が十分に増え、前の整形から間が空いていれば、途中の文字を Claude で整形する（表示のため, iOS-04）。
+  /// 送るかどうか・同意・API キー・予算は止めた後の整形と同じ `CloudRefinement` が確かめる。Claude で整形できなければ表示を変えない
+  private func scheduleLiveRefinement(for sessionID: SessionID) {
+    guard refinesLiveTranscript, liveRefineTask == nil,
+      let cloud = dependencies.cloudRefinement, capture?.sessionID == sessionID,
+      stateMachine.phase == .recording
+    else {
+      return
+    }
+    let source = transcript.confirmedText + transcript.provisionalText
+    let sent = liveRefinement?.source.count ?? 0
+    guard source.count >= sent + Self.liveRefineMinimumGrowth else { return }
+    let now = dependencies.now()
+    if let lastLiveRefineAt, lastLiveRefineAt.duration(to: now) < Self.liveRefineInterval { return }
+    lastLiveRefineAt = now
+    let request = RefinementRequest(text: source, mode: sessionRefinementMode ?? refinementMode)
+    let refiner = dependencies.refiner
+    liveRefineTask = Task { [weak self] in
+      let result = try? await cloud.refine(request, localRefiner: refiner)
+      // 次の録音の整形を消さないよう、同じセッションのときだけ外す
+      guard let self, capture?.sessionID == sessionID else { return }
+      liveRefineTask = nil
+      guard !Task.isCancelled, stateMachine.phase == .recording else { return }
+      if let result, result.route == .cloud {
+        liveRefinement = (source, result.text)
+        onLiveCaptureChanged?(sessionID)
+      }
+      // 整形を待つ間に増えた分も整形する
+      scheduleLiveRefinement(for: sessionID)
+    }
+  }
+
   private func refineAndSave(_ text: String) async {
+    // 録音中の途中の文字の整形が残っていれば止めてから整形する（予算の予約が重ならないように）
+    if let liveRefineTask {
+      liveRefineTask.cancel()
+      await liveRefineTask.value
+      self.liveRefineTask = nil
+    }
     guard stateMachine.phase == .refining, let refining = stateMachine.currentToken else { return }
     let mode = sessionRefinementMode ?? refinementMode
     let request = RefinementRequest(text: text, mode: mode)

@@ -83,7 +83,7 @@ enum KeyboardMessages {
   // MARK: 待機セッションの録音（iOS-03〜06）
 
   /// 待機していないときの、マイクのボタンの下の案内（iOS-03・iOS-04, #267）
-  static let standbyStartHint = "押すと utter が開いて待機が始まります。このアプリに戻って、もう一度押すと話せます。"
+  static let standbyStartHint = "開いたら戻ってもう一度タップ"
 
   /// マイクのボタンの表示。待機していないときは本体アプリを開く
   static func micTitle(_ state: KeyboardStandbyState) -> String {
@@ -115,9 +115,12 @@ enum KeyboardMessages {
   /// 録音中の注意書き。閉じても録音を続ける設定なら、閉じても捨てないことを伝える（#267）
   static func recordingCaption(keepsRecordingWhenClosed: Bool) -> String {
     keepsRecordingWhenClosed
-      ? "録音中は面を切り替えられません。閉じても録音は続きます。戻ってマイクを押すと止まります。"
-      : "録音中は面を切り替えられません。キーボードを閉じると、この録音は捨てます。"
+      ? "閉じても録音は続きます。戻って止めてください"
+      : "閉じるとこの録音は捨てます"
   }
+
+  /// 処理中の注意書き
+  static let processingCaption = "閉じても結果は残ります"
 
   static func standbyFailure(_ failure: KeyboardStandbyFailure) -> String {
     switch failure {

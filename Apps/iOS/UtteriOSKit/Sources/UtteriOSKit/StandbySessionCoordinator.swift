@@ -17,6 +17,15 @@ public protocol StandbySessionSignals: Sendable {
 
 extension StandbySessionStore: StandbySessionSignals {}
 
+/// 録音中の様子（音量と途中の文字）の書き込み先（iOS-04）。キーボードが録音中のカードに波形と途中の文字を出す。
+/// 本番は `StandbySessionStore`。音声は書かない。録音を止めた・捨てたら消す
+public protocol StandbyLiveCaptureWriting: Sendable {
+  func saveLiveCapture(_ live: StandbyLiveCapture) async throws
+  func clearLiveCapture() async throws
+}
+
+extension StandbySessionStore: StandbyLiveCaptureWriting {}
+
 /// 待機中のオーディオセッション（iOS-04, iOS-PERF-02, iOS-PERF-03）。
 /// 本番は Apps/iOS の AVAudioSession のアダプター。
 @MainActor
