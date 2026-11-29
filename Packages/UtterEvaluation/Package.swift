@@ -10,10 +10,16 @@ let package = Package(
     .library(name: "UtterEvaluation", targets: ["UtterEvaluation"]),
     .executable(name: "utter-eval", targets: ["utter-eval"]),
   ],
+  // Local Basic のフィラー除去の評価セット（テストだけ）で BasicFormatter を使う
+  dependencies: [
+    .package(path: "../UtterText")
+  ],
   targets: [
     .target(name: "UtterEvaluation"),
     .executableTarget(name: "utter-eval", dependencies: ["UtterEvaluation"]),
-    .testTarget(name: "UtterEvaluationTests", dependencies: ["UtterEvaluation"]),
+    .testTarget(
+      name: "UtterEvaluationTests",
+      dependencies: ["UtterEvaluation", .product(name: "UtterText", package: "UtterText")]),
   ],
   swiftLanguageModes: [.v6]
 )
