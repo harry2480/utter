@@ -33,7 +33,7 @@ struct MenuBarSwitchItems: View {
     MenuSection(title: "文体") {
       Picker("文体", selection: refinementModeSelection) {
         ForEach(RefinementModeSetting.allCases, id: \.self) { mode in
-          Text(mode.label).tag(mode)
+          Text(MenuBarModel.refinementModeName(mode)).tag(mode)
         }
       }
       .pickerStyle(.segmented)

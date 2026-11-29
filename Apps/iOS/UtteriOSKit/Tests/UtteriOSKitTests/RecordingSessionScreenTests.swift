@@ -74,7 +74,7 @@ struct RecordingSessionScreenTests {
     let sessionID = try #require(model.rescueList.items.first?.sessionID)
     let context = try #require(model.resultContexts[sessionID])
     #expect(context.mode == .raw)
-    #expect(context.refinement.name == "整形しない（Raw）")
+    #expect(context.refinement.name == "整形しない")
     #expect(!context.refinement.sendsText)
   }
 
