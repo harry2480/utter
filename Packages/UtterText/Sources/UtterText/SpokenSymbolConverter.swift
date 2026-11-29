@@ -213,7 +213,10 @@ extension SpokenSymbolConverter {
 
   /// 候補ごとに変えるかを決める。隣の候補を変えると変わる判定があるため、変わらなくなるまで繰り返す。
   private func decide(_ layout: Layout) -> [Bool] {
-    let eligible = layout.candidates.map { isEligible($0, in: layout) }
+    let partOfKatakanaWord = Self.partOfKatakanaWord(layout)
+    let eligible = layout.candidates.indices.map {
+      !partOfKatakanaWord[$0] && isEligible(layout.candidates[$0], in: layout)
+    }
     let isNamesOnly = layout.characters.indices.allSatisfy {
       layout.characters[$0].isWhitespace || layout.owner[$0] != nil
     }
@@ -237,17 +240,34 @@ extension SpokenSymbolConverter {
     return converted
   }
 
+  /// カタカナの語の一部（スラッシュメタル、ハッシュタグ）として変えない候補。
+  ///
+  /// 空白なしでカタカナが続く・先立つ候補と、そうして語の一部とした候補に空白なしで続く候補
+  /// （スラッシュプラスチック の「スラッシュ」）を含める。名前だけが続く並び（スラッシュスラッシュ）は含めない。
+  private static func partOfKatakanaWord(_ layout: Layout) -> [Bool] {
+    let characters = layout.characters
+    func neighbors(_ candidate: Candidate) -> [Int] {
+      [candidate.start - 1, candidate.end].filter { characters.indices.contains($0) }
+    }
+    var flags = layout.candidates.map { candidate in
+      neighbors(candidate).contains { layout.owner[$0] == nil && characters[$0].isKatakana }
+    }
+    // 語の一部とした候補から隣へ広げる。各候補は一度だけ印を付けるので、候補の数に比例する
+    var pending = flags.indices.filter { flags[$0] }
+    while let number = pending.popLast() {
+      for position in neighbors(layout.candidates[number]) {
+        guard let neighbor = layout.owner[position], !flags[neighbor] else { continue }
+        flags[neighbor] = true
+        pending.append(neighbor)
+      }
+    }
+    return flags
+  }
+
   /// 設定・語として話した印・表の条件で、変えてよい候補か。
   private func isEligible(_ candidate: Candidate, in layout: Layout) -> Bool {
     let characters = layout.characters
     guard settings.converts(candidate.entry.symbol) else { return false }
-    // カタカナの語の一部（スラッシュメタル、ハッシュタグ）
-    let before = candidate.start > 0 ? candidate.start - 1 : nil
-    let after = candidate.end < characters.count ? candidate.end : nil
-    for position in [before, after].compactMap(\.self)
-    where layout.owner[position] == nil && characters[position].isKatakana {
-      return false
-    }
     // 語として話した（スラッシュという記号）
     var next = candidate.end
     while next < characters.count, characters[next].isSpace {
@@ -303,15 +323,38 @@ extension SpokenSymbolConverter {
     return true
   }
 
-  /// 隣を変える根拠になるか。`?` `!` は日本語の文では全角になり文の区切りとして働くため、隣を変える根拠にしない
+  /// 変えた `?` `!` が全角になるか（組み立ての `usesFullWidth` と同じ判定を、候補の並びで行う）。
+  /// 直前（空白を除く）が日本語の文字か、変えていない名前（日本語）か、全角になる `?` `!` なら全角。
+  private static func becomesFullWidth(
+    _ number: Int, converted: [Bool], in layout: Layout
+  ) -> Bool {
+    var current = number
+    while true {
+      switch layout.left(of: layout.candidates[current]) {
+      case .character(let character):
+        return character.isJapaneseLetter
+      case .boundary:
+        return false
+      case .candidate(let previous):
+        guard converted[previous] else { return true }
+        let symbol = layout.candidates[previous].entry.symbol
+        guard symbol == .question || symbol == .exclamation else { return false }
+        current = previous
+      }
+    }
+  }
+
+  /// 隣を変える根拠になるか。全角になる `?` `!` は日本語の文の区切りとして働くため、隣を変える根拠にしない
   /// （すごいびっくりマーク シャープな音 の「シャープ」を変えない）
   private func isSymbolLike(_ side: Layout.Side, converted: [Bool], in layout: Layout) -> Bool {
     switch side {
     case .character(let character):
       return character.isAlphanumericOrASCIISymbol
     case .candidate(let number):
+      guard converted[number] else { return false }
       let symbol = layout.candidates[number].entry.symbol
-      return converted[number] && symbol != .question && symbol != .exclamation
+      guard symbol == .question || symbol == .exclamation else { return true }
+      return !Self.becomesFullWidth(number, converted: converted, in: layout)
     case .boundary:
       return false
     }
@@ -410,7 +453,10 @@ extension SpokenSymbolConverter {
         isFollowedByAlphanumeric = true
       }
       var isFollowedByHyphen = false
+      // 話したハイフンでも、書き起こされた `-` でもよい（npm install ハイフン -save）
       if case .symbol(_, .hyphen) = after {
+        isFollowedByHyphen = true
+      } else if case .text("-") = after {
         isFollowedByHyphen = true
       }
       // オプション（--version）

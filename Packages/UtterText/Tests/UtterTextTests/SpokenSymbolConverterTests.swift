@@ -55,6 +55,8 @@ struct SpokenSymbolConverterTests {
       "スラッシュの意味を調べる", "スラッシュって何", "ハッシュタグをつける", "大なり小なり問題がある", "冷蔵庫のチルド室", "グラフの縦棒を太くする",
       "パイプを交換する", "どっと疲れた", "コロンビアに行く", "プラスチックの箱", "50パーセントオフ", "マイナス思考", "イコールではない",
       "落ちるだろう", "満ちるだけで十分", "偉大なり", "1ドットずれる", "16ドットのフォント",
+      // 語の一部として残した名前（プラス）に空白なしで続く名前も、同じ語の一部とみなす
+      "スラッシュプラスチック",
     ])
   func keepsWords(_ text: String) {
     #expect(convert(text) == text)
@@ -109,6 +111,8 @@ struct SpokenSymbolConverterTests {
       ("えっビックリマークビックリマーク", "えっ！！"), ("クエスチョンマーク", "?"),
       // 全角にした ! は文の区切りとして働くため、隣の名前を変える根拠にしない
       ("すごいビックリマーク シャープな音", "すごい！ シャープな音"),
+      // 半角になる ! は記号として隣を変える
+      ("OK ビックリマーク シャープ", "OK!#"),
     ])
   func questionAndExclamation(_ text: String, _ expected: String) {
     #expect(convert(text) == expected)
@@ -127,6 +131,8 @@ struct SpokenSymbolConverterTests {
   @Test("TXT-05, CTX-01: オプション・パスの始まりの記号の前の空白は、-- かコマンド保護のときに残す")
   func optionHyphen() {
     #expect(convert("npm install ハイフン ハイフン save") == "npm install --save")
+    // 後ろのハイフンが書き起こされた `-` でも、オプションとみなして前の空白を残す
+    #expect(convert("npm install ハイフン -save") == "npm install --save")
     #expect(convert("ls ハイフン la") == "ls-la")
     #expect(convert("090 ハイフン 1234") == "090-1234")
     let command = SpokenSymbolConverter(options: .init(preservesCommands: true))
