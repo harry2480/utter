@@ -569,6 +569,22 @@ struct KeyboardStandbyDictationTests {
     #expect(dictation.state == .ready)
   }
 
+  @Test("指定した録音の結果だけを扱い終えたことにし、別の録音の結果は残す")
+  func resultHandledForSessionKeepsOtherResult() async throws {
+    let clock = Clock(base)
+    let (dictation, store) = make(clock: clock)
+    let id = try await startAndRecord(dictation, store, clock)
+    await dictation.toggle()
+    try await store.saveHostState(host(.done, session: id, mode: .preview, at: clock.now))
+    await dictation.tick()
+    #expect(dictation.state == .resultReady(id))
+
+    dictation.resultHandled(sessionID: SessionID())
+    #expect(dictation.state == .resultReady(id))
+    dictation.resultHandled(sessionID: id)
+    #expect(dictation.state == .ready)
+  }
+
   /// 開くまで止める。先に開いたときも開いたままにし、後から待ち始めた Task を止めない
   final class LatchedGate: Sendable {
     private struct State {

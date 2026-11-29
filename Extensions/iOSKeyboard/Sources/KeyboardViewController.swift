@@ -420,6 +420,8 @@ final class KeyboardViewController: UIInputViewController {
         action, sessionID: sessionID, coordinator: coordinator
       ) { self.displayGeneration == display }
       isBusy = false
+      // 使い終えた結果は、読み直しの有無に関係なく待機側でも扱い終えたことにする（別の録音の結果は残す）
+      if finished { standby?.resultHandled(sessionID: sessionID) }
       // 操作の間に読み直した（「更新」・キーボードの再表示・入力欄の移動）なら、古い操作の結果で表示を上書きしない
       guard generation == loadGeneration, snapshot.sessionID == sessionID else {
         reload()
@@ -427,7 +429,6 @@ final class KeyboardViewController: UIInputViewController {
       }
       statusMessage = message
       if finished {
-        standby?.resultHandled()
         // 挿入した・消した結果は削除済み。続けて別の結果を出さず、次にキーボードを表示したときに読み直す
         loadGeneration += 1
         snapshot.sessionID = nil
@@ -472,6 +473,8 @@ final class KeyboardViewController: UIInputViewController {
         .insert, sessionID: sessionID, coordinator: coordinator
       ) { self.displayGeneration == display }
       isBusy = false
+      // 入れた結果は、読み直しの有無に関係なく待機側でも扱い終えたことにする（別の録音の結果は残す）
+      if finished { standby?.resultHandled(sessionID: sessionID) }
       // 挿入の間に読み直した（キーボードの再表示など）なら、古い完了で表示を上書きしない
       guard generation == loadGeneration else {
         reload()
@@ -480,7 +483,6 @@ final class KeyboardViewController: UIInputViewController {
       statusMessage = message
       if finished {
         // 入れた直後は「取り消す」で消せる
-        standby?.resultHandled()
         snapshot.sessionID = nil
         snapshot.preview = .cleared
         render()

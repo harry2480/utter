@@ -383,6 +383,17 @@ public final class KeyboardStandbyDictation {
     if case .insertionUnknown = state { set(.ready) }
   }
 
+  /// 指定した録音の結果を扱い終えた。別の録音の結果が出ていれば、それは残す
+  public func resultHandled(sessionID: SessionID) {
+    switch state {
+    case .resultReady(let id) where id == sessionID,
+      .insertionUnknown(let id) where id == sessionID:
+      set(.ready)
+    default:
+      break
+    }
+  }
+
   // MARK: 合図
 
   private func start(purpose: StandbyPurpose = .dictation) async {
