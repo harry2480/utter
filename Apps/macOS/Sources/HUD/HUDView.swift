@@ -1,24 +1,28 @@
 import SwiftUI
 import UtterCore
 
-/// HUD の中身（REC-03, REC-05, AC-16）。文言は `HUDPresentation` のものをそのまま出す。
+/// HUD の中身（REC-03, REC-05, AC-16）。文言は `HUDPresentation` のものをそのまま出し、形と記号は `HUDLayout` に従う。
 ///
-/// 録音中は、動く波形と経過時間だけのカプセル（#310）を出し、その下に通知・認識テキスト・チップ・停止とキャンセルのキーを
-/// 小さな枠にまとめて出す。カプセルは幅を固定し、波形の本数も固定する（`HUDWaveform`）ため、波形の更新でパネルの大きさは変わらない。
-/// 「動きを減らす」の設定のときは波形を動かさず、同じ場所にレベルメーターを出す。
+/// - 録音中: 動く波形と経過時間だけのカプセル（#310）。波形の本数は固定（`HUDWaveform`）で、波形の更新でパネルの大きさは変わらない。
+///   「動きを減らす」の設定のときは波形を動かさず、同じ場所にレベルメーターを出す
+/// - 認識中・整形中・挿入中: スピナーと文言のカプセル。クラウドへ送る間だけ送信先のチップを出す（#327）。
+///   「動きを減らす」の設定のときはスピナーの代わりに動かない記号を出す
+/// - 入力完了: チェックと文言のカプセル（#327）
+/// - 失敗・通知だけを残している間、または処理中・入力完了に通知が重なったとき: 理由を出す広がったカード（#327）
 ///
-/// 録音中以外は、1行目に状態（クラウドへ送る間は送信先）を出し、その下に通知・処理の4段階・
-/// Realtime Preview の認識テキスト・停止とキャンセルのキーを順に出す（#327 で作り直すまで今の見た目）。
+/// カプセルの下には、Realtime Preview の認識テキスト・チップ・停止とキャンセルのキー（録音中は通知も）を小さな枠にまとめる。
+/// カプセル・枠・カードの幅はどれも同じ（`width`）で、状態が変わってもパネルの幅は変わらない。
 /// Realtime Preview（2.2節, AC-03）の認識テキストは、確定済みは通常の色、暫定は淡い色と点線の下線
 /// （かな漢字変換の未確定文字と同じ見せ方）で区別する。長くなったら新しい側を残して先頭を省く。
 /// 要素のラベルは `accessibilityLabel` だけで、認識テキストを VoiceOver に読ませない（録音中の読み上げがマイクに入るため）。
+/// 操作部品は置かない（パネルはクリックを受けない）。
 struct HUDView: View {
-  /// 認識テキストの最大行数（仮置き。HUD の幅 320pt〈録音中は下の枠の 300pt〉で、入力先の画面を大きく覆わない程度）
+  /// 認識テキストの最大行数（仮置き。幅 300pt で、入力先の画面を大きく覆わない程度）
   private static let transcriptLineLimit = 3
   /// レベルメーターの各バーの高さ（仮置き。左から右へ波形のように並べる）
   private static let levelBarHeights: [CGFloat] = [6, 14, 10, 16, 8]
-  /// 録音中のカプセルと、その下の枠の幅（仮置き）
-  private static let compactWidth: CGFloat = 300
+  /// カプセル・その下の枠・カードの幅（仮置き）
+  private static let width: CGFloat = 300
   /// 波形の大きさ（仮置き。バー 40 本 × 2pt と間隔 1.5pt が収まる幅）
   private static let waveformSize = CGSize(width: 140, height: 20)
   private static let waveformBarWidth: CGFloat = 2
@@ -27,11 +31,23 @@ struct HUDView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
+    let layout = presentation.layout
     Group {
-      if let waveform = presentation.waveform {
-        compactRecording(waveform: waveform)
-      } else {
-        standard
+      switch layout.shape {
+      case .capsule:
+        VStack(spacing: 6) {
+          capsule(layout: layout)
+          if hasDetails {
+            details
+              .padding(.horizontal, 14)
+              .padding(.vertical, 10)
+              .frame(width: Self.width, alignment: .leading)
+              .background(
+                UtterTheme.hudSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+          }
+        }
+      case .card:
+        card(layout: layout)
       }
     }
     .foregroundStyle(UtterTheme.hudText)
@@ -39,14 +55,12 @@ struct HUDView: View {
     .accessibilityLabel(presentation.accessibilityLabel)
   }
 
-  /// 録音中のカプセルと、その下の通知・認識テキスト・チップ・キーの案内（#310）
-  private func compactRecording(waveform: HUDWaveform) -> some View {
-    VStack(spacing: 6) {
-      HStack(spacing: 10) {
-        Image(systemName: "mic.fill")
-          .foregroundStyle(UtterTheme.hudAccent)
-          .symbolEffect(.pulse, isActive: !reduceMotion)
-          .frame(width: 18)
+  /// 1行のカプセル。録音中はマイク・波形・経過時間、それ以外は記号・文言・送信先
+  private func capsule(layout: HUDLayout) -> some View {
+    HStack(spacing: 10) {
+      symbol(layout.symbol)
+        .frame(width: 18)
+      if let waveform = presentation.waveform {
         Group {
           if reduceMotion {
             levelMeter(bars: presentation.inputLevelBars ?? 0)
@@ -64,29 +78,64 @@ struct HUDView: View {
             // 最大録音時間が長い（`59:59 / 60:00`）ときも省かず、縮めるのは Spacer の側にする
             .fixedSize()
         }
-      }
-      .padding(.horizontal, 16)
-      .padding(.vertical, 10)
-      .frame(width: Self.compactWidth)
-      .background(UtterTheme.hudSurface, in: Capsule())
-      if hasCompactDetails {
-        compactDetails
-          .padding(.horizontal, 14)
-          .padding(.vertical, 10)
-          .frame(width: Self.compactWidth, alignment: .leading)
-          .background(
-            UtterTheme.hudSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+      } else {
+        Text(presentation.title)
+          .font(.headline)
+          .lineLimit(1)
+        Spacer(minLength: 0)
+        if layout.showsDestination {
+          destinationChip
+        }
       }
     }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 10)
+    .frame(width: Self.width)
+    .background(UtterTheme.hudSurface, in: Capsule())
   }
 
-  private var hasCompactDetails: Bool {
+  /// 理由を出す広がったカード。1行目に記号・文言・送信先、その下に通知（理由）・認識テキスト・キーの案内
+  private func card(layout: HUDLayout) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(alignment: .center, spacing: 10) {
+        symbol(layout.symbol)
+          .frame(width: 18)
+        Text(presentation.title)
+          .font(.headline)
+          .fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 0)
+        if layout.showsDestination {
+          destinationChip
+        }
+      }
+      // 録音停止（または失敗の理由）と整形の退避の通知が重なると複数行になる（REC-05, AC-16）。
+      // 文言は HUDPresentation の決まった文で、通知の数も限られるため、行数で切らずに全文を出す
+      ForEach(Array(presentation.messages.enumerated()), id: \.offset) { _, message in
+        Text(message)
+          .font(.subheadline)
+          .foregroundStyle(UtterTheme.hudBody)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      if let transcript = presentation.transcript {
+        transcriptView(transcript)
+      }
+      if !presentation.keyHints.isEmpty {
+        keyHintRow
+      }
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
+    .frame(width: Self.width, alignment: .leading)
+    .background(UtterTheme.hudSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+  }
+
+  private var hasDetails: Bool {
     !presentation.messages.isEmpty || presentation.transcript != nil || !presentation.chips.isEmpty
       || !presentation.keyHints.isEmpty
   }
 
-  /// カプセルの下に出す通知・認識テキスト・チップ・キーの案内
-  private var compactDetails: some View {
+  /// カプセルの下に出す通知（録音中だけ）・認識テキスト・チップ・キーの案内
+  private var details: some View {
     VStack(alignment: .leading, spacing: 6) {
       ForEach(Array(presentation.messages.enumerated()), id: \.offset) { _, message in
         Text(message)
@@ -95,11 +144,7 @@ struct HUDView: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       if let transcript = presentation.transcript {
-        transcriptText(transcript)
-          .font(.body)
-          .lineLimit(Self.transcriptLineLimit)
-          .truncationMode(.head)
-          .fixedSize(horizontal: false, vertical: true)
+        transcriptView(transcript)
       }
       if !presentation.chips.isEmpty {
         chipRow
@@ -107,6 +152,21 @@ struct HUDView: View {
       if !presentation.keyHints.isEmpty {
         keyHintRow
       }
+    }
+  }
+
+  /// 送信先のチップ（クラウドへ送る間だけ）
+  @ViewBuilder
+  private var destinationChip: some View {
+    if let destination = presentation.destination {
+      Text(destination)
+        .font(.caption)
+        .lineLimit(1)
+        .fixedSize()
+        .foregroundStyle(UtterTheme.hudWarning)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+        .background(UtterTheme.hudWarningFill, in: Capsule())
     }
   }
 
@@ -119,99 +179,6 @@ struct HUDView: View {
           .frame(width: Self.waveformBarWidth, height: Self.waveformSize.height * height)
       }
     }
-  }
-
-  /// 録音中以外の表示
-  private var standard: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      header
-      if !presentation.messages.isEmpty {
-        // 録音停止（または失敗の理由）と整形の退避の通知が重なると複数行になる（REC-05, AC-16）
-        VStack(alignment: .leading, spacing: 2) {
-          ForEach(Array(presentation.messages.enumerated()), id: \.offset) { _, message in
-            Text(message)
-              .font(.subheadline)
-              .foregroundStyle(UtterTheme.hudBody)
-              .fixedSize(horizontal: false, vertical: true)
-          }
-        }
-      }
-      if let stage = presentation.stage {
-        stageProgress(current: stage)
-      }
-      if let transcript = presentation.transcript {
-        transcriptText(transcript)
-          .font(.body)
-          .lineLimit(Self.transcriptLineLimit)
-          .truncationMode(.head)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      if !presentation.chips.isEmpty {
-        chipRow
-      }
-      if !presentation.keyHints.isEmpty {
-        keyHintRow
-      }
-    }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 12)
-    .frame(width: 320, alignment: .leading)
-    .background(UtterTheme.hudSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-  }
-
-  /// 状態の行。アイコン・状態・経過時間・送信先・レベルメーター
-  private var header: some View {
-    HStack(alignment: .center, spacing: 8) {
-      indicator
-        .frame(width: 18)
-        .accessibilityHidden(true)
-      Text(presentation.title)
-        .font(.headline)
-        .fixedSize(horizontal: false, vertical: true)
-      if let time = presentation.recordingTimeText {
-        Text(time)
-          .font(.caption.monospacedDigit())
-          .foregroundStyle(UtterTheme.hudSecondary)
-      }
-      if let destination = presentation.destination {
-        Text(destination)
-          .font(.caption)
-          .foregroundStyle(UtterTheme.hudWarning)
-          .padding(.horizontal, 8)
-          .padding(.vertical, 2)
-          .background(UtterTheme.hudWarningFill, in: Capsule())
-      }
-      Spacer(minLength: 0)
-      if let bars = presentation.inputLevelBars {
-        levelMeter(bars: bars)
-      }
-    }
-  }
-
-  /// 処理の4段階（録音 → 認識 → 整形 → 挿入）。終えた段階・今の段階・これからの段階を色で分ける
-  private func stageProgress(current: HUDProcessingStage) -> some View {
-    let stages = HUDProcessingStage.allCases
-    let currentIndex = stages.firstIndex(of: current) ?? 0
-    return HStack(spacing: 6) {
-      ForEach(Array(stages.enumerated()), id: \.offset) { index, stage in
-        VStack(alignment: .leading, spacing: 4) {
-          Capsule()
-            .fill(stageColor(index: index, currentIndex: currentIndex))
-            .frame(height: 3)
-          Text(stage.label)
-            .font(.caption2)
-            .fontWeight(index == currentIndex ? Font.Weight.bold : .regular)
-            .foregroundStyle(index == currentIndex ? UtterTheme.hudText : UtterTheme.hudSecondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-      }
-    }
-  }
-
-  private func stageColor(index: Int, currentIndex: Int) -> Color {
-    if index < currentIndex { return UtterTheme.hudAccent }
-    if index == currentIndex { return UtterTheme.hudText }
-    return UtterTheme.hudTrack
   }
 
   /// 録音中のチップ（整形モード・アプリ別スタイル・音声認識の種別）
@@ -262,6 +229,14 @@ struct HUDView: View {
     .frame(height: 16, alignment: .bottom)
   }
 
+  private func transcriptView(_ transcript: HUDTranscript) -> some View {
+    transcriptText(transcript)
+      .font(.body)
+      .lineLimit(Self.transcriptLineLimit)
+      .truncationMode(.head)
+      .fixedSize(horizontal: false, vertical: true)
+  }
+
   /// 確定済みと暫定を1つの文として続けて描画する。`Text(String)` は文字列をそのまま出す（ローカライズの対象にしない）
   private func transcriptText(_ transcript: HUDTranscript) -> Text {
     let confirmed = Text(transcript.confirmedText)
@@ -271,25 +246,32 @@ struct HUDView: View {
     return Text("\(confirmed)\(provisional)")
   }
 
+  /// 1行目の先頭の記号。VoiceOver には読ませない（ラベルは全体の `accessibilityLabel` だけ）
   @ViewBuilder
-  private var indicator: some View {
-    switch presentation.indicator {
-    case .recording:
+  private func symbol(_ symbol: HUDLayout.Symbol) -> some View {
+    switch symbol {
+    case .microphone:
       Image(systemName: "mic.fill")
         .foregroundStyle(UtterTheme.hudAccent)
-        .symbolEffect(.pulse)
-    case .processing:
-      ProgressView()
-        .controlSize(.small)
-        .tint(UtterTheme.hudText)
-    case .failure:
+        .symbolEffect(.pulse, isActive: !reduceMotion)
+    case .spinner:
+      if reduceMotion {
+        // 「動きを減らす」のときは回らない記号にする
+        Image(systemName: "ellipsis.circle")
+          .foregroundStyle(UtterTheme.hudText)
+      } else {
+        ProgressView()
+          .controlSize(.small)
+          .tint(UtterTheme.hudText)
+      }
+    case .checkmark:
+      Image(systemName: "checkmark.circle.fill")
+        .foregroundStyle(UtterTheme.hudAccent)
+    case .warning:
       Image(systemName: "exclamationmark.triangle.fill")
         .foregroundStyle(UtterTheme.hudWarning)
-    case .notice:
+    case .info:
       Image(systemName: "info.circle.fill")
-        .foregroundStyle(UtterTheme.hudAccent)
-    case .completed:
-      Image(systemName: "checkmark.circle.fill")
         .foregroundStyle(UtterTheme.hudAccent)
     }
   }
