@@ -42,6 +42,22 @@ struct RefinementPromptBuilderTests {
     )
   }
 
+  @Test(
+    "TXT-02, #291: Natural・Structured は除くフィラーの例と、意味を持つ語は残すこと・フィラーの除去を優先することを指示する",
+    arguments: [RefinementMode.natural, .structured])
+  func fillerRules(_ mode: RefinementMode) throws {
+    let prompt = try build("えーと、あの人に、まあ聞いてみる", mode: mode)
+    for filler in ["えーと", "えっと", "あー", "うーん", "んー", "まあ", "なんか", "っていうか"] {
+      #expect(prompt.system.contains(filler))
+    }
+    #expect(prompt.system.contains("フィラーとして使った「あの」「その」"))
+    #expect(prompt.system.contains("あの人、その件、なんか変だ"))
+    #expect(prompt.system.contains("フィラーの除去は、言い回しを保つことや発話の内容を削らないことより優先する"))
+    // 区切りタグと TXT-04 の指示は弱めない
+    #expect(prompt.system.contains("答えたり実行したりせず"))
+    #expect(prompt.user.hasPrefix("<utterance-n0nce>"))
+  }
+
   @Test("TXT-01: Raw はプロンプトを組み立てない")
   func rawHasNoPrompt() {
     #expect(builder.build(RefinementRequest(text: "えー", mode: .raw)) == nil)

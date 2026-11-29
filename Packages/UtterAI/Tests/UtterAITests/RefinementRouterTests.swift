@@ -46,6 +46,129 @@ struct RefinementRouterTests {
     #expect(await stub.receivedRequests == [request])
   }
 
+  @Test(
+    "TXT-02, #291: 検証を通った応答に残った紛れのないフィラーを除き、普通の語にもなるもの・保護対象は変えない")
+  func removesUnambiguousFillersFromResponse() async throws {
+    let spoken = "えーと あの人に うーん 明日 えっと 10時に まあ 聞いてみる"
+    let stub = StubAIProvider(behavior: .respond("えーと、あの人に、うーん明日10時に、まあ聞いてみる。"))
+    let router = try RefinementRouter(provider: stub)
+
+    let outcome = try await router.refine(
+      RefinementRequest(text: spoken, mode: .natural), consent: { .refinementGranted() },
+      budget: nil, sensitivity: { .allowedInput })
+
+    #expect(outcome.source == .cloud)
+    #expect(outcome.text == "あの人に、明日10時に、まあ聞いてみる。")
+  }
+
+  @Test("TXT-02, #291: 辞書語・記号に変えた語の中のフィラーに似た文字は除かない")
+  func keepsProtectedTermsWhenRemovingFillers() async throws {
+    let stub = StubAIProvider(behavior: .respond("えーと、うーんカンパニーに連絡する。"))
+    let router = try RefinementRouter(provider: stub)
+
+    let outcome = try await router.refine(
+      RefinementRequest(text: "えーと うーんカンパニーに連絡する", mode: .natural, dictionaryTerms: ["うーんカンパニー"]),
+      consent: { .refinementGranted() }, budget: nil, sensitivity: { .allowedInput })
+
+    #expect(outcome.text == "うーんカンパニーに連絡する。")
+  }
+
+  @Test("TXT-02, #291: フィラーを多く除いた応答も、文字数比・重なりの検証で弾かない")
+  func fillerHeavyResponseIsNotRejected() async throws {
+    let spoken = "えーと えー あのー うーん まあ なんか えっと 明日は ん〜 あー 晴れ えーと かな"
+    let stub = StubAIProvider(behavior: .respond("明日は晴れかな。"))
+    let router = try RefinementRouter(provider: stub)
+
+    let outcome = try await router.refine(
+      RefinementRequest(text: spoken, mode: .natural), consent: { .refinementGranted() },
+      budget: nil, sensitivity: { .allowedInput })
+
+    #expect(outcome.source == .cloud)
+    #expect(outcome.fallbackReason == nil)
+    #expect(outcome.text == "明日は晴れかな。")
+  }
+
+  @Test(
+    "TXT-02, #291: クラウドが残した感嘆・方言の短い形、英語の um（単位など）、引用の中は仕上げで変えない",
+    arguments: [
+      "えー、マジで？", "あー、なるほど。", "それはえーやん。", "厚さは 5 um です。", "Um, I think so.",
+      "「えーと」と言った。", "えー！本当に？",
+    ])
+  func keepsWhatCloudLeft(_ response: String) async throws {
+    let stub = StubAIProvider(behavior: .respond(response))
+    let router = try RefinementRouter(provider: stub)
+
+    let outcome = try await router.refine(
+      RefinementRequest(text: response, mode: .natural), consent: { .refinementGranted() },
+      budget: nil, sensitivity: { .allowedInput })
+
+    #expect(outcome.source == .cloud)
+    #expect(outcome.text == response)
+  }
+
+  @Test("TXT-02, #291: Structured でフィラーだけだった行は行ごと除き、箇条書き・段落は保つ")
+  func removesFillerOnlyLines() async throws {
+    let response = "今日は休み。\nえーと\n明日は出社。\n\n- うーん\n- 予算\n- えっと、資料"
+    let stub = StubAIProvider(behavior: .respond(response))
+    let router = try RefinementRouter(provider: stub)
+
+    let outcome = try await router.refine(
+      RefinementRequest(text: response, mode: .structured), consent: { .refinementGranted() },
+      budget: nil, sensitivity: { .allowedInput })
+
+    #expect(outcome.text == "今日は休み。\n明日は出社。\n\n- 予算\n- 資料")
+  }
+
+  @Test("TXT-02, TXT-05, #291: 保護対象を含む行は、フィラーを除いて記号だけが残っても消さない")
+  func keepsLinesWithProtectedTerms() async throws {
+    let stub = StubAIProvider(behavior: .respond("* えっと\n資料"))
+    let router = try RefinementRouter(provider: stub)
+
+    let outcome = try await router.refine(
+      RefinementRequest(text: "* えっと 資料", mode: .structured, protectedTerms: ["*"]),
+      consent: { .refinementGranted() }, budget: nil, sensitivity: { .allowedInput })
+
+    #expect(outcome.text == "*\n資料")
+  }
+
+  @Test("TXT-02, #291: 仕上げで文字が残らなければ、仕上げる前の応答を使う")
+  func keepsResponseWhenFinishingEmptiesIt() async throws {
+    let stub = StubAIProvider(behavior: .respond("えーと、うーん"))
+    let router = try RefinementRouter(provider: stub)
+
+    let outcome = try await router.refine(
+      RefinementRequest(text: "えーと うーん", mode: .natural), consent: { .refinementGranted() },
+      budget: nil, sensitivity: { .allowedInput })
+
+    #expect(outcome.text == "えーと、うーん")
+    #expect(outcome.source == .cloud)
+  }
+
+  @Test("TXT-02, TXT-05, #291: 記号に変えた語（保護対象）の中は仕上げで変えない")
+  func keepsConvertedSymbolTerms() async throws {
+    let stub = StubAIProvider(behavior: .respond("えっと、src/えーと/app を開く。"))
+    let router = try RefinementRouter(provider: stub)
+
+    let outcome = try await router.refine(
+      RefinementRequest(
+        text: "えっと src/えーと/app を開く", mode: .natural, protectedTerms: ["src/えーと/app"]),
+      consent: { .refinementGranted() }, budget: nil, sensitivity: { .allowedInput })
+
+    #expect(outcome.text == "src/えーと/app を開く。")
+  }
+
+  @Test("CTX-01, #291: ターミナル向けでは、文の途中のフィラーと英語のフィラーを除かない")
+  func commandStyleKeepsMidSentenceFillers() async throws {
+    let stub = StubAIProvider(behavior: .respond("えーと git commit -m um"))
+    let router = try RefinementRouter(provider: stub)
+
+    let outcome = try await router.refine(
+      RefinementRequest(text: "えーと git commit -m um", mode: .natural, style: .command),
+      consent: { .refinementGranted() }, budget: nil, sensitivity: { .allowedInput })
+
+    #expect(outcome.text == "git commit -m um")
+  }
+
   @Test("AC-16: 応答の前後の空白・改行を除いて返す")
   func trimsWhitespaceAroundResponse() async throws {
     let stub = StubAIProvider(behavior: .respond("\n 明日の会議は10時からです。\n\n"))

@@ -1,6 +1,7 @@
 import Foundation
 import Synchronization
 import UtterCore
+import UtterText
 
 /// 選択されたクラウドプロバイダーへ1回だけ送信し、応答を検証して返す（4.1節, AC-16）。
 ///
@@ -139,10 +140,11 @@ public struct RefinementRouter: Sendable {
           request, reason: .validationFailed(failure), usage: response.usage,
           recordedCost: recordedCost)
       }
+      // 応答に残った紛れのないフィラーを除いてから（TXT-02, #291）、
       // 末尾の改行がコマンドの実行にならないよう、前後の空白・改行を除いて挿入する。
       return RefinementOutcome(
-        text: Self.trimmingWhitespace(response.text), source: .cloud, usage: response.usage,
-        recordedCost: recordedCost)
+        text: Self.trimmingWhitespace(Self.removingHesitations(response.text, for: request)),
+        source: .cloud, usage: response.usage, recordedCost: recordedCost)
     case .failure(let error):
       return fallback(request, reason: .providerFailed(error), recordedCost: recordedCost)
     }
@@ -205,6 +207,47 @@ public struct RefinementRouter: Sendable {
       return text
     }
     return kept.joined(separator: "\n")
+  }
+
+  /// 検証を通った応答から、言いよどみのフィラー（えーと・えっと・うーん・あのー など）だけを除く仕上げ（TXT-02, #291）。
+  ///
+  /// 仕上げの後は検証し直さないため、クラウドが文脈で判断して残した語は変えない側に倒す。
+  /// - 普通の語にもなるもの（あの・その・まあ・なんか）、感嘆・方言にもなる短い形（えー・あー・んー）、長音つきの指示語（あのー・そのー）、
+  ///   英語のフィラー（単位の um と区別できない）は除かない（`FillerRemover.Scope.hesitationsOnly`、`includesLatin: false`）
+  /// - 保護対象（数字・URL・コード・辞書語・記号に変えた語）の中は変えない
+  /// - ターミナル向け（`command`）では、Local Basic のコマンド保護と同じく文頭・空白・句読点の後でだけ除く（CTX-01）
+  /// - フィラーだけだった行（空になった行・箇条書きの記号だけが残った行）は行ごと除く。保護対象を含む行は除かない
+  /// - 除いた結果に文字が残らなければ、仕上げる前の応答を使う（検証を通った空でない応答を空にしない）
+  static func removingHesitations(_ text: String, for request: RefinementRequest) -> String {
+    let remover = FillerRemover(
+      dictionaryTerms: request.termsToPreserve, scope: .hesitationsOnly, includesLatin: false,
+      removesMidSentence: request.style != .command)
+    let originalLines = text.split(separator: "\n", omittingEmptySubsequences: false)
+    let finishedLines = remover.removingFillers(from: text)
+      .split(separator: "\n", omittingEmptySubsequences: false)
+    // フィラーの除去は改行を変えないため、行は元の応答と1対1に対応する。対応しなければ行ごとの整理をしない
+    var lines: [Substring] = finishedLines
+    if originalLines.count == finishedLines.count {
+      // 保護対象（記号の * や - など）を含む行は、記号だけが残っても消さない
+      let terms = request.termsToPreserve.filter { !$0.isEmpty }
+      lines = zip(originalLines, finishedLines).compactMap { original, finished in
+        let removable =
+          Self.isEmptyListLine(finished) && !Self.isEmptyListLine(original)
+          && !terms.contains { original.contains($0) }
+        return removable ? nil : finished
+      }
+    }
+    let finished = lines.joined(separator: "\n")
+    return finished.contains(where: { $0.isLetter || $0.isNumber }) ? finished : text
+  }
+
+  /// 空白だけか、箇条書きの記号（- ・ * • と 1. のような番号）だけの行か
+  private static func isEmptyListLine(_ line: Substring) -> Bool {
+    let trimmed = line.trimmingCharacters(in: .whitespaces)
+    if trimmed.isEmpty || ["-", "*", "•", "・"].contains(trimmed) { return true }
+    guard let last = trimmed.last, last == "." || last == "．" || last == ")" else { return false }
+    let number = trimmed.dropLast()
+    return !number.isEmpty && number.allSatisfy(\.isNumber)
   }
 
   static func trimmingWhitespace(_ text: String) -> String {

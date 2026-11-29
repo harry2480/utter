@@ -179,6 +179,25 @@ struct FillerRemoverTests {
     #expect(remover.removingFillers(from: input) == expected)
   }
 
+  @Test(
+    "TXT-02, #291: 言いよどみだけのモードでは、感嘆・方言にもなる短い形と普通の語にもなるものを残す",
+    arguments: [
+      ("えー、マジで？", "えー、マジで？"),
+      ("あー、なるほど。", "あー、なるほど。"),
+      ("それはえーやん", "それはえーやん"),
+      ("んー、どうだろう", "んー、どうだろう"),
+      ("まあ、えーと、いいでしょう", "まあ、いいでしょう"),
+      ("えーっと、うーん、明日", "明日"),
+      ("そのー件は中止です", "そのー件は中止です"),
+      ("あのー、えっと、明日", "あのー、明日"),
+      ("これはえっとテストです", "これはテストです"),
+    ])
+  func hesitationsOnlyScope(_ input: String, _ expected: String) {
+    let remover = FillerRemover(scope: .hesitationsOnly)
+
+    #expect(remover.removingFillers(from: input) == expected)
+  }
+
   // MARK: 英語のフィラー
 
   @Test(
