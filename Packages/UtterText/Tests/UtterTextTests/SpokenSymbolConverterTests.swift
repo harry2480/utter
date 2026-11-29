@@ -184,6 +184,25 @@ struct SpokenSymbolConverterTests {
     #expect(off.convert("src スラッシュ app").protectedTerms.isEmpty)
   }
 
+  @Test("TXT-05: 変えなかった英字の名前の後の ! は半角になり、隣を変える根拠になる")
+  func unconvertedASCIINameBeforeExclamation() {
+    let builtIn = SpokenSymbolTable.builtIn
+    let table = SpokenSymbolTable(
+      version: builtIn.version,
+      entries: builtIn.entries + [
+        SpokenSymbolTable.Entry(
+          symbol: .hyphen, name: "dash", output: "-", convertsBetweenJapanese: false)
+      ],
+      keptPhrases: builtIn.keptPhrases)
+    let converter = SpokenSymbolConverter(
+      settings: SpokenSymbolSettings(disabledSymbols: [.hyphen]), table: table)
+    #expect(converter.convert("OK dash ビックリマーク シャープ").text == "OK dash!#")
+    // 変えなかった日本語の名前の後では全角のまま、隣を変える根拠にしない
+    #expect(
+      converter.convert("すごいハイフン ビックリマーク シャープな音").text
+        == "すごいハイフン ！ シャープな音")
+  }
+
   @Test("TXT-05: オフにした記号だけを変えない", arguments: SpokenSymbol.allCases)
   func disabledSymbol(_ symbol: SpokenSymbol) {
     let settings = SpokenSymbolSettings(disabledSymbols: [symbol])

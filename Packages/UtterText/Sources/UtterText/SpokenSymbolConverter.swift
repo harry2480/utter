@@ -324,7 +324,8 @@ extension SpokenSymbolConverter {
   }
 
   /// 変えた `?` `!` が全角になるか（組み立ての `usesFullWidth` と同じ判定を、候補の並びで行う）。
-  /// 直前（空白を除く）が日本語の文字か、変えていない名前（日本語）か、全角になる `?` `!` なら全角。
+  /// 直前（空白を除く）が日本語の文字か、変えていない名前の末尾が日本語の文字か、全角になる `?` `!` なら全角。
+  /// 変えていない名前は組み立てで文字のまま出るため、組み立てと同じく末尾の文字で決める。
   private static func becomesFullWidth(
     _ number: Int, converted: [Bool], in layout: Layout
   ) -> Bool {
@@ -336,7 +337,9 @@ extension SpokenSymbolConverter {
       case .boundary:
         return false
       case .candidate(let previous):
-        guard converted[previous] else { return true }
+        guard converted[previous] else {
+          return layout.characters[layout.candidates[previous].end - 1].isJapaneseLetter
+        }
         let symbol = layout.candidates[previous].entry.symbol
         guard symbol == .question || symbol == .exclamation else { return false }
         current = previous
