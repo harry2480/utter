@@ -14,6 +14,15 @@ extension RefinementProviderChoice {
   }
 }
 
+extension HUDStyle {
+  var label: String {
+    switch self {
+    case .compact: "コンパクト（波形と経過時間・状態だけ）"
+    case .detailed: "詳細（途中の文字・処理の段階・チップも出す）"
+    }
+  }
+}
+
 extension RefinementModeSetting {
   var label: String {
     switch self {

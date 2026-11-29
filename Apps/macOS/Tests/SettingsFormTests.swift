@@ -82,6 +82,19 @@ struct SettingsFormTests {
     #expect(saved.disabledSpokenSymbols == ["removedSymbol", "slash"])
   }
 
+  // MARK: - HUD の見た目（REC-03, #311）
+
+  @Test("REC-03, #311: HUD の見た目を読み込み、選んだ値を保存する")
+  func hudStyleIsSaved() throws {
+    let base = AppSettings()
+    var form = SettingsForm(settings: base)
+    #expect(form.hudStyle == .compact)
+
+    form.hudStyle = .detailed
+    #expect(try form.applied(to: base).hudStyle == .detailed)
+    #expect(SettingsForm(settings: AppSettings(hudStyle: .detailed)).hudStyle == .detailed)
+  }
+
   // MARK: - 録音ショートカット（REC-01）
 
   @Test("REC-01: 記録したショートカットを保存し、解除すると未設定で保存する")

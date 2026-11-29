@@ -60,6 +60,8 @@ struct SettingsForm: Hashable, Sendable {
   /// セッション中の Esc でキャンセルするか（REC-01）。Esc の捕捉は #51 の判定まで使わず、オンにしても有効にならない
   var escapeCancelEnabled: Bool
   var inputMode: InputMode
+  /// HUD の見た目（REC-03, #311）
+  var hudStyle: HUDStyle
   /// 最大録音時間（分, REC-05）。保存は秒（`AppSettings.maxRecordingDuration`）
   var maxRecordingMinutes: String
   var modelRetentionMode: ModelRetentionModeSetting
@@ -126,6 +128,7 @@ struct SettingsForm: Hashable, Sendable {
     pressWhileProcessing = settings.recordingPressWhileProcessing
     escapeCancelEnabled = settings.escapeCancelEnabled
     inputMode = settings.inputMode
+    hudStyle = settings.hudStyle
     let minutes = Self.text(minutesOf: settings.maxRecordingDuration)
     maxRecordingMinutes = minutes
     loadedMaxRecordingSeconds = settings.maxRecordingDuration
@@ -295,6 +298,7 @@ struct SettingsForm: Hashable, Sendable {
     // Esc の捕捉そのものは capability（#51）が有効なときだけ使う。ここでは選んだ値を保存するだけ
     settings.escapeCancelEnabled = escapeCancelEnabled
     settings.inputMode = inputMode
+    settings.hudStyle = hudStyle
     settings.modelRetentionMode = modelRetentionMode
     settings.performanceRetentionAllowed = performanceRetentionAllowed
     // 選んでも、送るかは同意・API キー・予算で送る直前に決める（AC-06）。ここでは同意を変えない

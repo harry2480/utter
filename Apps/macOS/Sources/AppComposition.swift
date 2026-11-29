@@ -62,8 +62,9 @@ final class AppComposition {
     claudeAPIKeyStore: any APIKeyStore, openAIAPIKeyStore: any APIKeyStore,
     chatGPTAccount: ChatGPTAccountSession, database: AppDatabaseProvider
   ) {
+    let settingsStore = AppSettingsStore(defaults: .standard)
     let hud = HUDController(
-      presenter: HUDPanelPresenter(),
+      presenter: HUDPanelPresenter(style: { settingsStore.load().hudStyle }),
       scheduler: TaskHUDRefreshScheduler()
     )
     let preview = InsertionPreviewPanel()
@@ -74,7 +75,6 @@ final class AppComposition {
     self.sttEngine = engine
     // エンジンが選ばれていなければ STT Worker を作らない（SessionCoordinator が「音声認識が設定されていません」を表示する）
     let recognizer = engine.flatMap { STTWorkerComposition.makeRecognizer(engine: $0) }
-    let settingsStore = AppSettingsStore(defaults: .standard)
     let openDatabase: @MainActor @Sendable () async throws -> UtterDatabase = {
       try await database.database()
     }

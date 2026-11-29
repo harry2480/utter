@@ -9,8 +9,10 @@ struct HUDDisplayQueue {
   /// 画面に反映する手順
   enum Step: Equatable {
     case hide
-    /// 表示する。`announcement` は VoiceOver へ読み上げを依頼する文言（なければ `nil`）
-    case show(HUDPresentation, announcement: String?)
+    /// 表示する。`announcement` は VoiceOver へ読み上げを依頼する文言（なければ `nil`）。
+    /// `startsDisplay` は、隠していた HUD を表示し始めるか（表示している内容の更新なら `false`）。
+    /// HUD の見た目（#311）を設定から読むのは表示し始めるときだけ
+    case show(HUDPresentation, announcement: String?, startsDisplay: Bool)
   }
 
   /// 画面に出している内容。隠していれば `nil`
@@ -44,8 +46,9 @@ struct HUDDisplayQueue {
       pendingShow = nil
       // 認識テキストや段階だけが変わったときは、同じ通知を読み上げ直さない
       let announcement = presentation.announcement(after: displayed)
+      let startsDisplay = displayed == nil
       displayed = presentation
-      steps.append(.show(presentation, announcement: announcement))
+      steps.append(.show(presentation, announcement: announcement, startsDisplay: startsDisplay))
     }
     return steps
   }

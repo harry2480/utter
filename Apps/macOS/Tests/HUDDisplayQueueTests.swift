@@ -20,7 +20,10 @@ struct HUDDisplayQueueTests {
     #expect(queue.hasPending)
 
     #expect(
-      queue.flush() == [.show(try presentation(.recording, transcript: "一二"), announcement: nil)])
+      queue.flush() == [
+        .show(
+          try presentation(.recording, transcript: "一二"), announcement: nil, startsDisplay: true)
+      ])
     #expect(!queue.hasPending)
     #expect(queue.flush().isEmpty)
   }
@@ -42,7 +45,7 @@ struct HUDDisplayQueueTests {
       last = next
     }
 
-    #expect(queue.flush() == [.show(try #require(last), announcement: nil)])
+    #expect(queue.flush() == [.show(try #require(last), announcement: nil, startsDisplay: false)])
     #expect(queue.displayed?.levels?.count == 20)
   }
 
@@ -60,11 +63,13 @@ struct HUDDisplayQueueTests {
     var queue = HUDDisplayQueue()
     let failed = try presentation(.failed(.recognition))
     queue.requestShow(failed)
-    #expect(queue.flush() == [.show(failed, announcement: "認識に失敗しました")])
+    #expect(queue.flush() == [.show(failed, announcement: "認識に失敗しました", startsDisplay: true)])
 
     queue.requestHide()
     queue.requestShow(failed)
-    #expect(queue.flush() == [.hide, .show(failed, announcement: "認識に失敗しました")])
+    // 同じ flush で隠してから出すときも、表示し始めとして見た目を読み直す（#311）
+    #expect(
+      queue.flush() == [.hide, .show(failed, announcement: "認識に失敗しました", startsDisplay: true)])
   }
 
   @Test("AC-03, REC-03: 認識テキストだけが変わったときは通知を読み上げ直さない")
@@ -73,10 +78,11 @@ struct HUDDisplayQueueTests {
     let limited = try presentation(.recognizing, .audioBufferLimitReached)
     queue.requestShow(limited)
     #expect(
-      queue.flush().first.map { if case .show(_, let a) = $0 { a != nil } else { false } } == true)
+      queue.flush().first.map { if case .show(_, let a, _) = $0 { a != nil } else { false } }
+        == true)
 
     let updated = try presentation(.recognizing, .audioBufferLimitReached, transcript: "今日は")
     queue.requestShow(updated)
-    #expect(queue.flush() == [.show(updated, announcement: nil)])
+    #expect(queue.flush() == [.show(updated, announcement: nil, startsDisplay: false)])
   }
 }

@@ -11,13 +11,15 @@ import UtterCore
 /// - 失敗・通知だけを残している間、または処理中・入力完了に通知が重なったとき: 理由を出す広がったカード（#327）
 ///
 /// カプセルの下には、Realtime Preview の認識テキスト・チップ・停止とキャンセルのキー（録音中は通知も）を小さな枠にまとめる。
-/// カプセル・枠・カードの幅はどれも同じ（`width`）で、状態が変わってもパネルの幅は変わらない。
+/// コンパクトでは、カプセル・枠・カードの幅はどれも同じ（`width`）で、状態が変わってもパネルの幅は変わらない。
 /// Realtime Preview（2.2節, AC-03）の認識テキストは、確定済みは通常の色、暫定は淡い色と点線の下線
 /// （かな漢字変換の未確定文字と同じ見せ方）で区別する。長くなったら新しい側を残して先頭を省く。
 /// 要素のラベルは `accessibilityLabel` だけで、認識テキストを VoiceOver に読ませない（録音中の読み上げがマイクに入るため）。
+/// 設定で詳細（`HUDStyle.detailed`, #311）を選んだときは、状態（記号・文言・経過時間・送信先・波形）・通知・処理の4段階・
+/// 認識テキスト・チップ・キーの案内を幅 320pt の1枚のカードにまとめる。認識テキストの長さで高さが変わる（幅は変わらない）。
 /// 操作部品は置かない（パネルはクリックを受けない）。
 struct HUDView: View {
-  /// 認識テキストの最大行数（仮置き。幅 300pt で、入力先の画面を大きく覆わない程度）
+  /// 認識テキストの最大行数（仮置き。幅 300pt〈詳細は 320pt〉で、入力先の画面を大きく覆わない程度）
   private static let transcriptLineLimit = 3
   /// レベルメーターの各バーの高さ（仮置き。左から右へ波形のように並べる）
   private static let levelBarHeights: [CGFloat] = [6, 14, 10, 16, 8]
@@ -27,14 +29,22 @@ struct HUDView: View {
   private static let waveformSize = CGSize(width: 140, height: 20)
   private static let waveformBarWidth: CGFloat = 2
 
+  /// 詳細なカードの幅（仮置き）
+  private static let detailedWidth: CGFloat = 320
+  /// 詳細なカードの1行目の波形の大きさ（仮置き。バー 40 本 × 1.5pt と間隔 1pt が収まる幅）
+  private static let detailedWaveformSize = CGSize(width: 100, height: 16)
+
   let presentation: HUDPresentation
+  var style: HUDStyle = .compact
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     let layout = presentation.layout
     Group {
-      switch layout.shape {
-      case .capsule:
+      switch (style, layout.shape) {
+      case (.detailed, _):
+        detailed(layout: layout)
+      case (.compact, .capsule):
         VStack(spacing: 6) {
           capsule(layout: layout)
           if hasDetails {
@@ -46,7 +56,7 @@ struct HUDView: View {
                 UtterTheme.hudSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
           }
         }
-      case .card:
+      case (.compact, .card):
         card(layout: layout)
       }
     }
@@ -127,6 +137,92 @@ struct HUDView: View {
     .background(UtterTheme.hudSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
   }
 
+  /// 詳細なカード（#311）。1行目に記号・文言・経過時間・送信先・波形、その下に通知・処理の4段階・認識テキスト・チップ・キーの案内
+  private func detailed(layout: HUDLayout) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      // 1行目が折り返しても（入力完了でアプリ名が長いとき）、記号は最初の行にそろえる
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        symbol(layout.symbol)
+          .frame(width: 18)
+        Text(presentation.title)
+          .font(.headline)
+          .fixedSize(horizontal: false, vertical: true)
+        if let time = presentation.recordingTimeText {
+          Text(time)
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(UtterTheme.hudSecondary)
+            .fixedSize()
+        }
+        destinationChip(layout)
+        Spacer(minLength: 0)
+        if let waveform = presentation.waveform {
+          Group {
+            if reduceMotion {
+              levelMeter(bars: presentation.inputLevelBars ?? 0)
+            } else {
+              waveformBars(
+                waveform, barWidth: 1.5, spacing: 1, height: Self.detailedWaveformSize.height)
+            }
+          }
+          .frame(width: Self.detailedWaveformSize.width, height: Self.detailedWaveformSize.height)
+        }
+      }
+      if !presentation.messages.isEmpty {
+        // 録音停止（または失敗の理由）と整形の退避の通知が重なると複数行になる（REC-05, AC-16）
+        VStack(alignment: .leading, spacing: 2) {
+          ForEach(Array(presentation.messages.enumerated()), id: \.offset) { _, message in
+            Text(message)
+              .font(.subheadline)
+              .foregroundStyle(UtterTheme.hudBody)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+        }
+      }
+      if let stage = presentation.stage {
+        stageProgress(current: stage)
+      }
+      if let transcript = presentation.transcript {
+        transcriptView(transcript)
+      }
+      if !presentation.chips.isEmpty {
+        chipRow
+      }
+      if !presentation.keyHints.isEmpty {
+        keyHintRow
+      }
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
+    .frame(width: Self.detailedWidth, alignment: .leading)
+    .background(UtterTheme.hudSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+  }
+
+  /// 処理の4段階（録音 → 認識 → 整形 → 挿入）。終えた段階・今の段階・これからの段階を色で分ける（詳細なカードだけ）
+  private func stageProgress(current: HUDProcessingStage) -> some View {
+    let stages = HUDProcessingStage.allCases
+    let currentIndex = stages.firstIndex(of: current) ?? 0
+    return HStack(spacing: 6) {
+      ForEach(Array(stages.enumerated()), id: \.offset) { index, stage in
+        VStack(alignment: .leading, spacing: 4) {
+          Capsule()
+            .fill(stageColor(index: index, currentIndex: currentIndex))
+            .frame(height: 3)
+          Text(stage.label)
+            .font(.caption2)
+            .fontWeight(index == currentIndex ? Font.Weight.bold : .regular)
+            .foregroundStyle(index == currentIndex ? UtterTheme.hudText : UtterTheme.hudSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    }
+  }
+
+  private func stageColor(index: Int, currentIndex: Int) -> Color {
+    if index < currentIndex { return UtterTheme.hudAccent }
+    if index == currentIndex { return UtterTheme.hudText }
+    return UtterTheme.hudTrack
+  }
+
   private var hasDetails: Bool {
     !presentation.messages.isEmpty || presentation.transcript != nil || !presentation.chips.isEmpty
       || !presentation.keyHints.isEmpty
@@ -169,12 +265,15 @@ struct HUDView: View {
   }
 
   /// 波形。左が古く、新しい音量ほど右。高さは `HUDWaveform` の割合をそのまま使い、中央から上下に伸ばす
-  private func waveformBars(_ waveform: HUDWaveform) -> some View {
-    HStack(alignment: .center, spacing: 1.5) {
-      ForEach(Array(waveform.heights.enumerated()), id: \.offset) { _, height in
+  private func waveformBars(
+    _ waveform: HUDWaveform, barWidth: CGFloat = HUDView.waveformBarWidth, spacing: CGFloat = 1.5,
+    height: CGFloat = HUDView.waveformSize.height
+  ) -> some View {
+    HStack(alignment: .center, spacing: spacing) {
+      ForEach(Array(waveform.heights.enumerated()), id: \.offset) { _, ratio in
         Capsule()
           .fill(UtterTheme.hudAccent)
-          .frame(width: Self.waveformBarWidth, height: Self.waveformSize.height * height)
+          .frame(width: barWidth, height: height * ratio)
       }
     }
   }

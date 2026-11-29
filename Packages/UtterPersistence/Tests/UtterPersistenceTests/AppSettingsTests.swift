@@ -173,6 +173,21 @@ struct AppSettingsTests {
     #expect(mixed.disabledSpokenSymbols == ["removedSymbol", "slash"])
   }
 
+  @Test("#311: HUD の見た目は既定でコンパクト。保存・復元でき、ない・知らない値はコンパクトで読む")
+  func hudStyleDefaultsAndMigration() throws {
+    #expect(AppSettings().hudStyle == .compact)
+    #expect(try roundTrip(AppSettings(hudStyle: .detailed)).hudStyle == .detailed)
+
+    // 項目を足す前に保存した版 2 の値は、ほかの項目を変えずにコンパクトで読む（版を上げない）
+    let stored = try decode(#"{"version": 2, "historyEnabled": true}"#)
+    #expect(stored.hudStyle == .compact)
+    #expect(stored.historyEnabled)
+
+    let unknown = try decode(#"{"version": 2, "historyEnabled": true, "hudStyle": "huge"}"#)
+    #expect(unknown.hudStyle == .compact)
+    #expect(unknown.historyEnabled)
+  }
+
   @Test("AI-01, #50: クラウド整形の送信先は既定で Claude、ChatGPT のモデル名は既定で未選択")
   func cloudRefinementProviderDefaults() {
     let settings = AppSettings()
@@ -1013,7 +1028,7 @@ struct AppSettingsTests {
         "siteStyleOverrides", "refinementModel",
         "priceTable", "monthlyBudget", "consentState", "historyEnabled", "modelRetentionMode",
         "performanceRetentionAllowed", "temporaryAudioRetentionHours",
-        "spokenSymbolConversionEnabled",
+        "hudStyle", "spokenSymbolConversionEnabled",
         "disabledSpokenSymbols", "excludedApps",
       ])
     #expect(Set(object.keys) == Set(AppSettings.CodingKeys.allCases.map(\.stringValue)))
