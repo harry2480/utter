@@ -118,4 +118,13 @@ struct KeyboardInsertionUndoTests {
     #expect(!String(describing: undo).contains("会議"))
     #expect(!String(reflecting: undo).contains("会議"))
   }
+
+  @Test("プライバシー: 取り消しの情報の文字列表現とリフレクションに本文を出さない")
+  func doesNotExposeText() {
+    let value = undo("秘密の本文", document: document, before: "前の文。秘密の本文")
+    #expect(!String(describing: value).contains("秘密"))
+    #expect(!String(reflecting: value).contains("秘密"))
+    #expect(String(describing: value).contains("5"))
+    #expect(Mirror(reflecting: value).children.map(\.label) == ["length"])
+  }
 }
