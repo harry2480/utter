@@ -99,7 +99,9 @@ public struct SpokenSymbolTable: Hashable, Sendable {
       + rows(.equals, "=", ["イコール", "いこーる"], japanese: false)
       + rows(.plus, "+", ["プラス", "ぷらす"], japanese: false, .betweenAlphanumerics)
       + rows(.asterisk, "*", ["アスタリスク", "あすたりすく"], japanese: true)
-      + rows(.tilde, "~", ["チルダ", "ちるだ"], japanese: true)
+      + rows(.tilde, "~", ["チルダ"], japanese: true)
+      // 「落ちるだろう」「満ちるだけ」の一部になるため、前後とも日本語のときは変えない（表から変えた点）
+      + rows(.tilde, "~", ["ちるだ"], japanese: false)
       // チルド室・チルド食品があるため、前後とも日本語のときは変えない（表から変えた点）
       + rows(.tilde, "~", ["チルド", "ちるど"], japanese: false)
       + rows(.caret, "^", ["キャレット", "きゃれっと"], japanese: true)
@@ -116,8 +118,11 @@ public struct SpokenSymbolTable: Hashable, Sendable {
       + rows(.backquote, "`", ["バッククォート", "バッククオート", "ばっくくぉーと"], japanese: true)
       + rows(.singleQuote, "'", ["シングルクォート", "シングルクオート", "しんぐるくぉーと"], japanese: true)
       + rows(.doubleQuote, "\"", ["ダブルクォート", "ダブルクオート", "だぶるくぉーと"], japanese: true)
-      + rows(.angleBrackets, "<", ["小なり", "しょうなり", "小なり記号"], japanese: true)
-      + rows(.angleBrackets, ">", ["大なり", "だいなり", "大なり記号"], japanese: true)
+      // 「偉大なり」「大なり小なり」の一部になるため、記号と言わない形は前後とも日本語のとき変えない（表から変えた点）
+      + rows(.angleBrackets, "<", ["小なり記号"], japanese: true)
+      + rows(.angleBrackets, "<", ["小なり", "しょうなり"], japanese: false)
+      + rows(.angleBrackets, ">", ["大なり記号"], japanese: true)
+      + rows(.angleBrackets, ">", ["大なり", "だいなり"], japanese: false)
       + brackets(.parentheses, prefixes: ["", "丸", "まる"], open: "(", close: ")")
       + brackets(.squareBrackets, prefixes: ["角", "かく"], open: "[", close: "]")
       + brackets(.curlyBrackets, prefixes: ["波", "なみ"], open: "{", close: "}")

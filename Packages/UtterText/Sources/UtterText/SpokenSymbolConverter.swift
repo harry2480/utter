@@ -226,8 +226,8 @@ extension SpokenSymbolConverter {
       for (number, candidate) in layout.candidates.enumerated()
       where eligible[number] && !converted[number] {
         let touchesSymbol =
-          isSymbolLike(layout.left(of: candidate), converted: converted)
-          || isSymbolLike(layout.right(of: candidate), converted: converted)
+          isSymbolLike(layout.left(of: candidate), converted: converted, in: layout)
+          || isSymbolLike(layout.right(of: candidate), converted: converted, in: layout)
         if touchesSymbol || candidate.entry.convertsBetweenJapanese {
           converted[number] = true
           changed = true
@@ -257,6 +257,9 @@ extension SpokenSymbolConverter {
     if Self.wordUseMarkers.contains(where: { rest.starts(with: $0) }) {
       return false
     }
+    if Self.isDotCount(candidate, in: layout) {
+      return false
+    }
 
     switch candidate.entry.condition {
     case .none:
@@ -268,18 +271,49 @@ extension SpokenSymbolConverter {
       guard case .character(let character) = layout.left(of: candidate) else { return false }
       return character.isDigit
     case .betweenAlphanumerics:
-      guard case .character(let left) = layout.left(of: candidate),
-        case .character(let right) = layout.right(of: candidate)
-      else { return false }
-      return left.isASCIIAlphanumericOrDigit && right.isASCIIAlphanumericOrDigit
+      // 同じ記号の名前が続く並び（C プラス プラス）は、並びの片側が英数字なら変える
+      let symbol = candidate.entry.symbol
+      var runLength = 1
+      var left = layout.left(of: candidate)
+      while case .candidate(let number) = left, layout.candidates[number].entry.symbol == symbol {
+        runLength += 1
+        left = layout.left(of: layout.candidates[number])
+      }
+      var right = layout.right(of: candidate)
+      while case .candidate(let number) = right, layout.candidates[number].entry.symbol == symbol {
+        runLength += 1
+        right = layout.right(of: layout.candidates[number])
+      }
+      func isAlphanumeric(_ side: Layout.Side) -> Bool {
+        guard case .character(let character) = side else { return false }
+        return character.isASCIIAlphanumericOrDigit
+      }
+      return runLength > 1
+        ? isAlphanumeric(left) || isAlphanumeric(right)
+        : isAlphanumeric(left) && isAlphanumeric(right)
     }
   }
 
-  private func isSymbolLike(_ side: Layout.Side, converted: [Bool]) -> Bool {
+  /// 数字の後に日本語が続くドット（1ドットずれる、16ドットのフォント）は画素の数とみなして変えない
+  private static func isDotCount(_ candidate: Candidate, in layout: Layout) -> Bool {
+    guard candidate.entry.symbol == .dot, candidate.entry.condition == .none,
+      case .character(let left) = layout.left(of: candidate), left.isDigit,
+      case .character(let right) = layout.right(of: candidate), right.isJapaneseLetter
+    else { return false }
+    return true
+  }
+
+  /// 隣を変える根拠になるか。`?` `!` は日本語の文では全角になり文の区切りとして働くため、隣を変える根拠にしない
+  /// （すごいびっくりマーク シャープな音 の「シャープ」を変えない）
+  private func isSymbolLike(_ side: Layout.Side, converted: [Bool], in layout: Layout) -> Bool {
     switch side {
-    case .character(let character): character.isAlphanumericOrASCIISymbol
-    case .candidate(let number): converted[number]
-    case .boundary: false
+    case .character(let character):
+      return character.isAlphanumericOrASCIISymbol
+    case .candidate(let number):
+      let symbol = layout.candidates[number].entry.symbol
+      return converted[number] && symbol != .question && symbol != .exclamation
+    case .boundary:
+      return false
     }
   }
 }

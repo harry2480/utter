@@ -42,7 +42,7 @@ struct SpokenSymbolEvaluationTests {
     let converts = samples.filter { $0.expected != nil }
 
     #expect(converts.count == 41)
-    #expect(samples.count - converts.count == 26)
+    #expect(samples.count - converts.count == 28)
     #expect(Self.failures() == Self.knownFailures)
     #expect(Self.falseConversions().isEmpty)
   }
@@ -52,7 +52,7 @@ struct SpokenSymbolEvaluationTests {
     let samples = SpokenSymbolEvaluationSet.samples.filter { $0.kind == kind }
     let expected: [SpokenSymbolSample.Kind: (total: Int, failures: Int)] = [
       .path: (8, 0), .email: (5, 0), .code: (12, 0), .command: (9, 1), .japanese: (7, 0),
-      .keep: (26, 0),
+      .keep: (28, 0),
     ]
 
     #expect(samples.count == expected[kind]?.total)

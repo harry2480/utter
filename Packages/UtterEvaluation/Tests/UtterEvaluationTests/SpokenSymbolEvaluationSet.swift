@@ -157,5 +157,7 @@ enum SpokenSymbolEvaluationSet {
     .init(id: "SK24", kind: .keep, utterance: "プラスの効果がある"),
     .init(id: "SK25", kind: .keep, utterance: "シャープの製品を買った"),
     .init(id: "SK26", kind: .keep, utterance: "あっとまーくの読み方"),
+    .init(id: "SK27", kind: .keep, utterance: "落ちるだろう"),
+    .init(id: "SK28", kind: .keep, utterance: "1ドットずれる"),
   ]
 }
