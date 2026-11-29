@@ -508,9 +508,9 @@ struct HUDControllerSessionInfoTests {
     controller.updateInputLevel(samples: quiet, for: session)
     #expect(controller.presentation?.levels?.count == 1)
 
-    // 同じ状態の再通知は表示を変えない
+    // 同じ状態の再通知（refresh まで届く）は表示を変えない
     clock.advance(by: .milliseconds(40))
-    controller.updateKeyHints(hints)
+    controller.update(from: machine)
     #expect(controller.presentation?.levels?.count == 1)
 
     // 履歴を表示してから間隔を過ぎたので、次のチャンクで表示する
