@@ -6,7 +6,7 @@
 /// 画面（Apps）はこの値をそのまま描画し、文言を独自に作らない。
 ///
 /// 状態と通知のほかに、`HUDSessionInfo` から次を組み立てる（REC-03, REC-05）。
-/// - 録音中: 経過時間と最大録音時間、レベルメーター、チップ（整形モード・アプリ別スタイル・音声認識の種別）
+/// - 録音中: 経過時間と最大録音時間、レベルメーター、音量の履歴（波形用）、チップ（整形モード・アプリ別スタイル・音声認識の種別）
 /// - 処理中: 4段階（録音 → 認識 → 整形 → 挿入）のどこにいるか
 /// - クラウドへ送る間（クラウド STT の認識中、クラウド整形を送ると決めた整形中）: 送信先
 /// - キャンセルが効く間（録音中・認識中・整形中）: 停止とキャンセルのキー。使えるキーだけを出す
@@ -24,6 +24,8 @@ public struct HUDPresentation: Hashable, Sendable {
   public let recordingTimeText: String?
   /// レベルメーターの点灯する本数（0〜`HUDInputLevel.barCount`）。録音中だけ持つ
   public let inputLevelBars: Int?
+  /// 録音中の音量の履歴（0〜1、古い順。波形用, #309）。録音中だけ持ち、まだチャンクが届いていなければ空
+  public let levels: [Float]?
   /// 録音中に出すチップの文言（整形モード・アプリ別スタイル・音声認識の種別の順）
   public let chips: [String]
   /// 処理中の段階。認識中・整形中・挿入中だけ持つ
@@ -67,10 +69,12 @@ public struct HUDPresentation: Hashable, Sendable {
     if status == .recording {
       recordingTimeText = info.recordingTime?.text
       inputLevelBars = info.inputLevel?.bars ?? 0
+      levels = info.levelHistory?.levels ?? []
       chips = info.details.map(Self.chips(for:)) ?? []
     } else {
       recordingTimeText = nil
       inputLevelBars = nil
+      levels = nil
       chips = []
     }
     stage = status.flatMap(Self.stage(for:))
@@ -342,6 +346,7 @@ extension HUDPresentation: CustomStringConvertible, CustomReflectable {
       + "transcript: \(transcript.map(String.init(describing:)) ?? "nil"), "
       + "recordingTime: \(recordingTimeText ?? "nil"), "
       + "inputLevelBars: \(inputLevelBars.map { "\($0)" } ?? "nil"), "
+      + "levels: \(levels.map { "\($0.count)" } ?? "nil"), "
       + "chips: \(chips.count), stage: \(stage.map(String.init(describing:)) ?? "nil"), "
       + "destination: \(destination ?? "nil"), keyHints: \(keyHints.count))"
   }

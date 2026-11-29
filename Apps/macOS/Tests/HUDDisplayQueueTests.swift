@@ -25,6 +25,27 @@ struct HUDDisplayQueueTests {
     #expect(queue.flush().isEmpty)
   }
 
+  @Test("#309: 音量の履歴の更新が続いても、溜めている間は最後の1件だけを反映し、読み上げ直さない")
+  func coalescesLevelHistoryUpdates() throws {
+    var queue = HUDDisplayQueue()
+    let content = HUDContent(status: .recording, notice: nil)
+    queue.requestShow(try #require(HUDPresentation(content)))
+    _ = queue.flush()
+
+    var history = AudioLevelHistory()
+    var last: HUDPresentation?
+    for step in 0..<20 {
+      history.append(Float(step) / 20)
+      let next = try #require(
+        HUDPresentation(content, info: HUDSessionInfo(levelHistory: history)))
+      queue.requestShow(next)
+      last = next
+    }
+
+    #expect(queue.flush() == [.show(try #require(last), announcement: nil)])
+    #expect(queue.displayed?.levels?.count == 20)
+  }
+
   @Test("REC-03: 表示の後の非表示は、隠すだけにする")
   func showThenHide() throws {
     var queue = HUDDisplayQueue()

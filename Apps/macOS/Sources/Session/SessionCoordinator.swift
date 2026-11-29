@@ -647,10 +647,10 @@ final class SessionCoordinator {
     perf.end(.recordingStart)
   }
 
-  /// 録音のチャンクの入力音量を HUD に渡す（REC-03）。音量だけを求め、サンプルは保持しない。
+  /// 録音のチャンクの入力音量を HUD に渡す（REC-03）。HUD はレベルメーターと音量の履歴（#309）に音量だけを使い、サンプルは保持しない。
   /// 録音中でなければ（認識し直しのために停止後も読み続ける間など）HUD が無視する
   private func updateInputLevel(_ chunk: AudioChunk, session: SessionID) {
-    hud.updateInputLevel(HUDInputLevel(samples: chunk.samples), for: session)
+    hud.updateInputLevel(samples: chunk.samples, for: session)
   }
 
   /// 挿入結果を読み戻しで確かめられたか（INS-05）

@@ -10,6 +10,8 @@ public struct HUDSessionInfo: Hashable, Sendable {
   public var recordingTime: HUDRecordingTime?
   /// 入力音量。録音中に録音のチャンクから求めた値
   public var inputLevel: HUDInputLevel?
+  /// 録音中の音量の履歴（波形用, #309）。音量の値だけを持ち、音声・本文は持たない
+  public var levelHistory: AudioLevelHistory?
   /// クラウド整形の送信先。整形中に送ると決めたときだけ持つ
   public var refinementDestination: CloudAIProviderKind?
   /// 停止・キャンセルのキー
@@ -19,12 +21,14 @@ public struct HUDSessionInfo: Hashable, Sendable {
     details: HUDSessionDetails? = nil,
     recordingTime: HUDRecordingTime? = nil,
     inputLevel: HUDInputLevel? = nil,
+    levelHistory: AudioLevelHistory? = nil,
     refinementDestination: CloudAIProviderKind? = nil,
     keyHints: HUDKeyHints = HUDKeyHints()
   ) {
     self.details = details
     self.recordingTime = recordingTime
     self.inputLevel = inputLevel
+    self.levelHistory = levelHistory
     self.refinementDestination = refinementDestination
     self.keyHints = keyHints
   }
@@ -124,7 +128,12 @@ public struct HUDInputLevel: Hashable, Sendable {
   /// -1.0〜1.0 のモノラル PCM サンプルの実効値（RMS）から求める（`AudioLevel.ratio(of:)`）。空・無音・
   /// `AudioLevel.floorDecibels` 以下なら0本で、それを超えると1本目から点灯する
   public init(samples: [Float]) {
-    guard let ratio = AudioLevel.ratio(of: samples), ratio > 0 else {
+    self.init(ratio: AudioLevel.ratio(of: samples))
+  }
+
+  /// `AudioLevel.ratio(of:)` で求めた値から作る（同じチャンクの音量を何度も計算しないため）
+  init(ratio: Double?) {
+    guard let ratio, ratio > 0 else {
       self.init(bars: 0)
       return
     }

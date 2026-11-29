@@ -29,11 +29,15 @@ public protocol HUDRefreshScheduling: AnyObject {
 /// - 録音の経過時間と最大録音時間。録音中は1秒の区切りごとに `HUDRefreshScheduling` で更新を予約する
 /// - 録音開始時のセッションの設定（`recordSessionDetails(_:for:)`。整形モード・アプリ別スタイル・音声認識の種別）
 /// - 録音中の入力音量（`updateInputLevel(_:for:)`。点灯する本数が変わったときだけ表示を更新する）
+/// - 録音中の音量の履歴（`updateInputLevel(samples:for:)`。チャンクごとに足し、表示の更新は `levelHistoryRefreshInterval` ごとに間引く）
 /// - クラウド整形の送信先（`recordRefinementDestination(_:for:)`。整形中だけ）
 /// - 停止・キャンセルのキー（`updateKeyHints(_:)`。セッションによらない）
 /// - 挿入先のアプリ名（`recordInsertion(_:for:)`。挿入を終えた後にしばらく残す）
 @MainActor
 public final class HUDController {
+  /// 音量の履歴だけが変わったときに表示を更新する最短の間隔（約20Hz, #309）
+  public static let levelHistoryRefreshInterval: Duration = .milliseconds(50)
+
   public private(set) var state: HUDState
   /// 表示中の内容。表示していなければ `nil`
   public private(set) var presentation: HUDPresentation?
@@ -57,6 +61,10 @@ public final class HUDController {
   private var details: (session: SessionID, details: HUDSessionDetails)?
   /// 表示中のセッションの録音中の入力音量
   private var inputLevel: HUDInputLevel?
+  /// 表示中のセッションの録音中の音量の履歴。録音中のチャンクを受け取ってから持つ
+  private var levelHistory: AudioLevelHistory?
+  /// 音量の履歴を表示に反映した時刻（間引きに使う）
+  private var levelHistoryRefreshedAt: ContinuousClock.Instant?
   /// 表示中のセッションのクラウド整形の送信先
   private var refinementDestination: CloudAIProviderKind?
   /// 停止・キャンセルのキー
@@ -101,6 +109,8 @@ public final class HUDController {
     }
     if isOtherSession || phase != .recording {
       inputLevel = nil
+      levelHistory = nil
+      levelHistoryRefreshedAt = nil
     }
     if isOtherSession || phase != .refining {
       refinementDestination = nil
@@ -158,9 +168,33 @@ public final class HUDController {
 
   /// 録音中の入力音量を反映する（REC-03）。録音のチャンクが届くたびに呼ぶ。
   ///
-  /// `session` が表示中のセッションでなければ、録音中でなければ何もしない。点灯する本数が変わったときだけ表示を更新する
+  /// `session` が表示中のセッションでなければ、録音中でなければ何もしない。点灯する本数が変わったときだけ表示を更新する。
+  /// 音量の履歴には足さないため、`updateInputLevel(samples:for:)` と一緒に使わない（メーターと波形がずれる）
   public func updateInputLevel(_ level: HUDInputLevel, for session: SessionID) {
     guard session == sessionID, phase == .recording, level != inputLevel else { return }
+    inputLevel = level
+    refresh()
+  }
+
+  /// 録音のチャンクの音量を、レベルメーターと音量の履歴（波形用, #309）に反映する。録音のチャンクが届くたびに呼ぶ。
+  ///
+  /// サンプルからは音量だけを求め、サンプルは持たない。`session` が表示中のセッションでなければ、録音中でなければ何もしない。
+  /// 履歴にはチャンクごとに足す。表示は、点灯する本数が変わったときか、前に履歴を反映してから
+  /// `levelHistoryRefreshInterval` 以上たったときだけ更新する（描画の回数を増やしすぎない）。
+  /// 間隔は上限で、チャンクの間隔がこれより長ければ（macOS の録音は約85〜93ms ごと）チャンクごとに更新する
+  public func updateInputLevel(samples: [Float], for session: SessionID) {
+    guard session == sessionID, phase == .recording else { return }
+    let ratio = AudioLevel.ratio(of: samples)
+    var history = levelHistory ?? AudioLevelHistory()
+    history.append(AudioLevelHistory.level(ratio: ratio))
+    levelHistory = history
+    let level = HUDInputLevel(ratio: ratio)
+    let now = now()
+    let isDue =
+      levelHistoryRefreshedAt.map {
+        $0.duration(to: now) >= Self.levelHistoryRefreshInterval
+      } ?? true
+    guard level != inputLevel || isDue else { return }
     inputLevel = level
     refresh()
   }
@@ -198,6 +232,7 @@ public final class HUDController {
       details: currentDetails,
       recordingTime: state.recordingTime(at: now),
       inputLevel: inputLevel,
+      levelHistory: levelHistory,
       refinementDestination: refinementDestination,
       keyHints: keyHints)
   }
@@ -207,6 +242,11 @@ public final class HUDController {
     let info = sessionInfo(at: now)
     let next = state.content(at: now).flatMap {
       HUDPresentation($0, transcript: transcript, info: info)
+    }
+    // 経過時間のタイマーなど、チャンク以外の更新で履歴を表示したときも、表示した時刻を間引きの基準にする。
+    // 表示する履歴が変わらない再通知では基準を進めない
+    if let levels = next?.levels, levels != presentation?.levels {
+      levelHistoryRefreshedAt = now
     }
     if next != presentation {
       presentation = next
