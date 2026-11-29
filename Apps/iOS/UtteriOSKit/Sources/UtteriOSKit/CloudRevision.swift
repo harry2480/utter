@@ -107,12 +107,12 @@ public struct CloudRevision {
     case .unavailable(let reason):
       return .failed(.budgetUnavailable(reason))
     }
-    // 予算の確認を待つ間の撤回も反映するよう、送信の直前に読み直した同意状態を渡す
-    let consentState = latest.consentState
+    // 予算の確認を待つ間と、ルーターの中で予約を待つ間の撤回も反映するよう、同意状態の写しを渡す（#303）
+    let consent = CloudRefinement.latestConsent(settingsStore.consentMirror)
     let outcome: EditOutcome
     do throws(CancellationError) {
       outcome = try await router.edit(
-        EditRequest(transmission, instruction: instruction), consent: { consentState },
+        EditRequest(transmission, instruction: instruction), consent: consent,
         budget: budget?.budget, sensitivity: sensitivity)
     } catch {
       // 送信後にキャンセルされても課金されている可能性があるため、推定費用は記録する

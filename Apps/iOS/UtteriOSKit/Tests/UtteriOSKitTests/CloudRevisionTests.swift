@@ -27,12 +27,13 @@ struct CloudRevisionTests {
   private func month() throws -> YearMonth { try YearMonth(year: 2027, month: 1) }
 
   private func revision(
-    provider: StubAIProvider, budgetSource: any CloudRefinementBudgetSource
+    provider: StubAIProvider, budgetSource: any CloudRefinementBudgetSource,
+    sensitivity: @escaping @Sendable () -> SensitiveInputDecision = { .allowedInput }
   ) -> CloudRevision {
     let date = date
     return CloudRevision(
       settingsStore: settingsStore, apiKeyStore: keyStore, budgetSource: budgetSource,
-      makeProvider: { _, _ in provider }, date: { date }, sensitivity: { .allowedInput })
+      makeProvider: { _, _ in provider }, date: { date }, sensitivity: sensitivity)
   }
 
   private func setConsent(_ granted: Bool) throws {
@@ -194,6 +195,29 @@ struct CloudRevisionTests {
 
     let outcome = try await revision(provider: provider, budgetSource: budget).revise(
       original, instruction: instruction)
+
+    #expect(outcome == .failed(.consentNotGranted))
+    #expect(await provider.editCallCount == 0)
+    #expect(await budget.finishCount == 1)
+  }
+
+  @Test("AC-06, #303: ルーターの中で、予約の前の確認の後に同意を撤回したら、予約の後の確認で気づき、送信せずに予約を取り消す")
+  func revokeWhileReservingInRouterDoesNotSend() async throws {
+    try setConsent(true)
+    try saveKey()
+    let provider = StubAIProvider(behavior: .respond(revised))
+    let budget = StubBudgetSource(budget: try CloudFixtures.generousBudget(month: month()))
+    // ルーターは同意を確かめた後、予約の前に機密入力の判定を呼ぶ。そこで撤回を保存した後の写しの状態を作る
+    // （保存が写しに届くことは `CloudRefinementTests.consentScreenUpdatesMirror` で確かめる）
+    let mirror = settingsStore.consentMirror
+    let revision = revision(
+      provider: provider, budgetSource: budget,
+      sensitivity: {
+        mirror.update(ConsentState())
+        return .allowedInput
+      })
+
+    let outcome = try await revision.revise(original, instruction: instruction)
 
     #expect(outcome == .failed(.consentNotGranted))
     #expect(await provider.editCallCount == 0)
