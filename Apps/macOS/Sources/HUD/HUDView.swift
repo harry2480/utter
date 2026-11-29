@@ -11,7 +11,7 @@ import UtterCore
 /// - 失敗・通知だけを残している間、または処理中・入力完了に通知が重なったとき: 理由を出す広がったカード（#327）
 ///
 /// カプセルの下には、Realtime Preview の認識テキスト・チップ・停止とキャンセルのキー（録音中は通知も）を小さな枠にまとめる。
-/// カプセル・枠・カードの幅はどれも同じ（`width`）で、状態が変わってもパネルの幅は変わらない。
+/// コンパクトでは、カプセル・枠・カードの幅はどれも同じ（`width`）で、状態が変わってもパネルの幅は変わらない。
 /// Realtime Preview（2.2節, AC-03）の認識テキストは、確定済みは通常の色、暫定は淡い色と点線の下線
 /// （かな漢字変換の未確定文字と同じ見せ方）で区別する。長くなったら新しい側を残して先頭を省く。
 /// 要素のラベルは `accessibilityLabel` だけで、認識テキストを VoiceOver に読ませない（録音中の読み上げがマイクに入るため）。
@@ -19,7 +19,7 @@ import UtterCore
 /// 認識テキスト・チップ・キーの案内を幅 320pt の1枚のカードにまとめる。認識テキストの長さで高さが変わる（幅は変わらない）。
 /// 操作部品は置かない（パネルはクリックを受けない）。
 struct HUDView: View {
-  /// 認識テキストの最大行数（仮置き。幅 300pt で、入力先の画面を大きく覆わない程度）
+  /// 認識テキストの最大行数（仮置き。幅 300pt〈詳細は 320pt〉で、入力先の画面を大きく覆わない程度）
   private static let transcriptLineLimit = 3
   /// レベルメーターの各バーの高さ（仮置き。左から右へ波形のように並べる）
   private static let levelBarHeights: [CGFloat] = [6, 14, 10, 16, 8]
@@ -140,7 +140,8 @@ struct HUDView: View {
   /// 詳細なカード（#311）。1行目に記号・文言・経過時間・送信先・波形、その下に通知・処理の4段階・認識テキスト・チップ・キーの案内
   private func detailed(layout: HUDLayout) -> some View {
     VStack(alignment: .leading, spacing: 8) {
-      HStack(alignment: .center, spacing: 8) {
+      // 1行目が折り返しても（入力完了でアプリ名が長いとき）、記号は最初の行にそろえる
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
         symbol(layout.symbol)
           .frame(width: 18)
         Text(presentation.title)
