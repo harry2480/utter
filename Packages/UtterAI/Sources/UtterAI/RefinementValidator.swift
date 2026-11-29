@@ -40,7 +40,8 @@ public struct RefinementValidator: Sendable {
     if !checker.violations(original: original, refined: refined).isEmpty {
       return .protectedContentChanged
     }
-    if let overlap = Self.characterOverlap(of: refinedCharacters, in: originalCharacters),
+    if let overlap = Self.transliterationAwareOverlap(
+      of: refinedCharacters, in: originalCharacters),
       overlap < configuration.minimumOverlap
     {
       return .unrelatedContent
@@ -99,6 +100,56 @@ public struct RefinementValidator: Sendable {
   /// 比較に使う文字（文字と数字）。空白・句読点・記号は除く。
   private static func contentCharacters(of text: String) -> [Character] {
     text.filter { $0.isLetter || $0.isNumber }.map(\.self)
+  }
+
+  /// カタカナで書き起こされた製品名・技術用語を英字に直した整形（TXT-02。クロードコード → Claude Code）を、
+  /// 発話と関係の薄い内容とみなさないための重なり。
+  ///
+  /// 英字に直したとみなすのは、整形前にあって整形後に消えたカタカナ（長音符を含む）があり、整形前になかった英字の数が
+  /// 消えたカタカナの数の 1/3〜3 倍に収まり、整形前のカタカナ以外の文字の種類が整形後にも半分以上残るときだけ（ひらがなの命令に英語で答えた・かなが1文字消えただけで長い英語を
+  /// 返したなどは、書き換えとみなさない）。そのときに限り、整形前になかった英字を数えずに重なりを測る。
+  /// 整形後が新しい英字だけになる場合は、整形前がカタカナだけのときだけ重なりありとみなす。
+  /// 書き換えとみなさないときは、英字も含めた通常の重なりで判定する。
+  static func transliterationAwareOverlap(
+    of refined: [Character],
+    in original: [Character]
+  ) -> Double? {
+    let originalSet = Set(original)
+    let refinedSet = Set(refined)
+    let disappearedKatakana = original.filter { Self.isKatakana($0) && !refinedSet.contains($0) }
+    let isNewLatin: (Character) -> Bool = { $0.isASCII && $0.isLetter && !originalSet.contains($0) }
+    let newLatin = refined.filter(isNewLatin)
+    guard !disappearedKatakana.isEmpty, !newLatin.isEmpty,
+      newLatin.count <= disappearedKatakana.count * Self.transliterationRatio,
+      newLatin.count * Self.transliterationRatio >= disappearedKatakana.count
+    else {
+      return characterOverlap(of: refined, in: original)
+    }
+    // 文字数の比だけでは英字と変換元のカタカナの対応を確かめられないため、カタカナ以外の部分（前後の言葉）が
+    // 整形後にも半分以上残っているときだけ書き換えとみなす（アイ version 5 → buy gold 5 を通さない）
+    let context = originalSet.filter { !Self.isKatakana($0) }
+    if !context.isEmpty,
+      Double(context.filter(refinedSet.contains).count) / Double(context.count)
+        < Self.minimumContextKept
+    {
+      return characterOverlap(of: refined, in: original)
+    }
+    let withoutNewLatin = refined.filter { !isNewLatin($0) }
+    if withoutNewLatin.isEmpty {
+      let isKatakanaOnly = !original.isEmpty && original.allSatisfy { Self.isKatakana($0) }
+      return isKatakanaOnly ? 1 : characterOverlap(of: refined, in: original)
+    }
+    return characterOverlap(of: withoutNewLatin, in: original)
+  }
+
+  /// カタカナから英字に書き換えたとみなす、文字数の比の上限（とその逆数の下限）
+  private static let transliterationRatio = 3
+  /// 書き換えとみなすために、整形前のカタカナ以外の文字の種類が整形後に残っている割合の下限
+  private static let minimumContextKept = 0.5
+
+  /// カタカナ（長音符を含む）か
+  private static func isKatakana(_ character: Character) -> Bool {
+    character.unicodeScalars.allSatisfy { (0x30A0...0x30FF).contains($0.value) }
   }
 
   /// 整形後に現れる文字の種類のうち、整形前にも現れるものの割合。どちらかが文字を持たない場合は `nil`。

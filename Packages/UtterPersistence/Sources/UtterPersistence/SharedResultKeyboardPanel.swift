@@ -20,7 +20,7 @@ public enum SharedResultKeyboardAction: Hashable, Sendable {
 public struct SharedResultKeyboardPanel: Hashable, Sendable {
   /// 出す操作。並べる順
   public let actions: [SharedResultKeyboardAction]
-  /// 有効期限までの残り時間（分、切り上げ）。本文を出さない・期限を過ぎたときは `nil`
+  /// 有効期限までの残り時間（分、切り上げ）。本文を出さない・期限を過ぎた・期限が1日より先（期限を設けない結果）のときは `nil`
   public let remainingMinutes: Int?
   /// 表示している間に有効期限を過ぎた。挿入・再挿入は出さない
   public let isExpired: Bool
@@ -30,20 +30,26 @@ public struct SharedResultKeyboardPanel: Hashable, Sendable {
     case .insertable(_, let expiresAt):
       let remaining = Self.minutesRemaining(until: expiresAt, at: now)
       actions = remaining == nil ? [.discard] : [.insert, .discard]
-      remainingMinutes = remaining
+      remainingMinutes = Self.displayable(remaining)
       isExpired = remaining == nil
     case .needsConfirmation(_, let expiresAt):
       // 期限を過ぎると挿入し直せない（`beginInsertionAfterConfirmation`）が、入っていたかの確認と消すことはできる
       let remaining = Self.minutesRemaining(until: expiresAt, at: now)
       actions =
         remaining == nil ? [.confirmInserted, .discard] : [.confirmInserted, .reinsert, .discard]
-      remainingMinutes = remaining
+      remainingMinutes = Self.displayable(remaining)
       isExpired = remaining == nil
     case .notFound, .notInsertable:
       actions = []
       remainingMinutes = nil
       isExpired = false
     }
+  }
+
+  /// 期限を設けない結果（1日より先）の残り時間は出さない
+  private static func displayable(_ minutes: Int?) -> Int? {
+    guard let minutes else { return nil }
+    return Double(minutes) * 60 > SharedResultConfiguration.displayableTimeToLive ? nil : minutes
   }
 
   /// 残り時間を分に切り上げる（作成直後は「あと 10 分」、残り 30 秒なら「あと 1 分」）。期限を過ぎていれば `nil`

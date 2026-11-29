@@ -12,10 +12,10 @@ struct StandbyPreferencesTests {
     return StandbyPreferences(defaults: defaults)
   }
 
-  @Test("iOS-04・iOS-05: 既定は自動挿入・無操作15分。状態機械の既定とそろう")
+  @Test("iOS-04・iOS-05: 既定は確かめてから挿入・無操作15分。状態機械の既定とそろう")
   func defaults() {
     let preferences = preferences()
-    #expect(preferences.insertionMode == .automatic)
+    #expect(preferences.insertionMode == .preview)
     #expect(preferences.idleTimeoutMinutes == 15)
     #expect(preferences.sessionConfiguration.idleTimeout == .seconds(900))
     #expect(

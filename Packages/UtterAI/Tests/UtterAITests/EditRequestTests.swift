@@ -5,12 +5,12 @@ import UtterText
 @testable import UtterAI
 
 struct EditRequestTests {
-  @Test("CTX-03: Edit の入力は送信先・選択テキスト・音声指示・辞書語だけを持つ")
+  @Test("CTX-03: Edit の入力は送信先・選択テキスト・音声指示・辞書語と、確かめる同意だけを持つ")
   func holdsOnlyAllowedContext() {
     // customMirror は手書きのため、実際の格納項目はサイズで検査する。
     #expect(
       MemoryLayout<EditRequest>.size
-        == MemoryLayout<(CloudAIProviderKind, String, String, [String])>.size)
+        == MemoryLayout<(CloudAIProviderKind, String, String, [String], CloudTransmission)>.size)
   }
 
   @Test("AC-14: 同意を確認した送信内容から、選択テキストと送信先を受け取る")

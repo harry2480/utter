@@ -27,6 +27,10 @@ struct UtterApp: App {
   @State private var claudeAPIKeySettings: APIKeySettingsModel
   @State private var speechModel: SpeechModelSettingsModel?
   @State private var setup: SetupChecklistModel
+  /// キーボードの「アプリで直す」から開かれたときに直す結果（iOS-05）
+  @State private var editingResult: EditingResult?
+  /// 直した結果を、元のアプリに戻ったキーボードに自動で入れてもらう要求の書き込み先（App Group を使えるときだけ）
+  private let editedInsertStore: StandbySessionStore?
   private let signingExpiry: SigningExpiry?
   private let speechEngine: SpeechEngineSelection
   private let hostAppStatus: HostAppStatusPublisher?
@@ -44,15 +48,27 @@ struct UtterApp: App {
       appGroupIdentifier: appGroupIdentifier, appLocalDirectory: Self.appLocalResultsDirectory())
     // 整形と予算・同意の画面とクラウド整形で同じ保存先を使い、変更・撤回を次の送信から反映する（AC-06）
     let settingsStore = AppSettingsStore(defaults: .standard)
+    // 整形は Claude に限る（iOS-10）。以前に端末内の整形（Local Basic）を選んでいた設定は Claude に切り替える
+    var savedSettings = settingsStore.load()
+    if savedSettings.refinementEngine != .cloudAI {
+      savedSettings.refinementEngine = .cloudAI
+      try? settingsStore.save(savedSettings)
+    }
     let claudeAPIKeyStore = KeychainAPIKeyStore.claude()
     let databaseURL = Self.databaseURL()
+    // 整形と声で直す書き換えで、同じ予算の記録先を使う（推定費用を同じ累計に足す）
+    // データベースは最初のクラウド整形のときに、メインスレッドの外で開く
+    let budgetSource = UsageStoreBudgetSource(
+      makeStore: { MonthlyUsageStore(database: try UtterDatabase.open(at: databaseURL)) },
+      pendingReservationURL: URL.applicationSupportDirectory.appending(
+        path: "PendingCloudRefinementCost.json"))
     let cloudRefinement = CloudRefinement(
-      settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore,
-      // データベースは最初のクラウド整形のときに、メインスレッドの外で開く
-      budgetSource: UsageStoreBudgetSource(
-        makeStore: { MonthlyUsageStore(database: try UtterDatabase.open(at: databaseURL)) },
-        pendingReservationURL: URL.applicationSupportDirectory.appending(
-          path: "PendingCloudRefinementCost.json")))
+      settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, budgetSource: budgetSource,
+      // Claude で整形できなければ、端末内の整形の結果を入れずに失敗として知らせる
+      requiresCloud: true)
+    // 挿入前の結果を声で直す（iOS-04）。整形と同じ同意・API キー・予算で送る
+    let cloudRevision = CloudRevision(
+      settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, budgetSource: budgetSource)
     // ホームで選んだ文体（整形モード）は同じ保存先に書き、次の録音から使う
     let home = HomeSettingsModel(store: settingsStore, speechEngine: speechEngine)
     // 待機セッションがオーディオセッションを保っている間は、録音がカテゴリを変えず、セッションを手放さない
@@ -62,7 +78,12 @@ struct UtterApp: App {
         requestsSpeechRecognitionPermission: speechEngine.requestsSpeechRecognitionPermission,
         holdsSession: { standbyAudio.isHolding }),
       recognizer: Self.makeRecognizer(speechEngine), cloudRefinement: cloudRefinement,
-      refinementMode: home.style, storage: storage, copier: PasteboardCopier())
+      cloudRevision: cloudRevision,
+      refinementMode: home.style, storage: storage, copier: PasteboardCopier(),
+      // 結果に期限を設けない。挿入するか消すまで残す（利用者の判断, iOS-IPC-02 の例外）
+      resultConfiguration: .withoutExpiry)
+    // 録音中の途中の文字も Claude で整形して見せる（表示のためだけ。送る条件は止めた後の整形と同じ）
+    model.refinesLiveTranscript = true
     _model = State(initialValue: model)
     _home = State(initialValue: home)
     _speechModel = State(
@@ -87,6 +108,8 @@ struct UtterApp: App {
     let appGroupID = appGroupIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let setupReportStore =
       sharesWithKeyboard ? KeyboardSetupReportStore(groupIdentifier: appGroupID) : nil
+    editedInsertStore =
+      sharesWithKeyboard ? StandbySessionStore(groupIdentifier: appGroupID) : nil
     standby = Self.makeStandby(
       model: model, audio: standbyAudio, appGroupID: sharesWithKeyboard ? appGroupID : nil)
     _setup = State(
@@ -106,20 +129,45 @@ struct UtterApp: App {
         signingExpiry: signingExpiry
       )
       .onOpenURL { url in openedByURL(url) }
+      .sheet(item: $editingResult) { editing in
+        ResultEditView(
+          model: model, sessionID: editing.sessionID,
+          insertsOnReturn: editedInsertStore != nil
+        ) { replacement in
+          // 元のアプリに戻ってキーボードが出たら、直した結果を自動で入れてもらう。
+          // 直す前の結果がすでに入っている・入れている・確かめる必要があるときは、同じ発話を2回入れないよう
+          // 要求を書かず、キーボードの確かめる画面から入れてもらう
+          guard let editedInsertStore, replacement.allowsAutomaticInsertion else { return false }
+          do {
+            try await editedInsertStore.saveEditedInsertRequest(
+              EditedResultInsertRequest(sessionID: replacement.sessionID, at: Date()))
+            return true
+          } catch {
+            return false
+          }
+        }
+      }
     }
   }
 
-  /// キーボードのマイクから開かれたら、待機を始める（iOS-03・iOS-04, #267）。
-  /// キーボードが書いた要求があり、本体アプリで録音中・録音の準備中でなければ始める。それ以外の URL では開くだけで何もしない
+  /// キーボードから開かれたときの処理。それ以外の URL では開くだけで何もしない。
+  /// - マイクから開かれたら、待機を始める（iOS-03・iOS-04, #267）。キーボードが書いた要求があり、本体アプリで録音中・
+  ///   録音の準備中でなければ始める
+  /// - 「手で直す」から開かれたら、その結果を直す画面を出す（iOS-05）。挿入を待っている結果でなければ画面で知らせる
   private func openedByURL(_ url: URL) {
     let scheme = Bundle.main.object(forInfoDictionaryKey: "UtterHostAppURLScheme") as? String
-    guard case .startStandby(let requestID) = HostAppLaunchRequest(url: url, scheme: scheme),
-      let standby
-    else {
+    switch HostAppLaunchRequest(url: url, scheme: scheme) {
+    case .startStandby(let requestID):
+      guard let standby else { return }
+      let model = model
+      Task {
+        await standby.startRequestedByKeyboard(requestID: requestID) { model.canStartStandby }
+      }
+    case .editResult(let sessionID):
+      editingResult = EditingResult(sessionID: sessionID)
+    case nil:
       return
     }
-    let model = model
-    Task { await standby.startRequestedByKeyboard(requestID: requestID) { model.canStartStandby } }
   }
 
   /// 待機セッションを組み立てる。App Group を使えないときは `nil`
@@ -134,7 +182,7 @@ struct UtterApp: App {
     let preferences = StandbyPreferences()
     let coordinator = StandbySessionCoordinator(
       signals: NotifyingStandbySignals(store: store, groupIdentifier: appGroupID),
-      audio: audio, capture: RecordingStandbyCapture(model: model),
+      audio: audio, capture: RecordingStandbyCapture(model: model, liveWriter: store),
       configuration: preferences.sessionConfiguration,
       insertionMode: { preferences.insertionMode })
     return StandbyDriver(

@@ -19,9 +19,16 @@ extension KeyboardInputField {
 /// #271）と、その時点の入力欄の制限をもう一度確かめ、どちらかに通らなければ挿入しない。
 /// 挿入できたかは、挿入の前後のカーソルより前の文脈を UtterPersistence の判定に渡して決める。
 /// 文脈は判定にだけ使い、保存・記録しない。
+///
+/// 最後に入れた本文と入れた入力欄はキーボードの中でだけ覚え、「取り消す」に使う（保存・記録しない）。
 @MainActor
 final class TextDocumentProxyInserter: SharedResultTextInserter {
   private weak var controller: UIInputViewController?
+  /// 最後に入れた本文と入れた入力欄。取り消した・忘れたら `nil`
+  private var lastInsertion: KeyboardInsertionUndo?
+
+  /// 最後に入れた本文。取り消した・忘れたら `nil`
+  var lastInsertedText: String? { lastInsertion?.text }
 
   init(controller: UIInputViewController) {
     self.controller = controller
@@ -30,6 +37,8 @@ final class TextDocumentProxyInserter: SharedResultTextInserter {
   func insert(
     _ text: String, isStillTarget: @escaping SharedResultInsertionTargetCheck
   ) async -> SharedResultInsertionConfirmation {
+    // 新しい挿入を試す前に、前の挿入は取り消せなくする（挿入しなかった・確認できなかったときに前の取り消しを残さない）
+    lastInsertion = nil
     // 画面から外れたキーボードには挿入しない（待機セッションの停止後に閉じられた場合, iOS-06）
     guard controller?.viewIfLoaded?.window != nil, let proxy = controller?.textDocumentProxy else {
       // キーボードが閉じられた。挿入していないが、確認できないものとして扱う（自動では再挿入しない）
@@ -42,8 +51,49 @@ final class TextDocumentProxyInserter: SharedResultTextInserter {
       return .unknown
     }
     let before = proxy.documentContextBeforeInput
+    let document = proxy.documentIdentifier
     proxy.insertText(text)
-    return SharedResultInsertionConfirmation(
-      insertedText: text, contextBefore: before, contextAfter: proxy.documentContextBeforeInput)
+    let after = proxy.documentContextBeforeInput
+    let confirmation = SharedResultInsertionConfirmation(
+      insertedText: text, contextBefore: before, contextAfter: after)
+    // 入ったと確認できたときだけ取り消せるようにする。入力欄が変更を拒んだ（文脈が変わらない）ときに
+    // 取り消すと、もとからあった同じ文字を消してしまうため
+    if confirmation == .confirmed {
+      lastInsertion = KeyboardInsertionUndo(
+        text: text, documentIdentifier: document, contextBeforeAfterInsertion: after ?? "",
+        contextAfterAfterInsertion: proxy.documentContextAfterInput)
+    }
+    return confirmation
+  }
+
+  /// 最後に入れた本文を入力欄から消す（入れてから直す）。
+  ///
+  /// 入れた入力欄と同じ欄で、カーソルの前後の文脈が入れた直後のままで、カーソルの直前がまだその本文のときだけ消す
+  /// （判定は `KeyboardInsertionUndo`）。
+  /// 入れた後に文字を打った・カーソルを動かした・別の入力欄に移った・制限のある入力欄では消さない。迷えば消さない。
+  /// - Returns: 消したら `true`。消さなかったら `false`（どちらでも、覚えていた本文は忘れる）
+  func undoLastInsertion() -> Bool {
+    guard let insertion = lastInsertion, let proxy = controller?.textDocumentProxy else {
+      return false
+    }
+    lastInsertion = nil
+    guard KeyboardInputField(proxy).restrictions.isEmpty else { return false }
+    guard
+      let count = insertion.deletionCount(
+        currentDocument: proxy.documentIdentifier,
+        contextBeforeInput: proxy.documentContextBeforeInput,
+        contextAfterInput: proxy.documentContextAfterInput)
+    else {
+      return false
+    }
+    for _ in 0..<count {
+      proxy.deleteBackward()
+    }
+    return true
+  }
+
+  /// 最後に入れた本文を忘れる（キーボードを閉じた・次の録音を始めたとき）
+  func forgetLastInsertion() {
+    lastInsertion = nil
   }
 }
