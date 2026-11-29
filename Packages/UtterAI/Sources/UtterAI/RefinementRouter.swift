@@ -212,11 +212,11 @@ public struct RefinementRouter: Sendable {
   /// 検証を通った応答から、言いよどみのフィラー（えーと・えっと・うーん・あのー など）だけを除く仕上げ（TXT-02, #291）。
   ///
   /// 仕上げの後は検証し直さないため、クラウドが文脈で判断して残した語は変えない側に倒す。
-  /// - 普通の語にもなるもの（あの・その・まあ・なんか）、感嘆・方言にもなる短い形（えー・あー・んー）、
+  /// - 普通の語にもなるもの（あの・その・まあ・なんか）、感嘆・方言にもなる短い形（えー・あー・んー）、長音つきの指示語（あのー・そのー）、
   ///   英語のフィラー（単位の um と区別できない）は除かない（`FillerRemover.Scope.hesitationsOnly`、`includesLatin: false`）
   /// - 保護対象（数字・URL・コード・辞書語・記号に変えた語）の中は変えない
   /// - ターミナル向け（`command`）では、Local Basic のコマンド保護と同じく文頭・空白・句読点の後でだけ除く（CTX-01）
-  /// - フィラーだけだった行（空になった行・箇条書きの記号だけが残った行）は行ごと除く
+  /// - フィラーだけだった行（空になった行・箇条書きの記号だけが残った行）は行ごと除く。保護対象を含む行は除かない
   /// - 除いた結果に文字が残らなければ、仕上げる前の応答を使う（検証を通った空でない応答を空にしない）
   static func removingHesitations(_ text: String, for request: RefinementRequest) -> String {
     let remover = FillerRemover(
@@ -228,8 +228,13 @@ public struct RefinementRouter: Sendable {
     // フィラーの除去は改行を変えないため、行は元の応答と1対1に対応する。対応しなければ行ごとの整理をしない
     var lines: [Substring] = finishedLines
     if originalLines.count == finishedLines.count {
+      // 保護対象（記号の * や - など）を含む行は、記号だけが残っても消さない
+      let terms = request.termsToPreserve.filter { !$0.isEmpty }
       lines = zip(originalLines, finishedLines).compactMap { original, finished in
-        Self.isEmptyListLine(finished) && !Self.isEmptyListLine(original) ? nil : finished
+        let removable =
+          Self.isEmptyListLine(finished) && !Self.isEmptyListLine(original)
+          && !terms.contains { original.contains($0) }
+        return removable ? nil : finished
       }
     }
     let finished = lines.joined(separator: "\n")

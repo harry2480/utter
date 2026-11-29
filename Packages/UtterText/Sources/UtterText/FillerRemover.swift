@@ -27,8 +27,8 @@ public struct FillerRemover: Sendable {
     /// 紛れのないフィラーだけ。普通の語にもなるものは位置によらず残す（コマンド保護向け）
     case unambiguousOnly
     /// 紛れのないフィラーのうち、言いよどみの形だけ（クラウド整形の後の仕上げ向け, #291）。
-    /// 感嘆・相づち・方言にもなる長音で終わる短い形（えー・あー・んー）と、普通の語にもなるものは位置によらず残す
-    /// （えー、マジで？／あー、なるほど／えーやん はクラウドが文脈で判断して残した語とみなす）
+    /// 感嘆・相づち・方言にもなる長音で終わる短い形（えー・あー・んー）、長音つきの指示語（あのー・そのー。そのー件）と、
+    /// 普通の語にもなるものは位置によらず残す（クラウドが文脈で判断して残した語とみなす）
     case hesitationsOnly
   }
 
@@ -124,6 +124,9 @@ extension FillerRemover {
     "んーと", "んー",
   ].map(Array.init).sorted { $0.count > $1.count }
 
+  /// 長音つきの指示語（指示語として使った「そのー件」と区別できない）
+  static let prolongedDemonstratives: Set<[Character]> = [Array("あのー"), Array("そのー")]
+
   /// 普通の語にもなるフィラー。フィラーだと分かる位置（文頭などで、直後が読点か別のフィラー）でだけ除く。
   ///
   /// 「ええと」は相づちの「ええ」に続く語（ええとても）と、「あのう」「そのう」は「あの上」「そのうち」と
@@ -201,7 +204,9 @@ extension FillerRemover {
     }
     // 長音で終わる短い形（えー・あー・んー）
     let isShort = filler.count == 2 && filler[1].isProlongation
-    if isShort, scope == .hesitationsOnly { return nil }
+    if scope == .hesitationsOnly, isShort || Self.prolongedDemonstratives.contains(filler) {
+      return nil
+    }
     if isShort, next == "ん" { return nil }
     if context.atBoundary {
       if isShort, filler[0] == "あ", next?.isHiragana == true { return nil }

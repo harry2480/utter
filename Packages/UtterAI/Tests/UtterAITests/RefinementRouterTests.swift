@@ -119,6 +119,18 @@ struct RefinementRouterTests {
     #expect(outcome.text == "今日は休み。\n明日は出社。\n\n- 予算\n- 資料")
   }
 
+  @Test("TXT-02, TXT-05, #291: 保護対象を含む行は、フィラーを除いて記号だけが残っても消さない")
+  func keepsLinesWithProtectedTerms() async throws {
+    let stub = StubAIProvider(behavior: .respond("* えっと\n資料"))
+    let router = try RefinementRouter(provider: stub)
+
+    let outcome = try await router.refine(
+      RefinementRequest(text: "* えっと 資料", mode: .structured, protectedTerms: ["*"]),
+      consent: { .refinementGranted() }, budget: nil, sensitivity: { .allowedInput })
+
+    #expect(outcome.text == "*\n資料")
+  }
+
   @Test("TXT-02, #291: 仕上げで文字が残らなければ、仕上げる前の応答を使う")
   func keepsResponseWhenFinishingEmptiesIt() async throws {
     let stub = StubAIProvider(behavior: .respond("えーと、うーん"))
