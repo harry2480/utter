@@ -60,7 +60,7 @@ struct HUDView: View {
     HStack(spacing: 10) {
       symbol(layout.symbol)
         .frame(width: 18)
-      if let waveform = presentation.waveform {
+      if layout.symbol == .microphone, let waveform = presentation.waveform {
         Group {
           if reduceMotion {
             levelMeter(bars: presentation.inputLevelBars ?? 0)
@@ -79,13 +79,12 @@ struct HUDView: View {
             .fixedSize()
         }
       } else {
+        // 入力完了の「〇〇 へ入力しました（反映を確認できません）」の但し書きを省かないよう、折り返して全文を出す
         Text(presentation.title)
           .font(.headline)
-          .lineLimit(1)
+          .fixedSize(horizontal: false, vertical: true)
         Spacer(minLength: 0)
-        if layout.showsDestination {
-          destinationChip
-        }
+        destinationChip(layout)
       }
     }
     .padding(.horizontal, 16)
@@ -97,16 +96,15 @@ struct HUDView: View {
   /// 理由を出す広がったカード。1行目に記号・文言・送信先、その下に通知（理由）・認識テキスト・キーの案内
   private func card(layout: HUDLayout) -> some View {
     VStack(alignment: .leading, spacing: 8) {
-      HStack(alignment: .center, spacing: 10) {
+      // 1行目が折り返しても、記号は最初の行にそろえる
+      HStack(alignment: .firstTextBaseline, spacing: 10) {
         symbol(layout.symbol)
           .frame(width: 18)
         Text(presentation.title)
           .font(.headline)
           .fixedSize(horizontal: false, vertical: true)
         Spacer(minLength: 0)
-        if layout.showsDestination {
-          destinationChip
-        }
+        destinationChip(layout)
       }
       // 録音停止（または失敗の理由）と整形の退避の通知が重なると複数行になる（REC-05, AC-16）。
       // 文言は HUDPresentation の決まった文で、通知の数も限られるため、行数で切らずに全文を出す
@@ -157,8 +155,8 @@ struct HUDView: View {
 
   /// 送信先のチップ（クラウドへ送る間だけ）
   @ViewBuilder
-  private var destinationChip: some View {
-    if let destination = presentation.destination {
+  private func destinationChip(_ layout: HUDLayout) -> some View {
+    if layout.showsDestination, let destination = presentation.destination {
       Text(destination)
         .font(.caption)
         .lineLimit(1)

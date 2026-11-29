@@ -16,7 +16,6 @@ struct HUDLayoutTests {
   @Test("録音中はマイクのカプセル")
   func recording() throws {
     let layout = try presentation(.recording).layout
-    #expect(layout == HUDLayout(try presentation(.recording)))
     #expect(layout.shape == .capsule)
     #expect(layout.symbol == .microphone)
     // 録音中の通知（上限の通知など）もカプセルの下の枠に出し、カードにしない
@@ -38,6 +37,17 @@ struct HUDLayoutTests {
     let info = HUDSessionInfo(refinementDestination: .claude)
     #expect(try presentation(.refining, info: info).layout.showsDestination)
     #expect(try !presentation(.inserting, info: info).layout.showsDestination)
+    // クラウド STT の認識中も出す
+    let cloud = HUDSessionInfo(
+      details: HUDSessionDetails(
+        refinement: HUDRefinementSummary(mode: .raw, style: nil), appName: nil,
+        speechRecognition: .cloud))
+    #expect(try presentation(.recognizing, info: cloud).layout.showsDestination)
+    // 通知が重なったカードでも出す
+    let card = try presentation(.refining, notices: [.maxRecordingDurationReached], info: info)
+      .layout
+    #expect(card.shape == .card)
+    #expect(card.showsDestination)
   }
 
   @Test("処理中に整形の退避などの通知が重なったら、理由を出すカードにする")
@@ -67,8 +77,14 @@ struct HUDLayoutTests {
     ).layout
     #expect(failure.shape == .card)
     #expect(failure.symbol == .warning)
-    let failureWithoutReason = try presentation(.failed(.insertion)).layout
-    #expect(failureWithoutReason.shape == .card)
+    for stage in [SessionFailure.recording, .refinement, .insertion] {
+      let layout = try presentation(
+        .failed(stage), info: HUDSessionInfo(refinementDestination: .claude)
+      ).layout
+      #expect(layout.shape == .card)
+      #expect(layout.symbol == .warning)
+      #expect(!layout.showsDestination)
+    }
     let notice = try presentation(nil, notices: [.recordingSuppressed(.secureField)]).layout
     #expect(notice.shape == .card)
     #expect(notice.symbol == .info)
