@@ -6,7 +6,7 @@ import UtterText
 
 /// セッションの整形（TXT-01, TXT-03, AI-01, AI-03, AI-04, AC-06, AC-12, CTX-01〜03）。
 ///
-/// 整形のたびに保存済みの最新の設定を読み、`RefinementRequestPreparer` で辞書の置換と辞書語・スタイル区分を添えた入力を作る。
+/// 整形のたびに保存済みの最新の設定を読み、`RefinementRequestPreparer` で辞書の置換・記号の名前の変換（TXT-05）と辞書語・スタイル区分を添えた入力を作る。
 /// 次がすべてそろったときだけ、`RefinementRouter` 経由で Claude へ1回だけ送る。どれかが欠ければ送らず、Local Basic で整形する。
 /// 1. 整形モードが Raw でない（Raw は整形も置換もせず、辞書も読まない）
 /// 2. 整形の処理系にクラウド AI を選んでいる（AI-03。既定は Local Basic）
@@ -157,20 +157,13 @@ final class SessionRefinementPipeline: SessionRefining {
     let style = styleResolver.style(forBundleID: frontmostApp, siteHost: siteHost)
     let dictionary = await loadDictionary()
     if Task.isCancelled { throw CancellationError() }
-    let request: RefinementRequest
-    if let dictionary {
-      // 置換と辞書語は `RefinementRequestPreparer` で作り、スタイルはサイト別を含めて選んだ値に差し替える
-      let preparer = RefinementRequestPreparer(
-        dictionary: dictionary, styleResolver: styleResolver.app)
-      let prepared = preparer.prepare(
-        transcript: transcript, mode: mode, frontmostBundleID: frontmostApp)
-      request = RefinementRequest(
-        text: prepared.text, mode: prepared.mode, style: style,
-        dictionaryTerms: prepared.dictionaryTerms)
-    } else {
-      // 辞書を読めなければ、置換・辞書語なしで整形を続ける（発話を失わない）
-      request = RefinementRequest(text: transcript, mode: mode, style: style)
-    }
+    // 置換・記号の名前の変換（TXT-05）・辞書語は `RefinementRequestPreparer` で作り、スタイルはサイト別を含めて選んだ値を使う。
+    // 辞書を読めなければ、置換・辞書語なしで整形を続ける（発話を失わない）。記号の名前の変換は辞書がなくても行う。
+    // 記号の設定画面（#289）ができるまでは既定（すべてオン）
+    let request = RefinementRequestPreparer(
+      dictionary: dictionary, styleResolver: styleResolver.app
+    )
+    .prepare(transcript: transcript, mode: mode, style: style)
 
     func local(_ reason: SessionRefinementRoute.LocalReason) -> SessionRefinementResult {
       SessionRefinementResult(text: localRefiner.refine(request), route: .localOnly(reason))

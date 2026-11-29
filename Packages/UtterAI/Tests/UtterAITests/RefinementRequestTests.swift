@@ -4,13 +4,13 @@ import UtterCore
 @testable import UtterAI
 
 struct RefinementRequestTests {
-  @Test("CTX-03: 入力は STT テキスト・整形モード・スタイル区分・辞書語だけを持つ")
+  @Test("CTX-03: 入力は STT テキスト・整形モード・スタイル区分・辞書語と本文の中の保護する語だけを持つ")
   func holdsOnlyAllowedContext() {
     // customMirror は手書きのため、実際の格納項目はサイズで検査する。
     // 文字列や配列などの追加は検出できるが、隙間に収まる小さな型は検出できない。
     #expect(
       MemoryLayout<RefinementRequest>.size
-        == MemoryLayout<(String, RefinementMode, RefinementStyle, [String])>.size)
+        == MemoryLayout<(String, RefinementMode, RefinementStyle, [String], [String])>.size)
   }
 
   @Test("CTX-03: リフレクションに出す項目は許可された文脈だけ")
@@ -19,7 +19,7 @@ struct RefinementRequestTests {
       text: "本文", mode: .structured, style: .technical, dictionaryTerms: ["SwiftUI"])
 
     let labels = Mirror(reflecting: request).children.compactMap(\.label)
-    #expect(labels == ["mode", "style", "length", "dictionaryTerms"])
+    #expect(labels == ["mode", "style", "length", "dictionaryTerms", "protectedTerms"])
   }
 
   @Test("CTX-03: スタイル区分の既定は standard、辞書語の既定は空")

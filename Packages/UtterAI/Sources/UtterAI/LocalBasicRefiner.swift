@@ -10,7 +10,8 @@ public struct LocalBasicRefiner: LocalRefiner {
 
   public func refine(_ request: RefinementRequest) -> String {
     let formatter = BasicFormatter(
-      dictionaryTerms: request.dictionaryTerms,
+      // 記号の名前から変えた語（TXT-05）も、空白・句読点の規則で壊さないよう保護する
+      dictionaryTerms: request.termsToPreserve,
       options: BasicFormatter.Options(
         addsSentenceEnd: request.style != .concise && request.style != .command,
         preservesCommands: request.style == .command))

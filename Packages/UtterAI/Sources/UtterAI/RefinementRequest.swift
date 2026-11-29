@@ -2,7 +2,7 @@ import UtterCore
 
 /// 整形プロバイダーへの入力。
 ///
-/// 持てるのは STT テキスト・整形モード・スタイル区分・辞書語だけで、
+/// 持てるのは STT テキスト・整形モード・スタイル区分・辞書語と、本文の中の保護する語だけで、
 /// ウィンドウタイトル・入力欄の既存本文・URL などの文脈は持たない（CTX-03）。
 /// プロパティを足す場合は CTX-03 に照らして可否を判断し、`RefinementRequestTests` のサイズ検査も更新する。
 public struct RefinementRequest: Hashable, Sendable {
@@ -12,24 +12,34 @@ public struct RefinementRequest: Hashable, Sendable {
   public let style: RefinementStyle
   /// 表記を保つ辞書語
   public let dictionaryTerms: [String]
+  /// 記号の名前の変換で記号を含むようになった語（TXT-05。`src/app` など）。`text` の一部で、新しい文脈ではない。
+  /// プロンプトには入れず、Local Basic の保護と応答の検証（TXT-02）にだけ使う
+  public let protectedTerms: [String]
 
   public init(
     text: String,
     mode: RefinementMode,
     style: RefinementStyle = .standard,
-    dictionaryTerms: [String] = []
+    dictionaryTerms: [String] = [],
+    protectedTerms: [String] = []
   ) {
     self.text = text
     self.mode = mode
     self.style = style
     self.dictionaryTerms = dictionaryTerms
+    self.protectedTerms = protectedTerms
+  }
+
+  /// 保護対象として扱う語（辞書語と、記号を含むようになった語）
+  public var termsToPreserve: [String] {
+    dictionaryTerms + protectedTerms
   }
 }
 
 // 発話本文と辞書語をログに出さないよう、文字列表現とリフレクションには件数と文字数だけを出す。
 extension RefinementRequest: CustomStringConvertible, CustomReflectable {
   public var description: String {
-    "RefinementRequest(mode: \(mode), style: \(style), length: \(text.count), dictionaryTerms: \(dictionaryTerms.count))"
+    "RefinementRequest(mode: \(mode), style: \(style), length: \(text.count), dictionaryTerms: \(dictionaryTerms.count), protectedTerms: \(protectedTerms.count))"
   }
 
   public var customMirror: Mirror {
@@ -37,7 +47,7 @@ extension RefinementRequest: CustomStringConvertible, CustomReflectable {
       self,
       children: [
         "mode": mode, "style": style, "length": text.count,
-        "dictionaryTerms": dictionaryTerms.count,
+        "dictionaryTerms": dictionaryTerms.count, "protectedTerms": protectedTerms.count,
       ]
     )
   }

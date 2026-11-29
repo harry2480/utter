@@ -76,6 +76,18 @@ struct RecordingSessionModelTests {
     #expect(model.stopNotice == nil)
   }
 
+  @Test("TXT-05: 話した記号の名前を記号にしてから整形して保存する")
+  func convertsSpokenSymbols() async throws {
+    let model = model(recognizer: StubSpeechRecognizer(steps: [.confirmed("src スラッシュ app を開く")]))
+
+    await model.toggleRecording()
+    recorder.emit(seconds: 1)
+    await model.toggleRecording()
+
+    #expect(await waitUntil { model.phase == .idle })
+    #expect(try await storedResults().map(\.text) == ["src/app を開く。"])
+  }
+
   @Test("iOS-PERF-03: マイクを許可されていなければ録音せず、理由を示す")
   func microphoneDenied() async {
     recorder.permits = false
