@@ -455,8 +455,9 @@ final class KeyboardViewController: UIInputViewController {
     Task {
       guard let sessionID = await store.consumeEditedInsertRequest(at: Date()) else { return }
       // 閉じた・入れてはいけない入力欄なら入れず、確かめる画面に出す
-      // 要求を受け取るまでの間に録音を始めていたら、録音中に入れず確かめる画面に出す
+      // 要求を受け取るまでの間に録音を始めていた（開始の合図を書いている間を含む）ら、録音中に入れず確かめる画面に出す
       guard displayGeneration == display, !isBusy, standby?.isBusy != true,
+        standby?.isStartingRecording != true,
         currentAvailability().actions.contains(.sharedResult)
       else {
         reload()

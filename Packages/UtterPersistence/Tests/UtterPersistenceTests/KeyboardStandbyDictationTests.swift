@@ -431,6 +431,36 @@ struct KeyboardStandbyDictationTests {
     #expect(dictation.state == .ready)
   }
 
+  @Test("iOS-05: 開始の合図を書いている間は録音を始めているとみなし、書き終えたら外す")
+  func startingRecordingWhileIssuingStart() async throws {
+    let clock = Clock(base)
+    let store = StandbySessionStore(directory: directory.url)
+    let gate = HeartbeatGate()
+    let dictation = KeyboardStandbyDictation(
+      signals: GatedSignals(base: store, gate: gate), inserter: CountingInserter(),
+      now: { clock.now })
+    try await store.saveHostState(host(.standby, at: clock.now))
+    await dictation.tick()
+    #expect(!dictation.isStartingRecording)
+
+    let toggling = Task { await dictation.toggle() }
+    var spins = 0
+    while !gate.hasEntered && spins < 100_000 {
+      await Task.yield()
+      spins += 1
+    }
+    #expect(gate.hasEntered, "生存の印の書き込みに届かなかった")
+    guard gate.hasEntered else {
+      toggling.cancel()
+      return
+    }
+    #expect(dictation.isStartingRecording)
+    gate.open()
+    await toggling.value
+
+    #expect(!dictation.isStartingRecording)
+  }
+
   @Test("開始の合図を書いている間に録音中へ進んでも、保留した取り消しは送られる")
   func cancelDuringStartIssuingAfterRecordingBegan() async throws {
     let clock = Clock(base)

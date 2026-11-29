@@ -186,6 +186,10 @@ public final class KeyboardStandbyDictation {
     }
   }
 
+  /// 録音の開始の合図を書いている間か（状態はまだ `.ready` などのまま）。この間も録音の途中とみなして、
+  /// 結果を自動で入れない
+  public var isStartingRecording: Bool { isStartIssuing }
+
   /// 今の録音が、キーボードが閉じる前から続いているもの（引き継いだもの）か
   public var isResumedRecording: Bool {
     if case .recording(let id) = state {

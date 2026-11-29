@@ -37,6 +37,8 @@ final class TextDocumentProxyInserter: SharedResultTextInserter {
   func insert(
     _ text: String, isStillTarget: @escaping SharedResultInsertionTargetCheck
   ) async -> SharedResultInsertionConfirmation {
+    // 新しい挿入を試す前に、前の挿入は取り消せなくする（挿入しなかった・確認できなかったときに前の取り消しを残さない）
+    lastInsertion = nil
     // 画面から外れたキーボードには挿入しない（待機セッションの停止後に閉じられた場合, iOS-06）
     guard controller?.viewIfLoaded?.window != nil, let proxy = controller?.textDocumentProxy else {
       // キーボードが閉じられた。挿入していないが、確認できないものとして扱う（自動では再挿入しない）
@@ -52,11 +54,16 @@ final class TextDocumentProxyInserter: SharedResultTextInserter {
     let document = proxy.documentIdentifier
     proxy.insertText(text)
     let after = proxy.documentContextBeforeInput
-    lastInsertion = KeyboardInsertionUndo(
-      text: text, documentIdentifier: document, contextBeforeAfterInsertion: after ?? "",
-      contextAfterAfterInsertion: proxy.documentContextAfterInput)
-    return SharedResultInsertionConfirmation(
+    let confirmation = SharedResultInsertionConfirmation(
       insertedText: text, contextBefore: before, contextAfter: after)
+    // 入ったと確認できたときだけ取り消せるようにする。入力欄が変更を拒んだ（文脈が変わらない）ときに
+    // 取り消すと、もとからあった同じ文字を消してしまうため
+    if confirmation == .confirmed {
+      lastInsertion = KeyboardInsertionUndo(
+        text: text, documentIdentifier: document, contextBeforeAfterInsertion: after ?? "",
+        contextAfterAfterInsertion: proxy.documentContextAfterInput)
+    }
+    return confirmation
   }
 
   /// 最後に入れた本文を入力欄から消す（入れてから直す）。
