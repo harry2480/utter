@@ -3,8 +3,12 @@ import UtterCore
 
 /// HUD の中身（REC-03, REC-05, AC-16）。文言は `HUDPresentation` のものをそのまま出す。
 ///
-/// 1行目に状態（録音中は経過時間・レベルメーター、クラウドへ送る間は送信先）を出し、その下に通知・処理の4段階・
-/// Realtime Preview の認識テキスト・録音中のチップ・停止とキャンセルのキーを順に出す。
+/// 録音中は、動く波形と経過時間だけのカプセル（#310）を出し、その下に通知・認識テキスト・チップ・停止とキャンセルのキーを
+/// 小さな枠にまとめて出す。カプセルは幅を固定し、波形の本数も固定する（`HUDWaveform`）ため、波形の更新でパネルの大きさは変わらない。
+/// 「動きを減らす」の設定のときは波形を動かさず、同じ場所にレベルメーターを出す。
+///
+/// 録音中以外は、1行目に状態（クラウドへ送る間は送信先）を出し、その下に通知・処理の4段階・
+/// Realtime Preview の認識テキスト・停止とキャンセルのキーを順に出す（#327 で作り直すまで今の見た目）。
 /// Realtime Preview（2.2節, AC-03）の認識テキストは、確定済みは通常の色、暫定は淡い色と点線の下線
 /// （かな漢字変換の未確定文字と同じ見せ方）で区別する。長くなったら新しい側を残して先頭を省く。
 /// 要素のラベルは `accessibilityLabel` だけで、認識テキストを VoiceOver に読ませない（録音中の読み上げがマイクに入るため）。
@@ -13,10 +17,110 @@ struct HUDView: View {
   private static let transcriptLineLimit = 3
   /// レベルメーターの各バーの高さ（仮置き。左から右へ波形のように並べる）
   private static let levelBarHeights: [CGFloat] = [6, 14, 10, 16, 8]
+  /// 録音中のカプセルと、その下の枠の幅（仮置き）
+  private static let compactWidth: CGFloat = 300
+  /// 波形の大きさ（仮置き。バー 40 本 × 2pt と間隔 1.5pt が収まる幅）
+  private static let waveformSize = CGSize(width: 140, height: 20)
+  private static let waveformBarWidth: CGFloat = 2
 
   let presentation: HUDPresentation
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
+    Group {
+      if let waveform = presentation.waveform {
+        compactRecording(waveform: waveform)
+      } else {
+        standard
+      }
+    }
+    .foregroundStyle(UtterTheme.hudText)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(presentation.accessibilityLabel)
+  }
+
+  /// 録音中のカプセルと、その下の通知・認識テキスト・チップ・キーの案内（#310）
+  private func compactRecording(waveform: HUDWaveform) -> some View {
+    VStack(spacing: 6) {
+      HStack(spacing: 10) {
+        Image(systemName: "mic.fill")
+          .foregroundStyle(UtterTheme.hudAccent)
+          .symbolEffect(.pulse, isActive: !reduceMotion)
+          .frame(width: 18)
+        Group {
+          if reduceMotion {
+            levelMeter(bars: presentation.inputLevelBars ?? 0)
+          } else {
+            waveformBars(waveform)
+          }
+        }
+        .frame(width: Self.waveformSize.width, height: Self.waveformSize.height)
+        Spacer(minLength: 0)
+        if let time = presentation.recordingTimeText {
+          Text(time)
+            .font(.callout.monospacedDigit())
+            .foregroundStyle(UtterTheme.hudSecondary)
+            .lineLimit(1)
+        }
+      }
+      .padding(.horizontal, 16)
+      .padding(.vertical, 10)
+      .frame(width: Self.compactWidth)
+      .background(UtterTheme.hudSurface, in: Capsule())
+      if hasCompactDetails {
+        compactDetails
+          .padding(.horizontal, 14)
+          .padding(.vertical, 10)
+          .frame(width: Self.compactWidth, alignment: .leading)
+          .background(
+            UtterTheme.hudSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+      }
+    }
+  }
+
+  private var hasCompactDetails: Bool {
+    !presentation.messages.isEmpty || presentation.transcript != nil || !presentation.chips.isEmpty
+      || !presentation.keyHints.isEmpty
+  }
+
+  /// カプセルの下に出す通知・認識テキスト・チップ・キーの案内
+  private var compactDetails: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      ForEach(Array(presentation.messages.enumerated()), id: \.offset) { _, message in
+        Text(message)
+          .font(.subheadline)
+          .foregroundStyle(UtterTheme.hudBody)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      if let transcript = presentation.transcript {
+        transcriptText(transcript)
+          .font(.body)
+          .lineLimit(Self.transcriptLineLimit)
+          .truncationMode(.head)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      if !presentation.chips.isEmpty {
+        chipRow
+      }
+      if !presentation.keyHints.isEmpty {
+        keyHintRow
+      }
+    }
+  }
+
+  /// 波形。左が古く、新しい音量ほど右。高さは `HUDWaveform` の割合をそのまま使い、中央から上下に伸ばす
+  private func waveformBars(_ waveform: HUDWaveform) -> some View {
+    HStack(alignment: .center, spacing: 1.5) {
+      ForEach(Array(waveform.heights.enumerated()), id: \.offset) { _, height in
+        Capsule()
+          .fill(UtterTheme.hudAccent)
+          .frame(width: Self.waveformBarWidth, height: Self.waveformSize.height * height)
+      }
+    }
+  }
+
+  /// 録音中以外の表示
+  private var standard: some View {
     VStack(alignment: .leading, spacing: 8) {
       header
       if !presentation.messages.isEmpty {
@@ -50,10 +154,7 @@ struct HUDView: View {
     .padding(.horizontal, 16)
     .padding(.vertical, 12)
     .frame(width: 320, alignment: .leading)
-    .foregroundStyle(UtterTheme.hudText)
     .background(UtterTheme.hudSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(presentation.accessibilityLabel)
   }
 
   /// 状態の行。アイコン・状態・経過時間・送信先・レベルメーター
