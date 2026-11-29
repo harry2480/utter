@@ -466,11 +466,17 @@ final class KeyboardViewController: UIInputViewController {
       isBusy = true
       // 読み込み途中の古い結果で表示を上書きしない
       loadGeneration += 1
+      let generation = loadGeneration
       render()
       let (message, finished) = await Self.run(
         .insert, sessionID: sessionID, coordinator: coordinator
       ) { self.displayGeneration == display }
       isBusy = false
+      // 挿入の間に読み直した（キーボードの再表示など）なら、古い完了で表示を上書きしない
+      guard generation == loadGeneration else {
+        reload()
+        return
+      }
       statusMessage = message
       if finished {
         // 入れた直後は「取り消す」で消せる
