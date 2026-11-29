@@ -50,12 +50,17 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private let configuration = KeyboardConfiguration()
+  /// 入力欄への挿入。最後に入れた本文を覚え、「取り消す」に使う
+  private lazy var textInserter = TextDocumentProxyInserter(controller: self)
+  /// 最後に入れた文章を消す（入れてから直す）
+  private let undoInsertionButton = KeyboardViewController.makeActionButton(
+    title: "取り消す", style: .outline)
   private lazy var services = makeServices()
   /// 本体アプリのセットアップ画面への報告の書き込み先。App Group を設定したビルドだけ（#200）
   private lazy var setupReportStore = configuration.appGroupID.flatMap {
     KeyboardSetupReportStore(groupIdentifier: $0)
   }
-  /// 待機の開始の要求の書き込み先（#267）。App Group を設定したビルドだけ
+  /// 待機の開始の要求の書き込み先（#267）と、録音中の音量の読み込み元。App Group を設定したビルドだけ
   private lazy var standbyStartStore = configuration.appGroupID.flatMap {
     StandbySessionStore(groupIdentifier: $0)
   }
@@ -68,6 +73,19 @@ final class KeyboardViewController: UIInputViewController {
   private let hostAppLabel = KeyboardViewController.makeLabel()
   private let remainingLabel = KeyboardViewController.makeLabel()
   private let fullAccessStepsLabel = KeyboardViewController.makeLabel()
+  /// 挿入前の結果を声で直す（iOS-04）。話した内容を直し方の指示として本体アプリへ送る
+  /// 挿入前の結果を本体アプリで手で直す（iOS-05）。キーボードの中では日本語入力を使えないため、本体アプリで直す
+  private let editButton = KeyboardViewController.makeActionButton(
+    title: "アプリで直す", style: .outline)
+  /// 結果を入れてから、次のキーボード（標準の日本語キーボードなど）に切り替えて入力欄でそのまま直す（iOS-05）
+  private let insertAndEditButton = KeyboardViewController.makeActionButton(
+    title: "入れて直す", style: .outline)
+  /// 更新の行（待機セッションを使わない従来の経路だけ）
+  private let secondaryButtons = UIStackView()
+  /// 声で直す・入れて直す・アプリで直すの行
+  private let fixButtons = UIStackView()
+  private let reviseButton = KeyboardViewController.makeActionButton(
+    title: "声で直す", style: .outline)
   private let insertButton = KeyboardViewController.makeActionButton(
     title: "カーソルの位置に入れる", style: .accent)
   private let confirmInsertedButton = KeyboardViewController.makeActionButton(
@@ -78,8 +96,9 @@ final class KeyboardViewController: UIInputViewController {
   private let reloadButton = KeyboardViewController.makeActionButton(title: "更新", style: .outline)
   private let fullAccessStepsButton = KeyboardViewController.makeActionButton(
     title: KeyboardMessages.showFullAccessSteps, style: .outline)
-  private let openHostAppButton = KeyboardViewController.makeActionButton(
-    title: "本体アプリを開く", style: .outline)
+  /// 本体アプリを開く。上の行の切替の左に置く（iOS-03, iAC-05）
+  private let openHostAppButton = KeyboardViewController.makeRoundButton(
+    symbol: "arrow.up.forward.app", accessibilityLabel: "utter を開く")
   private let primaryButtons = UIStackView()
   private let sharedResultSection = UIStackView()
   private let fullAccessSection = UIStackView()
@@ -129,41 +148,54 @@ final class KeyboardViewController: UIInputViewController {
   private var paneLocked = false
   /// 最後に画面へ反映した面と固定。変わったときだけ描き直す
   private var appliedPane: (pane: Pane, locked: Bool)?
+  /// 上の行（左に名前、右に面の小さな切替。録音中は切替の代わりに経過時間）
+  private let headerRow = UIStackView()
+  private let brandLabel = UILabel()
   private let paneTrack = UIView()
   private let paneVoiceButton = KeyboardViewController.makePaneButton(
-    title: "音声入力", symbol: "mic")
+    title: "音声入力", symbol: "waveform")
   private let paneKeysButton = KeyboardViewController.makePaneButton(
     title: "キーボード", symbol: "keyboard")
   /// 面を重ねる場所。表示している面だけを出す
   private let paneArea = UIView()
   private let voicePane = UIStackView()
-  /// 音声入力の面の下の行（地球儀・1文字消す・改行。録音中・処理中は地球儀と注意書き）
+  /// 音声入力の面の下の行（地球儀・改行。録音中・処理中は地球儀と注意書き）
   private let voiceKeysRow = UIStackView()
-  private let voiceGlobeButton = KeyboardKeysView.makeKey(
-    title: nil, symbol: "globe", accessibilityLabel: "キーボードを切り替える", isFunction: true)
-  private let voiceDeleteButton = KeyboardKeysView.makeKey(
-    title: nil, symbol: "delete.left", accessibilityLabel: "1文字消す", isFunction: true)
-  private let voiceNewlineButton = KeyboardKeysView.makeKey(
-    title: "改行", accessibilityLabel: "改行", isFunction: true)
+  private let voiceGlobeButton = KeyboardViewController.makeRoundButton(
+    symbol: "globe", accessibilityLabel: "キーボードを切り替える", filled: false)
+  /// 1文字消す。マイクのボタンの右に置く
+  private let voiceDeleteButton = KeyboardViewController.makeRoundButton(
+    symbol: "delete.left", accessibilityLabel: "1文字消す")
+  private let voiceNewlineButton = KeyboardViewController.makeRoundButton(
+    symbol: "return", accessibilityLabel: "改行")
+  /// マイクのボタン（中央）と 1文字消す（右端）を置く場所
+  private let micButtonArea = UIView()
 
   // 録音中・認識中のカード（設計: 音声入力の面 録音中・認識・整形中）
   private let busyCard = UIView()
-  private let bandTitleLabel = KeyboardViewController.makeBandLabel(size: 14, bold: true)
+  /// カードの上の案内（開始しています・文字にしています）。録音中は波形を出すので隠す
+  private let bandTitleLabel = KeyboardViewController.makeBandLabel(
+    size: 14, color: UtterPalette.secondaryText)
+  /// 録音中の経過時間。上の行の右に、面の切替の代わりに出す
   private let bandElapsedLabel = KeyboardViewController.makeBandLabel(
-    size: 13, color: UtterPalette.secondaryText, monospaced: true)
-  private let bandDotView = UIView()
-  /// カードの中の補足（処理中の案内）
-  private let bandNoteLabel = KeyboardViewController.makeBandLabel(
-    size: 12, color: UtterPalette.secondaryText)
-  /// 下の行の注意書き（録音中は面を切り替えられない・閉じると捨てる）
+    size: 15, color: UtterPalette.secondaryText, monospaced: true)
+  /// 下の行の注意書き（閉じると捨てる・閉じても残る）
   private let bandCaptionLabel = KeyboardViewController.makeBandLabel(
     size: 12, color: UtterPalette.secondaryText)
-  private let bandProgressStack = UIStackView()
-  private let bandCancelButton = KeyboardViewController.makeActionButton(
-    title: "やめる", style: .outline)
+  private let bandCancelButton = KeyboardViewController.makeRoundButton(
+    symbol: "xmark", accessibilityLabel: "やめる")
   private let bandStopButton = KeyboardViewController.makeActionButton(
-    title: "止めて入れる", style: .large)
-  private let bandButtons = UIStackView()
+    title: "止めて入れる", style: .pill)
+  /// 止めるボタン（中央）とやめるボタン（左端）を置く場所
+  private let bandButtonArea = UIView()
+  /// 録音中の音量の波形。本体アプリが書いた音量を描く
+  private let bandWaveformView = KeyboardWaveformView()
+  /// 録音中の途中の文字。本体アプリが書いたものを波形の上に出す（表示だけで、保存・挿入には使わない）
+  private let bandTranscriptLabel = KeyboardViewController.makeBandLabel(size: 15)
+  /// 録音中、音量と途中の文字を細かく読み直す
+  private var levelTask: Task<Void, Never>?
+  /// 音量と途中の文字を読み直しているセッション
+  private var levelSessionID: SessionID?
   /// 録音中の経過時間の起点。録音が始まったときにキーボード側で控える（本体アプリの時間とは別）
   private var recordingStartedAt: Date?
 
@@ -203,10 +235,16 @@ final class KeyboardViewController: UIInputViewController {
     reportSetup()
   }
 
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    insertEditedResultIfRequested()
+  }
+
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
     // 閉じたことを、待たずに記録する。閉じる前に始めた挿入を、表示し直した入力欄へ入れない（iOS-06, #271）
     displayGeneration += 1
+    textInserter.forgetLastInsertion()
     standby?.invalidatePendingInsertion()
     stopNetworkMonitor()
     stopClock()
@@ -239,7 +277,7 @@ final class KeyboardViewController: UIInputViewController {
       return .unavailable
     }
     let coordinator = SharedResultInsertionCoordinator(
-      store: store, inserter: TextDocumentProxyInserter(controller: self))
+      store: store, inserter: textInserter)
     // 待機セッションの置き場所を開けなければ、従来の経路（本体アプリで録音）だけにする
     let standby = StandbySessionStore(groupIdentifier: appGroupID).map { standbyStore in
       let dictation = KeyboardStandbyDictation(
@@ -353,7 +391,10 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   /// 利用者が選んだ共有結果への操作を行う。挿入結果が不明でも、自動ではやり直さない（iOS-IPC-03）
-  private func perform(_ action: SharedResultKeyboardAction) {
+  /// - Parameter switchesKeyboardAfterInsert: 挿入できたら次のキーボード（標準の日本語キーボードなど）に切り替える（入れて直す）
+  private func perform(
+    _ action: SharedResultKeyboardAction, switchesKeyboardAfterInsert: Bool = false
+  ) {
     guard !isBusy, case .ready(let coordinator, _, _) = services,
       let sessionID = snapshot.sessionID
     else {
@@ -379,6 +420,8 @@ final class KeyboardViewController: UIInputViewController {
         action, sessionID: sessionID, coordinator: coordinator
       ) { self.displayGeneration == display }
       isBusy = false
+      // 使い終えた結果は、読み直しの有無に関係なく待機側でも扱い終えたことにする（別の録音の結果は残す）
+      if finished { standby?.resultHandled(sessionID: sessionID) }
       // 操作の間に読み直した（「更新」・キーボードの再表示・入力欄の移動）なら、古い操作の結果で表示を上書きしない
       guard generation == loadGeneration, snapshot.sessionID == sessionID else {
         reload()
@@ -386,9 +429,60 @@ final class KeyboardViewController: UIInputViewController {
       }
       statusMessage = message
       if finished {
-        standby?.resultHandled()
         // 挿入した・消した結果は削除済み。続けて別の結果を出さず、次にキーボードを表示したときに読み直す
         loadGeneration += 1
+        snapshot.sessionID = nil
+        snapshot.preview = .cleared
+        render()
+        // 入れて直す: 入れた文章をその場で直せるよう、次のキーボードに切り替える
+        if switchesKeyboardAfterInsert, action == .insert {
+          advanceToNextInputMode()
+        }
+      } else {
+        reload()
+      }
+    }
+  }
+
+  /// 本体アプリで直して保存した結果があれば、表示されたこの入力欄に自動で入れる（アプリで直す → 戻る, iOS-05）。
+  ///
+  /// 要求は本体アプリが保存したときに書き、ここで1回だけ消費する（書いてから2分以内だけ有効）。
+  /// 入れてよい入力欄（制限がない）で、表示が続いているときだけ入れる。入れられなければ確かめる画面に出す
+  private func insertEditedResultIfRequested() {
+    guard let store = standbyStartStore, case .ready(let coordinator, _, _) = services else {
+      return
+    }
+    let display = displayGeneration
+    Task {
+      guard let sessionID = await store.consumeEditedInsertRequest(at: Date()) else { return }
+      // 閉じた・入れてはいけない入力欄なら入れず、確かめる画面に出す
+      // 要求を受け取るまでの間に録音を始めていた（開始の合図を書いている間を含む）ら、録音中に入れず確かめる画面に出す
+      guard displayGeneration == display, !isBusy, standby?.isBusy != true,
+        standby?.isStartingRecording != true,
+        currentAvailability().actions.contains(.sharedResult)
+      else {
+        reload()
+        return
+      }
+      isBusy = true
+      // 読み込み途中の古い結果で表示を上書きしない
+      loadGeneration += 1
+      let generation = loadGeneration
+      render()
+      let (message, finished) = await Self.run(
+        .insert, sessionID: sessionID, coordinator: coordinator
+      ) { self.displayGeneration == display }
+      isBusy = false
+      // 入れた結果は、読み直しの有無に関係なく待機側でも扱い終えたことにする（別の録音の結果は残す）
+      if finished { standby?.resultHandled(sessionID: sessionID) }
+      // 挿入の間に読み直した（キーボードの再表示など）なら、古い完了で表示を上書きしない
+      guard generation == loadGeneration else {
+        reload()
+        return
+      }
+      statusMessage = message
+      if finished {
+        // 入れた直後は「取り消す」で消せる
         snapshot.sessionID = nil
         snapshot.preview = .cleared
         render()
@@ -499,8 +593,40 @@ final class KeyboardViewController: UIInputViewController {
     standbyTask?.cancel()
     standbyTask = nil
     standbyObservation = nil
+    stopLevelLoop()
     guard let standby else { return }
     Task { await standby.keyboardClosed(reason: .dismissed) }
+  }
+
+  /// 録音中のセッションの音量と途中の文字を細かく読み直して出す。本体アプリが書かなくなったら（古い）波形は無音として描く
+  private func startLevelLoop(_ sessionID: SessionID) {
+    guard levelSessionID != sessionID else { return }
+    stopLevelLoop()
+    levelSessionID = sessionID
+    guard let store = standbyStartStore else { return }
+    levelTask = Task { [weak self] in
+      while !Task.isCancelled {
+        let live = try? await store.loadLiveCapture()
+        guard !Task.isCancelled, let self else { return }
+        let current = live.flatMap { $0.isCurrent(for: sessionID, at: Date()) ? $0 : nil }
+        bandWaveformView.levels = current?.levels ?? []
+        // 途中の文字は新しいものが届かなくなっても消さない（認識が止まっているだけのことがある）
+        if let transcript = current?.transcript, !transcript.isEmpty {
+          bandTranscriptLabel.text = transcript
+          bandTranscriptLabel.isHidden = false
+        }
+        try? await Task.sleep(for: .milliseconds(100))
+      }
+    }
+  }
+
+  private func stopLevelLoop() {
+    levelTask?.cancel()
+    levelTask = nil
+    levelSessionID = nil
+    bandWaveformView.levels = []
+    bandTranscriptLabel.text = nil
+    bandTranscriptLabel.isHidden = true
   }
 
   private func standbyStateChanged() {
@@ -521,6 +647,39 @@ final class KeyboardViewController: UIInputViewController {
     render()
   }
 
+  /// 表示している挿入前の結果を声で直す録音を始める。止めるのはマイク（止めて直す）で行う
+  private func tapRevise() {
+    guard currentInputField().restrictions.isEmpty, let standby,
+      let target = snapshot.sessionID
+    else {
+      render()
+      return
+    }
+    statusMessage = nil
+    textInserter.forgetLastInsertion()
+    Task { await standby.revise(target) }
+  }
+
+  /// 表示している挿入前の結果を、本体アプリで手で直す。直して戻ると、直した結果を確かめる画面に出す
+  private func tapEdit() {
+    guard let target = snapshot.sessionID, let scheme = configuration.hostAppURLScheme,
+      let url = HostAppLaunchRequest.editResultURL(scheme: scheme, sessionID: target)
+    else {
+      render()
+      return
+    }
+    statusMessage = nil
+    openHostApp(url)
+  }
+
+  /// 最後に入れた文章を消す（入れてから直す）。入力欄が変わっていれば消さずに知らせる
+  private func undoLastInsertion() {
+    statusMessage =
+      textInserter.undoLastInsertion()
+      ? KeyboardMessages.insertionUndone : KeyboardMessages.insertionNotUndone
+    render()
+  }
+
   /// マイクのボタン。待機していれば録音を始め・止め、待機していなければ本体アプリを開く
   private func tapMic() {
     // 制限のある入力欄では録音しない（iOS-09）。押した時点でも確かめる
@@ -534,6 +693,12 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
     statusMessage = nil
+    // 次の録音を始めたら、前に入れた文章は取り消せなくする（止める操作では忘れない）
+    var isRecording = false
+    if case .recording = standby.state { isRecording = true }
+    if !isRecording {
+      textInserter.forgetLastInsertion()
+    }
     Task { await standby.toggle() }
   }
 
@@ -616,7 +781,6 @@ final class KeyboardViewController: UIInputViewController {
     fullAccessStepsLabel.isHidden = !(offersFullAccessSteps && showsFullAccessSteps)
 
     let showsSharedResult = availability.actions.contains(.sharedResult)
-    sharedResultSection.isHidden = !showsSharedResult
     let panel = showsSharedResult ? currentPanel() : nil
     var previewText: String?
     var previewMessage: String?
@@ -638,6 +802,10 @@ final class KeyboardViewController: UIInputViewController {
     case .cleared:
       break
     }
+    // 待機セッションで挿入できる結果を出すときは、操作のボタンで足りるため案内の文を出さない（スクロールさせない）
+    if standby != nil, case .loaded(.insertable) = snapshot.preview, panel?.isExpired != true {
+      previewMessage = nil
+    }
     previewMessageLabel.text = previewMessage
     previewMessageLabel.isHidden = previewMessage == nil
     let remaining = panel?.remainingMinutes.map(KeyboardMessages.remaining(minutes:))
@@ -651,13 +819,55 @@ final class KeyboardViewController: UIInputViewController {
       button.isHidden = !actions.contains(action)
       button.isEnabled = !isBusy
     }
-    primaryButtons.isHidden = !actions.contains { $0 != .discard }
+    let hasResultToHandle = actions.contains { $0 != .discard }
+    primaryButtons.isHidden = !hasResultToHandle
+    // 直せるのは、挿入を待っている結果を出していて、録音していないときだけ
+    // （録音中に本体アプリを開いたり、キーボードを切り替えたりすると、録音を捨てうる）
+    var showsFix = false
+    if case .loaded(.insertable) = snapshot.preview, actions.contains(.insert),
+      standby?.isBusy != true
+    {
+      showsFix = true
+    }
+    // 声で直すのは、本体アプリが待機していて録音を始められるときだけ
+    let showsRevise = showsFix && standby.map { $0.state != .unavailable } == true
+    reviseButton.isHidden = !showsRevise
+    reviseButton.isEnabled = !isBusy
+    // 入れて直す・アプリで直すは録音を使わないため、待機していなくても出す。アプリで直すのは本体アプリを開けるビルドだけ
+    editButton.isHidden = !showsFix || configuration.hostAppURLScheme == nil
+    editButton.isEnabled = !isBusy
+    insertAndEditButton.isHidden = !showsFix
+    insertAndEditButton.isEnabled = !isBusy
+    fixButtons.isHidden =
+      reviseButton.isHidden && editButton.isHidden && insertAndEditButton.isHidden
 
     // マイクの行は、制限のない入力欄で、共有結果を読める（待機の状態を使える）ときだけ出す
     let standbyState = standby?.state ?? .unavailable
     let offersMic = showsSharedResult && standby != nil
-    renderMicRow(standbyState, visible: offersMic)
+    // マイクの行を出すときは、そこで待機を始めて録音から挿入まで済むため、従来の経路（共有結果の欄・本体アプリへ
+    // 切り替える案内）は出さない。共有結果の欄は、挿入・確認する結果があるときだけ出す
+    // 読み込みに失敗したときは、読み直せるよう失敗の案内と「更新」を出す
+    let previewLoadFailed: Bool
+    if case .failed = snapshot.preview {
+      previewLoadFailed = true
+    } else {
+      previewLoadFailed = false
+    }
+    sharedResultSection.isHidden =
+      !showsSharedResult || (offersMic && !hasResultToHandle && !previewLoadFailed)
+    // 待機していなくて、マイクから本体アプリを開けない（URL を設定していない・開けなかった）ときだけ、手動で切り替える案内を出す
+    let needsManualGuide =
+      standbyState == .unavailable && (configuration.hostAppURLScheme == nil || hostAppOpenFailed)
+    // 挿入前の結果を出している間はマイクの行を隠し、結果の操作だけを出す（入れるか消すと戻る）
+    renderMicRow(standbyState, visible: offersMic && !hasResultToHandle)
+    // 待機セッションでは状態を読み直し続けるため「更新」は要らない。読み込みに失敗したときは、案内どおり読み直せるよう出す
+    reloadButton.isHidden = offersMic && !previewLoadFailed
+    secondaryButtons.isHidden = reloadButton.isHidden
     renderBusyCard(standbyState, visible: offersMic)
+    // 開く URL を設定したビルドで、本体アプリへの移動を出せる入力欄だけ出す（制限のある入力欄では出さない）。
+    // 録音中・処理中は開かない（開くとキーボードが閉じて録音を捨てうる）
+    openHostAppButton.isHidden =
+      configuration.hostAppURL == nil || !availability.actions.contains(.openHostApp) || paneLocked
     micButton.isEnabled = !isBusy
     let standbyMessage = KeyboardMessages.standbyStatus(
       standbyState, resumed: standby?.isResumedRecording ?? false)
@@ -665,13 +875,13 @@ final class KeyboardViewController: UIInputViewController {
     statusLabel.text = message
     statusLabel.isHidden = message.isEmpty
 
-    hostAppSection.isHidden = !availability.actions.contains(.openHostApp)
+    hostAppSection.isHidden =
+      !availability.actions.contains(.openHostApp) || (offersMic && !needsManualGuide)
     let guide =
       showsSharedResult
       ? KeyboardMessages.hostAppGuide : KeyboardMessages.hostAppGuideWithoutSharing
     hostAppLabel.text =
       hostAppOpenFailed ? guide + "\n" + KeyboardMessages.hostAppOpenFailed : guide
-    openHostAppButton.isHidden = configuration.hostAppURL == nil
   }
 
   private func buildLayout() {
@@ -708,29 +918,44 @@ final class KeyboardViewController: UIInputViewController {
 
     previewTextLabel.font = .systemFont(ofSize: 15)
     previewTextLabel.textColor = UtterPalette.text
-    previewTextLabel.numberOfLines = 4
+    previewTextLabel.numberOfLines = 3
     remainingLabel.textColor = UtterPalette.warningText
     remainingLabel.font = .systemFont(ofSize: 12)
     remainingLabel.textAlignment = .right
     noticesLabel.textColor = UtterPalette.warningText
 
-    // 挿入・入っていた・もう一度入れるの行と、消す・更新の行に分ける
-    for button in [insertButton, confirmInsertedButton, reinsertButton] {
+    // 声で直す・手で直すの行、挿入・入っていた・もう一度入れるの行、消す・更新の行に分ける
+    for button in [reviseButton, insertAndEditButton, editButton] {
+      fixButtons.addArrangedSubview(button)
+    }
+    for button in [discardButton, insertButton, confirmInsertedButton, reinsertButton] {
       primaryButtons.addArrangedSubview(button)
     }
-    let secondaryButtons = UIStackView(arrangedSubviews: [discardButton, reloadButton])
-    for row in [primaryButtons, secondaryButtons] {
+    // 3つ並ぶため、アイコンは付けない
+    Self.applyStyle(reviseButton, title: "声で直す", style: .outline, symbol: nil)
+    Self.applyStyle(insertAndEditButton, title: "入れて直す", style: .outline, symbol: nil)
+    Self.applyStyle(editButton, title: "アプリで直す", style: .outline, symbol: nil)
+    insertAndEditButton.addAction(
+      UIAction { [weak self] _ in self?.perform(.insert, switchesKeyboardAfterInsert: true) },
+      for: .touchUpInside)
+    reviseButton.addAction(
+      UIAction { [weak self] _ in self?.tapRevise() }, for: .touchUpInside)
+    editButton.addAction(
+      UIAction { [weak self] _ in self?.tapEdit() }, for: .touchUpInside)
+    secondaryButtons.addArrangedSubview(reloadButton)
+    for row in [fixButtons, primaryButtons, secondaryButtons] {
       row.axis = .horizontal
       row.spacing = 6
       row.distribution = .fillEqually
     }
     let sharedResultViews: [UIView] = [
-      previewMessageLabel, remainingLabel, previewTextLabel, primaryButtons, secondaryButtons,
+      previewMessageLabel, remainingLabel, previewTextLabel, fixButtons, primaryButtons,
+      secondaryButtons,
     ]
     let sections: [(UIStackView, [UIView])] = [
       (sharedResultSection, sharedResultViews),
       (fullAccessSection, [fullAccessStepsButton, fullAccessStepsLabel]),
-      (hostAppSection, [hostAppLabel, openHostAppButton]),
+      (hostAppSection, [hostAppLabel]),
     ]
     for (section, views) in sections {
       for view in views {
@@ -740,7 +965,7 @@ final class KeyboardViewController: UIInputViewController {
       section.spacing = 4
     }
 
-    // マイクの行: 状態の文字（点・題・補足）とマイクのボタン（大きく、横いっぱい）
+    // マイクの行: 状態の文字（点・題・補足）を中央に、その下にマイクのボタン（中央）と 1文字消す（右端）
     micDotView.translatesAutoresizingMaskIntoConstraints = false
     micDotView.layer.cornerRadius = 4.5
     micCheckView.translatesAutoresizingMaskIntoConstraints = false
@@ -751,24 +976,46 @@ final class KeyboardViewController: UIInputViewController {
       micDotView.heightAnchor.constraint(equalToConstant: 9),
       micCheckView.widthAnchor.constraint(equalToConstant: 24),
       micCheckView.heightAnchor.constraint(equalToConstant: 24),
-      micButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 56),
     ])
-    micTitleLabel.font = .systemFont(ofSize: 14, weight: .bold)
-    micTitleLabel.textColor = UtterPalette.text
+    micTitleLabel.font = .systemFont(ofSize: 14)
+    micTitleLabel.textColor = UtterPalette.secondaryText
     micSubtitleLabel.font = .systemFont(ofSize: 12)
+    micSubtitleLabel.textAlignment = .center
     let titleRow = UIStackView(arrangedSubviews: [micDotView, micCheckView, micTitleLabel])
     titleRow.axis = .horizontal
     titleRow.alignment = .center
     titleRow.spacing = 6
     micTextStack.axis = .vertical
+    micTextStack.alignment = .center
     micTextStack.spacing = 2
     micTextStack.addArrangedSubview(titleRow)
     micTextStack.addArrangedSubview(micSubtitleLabel)
+    micTextStack.addArrangedSubview(undoInsertionButton)
+    micTextStack.setCustomSpacing(8, after: micSubtitleLabel)
+    undoInsertionButton.isHidden = true
+    undoInsertionButton.addAction(
+      UIAction { [weak self] _ in self?.undoLastInsertion() }, for: .touchUpInside)
+    micButton.translatesAutoresizingMaskIntoConstraints = false
+    micButtonArea.addSubview(micButton)
+    micButtonArea.addSubview(voiceDeleteButton)
+    NSLayoutConstraint.activate([
+      micButton.centerXAnchor.constraint(equalTo: micButtonArea.centerXAnchor),
+      micButton.topAnchor.constraint(equalTo: micButtonArea.topAnchor),
+      micButton.bottomAnchor.constraint(equalTo: micButtonArea.bottomAnchor),
+      micButton.heightAnchor.constraint(equalToConstant: 60),
+      micButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 168),
+      micButton.trailingAnchor.constraint(
+        lessThanOrEqualTo: voiceDeleteButton.leadingAnchor, constant: -8),
+      voiceDeleteButton.trailingAnchor.constraint(equalTo: micButtonArea.trailingAnchor),
+      voiceDeleteButton.centerYAnchor.constraint(equalTo: micButtonArea.centerYAnchor),
+      voiceDeleteButton.widthAnchor.constraint(equalToConstant: 46),
+      voiceDeleteButton.heightAnchor.constraint(equalToConstant: 46),
+    ])
     micRow.axis = .vertical
     micRow.alignment = .fill
-    micRow.spacing = 10
+    micRow.spacing = 12
     micRow.addArrangedSubview(micTextStack)
-    micRow.addArrangedSubview(micButton)
+    micRow.addArrangedSubview(micButtonArea)
 
     let panel = UIStackView(arrangedSubviews: [
       noticesLabel, fullAccessSection, micRow, statusLabel, sharedResultSection, hostAppSection,
@@ -779,8 +1026,6 @@ final class KeyboardViewController: UIInputViewController {
     scrollView.translatesAutoresizingMaskIntoConstraints = false
     scrollView.addSubview(panel)
 
-    bandCard.backgroundColor = UtterPalette.card
-    bandCard.layer.cornerRadius = 14
     bandCard.addSubview(scrollView)
     root.backgroundColor = UtterPalette.keyboardBackground
 
@@ -795,7 +1040,7 @@ final class KeyboardViewController: UIInputViewController {
     busyCard.setContentHuggingPriority(.defaultLow, for: .vertical)
     voiceKeysRow.setContentHuggingPriority(.required, for: .vertical)
 
-    buildPaneSwitcher(in: root)
+    buildHeader(in: root)
     paneArea.translatesAutoresizingMaskIntoConstraints = false
     paneArea.clipsToBounds = true
     root.addSubview(paneArea)
@@ -821,7 +1066,7 @@ final class KeyboardViewController: UIInputViewController {
     NSLayoutConstraint.activate([
       paneArea.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 4),
       paneArea.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -4),
-      paneArea.topAnchor.constraint(equalTo: paneTrack.bottomAnchor, constant: 10),
+      paneArea.topAnchor.constraint(equalTo: headerRow.bottomAnchor, constant: 6),
       paneArea.bottomAnchor.constraint(
         equalTo: root.safeAreaLayoutGuide.bottomAnchor, constant: -10),
       voicePane.leadingAnchor.constraint(equalTo: paneArea.leadingAnchor, constant: 4),
@@ -845,57 +1090,79 @@ final class KeyboardViewController: UIInputViewController {
     applyPane(animated: false)
   }
 
-  /// 上の切替（音声入力・キーボード）
-  private func buildPaneSwitcher(in root: UIView) {
-    paneTrack.backgroundColor = UtterPalette.paneTrack
-    paneTrack.layer.cornerRadius = 12
+  /// 上の行。左に名前、右に面の小さな切替（音声入力・キーボード）。録音中は切替の代わりに経過時間を出す
+  private func buildHeader(in root: UIView) {
+    brandLabel.text = "utter"
+    brandLabel.font = .systemFont(ofSize: 16, weight: .bold)
+    brandLabel.textColor = UtterPalette.text
+    brandLabel.isAccessibilityElement = false
+    paneTrack.backgroundColor = UtterPalette.segmentTrack
+    paneTrack.layer.cornerRadius = 22
     paneTrack.translatesAutoresizingMaskIntoConstraints = false
     let buttons = UIStackView(arrangedSubviews: [paneVoiceButton, paneKeysButton])
     buttons.axis = .horizontal
     buttons.spacing = 2
-    buttons.distribution = .fillEqually
     buttons.translatesAutoresizingMaskIntoConstraints = false
     paneTrack.addSubview(buttons)
-    root.addSubview(paneTrack)
-    NSLayoutConstraint.activate([
-      paneTrack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 8),
-      paneTrack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -8),
-      paneTrack.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
-      buttons.leadingAnchor.constraint(equalTo: paneTrack.leadingAnchor, constant: 2),
-      buttons.trailingAnchor.constraint(equalTo: paneTrack.trailingAnchor, constant: -2),
-      buttons.topAnchor.constraint(equalTo: paneTrack.topAnchor, constant: 2),
-      buttons.bottomAnchor.constraint(equalTo: paneTrack.bottomAnchor, constant: -2),
-    ])
+    let spacer = UIView()
+    spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    bandElapsedLabel.isHidden = true
+    for view in [brandLabel, spacer, bandElapsedLabel, openHostAppButton, paneTrack] {
+      headerRow.addArrangedSubview(view)
+    }
+    headerRow.axis = .horizontal
+    headerRow.alignment = .center
+    headerRow.spacing = 8
+    headerRow.translatesAutoresizingMaskIntoConstraints = false
+    root.addSubview(headerRow)
+    // 録音中は切替を隠す。幅0とぶつからないよう、ボタンの幅は必須にしない
+    let widths = [
+      paneVoiceButton.widthAnchor.constraint(equalToConstant: 52),
+      paneKeysButton.widthAnchor.constraint(equalToConstant: 52),
+      openHostAppButton.widthAnchor.constraint(equalToConstant: 44),
+      openHostAppButton.heightAnchor.constraint(equalToConstant: 44),
+    ]
+    for constraint in widths { constraint.priority = .almostRequired }
+    NSLayoutConstraint.activate(
+      widths + [
+        headerRow.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
+        headerRow.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+        headerRow.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
+        headerRow.heightAnchor.constraint(equalToConstant: 44),
+        paneTrack.heightAnchor.constraint(equalToConstant: 44),
+        buttons.leadingAnchor.constraint(equalTo: paneTrack.leadingAnchor, constant: 3),
+        buttons.trailingAnchor.constraint(equalTo: paneTrack.trailingAnchor, constant: -3),
+        buttons.topAnchor.constraint(equalTo: paneTrack.topAnchor, constant: 3),
+        buttons.bottomAnchor.constraint(equalTo: paneTrack.bottomAnchor, constant: -3),
+      ])
     paneVoiceButton.addAction(
       UIAction { [weak self] _ in self?.switchPane(to: .voice) }, for: .touchUpInside)
     paneKeysButton.addAction(
       UIAction { [weak self] _ in self?.switchPane(to: .keys) }, for: .touchUpInside)
   }
 
-  /// 音声入力の面の下の行。キーボードの面へ移らなくても、切り替え・削除・改行はできる
+  /// 音声入力の面の下の行。キーボードの面へ移らなくても、切り替え・改行はできる（1文字消すはマイクの右）
   private func buildVoiceKeysRow() {
     voiceKeysRow.axis = .horizontal
     voiceKeysRow.alignment = .center
     voiceKeysRow.spacing = 6
     let spacer = UIView()
     spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    bandCaptionLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    for view in [voiceGlobeButton, voiceDeleteButton, bandCaptionLabel, spacer, voiceNewlineButton]
-    {
+    bandCaptionLabel.textAlignment = .center
+    bandCaptionLabel.setContentHuggingPriority(
+      UILayoutPriority(UILayoutPriority.defaultLow.rawValue - 1), for: .horizontal)
+    for view in [voiceGlobeButton, bandCaptionLabel, spacer, voiceNewlineButton] {
       voiceKeysRow.addArrangedSubview(view)
     }
-    voiceKeysRow.setCustomSpacing(10, after: voiceGlobeButton)
-    // 隠すキー（録音中の削除・改行、地球儀）が幅0とぶつからないよう、大きさの制約は必須にしない
+    // 隠すキー（録音中の改行、地球儀）が幅0とぶつからないよう、大きさの制約は必須にしない
     let sizes = [
-      voiceGlobeButton.widthAnchor.constraint(equalToConstant: 44),
-      voiceGlobeButton.heightAnchor.constraint(equalToConstant: 56),
-      voiceDeleteButton.widthAnchor.constraint(equalToConstant: 44),
-      voiceDeleteButton.heightAnchor.constraint(equalToConstant: 56),
-      voiceNewlineButton.widthAnchor.constraint(equalToConstant: 76),
-      voiceNewlineButton.heightAnchor.constraint(equalToConstant: 56),
+      voiceGlobeButton.widthAnchor.constraint(equalToConstant: 46),
+      voiceGlobeButton.heightAnchor.constraint(equalToConstant: 46),
+      voiceNewlineButton.widthAnchor.constraint(equalToConstant: 46),
+      voiceNewlineButton.heightAnchor.constraint(equalToConstant: 46),
     ]
     for constraint in sizes { constraint.priority = .almostRequired }
-    NSLayoutConstraint.activate(sizes + [voiceKeysRow.heightAnchor.constraint(equalToConstant: 56)])
+    NSLayoutConstraint.activate(sizes + [voiceKeysRow.heightAnchor.constraint(equalToConstant: 50)])
     voiceGlobeButton.addTarget(
       self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
     voiceDeleteButton.addAction(
@@ -904,59 +1171,52 @@ final class KeyboardViewController: UIInputViewController {
       UIAction { [weak self] _ in self?.textDocumentProxy.insertText("\n") }, for: .touchUpInside)
   }
 
-  /// 録音中・認識中のカード。音声入力の面の中で、状態のカードと入れ替える
+  /// 録音中・認識中のカード。音声入力の面の中で、状態のカードと入れ替える。
+  /// 上に案内または波形、下に止めるボタン（中央）とやめるボタン（左端）を置く
   private func buildBusyCard() {
-    busyCard.backgroundColor = UtterPalette.card
-    busyCard.layer.cornerRadius = 14
     busyCard.isHidden = true
+    bandTitleLabel.textAlignment = .center
+    bandWaveformView.barColor = UtterPalette.accent
+    bandWaveformView.isHidden = true
 
-    bandDotView.translatesAutoresizingMaskIntoConstraints = false
-    bandDotView.layer.cornerRadius = 4.5
-    bandDotView.backgroundColor = UtterPalette.accent
-    NSLayoutConstraint.activate([
-      bandDotView.widthAnchor.constraint(equalToConstant: 9),
-      bandDotView.heightAnchor.constraint(equalToConstant: 9),
-    ])
-    let spacer = UIView()
-    spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    let header = UIStackView(arrangedSubviews: [
-      bandDotView, bandTitleLabel, spacer, bandElapsedLabel,
-    ])
-    header.axis = .horizontal
-    header.alignment = .center
-    header.spacing = 6
+    bandStopButton.translatesAutoresizingMaskIntoConstraints = false
+    bandButtonArea.addSubview(bandStopButton)
+    bandButtonArea.addSubview(bandCancelButton)
 
-    bandProgressStack.axis = .horizontal
-    bandProgressStack.distribution = .fillEqually
-    bandProgressStack.spacing = 8
-
-    bandButtons.axis = .horizontal
-    bandButtons.spacing = 8
-    bandButtons.addArrangedSubview(bandCancelButton)
-    bandButtons.addArrangedSubview(bandStopButton)
-    bandCancelButton.setContentHuggingPriority(.required, for: .horizontal)
-    bandStopButton.setContentHuggingPriority(.defaultLow, for: .horizontal)
-
+    // 途中の文字は新しい部分が見えるよう、収まらなければ先頭を省く
+    bandTranscriptLabel.numberOfLines = 2
+    bandTranscriptLabel.lineBreakMode = .byTruncatingHead
+    bandTranscriptLabel.textAlignment = .center
+    bandTranscriptLabel.isHidden = true
     let content = UIStackView(arrangedSubviews: [
-      header, bandProgressStack, bandNoteLabel, bandButtons,
+      bandTitleLabel, bandTranscriptLabel, bandWaveformView, bandButtonArea,
     ])
     content.axis = .vertical
-    content.distribution = .equalSpacing
     content.spacing = 10
     content.translatesAutoresizingMaskIntoConstraints = false
     busyCard.addSubview(content)
     // 隠したとき（スタックが高さ0にする）とぶつからないよう、縦の制約は必須にしない
     let vertical = [
-      content.topAnchor.constraint(equalTo: busyCard.topAnchor, constant: 12),
-      content.bottomAnchor.constraint(equalTo: busyCard.bottomAnchor, constant: -12),
-      bandStopButton.heightAnchor.constraint(equalToConstant: 48),
-      bandCancelButton.heightAnchor.constraint(equalToConstant: 48),
+      content.topAnchor.constraint(equalTo: busyCard.topAnchor, constant: 8),
+      content.bottomAnchor.constraint(lessThanOrEqualTo: busyCard.bottomAnchor, constant: -8),
+      bandStopButton.heightAnchor.constraint(equalToConstant: 60),
+      bandCancelButton.heightAnchor.constraint(equalToConstant: 46),
+      bandWaveformView.heightAnchor.constraint(equalToConstant: 40),
     ]
     for constraint in vertical { constraint.priority = .almostRequired }
     NSLayoutConstraint.activate(
       vertical + [
         content.leadingAnchor.constraint(equalTo: busyCard.leadingAnchor, constant: 12),
         content.trailingAnchor.constraint(equalTo: busyCard.trailingAnchor, constant: -12),
+        bandStopButton.centerXAnchor.constraint(equalTo: bandButtonArea.centerXAnchor),
+        bandStopButton.topAnchor.constraint(equalTo: bandButtonArea.topAnchor),
+        bandStopButton.bottomAnchor.constraint(equalTo: bandButtonArea.bottomAnchor),
+        bandStopButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 168),
+        bandStopButton.leadingAnchor.constraint(
+          greaterThanOrEqualTo: bandCancelButton.trailingAnchor, constant: 8),
+        bandCancelButton.leadingAnchor.constraint(equalTo: bandButtonArea.leadingAnchor),
+        bandCancelButton.centerYAnchor.constraint(equalTo: bandButtonArea.centerYAnchor),
+        bandCancelButton.widthAnchor.constraint(equalToConstant: 46),
       ])
     bandCancelButton.addAction(
       UIAction { [weak self] _ in
@@ -996,6 +1256,8 @@ final class KeyboardViewController: UIInputViewController {
     Self.stylePaneButton(paneVoiceButton, selected: pane == .voice)
     Self.stylePaneButton(paneKeysButton, selected: pane == .keys)
     paneKeysButton.isEnabled = !paneLocked
+    // 録音中・処理中は切り替えられないので、切替を隠す（録音中は代わりに経過時間を出す）
+    paneTrack.isHidden = paneLocked
   }
 
   // MARK: マイクの行と録音中のカード
@@ -1009,6 +1271,8 @@ final class KeyboardViewController: UIInputViewController {
     }
     micRow.isHidden = !visible || isBusyState
     guard visible else { return }
+    // 入れた文章をまだ取り消せるときだけ出す
+    undoInsertionButton.isHidden = textInserter.lastInsertedText == nil
     micCheckView.isHidden = true
     micDotView.isHidden = false
     micSubtitleLabel.isHidden = true
@@ -1020,18 +1284,18 @@ final class KeyboardViewController: UIInputViewController {
       // 開く URL を設定していない・開けなかったときは、開けると書かない（手動で切り替える案内を出す）
       micSubtitleLabel.text = KeyboardMessages.standbyStartHint
       micSubtitleLabel.isHidden = configuration.hostAppURLScheme == nil || hostAppOpenFailed
-      Self.applyStyle(micButton, title: "utter を開いて待機を始める", style: .accent, symbol: nil)
+      Self.applyStyle(micButton, title: "utter を開いて待機", style: .accentPill, symbol: nil)
     case .inserted:
       micCheckView.isHidden = false
       micDotView.isHidden = true
-      micTitleLabel.text = "入れました"
-      micSubtitleLabel.text = "続けて話せます"
-      micSubtitleLabel.isHidden = false
-      Self.applyStyle(micButton, title: "続けて話す", style: .large, symbol: "mic")
+      micTitleLabel.text = "入れました・続けて話せます"
+      Self.applyStyle(
+        micButton, title: nil, style: .pill, symbol: "mic.fill", accessibilityLabel: "続けて話す")
     default:
       micDotView.backgroundColor = UtterPalette.accent
-      micTitleLabel.text = "話せます"
-      Self.applyStyle(micButton, title: "話す", style: .large, symbol: "mic")
+      micTitleLabel.text = "タップして話す"
+      Self.applyStyle(
+        micButton, title: nil, style: .pill, symbol: "mic.fill", accessibilityLabel: "話す")
     }
   }
 
@@ -1042,10 +1306,10 @@ final class KeyboardViewController: UIInputViewController {
     case .starting:
       showsCard = visible
       bandTitleLabel.text = "開始しています…"
+      bandTitleLabel.isHidden = false
       bandElapsedLabel.isHidden = true
-      bandProgressStack.isHidden = true
-      bandNoteLabel.isHidden = true
-      bandButtons.isHidden = false
+      bandCancelButton.isHidden = false
+      Self.applyStyle(bandStopButton, title: "止めて入れる", style: .pill, symbol: "stop.fill")
       bandStopButton.isEnabled = false
       bandStopButton.alpha = 0.4
       // 開始の待ちのうちに閉じたら、設定によらず取り消す
@@ -1057,11 +1321,15 @@ final class KeyboardViewController: UIInputViewController {
       if recordingStartedAt == nil {
         recordingStartedAt = standby?.resumedCaptureStartedAt ?? Date()
       }
-      bandTitleLabel.text = "録音中"
+      // 声で直すときは、話す内容が直し方の指示だと示す
+      let revising = standby?.isRevising ?? false
+      bandTitleLabel.text = KeyboardMessages.revisionRecordingTitle
+      bandTitleLabel.isHidden = !revising
       bandElapsedLabel.isHidden = false
-      bandProgressStack.isHidden = true
-      bandNoteLabel.isHidden = true
-      bandButtons.isHidden = false
+      bandCancelButton.isHidden = false
+      Self.applyStyle(
+        bandStopButton, title: revising ? "止めて直す" : "止めて入れる", style: .pill,
+        symbol: "stop.fill")
       bandStopButton.isEnabled = !isBusy
       bandStopButton.alpha = 1
       bandCaptionLabel.text = KeyboardMessages.recordingCaption(
@@ -1070,16 +1338,28 @@ final class KeyboardViewController: UIInputViewController {
     case .processing:
       showsCard = visible
       recordingStartedAt = nil
-      bandTitleLabel.text = "文字にしています"
+      bandTitleLabel.text = (standby?.isRevising ?? false) ? "直しています…" : "文字にしています…"
+      bandTitleLabel.isHidden = false
       bandElapsedLabel.isHidden = true
-      bandButtons.isHidden = true
-      bandProgressStack.isHidden = false
-      renderProgressSteps()
-      bandNoteLabel.isHidden = false
-      bandNoteLabel.text = "終わると、設定に合わせて入れるか、確かめてから入れる画面を出します。結果は、キーボードを閉じても残ります。"
-      bandCaptionLabel.text = "終わるまで面を切り替えられません。"
+      bandCancelButton.isHidden = true
+      // 処理中は押せない。進んでいることだけを示す
+      Self.applyStyle(
+        bandStopButton, title: "•••", style: .mutedPill, symbol: nil, accessibilityLabel: "文字にしています"
+      )
+      bandStopButton.isEnabled = false
+      bandStopButton.alpha = 1
+      bandCaptionLabel.text = KeyboardMessages.processingCaption
     default:
       recordingStartedAt = nil
+      bandElapsedLabel.isHidden = true
+    }
+    // 録音中だけ、本体アプリが書いた音量を波形に描く
+    if showsCard, case .recording(let sessionID) = state {
+      bandWaveformView.isHidden = false
+      startLevelLoop(sessionID)
+    } else {
+      bandWaveformView.isHidden = true
+      stopLevelLoop()
     }
     paneLocked = showsCard
     if showsCard, pane != .voice {
@@ -1091,38 +1371,7 @@ final class KeyboardViewController: UIInputViewController {
     voiceDeleteButton.isHidden = showsCard
     voiceNewlineButton.isHidden = showsCard
     bandCaptionLabel.isHidden = !showsCard
-    bandDotView.isHidden = !isRecordingState(state)
     applyPane(animated: false)
-  }
-
-  private func isRecordingState(_ state: KeyboardStandbyState) -> Bool {
-    if case .recording = state { return true }
-    return false
-  }
-
-  /// 認識・整形の進み具合。キーボードが知っているのは「処理中」だけなので、3段（録音済み・認識と整形・挿入）で示す
-  private func renderProgressSteps() {
-    guard bandProgressStack.arrangedSubviews.isEmpty else { return }
-    let steps: [(String, UIColor, Bool)] = [
-      ("録音", UtterPalette.accent, false),
-      ("認識・整形", UtterPalette.text, true),
-      ("挿入", UtterPalette.paneTrack, false),
-    ]
-    for (title, color, isCurrent) in steps {
-      let bar = UIView()
-      bar.backgroundColor = color
-      bar.layer.cornerRadius = 2
-      bar.translatesAutoresizingMaskIntoConstraints = false
-      bar.heightAnchor.constraint(equalToConstant: 4).isActive = true
-      let label = Self.makeBandLabel(
-        size: 12, bold: isCurrent,
-        color: isCurrent ? UtterPalette.text : UtterPalette.secondaryText)
-      label.text = title
-      let column = UIStackView(arrangedSubviews: [bar, label])
-      column.axis = .vertical
-      column.spacing = 4
-      bandProgressStack.addArrangedSubview(column)
-    }
   }
 
   /// 録音中の経過時間（0:07 の形）。キーボードが録音を始めたと知った時刻から数える
@@ -1173,7 +1422,8 @@ final class KeyboardViewController: UIInputViewController {
     return label
   }
 
-  private enum ButtonStyle { case accent, strong, large, outline }
+  /// accent・strong・large・outline は角丸の四角、pill・accentPill・mutedPill は丸い端のボタン
+  private enum ButtonStyle { case accent, strong, large, outline, pill, accentPill, mutedPill }
 
   private static func makeActionButton(title: String, style: ButtonStyle) -> UIButton {
     let button = UIButton(configuration: .plain())
@@ -1182,20 +1432,34 @@ final class KeyboardViewController: UIInputViewController {
     return button
   }
 
-  /// ボタンの見た目（青・濃い色・大きな濃い色・枠だけ）。タップ領域は 44pt 以上
+  /// ボタンの見た目（青・濃い色・大きな濃い色・枠だけ・丸い端）。タップ領域は 44pt 以上。
+  /// 文字のないボタン（アイコンだけ）は `accessibilityLabel` を渡す
   private static func applyStyle(
-    _ button: UIButton, title: String, style: ButtonStyle, symbol: String?
+    _ button: UIButton, title: String?, style: ButtonStyle, symbol: String?,
+    accessibilityLabel: String? = nil
   ) {
+    let isPill = style == .pill || style == .accentPill || style == .mutedPill
     var configuration = UIButton.Configuration.filled()
     configuration.title = title
-    configuration.image = symbol.flatMap { UIImage(systemName: $0) }
+    configuration.image = symbol.flatMap {
+      UIImage(
+        systemName: $0,
+        withConfiguration: UIImage.SymbolConfiguration(
+          pointSize: isPill && title == nil ? 24 : 17, weight: .semibold))
+    }
     configuration.imagePadding = 8
-    configuration.cornerStyle = .fixed
-    configuration.background.cornerRadius = style == .outline || style == .accent ? 10 : 14
+    if isPill {
+      configuration.cornerStyle = .capsule
+    } else {
+      configuration.cornerStyle = .fixed
+      configuration.background.cornerRadius = style == .outline || style == .accent ? 10 : 14
+    }
+    // 枠だけのボタンは横に並べるため、左右の余白を詰める
+    let horizontalInset: CGFloat = style == .outline ? 8 : 20
     configuration.contentInsets = NSDirectionalEdgeInsets(
-      top: 10, leading: 16, bottom: 10, trailing: 16)
+      top: 10, leading: horizontalInset, bottom: 10, trailing: horizontalInset)
     let font = UIFont.systemFont(
-      ofSize: style == .large ? 20 : style == .strong ? 17 : 15,
+      ofSize: style == .large ? 20 : style == .strong || isPill ? 17 : 15,
       weight: style == .outline ? .regular : .bold)
     configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
       var attributes = $0
@@ -1203,12 +1467,15 @@ final class KeyboardViewController: UIInputViewController {
       return attributes
     }
     switch style {
-    case .accent:
+    case .accent, .accentPill:
       configuration.baseBackgroundColor = UtterPalette.accent
       configuration.baseForegroundColor = UtterPalette.onAccent
-    case .strong, .large:
+    case .strong, .large, .pill:
       configuration.baseBackgroundColor = UtterPalette.strongFill
       configuration.baseForegroundColor = UtterPalette.onStrongFill
+    case .mutedPill:
+      configuration.baseBackgroundColor = UtterPalette.functionKey
+      configuration.baseForegroundColor = UtterPalette.secondaryText
     case .outline:
       configuration.baseBackgroundColor = UtterPalette.card
       configuration.baseForegroundColor = UtterPalette.text
@@ -1216,32 +1483,44 @@ final class KeyboardViewController: UIInputViewController {
       configuration.background.strokeWidth = 1
     }
     button.configuration = configuration
+    button.accessibilityLabel = accessibilityLabel ?? title
   }
 
-  /// 上の切替のボタン（音声入力・キーボード）
+  /// 丸いボタン（1文字消す・改行・やめる・地球儀）。アイコンだけで、名前は `accessibilityLabel` で読み上げる
+  private static func makeRoundButton(
+    symbol: String, accessibilityLabel: String, filled: Bool = true
+  ) -> UIButton {
+    var configuration = UIButton.Configuration.filled()
+    configuration.image = UIImage(
+      systemName: symbol,
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: filled ? 18 : 22, weight: .medium))
+    configuration.cornerStyle = .capsule
+    configuration.baseBackgroundColor = filled ? UtterPalette.functionKey : .clear
+    configuration.baseForegroundColor = UtterPalette.text
+    let button = UIButton(configuration: configuration)
+    button.accessibilityLabel = accessibilityLabel
+    button.translatesAutoresizingMaskIntoConstraints = false
+    return button
+  }
+
+  /// 上の切替のボタン（音声入力・キーボード）。アイコンだけで、名前は読み上げに使う
   private static func makePaneButton(title: String, symbol: String) -> UIButton {
     let button = UIButton(configuration: .plain())
-    button.configuration?.title = title
     button.configuration?.image = UIImage(
-      systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15))
-    button.configuration?.imagePadding = 6
-    button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+      systemName: symbol,
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium))
+    button.accessibilityLabel = title
+    button.translatesAutoresizingMaskIntoConstraints = false
     stylePaneButton(button, selected: false)
     return button
   }
 
-  /// 選んでいる面は白い面に太字、選んでいない面は背景のまま
+  /// 選んでいる面は明るい丸の下地、選んでいない面は下地なしで薄い色
   private static func stylePaneButton(_ button: UIButton, selected: Bool) {
     guard var configuration = button.configuration else { return }
-    configuration.baseForegroundColor = UtterPalette.text
-    configuration.background.backgroundColor = selected ? UtterPalette.card : .clear
-    configuration.background.cornerRadius = 10
-    configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
-      var attributes = $0
-      attributes.font = UIFontMetrics(forTextStyle: .body).scaledFont(
-        for: UIFont.systemFont(ofSize: 15, weight: selected ? .bold : .regular))
-      return attributes
-    }
+    configuration.baseForegroundColor = selected ? UtterPalette.text : UtterPalette.secondaryText
+    configuration.background.backgroundColor = selected ? UtterPalette.key : .clear
+    configuration.background.cornerRadius = 19
     button.configuration = configuration
     // 使えない（録音中）ことは isEnabled が伝える。選んでいるかだけを足し引きする
     if selected {

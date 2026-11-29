@@ -408,9 +408,12 @@ private struct ResultRow: View {
           .textSelection(.enabled)
         // 表示している間も残り時間を進める（キーボードと同じく 15 秒ごと）
         TimelineView(.periodic(from: .now, by: 15)) { timeline in
-          Text(ResultRemainingTime.message(until: item.expiresAt, at: timeline.date))
-            .font(.system(size: 13))
-            .foregroundStyle(Color.utterWarningText)
+          // 期限を設けない結果は残り時間を出さない
+          if let remaining = ResultRemainingTime.message(until: item.expiresAt, at: timeline.date) {
+            Text(remaining)
+              .font(.system(size: 13))
+              .foregroundStyle(Color.utterWarningText)
+          }
         }
         HStack(spacing: 8) {
           Button("コピー", action: copy)

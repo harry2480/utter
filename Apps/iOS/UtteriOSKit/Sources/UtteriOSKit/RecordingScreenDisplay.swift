@@ -190,9 +190,12 @@ public enum ResultRemainingTime {
     return minutes < Double(Int.max) ? Int(minutes) : Int.max
   }
 
-  /// 「あと N 分で消えます」。期限を過ぎていれば「期限が切れました」
-  public static func message(until expiresAt: Date, at now: Date) -> String {
+  /// 「あと N 分で消えます」。期限を過ぎていれば「期限が切れました」。期限を設けない結果（1日より先）は `nil`
+  public static func message(until expiresAt: Date, at now: Date) -> String? {
     guard let minutes = minutes(until: expiresAt, at: now) else { return "期限が切れました" }
+    guard Double(minutes) * 60 <= SharedResultConfiguration.displayableTimeToLive else {
+      return nil
+    }
     return "あと \(minutes) 分で消えます"
   }
 }

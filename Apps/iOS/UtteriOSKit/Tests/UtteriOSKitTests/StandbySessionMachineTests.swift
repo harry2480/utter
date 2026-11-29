@@ -45,6 +45,20 @@ struct StandbySessionMachineTests {
     #expect(state.failure == nil)
   }
 
+  @Test("iOS-04: 声で直す開始の合図は、目的（直す結果）を添えて録音を始める")
+  func revisionPurposeReachesCapture() {
+    var machine = standby()
+    let target = SessionID()
+    let revision = StandbyCommand(
+      sequence: 1, action: .start, sessionID: session, issuedAt: start,
+      purpose: .revision(target: target))
+
+    #expect(
+      machine.receive(revision, at: at(0.1)) == [
+        .beginCapture(session, purpose: .revision(target: target))
+      ])
+  }
+
   @Test("iOS-04: 重複して届いた合図・処理済みより古い番号の合図は、もう一度は行わない")
   func duplicateCommandsIgnored() {
     var machine = standby()

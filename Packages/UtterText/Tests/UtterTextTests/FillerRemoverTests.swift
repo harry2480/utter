@@ -58,6 +58,7 @@ struct FillerRemoverTests {
       "「えー」と言った",
       "「えーと、明日」と書いた",
       "えーっ本当に",
+      "えーｯ本当に",
       "へえーそうなんだ",
       "まあーいいか",
       "ふうーんそうなの",
@@ -138,6 +139,8 @@ struct FillerRemoverTests {
       ("あのえーと明日です", "明日です"),
       ("明日は、あの、雨です", "明日は、雨です"),
       ("えーとあの、明日です", "明日です"),
+      // 長い候補（あのう）が続かなければ、同じ位置の短い候補（あの）で続きをたどる
+      ("まあ あのうーん難しい", "難しい"),
     ])
   func removesContextualFillers(_ input: String, _ expected: String) {
     #expect(remover.removingFillers(from: input) == expected)

@@ -277,6 +277,7 @@ extension FillerRemover {
   /// `index` にある語 `word` の後（空白を挟んでもよい）が読点か、除けるフィラーか。
   ///
   /// 普通の語にもなるものが続くときは、その先を添字で順にたどる（再帰もコピーもしない）。
+  /// 同じ位置で一致する語が複数あれば長い順に試し、続かなければ短い語に戻って試す。
   /// たどった語の結果は `lookahead` に覚え、同じ並びを二度たどらない（長い入力でも線形）。
   /// 同じ語が空白なしで続く形（まあまあ）は畳語とみなし、フィラーの連続に数えない。
   private func followedBySeparatorOrFiller(
@@ -285,52 +286,79 @@ extension FillerRemover {
   ) -> Bool {
     let firstKey = Self.lookaheadKey(index, first)
     if let known = lookahead[firstKey] { return known }
-    var visited = [firstKey]
-    let result = walkLookahead(characters, from: index + first.count, after: first) { key in
-      if let known = lookahead[key] { return known }
-      visited.append(key)
-      return nil
+    // 語の後をたどる途中の状態。同じ位置で一致する候補を長い順に試し、続かなければ短い候補へ戻る
+    struct Frame {
+      let key: Int
+      let next: Int
+      let candidates: [[Character]]
+      var tried = 0
     }
-    for key in visited {
-      lookahead[key] = result
+    var stack: [Frame] = []
+    switch lookaheadStep(characters, from: index + first.count, after: first) {
+    case .decided(let result):
+      lookahead[firstKey] = result
+      return result
+    case .candidates(let next, let candidates):
+      stack.append(Frame(key: firstKey, next: next, candidates: candidates))
     }
-    return result
+    var succeeded = false
+    while var frame = stack.last {
+      if succeeded || frame.tried == frame.candidates.count {
+        // 続きが見つかった（succeeded）か、どの候補も続かなかった
+        lookahead[frame.key] = succeeded
+        stack.removeLast()
+        continue
+      }
+      let word = frame.candidates[frame.tried]
+      frame.tried += 1
+      stack[stack.count - 1] = frame
+      let key = Self.lookaheadKey(frame.next, word)
+      if let known = lookahead[key] {
+        succeeded = known
+        continue
+      }
+      switch lookaheadStep(characters, from: frame.next + word.count, after: word) {
+      case .decided(let result):
+        lookahead[key] = result
+        succeeded = result
+      case .candidates(let next, let candidates):
+        stack.append(Frame(key: key, next: next, candidates: candidates))
+      }
+    }
+    return lookahead[firstKey] ?? false
   }
 
-  /// 先読みの本体。続く語ごとに `known` を呼び、覚えた結果があればそれを返す。
-  private func walkLookahead(
-    _ characters: [Character], from start: Int, after first: [Character],
-    known: (Int) -> Bool?
-  ) -> Bool {
-    var position = start
-    var previousWord = first
-    while true {
-      var next = position
-      while next < characters.count, characters[next].isWhitespace, !characters[next].isNewline {
-        next += 1
-      }
-      guard next < characters.count else { return false }
-      if characters[next].isFillerComma {
-        return true
-      }
-      let context = Context(previous: characters[next - 1], beforePrevious: nil, atBoundary: true)
-      if unambiguousFillerEnd(in: characters, at: next, context: context) != nil {
-        return true
-      }
-      if includesLatin, Self.latinFillerEnd(in: characters, at: next) != nil {
-        return true
-      }
-      let isAdjacent = next == position
-      guard
-        let word = Self.contextualFillers.first(where: { word in
-          Self.matchesExactly(word, in: characters, at: next)
-            && !(isAdjacent && word == previousWord)
-        })
-      else { return false }
-      if let result = known(Self.lookaheadKey(next, word)) { return result }
-      position = next + word.count
-      previousWord = word
+  private enum LookaheadStep {
+    /// 続きが読点・除けるフィラーか（true）、どれでもない（false）と決まった
+    case decided(Bool)
+    /// 普通の語にもなるものが `next` で一致した。長い順に並べる
+    case candidates(next: Int, [[Character]])
+  }
+
+  /// 語 `previousWord` の後（`start` から、空白を挟んでもよい）に何が続くかを1語ぶんだけ調べる。
+  private func lookaheadStep(
+    _ characters: [Character], from start: Int, after previousWord: [Character]
+  ) -> LookaheadStep {
+    var next = start
+    while next < characters.count, characters[next].isWhitespace, !characters[next].isNewline {
+      next += 1
     }
+    guard next < characters.count else { return .decided(false) }
+    if characters[next].isFillerComma {
+      return .decided(true)
+    }
+    let context = Context(previous: characters[next - 1], beforePrevious: nil, atBoundary: true)
+    if unambiguousFillerEnd(in: characters, at: next, context: context) != nil {
+      return .decided(true)
+    }
+    if includesLatin, Self.latinFillerEnd(in: characters, at: next) != nil {
+      return .decided(true)
+    }
+    let isAdjacent = next == start
+    let candidates = Self.contextualFillers.filter { word in
+      Self.matchesExactly(word, in: characters, at: next) && !(isAdjacent && word == previousWord)
+    }
+    return candidates.isEmpty ? .decided(false) : .candidates(next: next, candidates)
   }
 
   /// 長音・波線を同じ文字とみなし、連続を1つとみなして照合した終端。一致しなければ `nil`。
@@ -390,7 +418,7 @@ extension Character {
   }
 
   fileprivate var isSmallKana: Bool {
-    "っゃゅょぁぃぅぇぉゎッャュョァィゥェォ".contains(self)
+    "っゃゅょぁぃぅぇぉゎッャュョァィゥェォｯｬｭｮｧｨｩｪｫ".contains(self)
   }
 
   fileprivate var isHiragana: Bool {

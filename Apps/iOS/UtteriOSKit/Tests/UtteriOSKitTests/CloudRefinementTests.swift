@@ -248,15 +248,15 @@ struct CloudRefinementTests {
     let base = AppSettings()
     var pricesChanged = base
     pricesChanged.priceTable = PriceTableSetting(currencyCode: "USD")
-    #expect(!CloudRefinement.budgetSettingsChanged(from: base, to: pricesChanged))
+    #expect(!CloudBudgetCheck.budgetSettingsChanged(from: base, to: pricesChanged))
 
     var budgeted = base
     budgeted.monthlyBudget = MonthlyBudgetSetting(limitAmount: 10, currencyCode: "USD")
     var budgetedPricesChanged = budgeted
     budgetedPricesChanged.priceTable = PriceTableSetting(currencyCode: "USD")
-    #expect(CloudRefinement.budgetSettingsChanged(from: budgeted, to: budgetedPricesChanged))
-    #expect(CloudRefinement.budgetSettingsChanged(from: base, to: budgeted))
-    #expect(!CloudRefinement.budgetSettingsChanged(from: budgeted, to: budgeted))
+    #expect(CloudBudgetCheck.budgetSettingsChanged(from: budgeted, to: budgetedPricesChanged))
+    #expect(CloudBudgetCheck.budgetSettingsChanged(from: base, to: budgeted))
+    #expect(!CloudBudgetCheck.budgetSettingsChanged(from: budgeted, to: budgeted))
   }
 
   @Test("AI-04: 予算なしで許可された後、確認を待つ間に月次予算が設定されたら、その予算で確かめ直してから送る")

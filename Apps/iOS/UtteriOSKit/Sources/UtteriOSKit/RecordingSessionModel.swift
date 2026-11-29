@@ -56,11 +56,35 @@ public final class RecordingSessionModel {
   public private(set) var transcript = TranscriptPreview()
   /// 録音中の音量の波形。録音を始めるたびに空にする
   public private(set) var levels = AudioLevelHistory()
+  /// 録音中のセッションの波形（`levels`）か途中の文字（`transcript`）が変わったときに呼ぶ
+  /// （待機セッションでキーボードへ渡すため, iOS-04）。値は呼ばれた側がこのモデルから読む。音声は渡さない
+  @ObservationIgnored public var onLiveCaptureChanged: (@MainActor (SessionID) -> Void)?
   /// 保存した結果の文体と整形先。このアプリを起動してから保存した結果だけを持つ（本文は持たない）
   public private(set) var resultContexts: [SessionID: SavedResultContext] = [:]
 
   @ObservationIgnored private var stateMachine: SessionStateMachine
   @ObservationIgnored private var capture: Capture?
+  /// 進行中のセッションが声で直す結果。音声入力なら `nil`
+  @ObservationIgnored private var revisionTarget: SessionID?
+  /// 録音中の途中の文字を Claude で整形して表示に使うか（iOS-04）。整形は表示のためだけで、保存する結果は止めた後の整形で作る
+  @ObservationIgnored public var refinesLiveTranscript = false
+  /// 録音中に整形した途中の文字。`source` は整形に送った途中の文字
+  @ObservationIgnored private var liveRefinement: (source: String, refined: String)?
+  /// 最後に途中の文字の整形へ送った文字数（整形に失敗しても同じ入力を送り直さないよう、送り始めたときに更新する）
+  @ObservationIgnored private var liveRefineSentCount = 0
+  /// 録音中の途中の文字の整形（同時に1件まで）
+  @ObservationIgnored private var liveRefineTask: Task<Void, Never>?
+  /// 最後に途中の文字の整形を始めた時刻
+  @ObservationIgnored private var lastLiveRefineAt: ContinuousClock.Instant?
+  /// 止めた後の整形が、途中の文字の整形の完了を待ち始めた・待ち終えたときに呼ぶ（テストで順序を確かめるため）
+  @ObservationIgnored var onLiveRefinementWait: (@MainActor (LiveRefinementWait) -> Void)?
+  enum LiveRefinementWait: Hashable, Sendable {
+    case began
+    case ended
+  }
+  /// 途中の文字の整形を始める最短の間隔と、前に送った文字から増えた最小の文字数（送りすぎない）
+  static let liveRefineInterval: Duration = .milliseconds(1500)
+  static let liveRefineMinimumGrowth = 4
   @ObservationIgnored private var isPreparing = false
   /// 準備中（マイクの許可の確認中など）に取り消されたか。許可が返っても録音を始めない
   @ObservationIgnored private var cancelledWhilePreparing = false
@@ -87,6 +111,7 @@ public final class RecordingSessionModel {
     let recognizer: any SpeechRecognizer
     let refiner: any LocalRefiner
     let cloudRefinement: CloudRefinement?
+    let cloudRevision: CloudRevision?
     let store: SharedResultStore
     let rescue: SharedResultRescueCoordinator
     /// 「この文章を消す」に使う。本体アプリは挿入しない
@@ -105,6 +130,7 @@ public final class RecordingSessionModel {
   ///   - recognizer: 音声認識。STT エンジンの判定（#54）までは `UnconfiguredSpeechRecognizer`
   ///   - refiner: ローカル整形。既定は Local Basic（AI-03）。クラウド整形の退避先にも使う
   ///   - cloudRefinement: クラウド整形。`nil` ならローカル整形だけを使う
+  ///   - cloudRevision: 挿入前の結果を声で直す書き換え（iOS-04）。`nil` なら直せない
   ///   - refinementMode: 最初の整形モード（文体）。既定は Natural。後から `refinementMode` で変えられる
   ///   - storage: 共有結果の保存先
   ///   - copier: 救済画面のコピー先（クリップボード）
@@ -121,6 +147,7 @@ public final class RecordingSessionModel {
     recognizer: any SpeechRecognizer,
     refiner: any LocalRefiner = LocalBasicRefiner(),
     cloudRefinement: CloudRefinement? = nil,
+    cloudRevision: CloudRevision? = nil,
     refinementMode: RefinementMode = .natural,
     storage: SharedResultStorage,
     copier: any SharedResultTextCopier,
@@ -139,7 +166,7 @@ public final class RecordingSessionModel {
       configuration: sessionConfiguration, makeSessionID: makeSessionID)
     dependencies = Dependencies(
       recorder: recorder, recognizer: recognizer, refiner: refiner,
-      cloudRefinement: cloudRefinement, store: storage.store,
+      cloudRefinement: cloudRefinement, cloudRevision: cloudRevision, store: storage.store,
       rescue: SharedResultRescueCoordinator(store: storage.store, copier: copier, now: date),
       insertion: SharedResultInsertionCoordinator(
         store: storage.store, inserter: MainAppDoesNotInsert(), now: date),
@@ -191,7 +218,11 @@ public final class RecordingSessionModel {
   /// 録音を始める。失敗の表示中なら閉じてから始める。処理中は何もしない。
   /// - Parameter sessionID: セッションのID。`nil` なら作る。待機セッションでは、キーボードが作った ID を渡し、
   ///   その ID で共有結果を保存する（キーボードが結果を見つけるため, iOS-04）
-  public func startRecording(sessionID requested: SessionID? = nil) async {
+  ///   - revising: 挿入前の結果を声で直すときの対象。話した内容を直し方の指示として扱い、対象を書き換えた結果を
+  ///     `sessionID` で保存し、対象は消す（iOS-04）。`nil` なら音声入力
+  public func startRecording(
+    sessionID requested: SessionID? = nil, revising: SessionID? = nil
+  ) async {
     guard !isPreparing else { return }
     if case .error = stateMachine.phase {
       dismissError()
@@ -215,6 +246,12 @@ public final class RecordingSessionModel {
     let start = stateMachine.start(at: dependencies.now(), sessionID: requested)
     guard case .started(let token) = start else { return }
     let sessionID = token.sessionID
+    revisionTarget = revising
+    liveRefineTask?.cancel()
+    liveRefineTask = nil
+    liveRefinement = nil
+    liveRefineSentCount = 0
+    lastLiveRefineAt = nil
     sessionRefinementMode = refinementMode
     transcript = TranscriptPreview()
     levels = AudioLevelHistory()
@@ -413,6 +450,79 @@ public final class RecordingSessionModel {
     return notice == .discarded
   }
 
+  /// 手で直す結果の本文（iOS-05）。挿入を待っている結果だけを返し、それ以外（挿入済み・挿入中・消した・
+  /// 見つからない・読めない）は `nil`。本文は画面に出すだけで、保存・記録しない
+  public func editableText(of sessionID: SessionID) async -> String? {
+    guard let result = try? await dependencies.store.load(sessionID: sessionID),
+      result.status == .ready, result.expiresAt > dependencies.date()
+    else {
+      return nil
+    }
+    return result.text
+  }
+
+  /// 手で直した本文で、挿入前の結果を置き換える（iOS-05）。
+  ///
+  /// 直した本文を新しいセッションの結果として保存してから、直す前の結果が挿入を待っていれば消す。
+  /// キーボードは新しいほうを挿入候補にする。直している間に直す前の結果がなくなっていても（キーボードで消した・
+  /// 挿入した）、直した本文は保存して挿入できるようにする。直す前の結果がどうなっていたかを返し、呼ぶ側はそれを見て
+  /// 元のアプリに戻ったときに自動で入れてもらうかを決める（`ResultReplacement.allowsAutomaticInsertion`）。
+  /// - Returns: 保存した結果と、直す前の結果の状態。本文が空・保存できなければ `nil`
+  @discardableResult
+  public func replaceResult(_ sessionID: SessionID, with text: String) async -> ResultReplacement? {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return nil }
+    let replacement = SessionID()
+    do {
+      try await dependencies.store.save(
+        SharedResult(
+          sessionID: replacement, text: trimmed, createdAt: dependencies.date(),
+          configuration: dependencies.resultConfiguration),
+        expectedRevision: nil)
+    } catch {
+      return nil
+    }
+    let original = await retireOriginal(sessionID)
+    resultContexts[replacement] = resultContexts.removeValue(forKey: sessionID)
+    await refreshResults()
+    return ResultReplacement(sessionID: replacement, original: original)
+  }
+
+  /// 直す前の結果が挿入を待っていれば消し、直す前の結果がどうなっていたかを返す。
+  /// 消せなくても、直した結果のほうが新しいためキーボードはそちらを出す
+  private func retireOriginal(_ sessionID: SessionID) async -> ResultReplacement.Original {
+    let loaded: SharedResult?
+    do {
+      loaded = try await dependencies.store.load(sessionID: sessionID)
+    } catch {
+      return .unknown
+    }
+    guard let loaded else { return .notFound }
+    switch loaded.insertability(for: sessionID, at: dependencies.date()) {
+    case .consumed:
+      return .consumed
+    case .inProgress:
+      return .inserting
+    case .needsConfirmation:
+      return .needsConfirmation
+    case .insertable, .expired, .invalidTimestamp, .sessionMismatch:
+      break
+    }
+    // 読んだ後にキーボードが挿入を始めていれば消さず、その状態を返す
+    do {
+      switch try await dependencies.insertion.discard(sessionID: sessionID) {
+      case .dismissed: return .waiting
+      case .notFound: return .notFound
+      case .notDismissed(.consumed): return .consumed
+      case .notDismissed(.inProgress): return .inserting
+      case .notDismissed(.needsConfirmation): return .needsConfirmation
+      case .notDismissed, .conflicted: return .unknown
+      }
+    } catch {
+      return .unknown
+    }
+  }
+
   /// 利用者の「録音し直す」操作を受けて、保存済みの結果を消してから新しい録音を始める。
   ///
   /// 同じ発話の結果を二つ残さないよう、消せなかったときは録音を始めない。録音を始められない段階では何もしない。
@@ -464,6 +574,7 @@ public final class RecordingSessionModel {
   private func receiveLevel(_ level: Float, for sessionID: SessionID) {
     guard capture?.sessionID == sessionID, stateMachine.phase == .recording else { return }
     levels.append(level)
+    onLiveCaptureChanged?(sessionID)
   }
 
   private func bufferLimitReached(_ sessionID: SessionID) {
@@ -486,8 +597,10 @@ public final class RecordingSessionModel {
     guard capture?.sessionID == event.sessionID else { return }
     switch event.kind {
     case .partial, .confirmed:
-      // 途中の文字は画面に出すだけで、保存・記録しない
+      // 途中の文字は画面（待機セッションではキーボード）に出すだけで、保存・記録しない
       transcript.apply(event.kind)
+      onLiveCaptureChanged?(event.sessionID)
+      scheduleLiveRefinement(for: event.sessionID)
     case .completed(let text):
       finishRecordingEarly()
       guard stateMachine.phase == .recognizing, let token = stateMachine.currentToken else {
@@ -517,8 +630,64 @@ public final class RecordingSessionModel {
     endCapture(cancelsRecognition: false)
   }
 
+  /// 録音中の途中の文字。録音中に Claude で整形できた部分は整形後の表記にし、その後ろは整形前の文字をつなげる。
+  /// 表示だけに使い、保存・挿入には使わない
+  public var liveTranscript: String {
+    let raw = transcript.confirmedText + transcript.provisionalText
+    guard let liveRefinement, raw.hasPrefix(liveRefinement.source) else { return raw }
+    return liveRefinement.refined + raw.dropFirst(liveRefinement.source.count)
+  }
+
+  /// 途中の文字が十分に増え、前の整形から間が空いていれば、途中の文字を Claude で整形する（表示のため, iOS-04）。
+  /// 送るかどうか・同意・API キー・予算は止めた後の整形と同じ `CloudRefinement` が確かめる。Claude で整形できなければ表示を変えない
+  private func scheduleLiveRefinement(for sessionID: SessionID) {
+    guard refinesLiveTranscript, revisionTarget == nil, liveRefineTask == nil,
+      let cloud = dependencies.cloudRefinement, capture?.sessionID == sessionID,
+      stateMachine.phase == .recording
+    else {
+      return
+    }
+    let source = transcript.confirmedText + transcript.provisionalText
+    guard source.count >= liveRefineSentCount + Self.liveRefineMinimumGrowth else { return }
+    let now = dependencies.now()
+    if let lastLiveRefineAt, lastLiveRefineAt.duration(to: now) < Self.liveRefineInterval { return }
+    lastLiveRefineAt = now
+    liveRefineSentCount = source.count
+    let request = RefinementRequest(text: source, mode: sessionRefinementMode ?? refinementMode)
+    let refiner = dependencies.refiner
+    liveRefineTask = Task { [weak self] in
+      let result = try? await cloud.refine(request, localRefiner: refiner)
+      // 次の録音の整形を消さないよう、同じセッションのときだけ外す
+      guard let self, capture?.sessionID == sessionID else { return }
+      liveRefineTask = nil
+      guard !Task.isCancelled, stateMachine.phase == .recording else { return }
+      if let result, result.route == .cloud {
+        liveRefinement = (source, result.text)
+        onLiveCaptureChanged?(sessionID)
+      }
+      // 整形を待つ間に増えた分も整形する
+      scheduleLiveRefinement(for: sessionID)
+    }
+  }
+
   private func refineAndSave(_ text: String) async {
     guard stateMachine.phase == .refining, let refining = stateMachine.currentToken else { return }
+    // 録音中の途中の文字の整形が残っていれば止めてから整形する（予算の予約が重ならないように）
+    if let liveRefineTask {
+      liveRefineTask.cancel()
+      onLiveRefinementWait?(.began)
+      await liveRefineTask.value
+      // 待つ間に取り消され、別の録音が始まっていれば、この本文を使わない。
+      // 次の録音の途中の文字の整形を消さないよう、外すのは同じ録音のままだと確かめてから
+      let isSameSession = stateMachine.phase == .refining && stateMachine.currentToken == refining
+      if isSameSession { self.liveRefineTask = nil }
+      onLiveRefinementWait?(.ended)
+      guard isSameSession else { return }
+    }
+    if let target = revisionTarget {
+      await reviseAndSave(instruction: text, target: target, token: refining)
+      return
+    }
     let mode = sessionRefinementMode ?? refinementMode
     // iOS には辞書がないため、記号の名前の変換（TXT-05。設定画面 #289 までは既定のすべてオン）だけを行う。Raw では変えない
     let request = RefinementRequestPreparer(dictionary: nil).prepare(transcript: text, mode: mode)
@@ -580,6 +749,68 @@ public final class RecordingSessionModel {
     await refreshResults()
   }
 
+  /// 挿入前の結果（`target`）を、認識した直し方の指示で書き換えて保存し、直す前の結果は消す（iOS-04）。
+  /// 書き換えられなければ、直す前の結果を残して失敗にする。端末内で代わりに書き換えない
+  private func reviseAndSave(instruction: String, target: SessionID, token refining: SessionToken)
+    async
+  {
+    let mode = sessionRefinementMode ?? refinementMode
+    // 挿入を待っている結果だけを直す（挿入済み・挿入中・消された結果は直さない）
+    let original = try? await dependencies.store.load(sessionID: target)
+    // 読み込みを待つ間に取り消され、次の録音が始まっていれば、この録音の失敗を表示しない
+    guard stateMachine.currentToken == refining else { return }
+    guard let original, original.status == .ready, original.expiresAt > dependencies.date() else {
+      failure = .revisionTargetMissing
+      apply(.failed, token: refining)
+      return
+    }
+    guard let revision = dependencies.cloudRevision else {
+      failure = .revisionFailed(.configurationUnavailable)
+      apply(.failed, token: refining)
+      return
+    }
+    let outcome: CloudRevisionOutcome
+    do {
+      outcome = try await revision.revise(original.text, instruction: instruction)
+    } catch {
+      if stateMachine.currentToken == refining {
+        apply(.failed, token: refining)
+      }
+      return
+    }
+    // 書き換えを待つ間にキャンセルされたセッションの結果は使わない
+    guard stateMachine.currentToken == refining else { return }
+    let revised: String
+    switch outcome {
+    case .revised(let text):
+      revised = text
+    case .failed(let notice):
+      failure = .revisionFailed(notice)
+      apply(.failed, token: refining)
+      return
+    }
+    apply(.refinementCompleted, token: refining)
+    guard let saving = stateMachine.currentToken else { return }
+    let result = SharedResult(
+      sessionID: saving.sessionID, text: revised, createdAt: dependencies.date(),
+      configuration: dependencies.resultConfiguration)
+    do {
+      try await dependencies.store.save(result, expectedRevision: nil)
+    } catch {
+      unsavedText = revised
+      failure = .saveFailed
+      apply(.failed, token: saving)
+      return
+    }
+    apply(.insertionCompleted, token: saving)
+    capture = nil
+    // 直した結果だけを挿入候補にする。消せなくても、直した結果のほうが新しいためキーボードはそちらを出す
+    _ = try? await dependencies.insertion.discard(sessionID: target)
+    resultContexts[saving.sessionID] = SavedResultContext(
+      mode: mode, refinement: ProcessingDestination(refinementFor: mode, route: .cloud))
+    await refreshResults()
+  }
+
   private func apply(_ kind: SessionEvent.Kind, token: SessionToken) {
     do {
       _ = try stateMachine.handle(SessionEvent(token: token, kind: kind))
@@ -610,5 +841,44 @@ private struct MainAppDoesNotInsert: SharedResultTextInserter {
     _ text: String, isStillTarget: @escaping SharedResultInsertionTargetCheck
   ) async -> SharedResultInsertionConfirmation {
     .unknown
+  }
+}
+
+/// 手で直した本文で置き換えた結果（iOS-05）。
+public struct ResultReplacement: Hashable, Sendable {
+  /// 直した本文を保存した結果のセッション
+  public let sessionID: SessionID
+  /// 置き換えたときに、直す前の結果がどうなっていたか
+  public let original: Original
+
+  public init(sessionID: SessionID, original: Original) {
+    self.sessionID = sessionID
+    self.original = original
+  }
+
+  /// 直す前の結果の状態
+  public enum Original: Hashable, Sendable {
+    /// 挿入を待っていた（置き換えるときに消した）
+    case waiting
+    /// 見つからなかった。消されたか、挿入済みの記録の後に削除されたかは区別できない
+    case notFound
+    /// 挿入済み（消した・コピーした記録を含む）
+    case consumed
+    /// キーボードが挿入中（猶予時間内）
+    case inserting
+    /// 挿入したかを確かめる必要がある（挿入結果が不明）
+    case needsConfirmation
+    /// 読めない・消せないなどで状態がわからない
+    case unknown
+  }
+
+  /// 元のアプリに戻ったときに、キーボードに自動で入れてもらってよいか。
+  ///
+  /// 挿入を待っていたとき・見つからないときは `true`。見つからないのは、直している間にキーボードで消した場合が
+  /// ほとんどで、そのときも直した文章を入れる（#299 の受け入れ条件）。挿入済みで削除された場合とは区別できないが、
+  /// 自動で入れるのは2分以内に表示したキーボードの1回だけに限る。挿入済み・挿入中・確かめる必要がある・わからない
+  /// ときは、同じ発話を2回入れないよう `false` にし、利用者がキーボードの確かめる画面から入れる
+  public var allowsAutomaticInsertion: Bool {
+    original == .waiting || original == .notFound
   }
 }

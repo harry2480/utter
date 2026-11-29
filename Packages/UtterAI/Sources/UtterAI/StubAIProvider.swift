@@ -2,7 +2,8 @@ import UtterCore
 
 /// テスト用の `AIProvider`（AI-06）。ネットワークに出ない。
 ///
-/// 固定応答・空応答・各エラーと、応答までの遅延を注入できる。
+/// 固定応答・空応答・各エラーと、応答までの遅延を注入できる。`holdResponses()` で、テストが
+/// `releaseResponses()` を呼ぶまで応答を止められる（呼び出している間の順序を時間に頼らずに確かめるため）。
 /// 呼び出しごとに受け取った入力を記録する。Edit（`AIEditProvider`）の呼び出しも同じ振る舞いで応答する。
 public actor StubAIProvider: AIProvider, AIEditProvider {
   /// 呼び出しに対する振る舞い。
@@ -30,6 +31,10 @@ public actor StubAIProvider: AIProvider, AIEditProvider {
   public var callCount: Int { receivedRequests.count }
   /// Edit の呼び出し回数
   public var editCallCount: Int { receivedEditRequests.count }
+  /// 応答を止めているか
+  private var isHoldingResponses = false
+  /// 止めている応答
+  private var heldResponses: [CheckedContinuation<Void, Never>] = []
 
   public init(
     behavior: Behavior = .respond(""), delay: Duration = .zero,
@@ -45,6 +50,21 @@ public actor StubAIProvider: AIProvider, AIEditProvider {
     self.behavior = behavior
     if let delay {
       self.delay = delay
+    }
+  }
+
+  /// これ以降の応答を、`releaseResponses()` を呼ぶまで止める
+  public func holdResponses() {
+    isHoldingResponses = true
+  }
+
+  /// 止めている応答と、これ以降の応答を返す
+  public func releaseResponses() {
+    isHoldingResponses = false
+    let held = heldResponses
+    heldResponses = []
+    for response in held {
+      response.resume()
     }
   }
 
@@ -64,6 +84,9 @@ public actor StubAIProvider: AIProvider, AIEditProvider {
     // 遅延中に振る舞いが変わっても、呼び出した時点の設定で応答する。
     let behavior = self.behavior
     let delay = self.delay
+    if isHoldingResponses {
+      await withCheckedContinuation { heldResponses.append($0) }
+    }
     if delay > .zero {
       do {
         try await Task.sleep(for: delay)

@@ -40,8 +40,8 @@ public struct StandbySessionConfiguration: Hashable, Sendable {
 
 /// 待機セッションで、本体アプリのアダプターに頼む処理。
 public enum StandbySessionEffect: Hashable, Sendable {
-  /// マイクの入力のミュートを外して録音を始める
-  case beginCapture(SessionID)
+  /// マイクの入力のミュートを外して録音を始める。`purpose` は録音の目的（音声入力か、挿入前の結果を声で直すか）
+  case beginCapture(SessionID, purpose: StandbyPurpose = .dictation)
   /// 録音を止めて、認識・整形・共有結果への保存を始める。終わったら `finishProcessing` を呼ぶ
   case finishCapture(SessionID)
   /// 録音を止めて捨てる。認識の結果も保存しない
@@ -131,7 +131,7 @@ public struct StandbySessionMachine: Sendable {
       phase = .recording(command.sessionID, startedAt: now)
       detachedAt = nil
       detachedSession = nil
-      effects.append(.beginCapture(command.sessionID))
+      effects.append(.beginCapture(command.sessionID, purpose: command.purpose))
       return effects
 
     case .stop:
