@@ -270,6 +270,13 @@ private struct RecordingSettingsTab: View {
             .font(.caption).foregroundStyle(.secondary)
         }
       }
+      Section("HUD") {
+        Picker("HUD の見た目", selection: $model.form.hudStyle) {
+          ForEach(HUDStyle.allCases, id: \.self) { Text($0.label).tag($0) }
+        }
+        Text("途中の文字（Realtime Preview）は、入力モードが Realtime Preview のときだけ出ます。次に HUD を出すときから変わります。")
+          .font(.caption).foregroundStyle(.secondary)
+      }
     }
     .formStyle(.grouped)
   }

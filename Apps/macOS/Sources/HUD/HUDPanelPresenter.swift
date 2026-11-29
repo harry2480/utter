@@ -11,11 +11,21 @@ import UtterCore
 /// 表示・非表示の依頼はその場では画面に反映せず、`HUDDisplayQueue` に溜めてメインスレッドの次の処理でまとめて反映する。
 /// Esc のイベントタップのコールバック（キャンセル）の中で、ウィンドウの操作をしないため（REC-01）。
 /// Realtime Preview の認識テキストが短い間隔で届いても、最後の内容だけを描画する（AC-03）。
+///
+/// HUD の見た目（コンパクト・詳細, #311）は、隠していた HUD を表示し始めるときだけ設定から読み、表示している間は変えない
+/// （録音の途中で設定を変えても形が入れ替わらない。チャンクごとの更新で設定を読み直さない）。
 @MainActor
 final class HUDPanelPresenter: HUDPresenting {
   private let panel = HUDPanel()
   private var hostingView: NSHostingView<HUDView>?
   private var queue = HUDDisplayQueue()
+  private let style: @MainActor () -> HUDStyle
+  private var currentStyle: HUDStyle = .compact
+
+  /// - Parameter style: 設定の HUD の見た目。表示を始めるときに読む
+  init(style: @escaping @MainActor () -> HUDStyle = { .compact }) {
+    self.style = style
+  }
 
   func show(_ presentation: HUDPresentation) {
     schedule { $0.requestShow(presentation) }
@@ -46,7 +56,10 @@ final class HUDPanelPresenter: HUDPresenting {
   }
 
   private func present(_ presentation: HUDPresentation, announcement: String?) {
-    let view = HUDView(presentation: presentation)
+    if !panel.isVisible {
+      currentStyle = style()
+    }
+    let view = HUDView(presentation: presentation, style: currentStyle)
     if let hostingView {
       hostingView.rootView = view
     } else {
