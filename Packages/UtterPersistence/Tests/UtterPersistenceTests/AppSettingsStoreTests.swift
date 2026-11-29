@@ -30,6 +30,26 @@ struct AppSettingsStoreTests {
     #expect(!settings.consentState.allows(.textRefinement(.claude)))
   }
 
+  @Test("AC-06, #303: 読み込み・保存・消去のたびに同意状態を写しに書き、値をコピーした保存先とも写しを共有する")
+  func mirrorsConsentState() throws {
+    let suite = try TestDefaults("consentMirror")
+    let store = AppSettingsStore(defaults: suite.defaults)
+    #expect(store.consentMirror.current == nil)
+
+    _ = store.load()
+    #expect(store.consentMirror.current == ConsentState())
+
+    var granted = ConsentState()
+    granted.grant(.transmission(.textRefinement(.claude)))
+    // 同意の画面に渡したコピーで保存しても、送信側が持つ写しに届く
+    let copy = store
+    try copy.save(AppSettings(consentState: granted))
+    #expect(store.consentMirror.current == granted)
+
+    store.reset()
+    #expect(store.consentMirror.current == ConsentState())
+  }
+
   @Test("2.3節, 5章, 7章: 保存した設定を注入した UserDefaults から復元できる")
   func savesAndLoads() throws {
     let suite = try TestDefaults("roundTrip")

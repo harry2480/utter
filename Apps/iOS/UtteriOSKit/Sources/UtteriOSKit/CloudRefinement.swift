@@ -81,6 +81,13 @@ public struct CloudRefinement {
     return { decision }
   }
 
+  /// ルーターに渡す最新の同意状態。写しが空（まだ読み書きしていない）なら未同意に倒す（AC-06）
+  nonisolated static func latestConsent(
+    _ mirror: ConsentStateMirror
+  ) -> @Sendable () -> ConsentState {
+    { mirror.current ?? ConsentState() }
+  }
+
   /// 発話を整形する。
   ///
   /// - Throws: 呼び出し元の Task がキャンセルされた場合。キャンセルされたセッションの結果は使わない
@@ -138,12 +145,13 @@ public struct CloudRefinement {
       await budget?.finish()
       return local(.localEngineSelected)
     }
-    // `AppSettingsStore` は `Sendable` でないため、読み直した同意状態を渡す
-    let consentState = latest.consentState
+    // `AppSettingsStore` は `Sendable` でないため、同意状態の写しを渡す。ルーターの中で予約を待つ間に
+    // 同意の画面で撤回しても、送る直前の確認に反映される（#303）
+    let consent = Self.latestConsent(settingsStore.consentMirror)
     let outcome: RefinementOutcome
     do throws(CancellationError) {
       outcome = try await router.refine(
-        request, consent: { consentState }, budget: budget?.budget, sensitivity: sensitivity)
+        request, consent: consent, budget: budget?.budget, sensitivity: sensitivity)
     } catch {
       // 送信後にキャンセルされても課金されている可能性があるため、推定費用は記録する
       await budget?.finish()

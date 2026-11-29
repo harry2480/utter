@@ -378,6 +378,40 @@ struct CloudRefinementTests {
     #expect(await budget.finishCount == 1)
   }
 
+  @Test("AC-06, #303: ルーターの中で、予約の前の確認の後に同意を撤回したら、予約の後の確認で気づき、送信せずに予約を取り消す")
+  func revokeWhileReservingInRouterStopsSending() async throws {
+    try setConsent(true)
+    try saveKey()
+    let budget = StubBudgetSource(budget: try CloudFixtures.generousBudget(month: month()))
+    // ルーターは同意を確かめた後、予約の前に機密入力の判定を呼ぶ。そこで撤回を保存した後の写しの状態を作る
+    // （保存が写しに届くことは `consentScreenUpdatesMirror` で確かめる）
+    // （保存は同意の写しを書き換える。送る直前の確認はその写しを読む）
+    let mirror = settingsStore.consentMirror
+    let cloud = cloud(
+      budgetSource: budget,
+      sensitivity: {
+        mirror.update(ConsentState())
+        return .allowedInput
+      })
+
+    let result = try await cloud.refine(request, localRefiner: LocalBasicRefiner())
+
+    #expect(
+      result == SessionRefinementResult(text: localText, route: .localOnly(.consentNotGranted)))
+    #expect(await provider.callCount == 0)
+    #expect(await budget.finishCount == 1)
+  }
+
+  @Test("AC-06, #303: 同意の画面で保存した撤回は、整形に渡した保存先の同意の写しに届く")
+  func consentScreenUpdatesMirror() throws {
+    try setConsent(true)
+    #expect(settingsStore.consentMirror.current?.allows(.textRefinement(.claude)) == true)
+
+    try setConsent(false)
+
+    #expect(settingsStore.consentMirror.current?.allows(.textRefinement(.claude)) == false)
+  }
+
   @Test("TXT-01: Raw モードは同意・API キー・予算があっても送信しない")
   func rawModeDoesNotSend() async throws {
     try setConsent(true)
