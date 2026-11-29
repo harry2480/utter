@@ -43,6 +43,42 @@ struct AppStyleResolverTests {
     #expect(styles == Set(RefinementStyle.allCases).subtracting([.standard]))
   }
 
+  @Test("CTX-01, #315: 区分ごとに識別子があり、すべての区分が既定の対応表に1度ずつ現れる")
+  func everyGroupHasStableIdentifier() {
+    let groups = AppStyleResolver.builtInGroups.map(\.group)
+    #expect(groups == AppStyleGroup.allCases)
+    #expect(
+      AppStyleGroup.allCases.map(\.rawValue) == ["chat", "mail", "code", "terminal", "document"])
+  }
+
+  @Test("#315: 無効にした区分のアプリは standard、ほかの区分と既定の対応表は変えない")
+  func disabledGroupIsStandard() {
+    let resolver = AppStyleResolver(disabledGroups: [.chat, .terminal])
+    #expect(resolver.style(forBundleID: "com.tinyspeck.slackmacgap") == .standard)
+    #expect(resolver.style(forBundleID: "COM.APPLE.TERMINAL") == .standard)
+    #expect(resolver.style(forBundleID: "com.apple.mail") == .polite)
+    #expect(resolver.style(forBundleID: "com.apple.dt.Xcode") == .technical)
+    #expect(resolver.defaultStyles == AppStyleResolver().defaultStyles)
+  }
+
+  @Test("#315: アプリ別の上書きは区分の無効より優先する")
+  func overrideBeatsDisabledGroup() {
+    var resolver = AppStyleResolver(disabledGroups: [.chat])
+    resolver.setOverride(.polite, forBundleID: "com.tinyspeck.slackmacgap")
+    #expect(resolver.style(forBundleID: "com.tinyspeck.slackmacgap") == .polite)
+    #expect(resolver.style(forBundleID: "com.hnc.Discord") == .standard)
+  }
+
+  @Test("#315: 区分を無効にしなければ既定のとおり")
+  func noDisabledGroupsKeepsDefaults() {
+    let resolver = AppStyleResolver(disabledGroups: [])
+    for group in AppStyleResolver.builtInGroups {
+      for bundleID in group.bundleIDs {
+        #expect(resolver.style(forBundleID: bundleID) == group.style)
+      }
+    }
+  }
+
   @Test("CTX-01: 既定の対応表に bundle ID の重複がない")
   func builtInTableHasNoDuplicates() {
     let allIDs = AppStyleResolver.builtInGroups.flatMap(\.bundleIDs).map { $0.lowercased() }

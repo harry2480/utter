@@ -173,6 +173,28 @@ struct AppSettingsTests {
     #expect(mixed.disabledSpokenSymbols == ["removedSymbol", "slash"])
   }
 
+  @Test("CTX-01, #315: 無効にした区分を保存・復元し、判定器に渡す。ない値は空、知らない識別子は残して判定では無視する")
+  func disabledStyleGroups() throws {
+    #expect(AppSettings().disabledStyleGroups.isEmpty)
+    let settings = AppSettings(disabledStyleGroups: [
+      "terminal", "chat", "chat", " ", "removedGroup",
+    ])
+    #expect(settings.disabledStyleGroups == ["chat", "removedGroup", "terminal"])
+    #expect(settings.contextStyleResolver.app.disabledGroups == [.chat, .terminal])
+    #expect(try roundTrip(settings).disabledStyleGroups == ["chat", "removedGroup", "terminal"])
+
+    // 項目を足す前に保存した版 2 の値は、ほかの項目を変えずに空で読む（版を上げない）
+    let stored = try decode(#"{"version": 2, "historyEnabled": true}"#)
+    #expect(stored.disabledStyleGroups.isEmpty)
+    #expect(stored.historyEnabled)
+    let broken = try decode(
+      #"{"version": 2, "historyEnabled": true, "disabledStyleGroups": "chat"}"#)
+    #expect(broken.disabledStyleGroups.isEmpty)
+    #expect(broken.historyEnabled)
+    let mixed = try decode(#"{"version": 2, "disabledStyleGroups": ["mail", 1]}"#)
+    #expect(mixed.disabledStyleGroups == ["mail"])
+  }
+
   @Test("#311: HUD の見た目は既定でコンパクト。保存・復元でき、ない・知らない値はコンパクトで読む")
   func hudStyleDefaultsAndMigration() throws {
     #expect(AppSettings().hudStyle == .compact)
@@ -1028,7 +1050,7 @@ struct AppSettingsTests {
         "siteStyleOverrides", "refinementModel",
         "priceTable", "monthlyBudget", "consentState", "historyEnabled", "modelRetentionMode",
         "performanceRetentionAllowed", "temporaryAudioRetentionHours",
-        "hudStyle", "spokenSymbolConversionEnabled",
+        "disabledStyleGroups", "hudStyle", "spokenSymbolConversionEnabled",
         "disabledSpokenSymbols", "excludedApps",
       ])
     #expect(Set(object.keys) == Set(AppSettings.CodingKeys.allCases.map(\.stringValue)))

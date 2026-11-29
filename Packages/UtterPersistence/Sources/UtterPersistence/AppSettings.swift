@@ -28,7 +28,8 @@ public struct AppSettings: Hashable, Sendable {
   ///   Claude で上書きされ、`openAIRefinementModel`（知らない項目）は消える（docs/既知の制限.md）。
   ///   記号の名前を記号にする変換のオン・オフとオフにした記号（TXT-05, #289）も同じ理由で版 2 に足した。
   ///   ない保存値は、全体はオン・オフにした記号はなしで読む。
-  ///   HUD の見た目（#311）も同じ理由で版 2 に足した。ない・知らない保存値はコンパクトで読む
+  ///   HUD の見た目（#311）も同じ理由で版 2 に足した。ない・知らない保存値はコンパクトで読む。
+  ///   無効にしたアプリ別スタイルの区分（#315）も同じ理由で版 2 に足した。ない保存値は空（すべて有効）で読む
   public static let currentVersion = 2
 
   /// 最大録音時間の既定値（秒）。REC-05（暫定5分）
@@ -165,6 +166,13 @@ public struct AppSettings: Hashable, Sendable {
     }
   }
 
+  /// 無効にした既定の対応表の区分（CTX-01, #315）。UtterCore の `AppStyleGroup` の rawValue で持つ。
+  ///
+  /// 知らない識別子も消さずに残し、判定に使うときに無視する。重複と空の値は除き、並びはそろえる
+  public var disabledStyleGroups: [String] {
+    didSet { disabledStyleGroups = Self.normalizedSymbolNames(disabledStyleGroups) }
+  }
+
   /// HUD の見た目（REC-03, #311）。既定はコンパクト
   public var hudStyle: HUDStyle
 
@@ -212,6 +220,7 @@ public struct AppSettings: Hashable, Sendable {
     modelRetentionMode: ModelRetentionModeSetting = .balanced,
     performanceRetentionAllowed: Bool = false,
     temporaryAudioRetentionHours: Int = AppSettings.defaultTemporaryAudioRetentionHours,
+    disabledStyleGroups: [String] = [],
     hudStyle: HUDStyle = .compact,
     spokenSymbolConversionEnabled: Bool = true,
     disabledSpokenSymbols: [String] = [],
@@ -242,6 +251,7 @@ public struct AppSettings: Hashable, Sendable {
     self.modelRetentionMode = modelRetentionMode
     self.performanceRetentionAllowed = performanceRetentionAllowed
     self.temporaryAudioRetentionHours = Self.normalizedRetentionHours(temporaryAudioRetentionHours)
+    self.disabledStyleGroups = Self.normalizedSymbolNames(disabledStyleGroups)
     self.hudStyle = hudStyle
     self.spokenSymbolConversionEnabled = spokenSymbolConversionEnabled
     self.disabledSpokenSymbols = Self.normalizedSymbolNames(disabledSpokenSymbols)
@@ -252,7 +262,9 @@ public struct AppSettings: Hashable, Sendable {
   /// アプリ別の上書きは既定の対応表に重ね、サイト別の上書きは許可があるときだけ使う
   public var contextStyleResolver: ContextStyleResolver {
     ContextStyleResolver(
-      app: AppStyleResolver(overrides: appStyleOverrides),
+      app: AppStyleResolver(
+        overrides: appStyleOverrides,
+        disabledGroups: Set(disabledStyleGroups.compactMap(AppStyleGroup.init(rawValue:)))),
       site: SiteStyleResolver(
         isSiteIdentificationAllowed: siteIdentificationAllowed, overrides: siteStyleOverrides))
   }
@@ -294,6 +306,7 @@ public struct AppSettings: Hashable, Sendable {
     value.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
+  /// 識別子の一覧（記号の名前・区分）の正規化。前後の空白を除き、空の値と重複を除いて並べる
   private static func normalizedSymbolNames(_ names: [String]) -> [String] {
     Set(names.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
       .sorted()
@@ -338,6 +351,7 @@ extension AppSettings: Codable {
     case modelRetentionMode
     case performanceRetentionAllowed
     case temporaryAudioRetentionHours
+    case disabledStyleGroups
     case hudStyle
     case spokenSymbolConversionEnabled
     case disabledSpokenSymbols
@@ -440,6 +454,10 @@ extension AppSettings: Codable {
     // 初期化子の中では didSet が呼ばれないため、ここで正規化する
     siteStyleOverrides = Self.normalizedSiteOverrides(
       Self.decodeOverrides(from: container, forKey: .siteStyleOverrides))
+    // 読めない・ない値は空（すべて有効）で読む（#315）。文字列でない要素だけを除く
+    let groupNames =
+      (try? container.decodeIfPresent([Lossy<String>].self, forKey: .disabledStyleGroups)) ?? nil
+    disabledStyleGroups = Self.normalizedSymbolNames((groupNames ?? []).compactMap(\.value))
     // 読めない・ない・知らない値はコンパクト（既定）で読む（#311）
     hudStyle = value(HUDStyle.self, .hudStyle) ?? hudStyle
     // 読めない・ない値は、全体はオン・オフにした記号はなし（既定）で読む（TXT-05）。文字列でない要素だけを除く
@@ -503,6 +521,7 @@ extension AppSettings: Codable {
     try container.encode(modelRetentionMode, forKey: .modelRetentionMode)
     try container.encode(performanceRetentionAllowed, forKey: .performanceRetentionAllowed)
     try container.encode(temporaryAudioRetentionHours, forKey: .temporaryAudioRetentionHours)
+    try container.encode(disabledStyleGroups, forKey: .disabledStyleGroups)
     try container.encode(hudStyle, forKey: .hudStyle)
     try container.encode(spokenSymbolConversionEnabled, forKey: .spokenSymbolConversionEnabled)
     try container.encode(disabledSpokenSymbols, forKey: .disabledSpokenSymbols)
