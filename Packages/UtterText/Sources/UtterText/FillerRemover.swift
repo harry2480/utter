@@ -1,4 +1,4 @@
-/// フィラーの除去（TXT-02）。Local Basic の整形（`BasicFormatter`）と、クラウド整形の後の仕上げに使う。
+/// フィラーの除去（TXT-02）。Local Basic の整形（`BasicFormatter`）と、クラウド整形の後の仕上げ（`Scope.hesitationsOnly`）に使う。
 ///
 /// 意味を変えないことを優先し、フィラーかどうか迷う形は残す。
 /// 長音・波線（ー〜～~ｰ）は同じ文字とみなし、連続は1つとみなして照合する（えーーと、う～ん、えｰと）。
@@ -24,8 +24,12 @@ public struct FillerRemover: Sendable {
   public enum Scope: Hashable, Sendable {
     /// 紛れのないフィラーと、フィラーだと分かる位置にある普通の語にもなるもの（Local Basic）
     case all
-    /// 紛れのないフィラーだけ。普通の語にもなるものは位置によらず残す（クラウド整形の後の仕上げ・コマンド保護向け）
+    /// 紛れのないフィラーだけ。普通の語にもなるものは位置によらず残す（コマンド保護向け）
     case unambiguousOnly
+    /// 紛れのないフィラーのうち、言いよどみの形だけ（クラウド整形の後の仕上げ向け, #291）。
+    /// 感嘆・相づち・方言にもなる長音で終わる短い形（えー・あー・んー）と、普通の語にもなるものは位置によらず残す
+    /// （えー、マジで？／あー、なるほど／えーやん はクラウドが文脈で判断して残した語とみなす）
+    case hesitationsOnly
   }
 
   public let scope: Scope
@@ -197,6 +201,7 @@ extension FillerRemover {
     }
     // 長音で終わる短い形（えー・あー・んー）
     let isShort = filler.count == 2 && filler[1].isProlongation
+    if isShort, scope == .hesitationsOnly { return nil }
     if isShort, next == "ん" { return nil }
     if context.atBoundary {
       if isShort, filler[0] == "あ", next?.isHiragana == true { return nil }
