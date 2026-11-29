@@ -12,12 +12,12 @@ public struct HUDWaveform: Hashable, Sendable {
   public let heights: [Double]
 
   /// - Parameters:
-  ///   - levels: 音量の履歴（0〜1、古い順）。範囲外の値は 0〜1 に丸める
+  ///   - levels: 音量の履歴（0〜1、古い順）。範囲外の値は 0〜1 に丸め、有限でない値は 0 として扱う
   ///   - barCount: バーの本数。1 未満なら 1
   public init(levels: [Float], barCount: Int = HUDWaveform.barCount) {
     let count = max(barCount, 1)
     let recent = levels.suffix(count).map { level -> Double in
-      let clamped = min(max(Double(level), 0), 1)
+      let clamped = level.isFinite ? min(max(Double(level), 0), 1) : 0
       return Self.minimumHeight + (1 - Self.minimumHeight) * clamped
     }
     heights = Array(repeating: Self.minimumHeight, count: count - recent.count) + recent

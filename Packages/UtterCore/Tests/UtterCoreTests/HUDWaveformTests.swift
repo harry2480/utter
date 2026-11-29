@@ -32,6 +32,29 @@ struct HUDWaveformTests {
     #expect(HUDWaveform(levels: [1], barCount: 0).heights == [1])
   }
 
+  @Test("有限でない音量は 0 として扱う")
+  func nonFiniteIsSilent() {
+    let waveform = HUDWaveform(levels: [.nan, .infinity, -.infinity], barCount: 3)
+    #expect(waveform.heights == Array(repeating: HUDWaveform.minimumHeight, count: 3))
+  }
+
+  @Test("既定の容量いっぱいの履歴では、新しい 40 件を並べる")
+  func fullHistoryKeepsNewestBars() throws {
+    var history = AudioLevelHistory()
+    for index in 0..<AudioLevelHistory.defaultCapacity {
+      history.append(Float(index) / Float(AudioLevelHistory.defaultCapacity))
+    }
+    let presentation = try #require(
+      HUDPresentation(
+        HUDContent(status: .recording, notices: []), info: HUDSessionInfo(levelHistory: history)))
+    let expected = HUDWaveform(
+      levels: Array(history.levels.suffix(HUDWaveform.barCount)), barCount: HUDWaveform.barCount)
+    #expect(presentation.waveform == expected)
+    #expect(
+      presentation.waveform?.heights.last
+        == HUDWaveform(levels: [history.levels.last!], barCount: 1).heights[0])
+  }
+
   @Test("波形は録音中だけ持つ")
   func onlyWhileRecording() throws {
     var history = AudioLevelHistory()
@@ -46,5 +69,9 @@ struct HUDWaveformTests {
     let recognizing = try #require(
       HUDPresentation(HUDContent(status: .recognizing, notices: []), info: info))
     #expect(recognizing.waveform == nil)
+    let noticeOnly = try #require(
+      HUDPresentation(
+        HUDContent(status: nil, notices: [.recordingSuppressed(.secureField)]), info: info))
+    #expect(noticeOnly.waveform == nil)
   }
 }

@@ -13,7 +13,7 @@ import UtterCore
 /// （かな漢字変換の未確定文字と同じ見せ方）で区別する。長くなったら新しい側を残して先頭を省く。
 /// 要素のラベルは `accessibilityLabel` だけで、認識テキストを VoiceOver に読ませない（録音中の読み上げがマイクに入るため）。
 struct HUDView: View {
-  /// 認識テキストの最大行数（仮置き。HUD の幅 320pt で、入力先の画面を大きく覆わない程度）
+  /// 認識テキストの最大行数（仮置き。HUD の幅 320pt〈録音中は下の枠の 300pt〉で、入力先の画面を大きく覆わない程度）
   private static let transcriptLineLimit = 3
   /// レベルメーターの各バーの高さ（仮置き。左から右へ波形のように並べる）
   private static let levelBarHeights: [CGFloat] = [6, 14, 10, 16, 8]
@@ -61,6 +61,8 @@ struct HUDView: View {
             .font(.callout.monospacedDigit())
             .foregroundStyle(UtterTheme.hudSecondary)
             .lineLimit(1)
+            // 最大録音時間が長い（`59:59 / 60:00`）ときも省かず、縮めるのは Spacer の側にする
+            .fixedSize()
         }
       }
       .padding(.horizontal, 16)
