@@ -70,7 +70,7 @@ extension SiteStyleResolver: CustomStringConvertible, CustomDebugStringConvertib
 
 /// 前面アプリとサイトから整形スタイルを選ぶ（CTX-01, CTX-02）。
 ///
-/// 優先順位は、サイト別の上書き（許可がある場合だけ）→ アプリ別の上書き → 既定の対応表 → `standard`。
+/// 優先順位は、サイト別の上書き（許可がある場合だけ）→ アプリ別の上書き → 既定の対応表（無効にした区分を除く, #315）→ `standard`。
 /// サイトはアプリ（ブラウザ）より範囲が狭く、利用者が明示的に設定したものなので最優先にする。
 /// サイト別の既定の対応表は持たない（サイトは利用者の上書きだけで判定する）。
 public struct ContextStyleResolver: Hashable, Sendable {

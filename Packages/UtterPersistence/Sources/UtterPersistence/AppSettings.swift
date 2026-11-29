@@ -170,7 +170,7 @@ public struct AppSettings: Hashable, Sendable {
   ///
   /// 知らない識別子も消さずに残し、判定に使うときに無視する。重複と空の値は除き、並びはそろえる
   public var disabledStyleGroups: [String] {
-    didSet { disabledStyleGroups = Self.normalizedSymbolNames(disabledStyleGroups) }
+    didSet { disabledStyleGroups = Self.normalizedIdentifiers(disabledStyleGroups) }
   }
 
   /// HUD の見た目（REC-03, #311）。既定はコンパクト
@@ -184,7 +184,7 @@ public struct AppSettings: Hashable, Sendable {
   /// 表の版が上がってもオフのままにするため、記号の名前（rawValue）で保存し、表から消えた記号の値も消さずに残す
   /// （変換に使うときに `SpokenSymbolSettings` が知らない値を無視する）。重複と空の値は除き、並びはそろえる
   public var disabledSpokenSymbols: [String] {
-    didSet { disabledSpokenSymbols = Self.normalizedSymbolNames(disabledSpokenSymbols) }
+    didSet { disabledSpokenSymbols = Self.normalizedIdentifiers(disabledSpokenSymbols) }
   }
 
   /// 利用者が指定した除外アプリ（7章, AC-12）。`SensitiveInputPolicy(excludedApps:)` に渡す。
@@ -251,10 +251,10 @@ public struct AppSettings: Hashable, Sendable {
     self.modelRetentionMode = modelRetentionMode
     self.performanceRetentionAllowed = performanceRetentionAllowed
     self.temporaryAudioRetentionHours = Self.normalizedRetentionHours(temporaryAudioRetentionHours)
-    self.disabledStyleGroups = Self.normalizedSymbolNames(disabledStyleGroups)
+    self.disabledStyleGroups = Self.normalizedIdentifiers(disabledStyleGroups)
     self.hudStyle = hudStyle
     self.spokenSymbolConversionEnabled = spokenSymbolConversionEnabled
-    self.disabledSpokenSymbols = Self.normalizedSymbolNames(disabledSpokenSymbols)
+    self.disabledSpokenSymbols = Self.normalizedIdentifiers(disabledSpokenSymbols)
     self.excludedApps = Self.normalizedExcludedApps(excludedApps)
   }
 
@@ -307,7 +307,7 @@ public struct AppSettings: Hashable, Sendable {
   }
 
   /// 識別子の一覧（記号の名前・区分）の正規化。前後の空白を除き、空の値と重複を除いて並べる
-  private static func normalizedSymbolNames(_ names: [String]) -> [String] {
+  private static func normalizedIdentifiers(_ names: [String]) -> [String] {
     Set(names.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
       .sorted()
   }
@@ -457,7 +457,7 @@ extension AppSettings: Codable {
     // 読めない・ない値は空（すべて有効）で読む（#315）。文字列でない要素だけを除く
     let groupNames =
       (try? container.decodeIfPresent([Lossy<String>].self, forKey: .disabledStyleGroups)) ?? nil
-    disabledStyleGroups = Self.normalizedSymbolNames((groupNames ?? []).compactMap(\.value))
+    disabledStyleGroups = Self.normalizedIdentifiers((groupNames ?? []).compactMap(\.value))
     // 読めない・ない・知らない値はコンパクト（既定）で読む（#311）
     hudStyle = value(HUDStyle.self, .hudStyle) ?? hudStyle
     // 読めない・ない値は、全体はオン・オフにした記号はなし（既定）で読む（TXT-05）。文字列でない要素だけを除く
@@ -465,7 +465,7 @@ extension AppSettings: Codable {
       value(Bool.self, .spokenSymbolConversionEnabled) ?? spokenSymbolConversionEnabled
     let symbolNames =
       (try? container.decodeIfPresent([Lossy<String>].self, forKey: .disabledSpokenSymbols)) ?? nil
-    disabledSpokenSymbols = Self.normalizedSymbolNames((symbolNames ?? []).compactMap(\.value))
+    disabledSpokenSymbols = Self.normalizedIdentifiers((symbolNames ?? []).compactMap(\.value))
   }
 
   /// 読めない・型が合わない値は `nil`
