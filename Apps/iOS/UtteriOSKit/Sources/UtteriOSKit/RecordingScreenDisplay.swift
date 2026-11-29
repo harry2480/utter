@@ -75,8 +75,8 @@ public struct ProcessingDestination: Hashable, Sendable {
     }
   }
 
-  /// 整形しない（Raw）
-  static let unrefined = ProcessingDestination(name: "整形しない（Raw）", sendsText: false)
+  /// 整形しない（文体が「そのまま」）
+  static let unrefined = ProcessingDestination(name: "整形しない", sendsText: false)
   /// 端末内の整形
   static let localBasic = ProcessingDestination(name: "Local Basic（端末内）", sendsText: false)
   /// Claude による整形
@@ -96,18 +96,18 @@ extension RefinementMode {
   /// 文体の名前
   public var styleName: String {
     switch self {
-    case .raw: "Raw"
-    case .natural: "Natural"
-    case .structured: "Structured"
+    case .raw: "そのまま"
+    case .natural: "自然な文"
+    case .structured: "箇条書き・段落"
     }
   }
 
   /// 文体の説明
   public var styleDescription: String {
     switch self {
-    case .raw: "認識結果のまま"
-    case .natural: "自然な文に整える"
-    case .structured: "箇条書き・段落に整える"
+    case .raw: "整形せず、認識した文を入れる"
+    case .natural: "句読点を補い、フィラーを除く"
+    case .structured: "列挙を箇条書きにし、話題ごとに段落を分ける"
     }
   }
 
@@ -190,9 +190,12 @@ public enum ResultRemainingTime {
     return minutes < Double(Int.max) ? Int(minutes) : Int.max
   }
 
-  /// 「あと N 分で消えます」。期限を過ぎていれば「期限が切れました」
-  public static func message(until expiresAt: Date, at now: Date) -> String {
+  /// 「あと N 分で消えます」。期限を過ぎていれば「期限が切れました」。期限を設けない結果（1日より先）は `nil`
+  public static func message(until expiresAt: Date, at now: Date) -> String? {
     guard let minutes = minutes(until: expiresAt, at: now) else { return "期限が切れました" }
+    guard Double(minutes) * 60 <= SharedResultConfiguration.displayableTimeToLive else {
+      return nil
+    }
     return "あと \(minutes) 分で消えます"
   }
 }

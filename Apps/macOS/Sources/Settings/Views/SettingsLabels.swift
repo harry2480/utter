@@ -17,9 +17,9 @@ extension RefinementProviderChoice {
 extension RefinementModeSetting {
   var label: String {
     switch self {
-    case .raw: "Raw（認識結果のまま）"
-    case .natural: "Natural（自然な文に整える）"
-    case .structured: "Structured（箇条書き・段落に整える）"
+    case .raw: "そのまま（整形せず、認識した文を入れる）"
+    case .natural: "自然な文（句読点を補い、フィラーを除く）"
+    case .structured: "箇条書き・段落（列挙を箇条書きにし、話題ごとに段落を分ける）"
     }
   }
 }

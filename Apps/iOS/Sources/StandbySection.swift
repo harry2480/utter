@@ -206,6 +206,10 @@ struct StandbySection: View {
     case .deviceLocked: "画面がロックされたため、録音を捨てました。"
     case .noSpeech: "話した内容を認識できませんでした。"
     case .processingFailed: "文字にできませんでした。"
+    case .refinementNotConfigured: "Claude の設定（同意・API キー・予算の単価表など）が足りないため、整形していません。"
+    case .refinementFailed: "Claude で整形できなかったため、入力していません。"
+    case .revisionFailed: "Claude で直せなかったため、直す前の文章のままにしました。"
+    case .revisionTargetMissing: "直す文章が見つかりませんでした。"
     }
   }
 }

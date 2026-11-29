@@ -83,6 +83,22 @@ struct RefinementSettingsModelTests {
     #expect(UsageStoreBudgetSource.priceTable(from: saved.priceTable) != nil)
   }
 
+  @Test("TXT-05, #289: 記号の名前の変換は既定でオンで、全体のオフとオフにした記号を保存し、表から消えた記号の保存値も残す")
+  func savesSpokenSymbolSettings() throws {
+    try store.save(AppSettings(disabledSpokenSymbols: ["removedSymbol"]))
+    let settingsModel = settingsModel()
+    #expect(settingsModel.form.spokenSymbolConversionEnabled)
+    #expect(settingsModel.form.disabledSpokenSymbols == ["removedSymbol"])
+
+    settingsModel.form.spokenSymbolConversionEnabled = false
+    settingsModel.form.disabledSpokenSymbols.insert("slash")
+    #expect(settingsModel.save())
+
+    let saved = store.load()
+    #expect(!saved.spokenSymbolConversionEnabled)
+    #expect(saved.disabledSpokenSymbols == ["removedSymbol", "slash"])
+  }
+
   @Test("保存済みの値を読み込み、入力欄に戻す")
   func loadsSavedValues() throws {
     var settings = AppSettings()

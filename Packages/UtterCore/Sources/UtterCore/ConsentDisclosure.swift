@@ -24,7 +24,7 @@ public struct ConsentDisclosure: Hashable, Sendable {
       content = "音声認識したテキストと、整形のモード・スタイル区分・辞書語"
       destination = Self.destination(of: provider)
       notSent = ["音声"] + Self.contextNotSent
-      note = "Raw モードと Local Basic では送信しません。"
+      note = "文体が「そのまま」のときと Local Basic では送信しません。"
     case .transmission(.speechRecognition):
       title = "クラウド音声認識"
       content = "録音した音声"

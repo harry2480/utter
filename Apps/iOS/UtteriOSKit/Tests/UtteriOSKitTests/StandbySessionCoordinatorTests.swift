@@ -181,6 +181,22 @@ struct StandbySessionCoordinatorTests {
     #expect(await signals.savedPhases() == [.standby, .recording, .processing, .done])
   }
 
+  @Test("iOS-04: 声で直す開始の合図は、目的を添えて録音を始める")
+  func startCommandPassesPurpose() async {
+    let coordinator = await standby()
+    let target = SessionID()
+
+    await signals.setCommand(
+      StandbyCommand(
+        sequence: 1, action: .start, sessionID: session, issuedAt: start,
+        purpose: .revision(target: target)))
+    advance(to: 0.1)
+    await coordinator.poll()
+
+    #expect(capture.begun == [session])
+    #expect(capture.purposes == [.revision(target: target)])
+  }
+
   @Test("iOS-04: 認識・整形・保存に失敗したら、理由を添えて失敗を知らせる")
   func processingFailurePublished() async {
     capture.failure = .processingFailed
@@ -715,11 +731,18 @@ final class StubStandbyCapture: StandbyCapturing {
   /// `finishCapture` が返す失敗の理由
   var failure: StandbyFailure?
   private(set) var begun: [SessionID] = []
+  /// 始めた録音の目的（`begun` と同じ順）
+  private(set) var purposes: [StandbyPurpose] = []
   private(set) var finished: [SessionID] = []
   private(set) var abandoned: [SessionID] = []
 
   func beginCapture(_ sessionID: SessionID) {
+    beginCapture(sessionID, purpose: .dictation)
+  }
+
+  func beginCapture(_ sessionID: SessionID, purpose: StandbyPurpose) {
     begun.append(sessionID)
+    purposes.append(purpose)
   }
 
   func finishCapture(_ sessionID: SessionID) async -> StandbyFailure? {

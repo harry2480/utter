@@ -6,6 +6,16 @@ public struct SharedResultConfiguration: Hashable, Sendable, Codable {
   public static let defaultTimeToLive: Duration = .seconds(600)
   /// 挿入の猶予時間の既定値（暫定）
   public static let defaultInsertionGracePeriod: Duration = .seconds(30)
+  /// 期限を設けないときの有効期限（約100年）。挿入するか消すまで残す
+  public static let unlimitedTimeToLive: Duration = .seconds(100 * 365 * 24 * 60 * 60)
+  /// これより先の期限は、残り時間として出さない（期限を設けない結果）
+  public static let displayableTimeToLive: TimeInterval = 24 * 60 * 60
+
+  /// 期限を設けない設定（iOS 本体アプリ）。挿入するか消すまで結果を残す
+  public static var withoutExpiry: SharedResultConfiguration {
+    // 正の値のため投げない
+    (try? SharedResultConfiguration(timeToLive: unlimitedTimeToLive)) ?? SharedResultConfiguration()
+  }
 
   /// 作成から挿入できなくなるまでの時間
   public let timeToLive: Duration

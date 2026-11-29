@@ -16,6 +16,7 @@ let package = Package(
   dependencies: [
     .package(path: "../../../Packages/UtterCore"),
     .package(path: "../../../Packages/UtterSpeech"),
+    .package(path: "../../../Packages/UtterText"),
     .package(path: "../../../Packages/UtterAI"),
     .package(path: "../../../Packages/UtterPersistence"),
   ],
@@ -25,6 +26,7 @@ let package = Package(
       dependencies: [
         .product(name: "UtterCore", package: "UtterCore"),
         .product(name: "UtterSpeech", package: "UtterSpeech"),
+        .product(name: "UtterText", package: "UtterText"),
         .product(name: "UtterAI", package: "UtterAI"),
         .product(name: "UtterPersistence", package: "UtterPersistence"),
       ]),

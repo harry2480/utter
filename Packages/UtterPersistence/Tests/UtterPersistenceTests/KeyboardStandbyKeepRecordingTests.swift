@@ -51,7 +51,9 @@ struct KeyboardStandbyKeepRecordingTests {
   struct GatedStopSignals: KeyboardStandbySignals {
     let base: StandbySessionStore
     let gate: StopGate
-    func issueCommand(_ action: StandbyCommand.Action, sessionID: SessionID, at now: Date)
+    func issueCommand(
+      _ action: StandbyCommand.Action, sessionID: SessionID, at now: Date, purpose: StandbyPurpose
+    )
       async throws -> StandbyCommand
     {
       if action == .stop { await gate.wait() }
@@ -289,9 +291,11 @@ struct KeyboardStandbyKeepRecordingTests {
   struct GatedHeartbeatSignals: KeyboardStandbySignals {
     let base: StandbySessionStore
     let gate: StopGate
-    func issueCommand(_ action: StandbyCommand.Action, sessionID: SessionID, at now: Date)
+    func issueCommand(
+      _ action: StandbyCommand.Action, sessionID: SessionID, at now: Date, purpose: StandbyPurpose
+    )
       async throws -> StandbyCommand
-    { try await base.issueCommand(action, sessionID: sessionID, at: now) }
+    { try await base.issueCommand(action, sessionID: sessionID, at: now, purpose: purpose) }
     func saveHeartbeat(_ heartbeat: KeyboardHeartbeat) async throws {
       await gate.wait()
       try await base.saveHeartbeat(heartbeat)
@@ -454,7 +458,9 @@ struct KeyboardStandbyKeepRecordingTests {
       self.base = base
       self.failures = Mutex(failures)
     }
-    func issueCommand(_ action: StandbyCommand.Action, sessionID: SessionID, at now: Date)
+    func issueCommand(
+      _ action: StandbyCommand.Action, sessionID: SessionID, at now: Date, purpose: StandbyPurpose
+    )
       async throws -> StandbyCommand
     {
       if action == .cancel {
@@ -534,7 +540,9 @@ struct KeyboardStandbyKeepRecordingTests {
       self.gatedAction = gatedAction
       self.cancelFailures = Mutex(cancelFailures)
     }
-    func issueCommand(_ action: StandbyCommand.Action, sessionID: SessionID, at now: Date)
+    func issueCommand(
+      _ action: StandbyCommand.Action, sessionID: SessionID, at now: Date, purpose: StandbyPurpose
+    )
       async throws -> StandbyCommand
     {
       if action == gatedAction { await gate.wait() }

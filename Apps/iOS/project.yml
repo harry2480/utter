@@ -23,6 +23,8 @@ packages:
     path: ../../Packages/UtterCore
   UtterSpeech:
     path: ../../Packages/UtterSpeech
+  UtterText:
+    path: ../../Packages/UtterText
   UtterAI:
     path: ../../Packages/UtterAI
   UtterPersistence:
@@ -43,6 +45,7 @@ targets:
     dependencies:
       - package: UtterCore
       - package: UtterSpeech
+      - package: UtterText
       - package: UtterAI
       - package: UtterPersistence
       - package: UtteriOSKit

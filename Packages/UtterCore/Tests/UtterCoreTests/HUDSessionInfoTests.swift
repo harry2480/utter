@@ -63,7 +63,7 @@ struct HUDSessionInfoPresentationTests {
     #expect(recording.title == "録音中")
     #expect(recording.recordingTimeText == "0:07 / 5:00")
     #expect(recording.inputLevelBars == 3)
-    #expect(recording.chips == ["Natural", "Slack：簡潔", "ローカルSTT"])
+    #expect(recording.chips == ["自然な文", "Slack：簡潔", "ローカルSTT"])
     let stop = HUDKeyHint(key: "⌥Space", action: "停止")
     let cancel = HUDKeyHint(key: "Esc", action: "キャンセル")
     #expect(recording.keyHints == [stop, cancel])
@@ -84,7 +84,7 @@ struct HUDSessionInfoPresentationTests {
       refinement: HUDRefinementSummary(mode: .raw, style: .concise), appName: "Slack",
       speechRecognition: .cloud)
     let recording = try presentation(.recording, info: HUDSessionInfo(details: details))
-    #expect(recording.chips == ["Raw", "クラウドSTT"])
+    #expect(recording.chips == ["そのまま", "クラウドSTT"])
   }
 
   @Test("REC-03: 前面アプリの表示名が分からなければ、スタイルだけのチップにする")
@@ -93,7 +93,7 @@ struct HUDSessionInfoPresentationTests {
       refinement: HUDRefinementSummary(mode: .structured, style: .document), appName: nil,
       speechRecognition: .local)
     let recording = try presentation(.recording, info: HUDSessionInfo(details: details))
-    #expect(recording.chips == ["Structured", "文書", "ローカルSTT"])
+    #expect(recording.chips == ["箇条書き・段落", "文書", "ローカルSTT"])
   }
 
   @Test("REC-02: Push-to-talk は「離して停止」と出す。使えないキーは出さない")
@@ -392,7 +392,7 @@ struct HUDControllerSessionInfoTests {
     controller.update(from: machine)
 
     #expect(presenter.calls.count == 1)
-    #expect(controller.presentation?.chips == ["Natural", "Slack：簡潔", "ローカルSTT"])
+    #expect(controller.presentation?.chips == ["自然な文", "Slack：簡潔", "ローカルSTT"])
   }
 
   @Test("REC-03: 別のセッションの設定・音量は使わない")

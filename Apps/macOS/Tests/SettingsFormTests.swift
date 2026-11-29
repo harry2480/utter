@@ -65,6 +65,23 @@ struct SettingsFormTests {
     #expect(saved.historyEnabled)
   }
 
+  // MARK: - 記号の名前（TXT-05, #289）
+
+  @Test("TXT-05, #289: 記号の名前の変換のオン・オフとオフにした記号を保存し、表から消えた記号の保存値も残す")
+  func spokenSymbolSettingsAreSaved() throws {
+    let base = AppSettings(disabledSpokenSymbols: ["removedSymbol"])
+    var form = SettingsForm(settings: base)
+    #expect(form.spokenSymbolConversionEnabled)
+    #expect(form.disabledSpokenSymbols == ["removedSymbol"])
+
+    form.spokenSymbolConversionEnabled = false
+    form.disabledSpokenSymbols.insert("slash")
+    let saved = try form.applied(to: base)
+
+    #expect(!saved.spokenSymbolConversionEnabled)
+    #expect(saved.disabledSpokenSymbols == ["removedSymbol", "slash"])
+  }
+
   // MARK: - 録音ショートカット（REC-01）
 
   @Test("REC-01: 記録したショートカットを保存し、解除すると未設定で保存する")

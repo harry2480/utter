@@ -2,8 +2,9 @@ import UtterCore
 
 /// Edit Mode の選択テキストと音声指示を、選択されたクラウドプロバイダーへ1回だけ送信し、応答を検証して返す（AC-14, 2.2節）。
 ///
-/// 送信には、音声入力の整形（`textRefinement`）とは別の、送信先ごとの選択テキストの送信（`editSelection`）への
-/// 同意が要る（AC-06, 7章）。送信しないローカルでは音声指示による編集ができないため、同意がない・機密入力・失敗・
+/// 送信には、送信内容が求める同意が要る（AC-06, 7章）。選択テキストの書き換えでは、音声入力の整形（`textRefinement`）
+/// とは別の、送信先ごとの選択テキストの送信（`editSelection`）への同意を、自分の発話の整形結果の書き換え（iOS-04）では
+/// 整形への同意を確かめる（`EditRequest.requiredConsent`）。送信しないローカルでは音声指示による編集ができないため、同意がない・機密入力・失敗・
 /// 上限時間の超過・検証失敗のときは、ローカル整形で代わりの結果を作らず「編集できなかった」結果を返す。
 /// 失敗しても再送や別のクラウドプロバイダーへの切り替えはしない（AI-04）。
 public struct EditRouter: Sendable {
@@ -61,7 +62,7 @@ public struct EditRouter: Sendable {
     guard request.destination == provider.destination else {
       return EditOutcome(content: .notEdited(.destinationMismatch))
     }
-    guard consent().allows(.editSelection(provider.destination)) else {
+    guard consent().allows(request.requiredConsent) else {
       return EditOutcome(content: .notEdited(.consentNotGranted))
     }
     // 機密入力なら予約もしない
@@ -79,7 +80,7 @@ public struct EditRouter: Sendable {
     // 予約を待つ間に同意が撤回されたか、入力先が機密入力へ変わったら、送信せずに予約を取り消す
     if let budget, let reservation {
       var reason: EditFailureReason?
-      if !consent().allows(.editSelection(provider.destination)) {
+      if !consent().allows(request.requiredConsent) {
         reason = .consentNotGranted
       } else if !sensitivity().allowsCloudTransmission {
         reason = .sensitiveInputSuppressed

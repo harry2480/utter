@@ -1,6 +1,7 @@
 import SwiftUI
 import UtterAI
 import UtterPersistence
+import UtterText
 import UtteriOSKit
 
 /// iOS の整形・予算の設定画面（2.3節, AI-03, AI-04, AI-05, iOS-10）。
@@ -13,6 +14,9 @@ struct RefinementSettingsView: View {
   var body: some View {
     Form {
       providerSection
+      SpokenSymbolSection(
+        isEnabled: $model.form.spokenSymbolConversionEnabled,
+        disabledSymbols: $model.form.disabledSpokenSymbols)
       if model.showsBudgetDetails {
         Section("今月の推定費用") {
           EstimatedCostView(state: model.cost)
@@ -47,11 +51,8 @@ struct RefinementSettingsView: View {
 
   private var providerSection: some View {
     Section {
-      Picker("処理系", selection: $model.form.provider) {
-        ForEach(RefinementProviderChoice.allCases) { choice in
-          Text(choice.label).tag(choice)
-        }
-      }
+      // 整形は Claude に限る（iOS-10）。Claude で整形できなければ入力せずに知らせる
+      LabeledContent("処理系", value: RefinementProviderChoice.claude.label)
       TextField("整形用モデル名", text: $model.form.refinementModel)
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
@@ -62,7 +63,7 @@ struct RefinementSettingsView: View {
       VStack(alignment: .leading) {
         Text("整形用モデル名の既定は \(AppSettings.defaultRefinementModel)。")
         Text(
-          "Claude へは、送信の同意と API キーがそろったときだけ送信します。月次予算を設定したときは、単価表もそろって上限に収まるときだけ送信します。それ以外は端末内で整形します。"
+          "Claude へは、送信の同意と API キーがそろったときだけ送信します。月次予算を設定したときは、単価表もそろって上限に収まるときだけ送信します。送信できない・Claude で整形できないときは、端末内では整形せず、入力しないで理由を知らせます。"
         )
       }
     }
@@ -115,6 +116,51 @@ struct RefinementSettingsView: View {
     } footer: {
       Text("単価はプロバイダーの公開価格を見て入力し、更新日を合わせて直してください。行は左にスワイプして削除します。")
     }
+  }
+}
+
+/// 話した記号の名前を記号にする変換（TXT-05, #289）の全体のオン・オフと記号ごとのオフ
+private struct SpokenSymbolSection: View {
+  @Binding var isEnabled: Bool
+  /// オフにした記号（`SpokenSymbol` の rawValue）
+  @Binding var disabledSymbols: Set<String>
+
+  var body: some View {
+    Section {
+      Toggle("話した記号の名前を記号にする", isOn: $isEnabled)
+      if isEnabled {
+        DisclosureGroup("記号ごとのオン・オフ") {
+          ForEach(SpokenSymbolTable.builtIn.symbolSummaries) { summary in
+            Toggle(isOn: binding(for: summary.symbol)) {
+              VStack(alignment: .leading) {
+                Text(summary.outputs.map(String.init).joined(separator: " "))
+                  .font(.body.monospaced())
+                Text(summary.names.joined(separator: "・"))
+                  .font(.caption).foregroundStyle(.secondary)
+              }
+            }
+          }
+        }
+      }
+    } header: {
+      Text("記号の名前")
+    } footer: {
+      Text(
+        "「スラッシュ」「ハイフン」など話した記号の名前を、英数字の間などで記号に変えます（例: src スラッシュ app → src/app）。文体が「そのまま」のときは変えません。表にない語は、iOS ではまだ足せません（Mac 版では辞書の用語置換ルールで足せます）。"
+      )
+    }
+  }
+
+  private func binding(for symbol: SpokenSymbol) -> Binding<Bool> {
+    Binding(
+      get: { !disabledSymbols.contains(symbol.rawValue) },
+      set: { isOn in
+        if isOn {
+          disabledSymbols.remove(symbol.rawValue)
+        } else {
+          disabledSymbols.insert(symbol.rawValue)
+        }
+      })
   }
 }
 

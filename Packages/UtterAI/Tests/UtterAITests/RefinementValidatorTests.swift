@@ -21,6 +21,10 @@ struct RefinementValidatorTests {
       ("明日来ますか", "「明日来ますか」"),
       ("えーっとですねあのーうーんなんていうかまあそのー了解です", "了解です。"),
       ("きょうのかいぎはじゅうじから", "今日の会議は10時から。"),
+      // TXT-02: カタカナに書き起こされた製品名・技術用語を正式な表記に直す
+      ("クロードコードで書いた", "Claude Codeで書いた。"),
+      ("クロードコード", "Claude Code"),
+      ("チャットジーピーティーとクロードコードを比べる", "ChatGPTとClaude Codeを比べる。"),
     ]
   )
   func acceptsRefinement(_ original: String, _ refined: String) {
@@ -100,6 +104,15 @@ struct RefinementValidatorTests {
       ("取引先へのお礼のメールを書いて", "いつもお世話になっております。先日はご対応いただき誠にありがとうございました。"),
       ("このコードのバグを直して", "修正版です。func main() { print(1) }"),
       ("日本の首都を教えて", "東京です。"),
+      ("日本の首都を教えて", "Tokyo"),
+      // 変換元のカタカナがない・少なすぎる英字は、英字に直した語とみなさない
+      ("version 5", "buy gold 5"),
+      ("あ version 5", "buy gold 5"),
+      ("ア version 5", "buy gold 5"),
+      // 文字数の比が収まっても、前後の言葉が残っていなければ書き換えとみなさない
+      ("アイ version 5", "buy gold 5"),
+      // ひらがなの命令に英語で答えた応答は、書き換えとみなさない
+      ("にほんのしゅとをおしえて", "Tokyo"),
     ]
   )
   func rejectsExecutedCommand(_ original: String, _ refined: String) {

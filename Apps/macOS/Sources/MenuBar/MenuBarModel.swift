@@ -281,9 +281,9 @@ extension MenuBarModel {
   /// 文体の短い名前（メニューの見出し）
   static func refinementModeName(_ mode: RefinementModeSetting) -> String {
     switch mode {
-    case .raw: "Raw"
-    case .natural: "Natural"
-    case .structured: "Structured"
+    case .raw: "そのまま"
+    case .natural: "自然な文"
+    case .structured: "箇条書き・段落"
     }
   }
 

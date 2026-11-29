@@ -1,3 +1,4 @@
+import Foundation
 import Synchronization
 import UtterCore
 
@@ -129,6 +130,10 @@ public struct RefinementRouter: Sendable {
 
     switch result {
     case .success(let response):
+      // 応答に整形前の発話がそのまま別の行として混ざっていたら除く（整形後と並べて返す応答への備え）
+      let response = RefinementResponse(
+        text: Self.removingEchoedUtterance(response.text, utterance: request.text),
+        usage: response.usage)
       if let failure = validator.validate(response.text, for: request) {
         return fallback(
           request, reason: .validationFailed(failure), usage: response.usage,
@@ -183,6 +188,23 @@ public struct RefinementRouter: Sendable {
     RefinementOutcome(
       text: localRefiner.refine(request), source: .localFallback(reason), usage: usage,
       recordedCost: recordedCost)
+  }
+
+  /// 応答の行のうち、整形前の発話と同じ行（前後の空白を除いて比べる）を除く。
+  ///
+  /// 整形後の文と整形前の発話を改行で並べて返す応答を、そのまま挿入しないため。発話と同じ行しかない
+  /// （整形で何も変わらなかった）場合と、発話自体が複数行の場合は除かない。
+  static func removingEchoedUtterance(_ text: String, utterance: String) -> String {
+    let echoed = utterance.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !echoed.isEmpty, !echoed.contains(where: \.isNewline) else { return text }
+    let lines = text.components(separatedBy: "\n")
+    let kept = lines.filter { $0.trimmingCharacters(in: .whitespacesAndNewlines) != echoed }
+    guard kept.count < lines.count,
+      kept.contains(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+    else {
+      return text
+    }
+    return kept.joined(separator: "\n")
   }
 
   static func trimmingWhitespace(_ text: String) -> String {
