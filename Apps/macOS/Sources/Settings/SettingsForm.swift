@@ -81,6 +81,10 @@ struct SettingsForm: Hashable, Sendable {
   var openAIRefinementModel: String
   /// 失敗時にもう一方のクラウドで整形し直すか（AI-04）。切り替え先への送信の同意がなければ送らない（AC-06）
   var cloudRefinementFallbackEnabled: Bool
+  /// 話した記号の名前を記号にする変換（TXT-05）を使うか
+  var spokenSymbolConversionEnabled: Bool
+  /// オフにした記号（`SpokenSymbol` の rawValue）。表から消えた記号の保存値も消さずに保存し直す
+  var disabledSpokenSymbols: Set<String>
 
   // MARK: 予算と単価表（AI-04, AI-05）
 
@@ -137,6 +141,8 @@ struct SettingsForm: Hashable, Sendable {
     chatGPTRefinementModel = settings.chatGPTRefinementModel
     openAIRefinementModel = settings.openAIRefinementModel
     cloudRefinementFallbackEnabled = settings.cloudRefinementFallbackEnabled
+    spokenSymbolConversionEnabled = settings.spokenSymbolConversionEnabled
+    disabledSpokenSymbols = Set(settings.disabledSpokenSymbols)
     temporaryAudioRetentionHours = settings.temporaryAudioRetentionHours
 
     budgetEnabled = settings.monthlyBudget != nil
@@ -314,6 +320,8 @@ struct SettingsForm: Hashable, Sendable {
     // 切り替え先へ送るかは、その送信先への同意と条件で送る直前に決める（AC-06）。ここでは同意を変えない
     settings.cloudRefinementFallbackEnabled = cloudRefinementFallbackEnabled
     settings.refinementMode = refinementMode
+    settings.spokenSymbolConversionEnabled = spokenSymbolConversionEnabled
+    settings.disabledSpokenSymbols = Array(disabledSpokenSymbols)
     let model = refinementModel.trimmingCharacters(in: .whitespacesAndNewlines)
     if model.isEmpty {
       issues.append(.refinementModelEmpty)

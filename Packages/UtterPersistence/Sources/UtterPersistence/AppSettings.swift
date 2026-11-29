@@ -25,7 +25,9 @@ public struct AppSettings: Hashable, Sendable {
   ///   クラウド整形の送信先の OpenAI API キー方式（#58）と、その整形用モデル名も同じ理由で版 2 に足した。
   ///   ない保存値はモデル名未選択で読む。足す前のアプリへ戻すと、知らない送信先を Claude として読むため、
   ///   Claude への同意・API キー・予算がそろっていれば Claude へ送る。足す前のアプリで設定を保存すると、送信先は
-  ///   Claude で上書きされ、`openAIRefinementModel`（知らない項目）は消える（docs/既知の制限.md）
+  ///   Claude で上書きされ、`openAIRefinementModel`（知らない項目）は消える（docs/既知の制限.md）。
+  ///   記号の名前を記号にする変換のオン・オフとオフにした記号（TXT-05, #289）も同じ理由で版 2 に足した。
+  ///   ない保存値は、全体はオン・オフにした記号はなしで読む
   public static let currentVersion = 2
 
   /// 最大録音時間の既定値（秒）。REC-05（暫定5分）
@@ -162,6 +164,17 @@ public struct AppSettings: Hashable, Sendable {
     }
   }
 
+  /// 話した記号の名前を記号にする変換（TXT-05）を使うか。既定は使う。Raw では設定によらず変えない
+  public var spokenSymbolConversionEnabled: Bool
+
+  /// 記号の名前を記号にする変換でオフにした記号（TXT-05）。UtterText の `SpokenSymbol` の rawValue で持つ。
+  ///
+  /// 表の版が上がってもオフのままにするため、記号の名前（rawValue）で保存し、表から消えた記号の値も消さずに残す
+  /// （変換に使うときに `SpokenSymbolSettings` が知らない値を無視する）。重複と空の値は除き、並びはそろえる
+  public var disabledSpokenSymbols: [String] {
+    didSet { disabledSpokenSymbols = Self.normalizedSymbolNames(disabledSpokenSymbols) }
+  }
+
   /// 利用者が指定した除外アプリ（7章, AC-12）。`SensitiveInputPolicy(excludedApps:)` に渡す。
   /// 表示のため入力した値をそのまま持ち、空白だけの値と重複は除く
   public var excludedApps: [String] {
@@ -195,6 +208,8 @@ public struct AppSettings: Hashable, Sendable {
     modelRetentionMode: ModelRetentionModeSetting = .balanced,
     performanceRetentionAllowed: Bool = false,
     temporaryAudioRetentionHours: Int = AppSettings.defaultTemporaryAudioRetentionHours,
+    spokenSymbolConversionEnabled: Bool = true,
+    disabledSpokenSymbols: [String] = [],
     excludedApps: [String] = []
   ) {
     self.maxRecordingDuration = Self.normalizedMaxRecordingDuration(maxRecordingDuration)
@@ -222,6 +237,8 @@ public struct AppSettings: Hashable, Sendable {
     self.modelRetentionMode = modelRetentionMode
     self.performanceRetentionAllowed = performanceRetentionAllowed
     self.temporaryAudioRetentionHours = Self.normalizedRetentionHours(temporaryAudioRetentionHours)
+    self.spokenSymbolConversionEnabled = spokenSymbolConversionEnabled
+    self.disabledSpokenSymbols = Self.normalizedSymbolNames(disabledSpokenSymbols)
     self.excludedApps = Self.normalizedExcludedApps(excludedApps)
   }
 
@@ -271,6 +288,11 @@ public struct AppSettings: Hashable, Sendable {
     value.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
+  private static func normalizedSymbolNames(_ names: [String]) -> [String] {
+    Set(names.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
+      .sorted()
+  }
+
   private static func normalizedExcludedApps(_ apps: [String]) -> [String] {
     var seen: Set<String> = []
     return apps.filter { app in
@@ -310,6 +332,8 @@ extension AppSettings: Codable {
     case modelRetentionMode
     case performanceRetentionAllowed
     case temporaryAudioRetentionHours
+    case spokenSymbolConversionEnabled
+    case disabledSpokenSymbols
     case excludedApps
   }
 
@@ -409,6 +433,12 @@ extension AppSettings: Codable {
     // 初期化子の中では didSet が呼ばれないため、ここで正規化する
     siteStyleOverrides = Self.normalizedSiteOverrides(
       Self.decodeOverrides(from: container, forKey: .siteStyleOverrides))
+    // 読めない・ない値は、全体はオン・オフにした記号はなし（既定）で読む（TXT-05）。文字列でない要素だけを除く
+    spokenSymbolConversionEnabled =
+      value(Bool.self, .spokenSymbolConversionEnabled) ?? spokenSymbolConversionEnabled
+    let symbolNames =
+      (try? container.decodeIfPresent([Lossy<String>].self, forKey: .disabledSpokenSymbols)) ?? nil
+    disabledSpokenSymbols = Self.normalizedSymbolNames((symbolNames ?? []).compactMap(\.value))
   }
 
   /// 読めない・型が合わない値は `nil`
@@ -464,6 +494,8 @@ extension AppSettings: Codable {
     try container.encode(modelRetentionMode, forKey: .modelRetentionMode)
     try container.encode(performanceRetentionAllowed, forKey: .performanceRetentionAllowed)
     try container.encode(temporaryAudioRetentionHours, forKey: .temporaryAudioRetentionHours)
+    try container.encode(spokenSymbolConversionEnabled, forKey: .spokenSymbolConversionEnabled)
+    try container.encode(disabledSpokenSymbols, forKey: .disabledSpokenSymbols)
     try container.encode(excludedApps, forKey: .excludedApps)
   }
 }

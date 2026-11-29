@@ -32,7 +32,7 @@ public enum RefinementProviderChoice: String, CaseIterable, Identifiable, Hashab
 
 /// iOS の整形・予算の設定画面の入力中の値（2.3節, AI-03, AI-04, AI-05, iOS-10）。
 ///
-/// macOS の設定画面（Apps/macOS の `SettingsForm`）のうち、処理系・整形用モデル名・月次予算・単価表だけを扱う。
+/// macOS の設定画面（Apps/macOS の `SettingsForm`）のうち、処理系・整形用モデル名・記号の名前の変換・月次予算・単価表だけを扱う。
 /// 金額は文字列のまま持ち、保存するとき（`applied(to:)`）にまとめて検証する。検証に通らない項目があれば
 /// 何も保存せず、項目ごとの問題（`RefinementSettingsIssue`）を返す。
 /// 画面が扱わない項目（同意状態・整形モードなど）は保存の基準にした設定の値をそのまま残す。
@@ -59,6 +59,13 @@ public struct RefinementSettingsForm: Hashable, Sendable {
   public var provider: RefinementProviderChoice
   public var refinementModel: String
 
+  // MARK: 記号の名前（TXT-05, #289）
+
+  /// 話した記号の名前を記号にする変換を使うか
+  public var spokenSymbolConversionEnabled: Bool
+  /// オフにした記号（UtterText の `SpokenSymbol` の rawValue）。表から消えた記号の保存値も消さずに保存し直す
+  public var disabledSpokenSymbols: Set<String>
+
   // MARK: 予算と単価表（AI-04, AI-05）
 
   public var budgetEnabled: Bool
@@ -75,6 +82,8 @@ public struct RefinementSettingsForm: Hashable, Sendable {
   public init(settings: AppSettings) {
     provider = RefinementProviderChoice(engine: settings.refinementEngine)
     refinementModel = settings.refinementModel
+    spokenSymbolConversionEnabled = settings.spokenSymbolConversionEnabled
+    disabledSpokenSymbols = Set(settings.disabledSpokenSymbols)
     budgetEnabled = settings.monthlyBudget != nil
     budgetLimit = settings.monthlyBudget.map { Self.text(amount: $0.limitAmount) } ?? ""
     // 単価表と予算の通貨は同じ欄で編集する。保存値で異なっていれば単価表の通貨を採る（保存すると両方そろう）
@@ -144,6 +153,8 @@ public struct RefinementSettingsForm: Hashable, Sendable {
     } else {
       settings.refinementModel = model
     }
+    settings.spokenSymbolConversionEnabled = spokenSymbolConversionEnabled
+    settings.disabledSpokenSymbols = Array(disabledSpokenSymbols)
     applyCost(to: &settings, issues: &issues)
 
     guard issues.isEmpty else {

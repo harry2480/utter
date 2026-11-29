@@ -63,7 +63,7 @@ public enum SpokenSymbol: String, Hashable, Sendable, CaseIterable {
 
 /// 記号の名前を記号にする変換の設定（TXT-05）。既定はすべてオン。
 ///
-/// 設定画面（#289）ができるまでは、呼び出し側が既定値を渡す。
+/// 保存値（UtterPersistence の `AppSettings`）からは `init(isEnabled:disabledSymbolNames:)` で作る。
 public struct SpokenSymbolSettings: Hashable, Sendable {
   /// 変換の全体のオン・オフ
   public var isEnabled: Bool
@@ -73,6 +73,12 @@ public struct SpokenSymbolSettings: Hashable, Sendable {
   public init(isEnabled: Bool = true, disabledSymbols: Set<SpokenSymbol> = []) {
     self.isEnabled = isEnabled
     self.disabledSymbols = disabledSymbols
+  }
+
+  /// 保存した記号の名前（`SpokenSymbol` の rawValue）から作る。表から消えた記号など、知らない名前は無視する
+  public init(isEnabled: Bool, disabledSymbolNames: some Sequence<String>) {
+    self.init(
+      isEnabled: isEnabled, disabledSymbols: Set(disabledSymbolNames.compactMap(SpokenSymbol.init)))
   }
 
   /// `symbol` を変えるか

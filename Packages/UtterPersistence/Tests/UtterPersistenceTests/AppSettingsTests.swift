@@ -139,6 +139,40 @@ struct AppSettingsTests {
     #expect(!version1.cloudSpeechRecognitionEnabled)
   }
 
+  @Test("TXT-05, #289: 記号の名前の変換は既定でオン、オフにした記号はなし")
+  func spokenSymbolDefaults() {
+    let settings = AppSettings()
+    #expect(settings.spokenSymbolConversionEnabled)
+    #expect(settings.disabledSpokenSymbols.isEmpty)
+  }
+
+  @Test("TXT-05, #289: 記号の名前の変換の設定を保存・復元でき、ない保存値・読めない値は既定で読む")
+  func spokenSymbolSettingsRoundTripAndMigrate() throws {
+    let decoded = try roundTrip(
+      AppSettings(
+        spokenSymbolConversionEnabled: false, disabledSpokenSymbols: ["slash", "hyphen"]))
+    #expect(!decoded.spokenSymbolConversionEnabled)
+    #expect(decoded.disabledSpokenSymbols == ["hyphen", "slash"])
+
+    // 項目を足す前に保存した版 2 の値は、ほかの項目を変えずに既定で読む（版を上げない）
+    let stored = try decode(#"{"version": 2, "historyEnabled": true}"#)
+    #expect(stored.spokenSymbolConversionEnabled)
+    #expect(stored.disabledSpokenSymbols.isEmpty)
+    #expect(stored.historyEnabled)
+
+    let broken = try decode(
+      #"{"version": 2, "historyEnabled": true, "spokenSymbolConversionEnabled": "no", "disabledSpokenSymbols": "slash"}"#
+    )
+    #expect(broken.spokenSymbolConversionEnabled)
+    #expect(broken.disabledSpokenSymbols.isEmpty)
+    #expect(broken.historyEnabled)
+
+    // 文字列でない要素だけを除き、表から消えた記号の名前も残す（変換に使うときに無視する）
+    let mixed = try decode(
+      #"{"version": 2, "disabledSpokenSymbols": ["slash", 1, "removedSymbol", "slash", " "]}"#)
+    #expect(mixed.disabledSpokenSymbols == ["removedSymbol", "slash"])
+  }
+
   @Test("AI-01, #50: クラウド整形の送信先は既定で Claude、ChatGPT のモデル名は既定で未選択")
   func cloudRefinementProviderDefaults() {
     let settings = AppSettings()
@@ -978,7 +1012,9 @@ struct AppSettingsTests {
         "siteIdentificationAllowed",
         "siteStyleOverrides", "refinementModel",
         "priceTable", "monthlyBudget", "consentState", "historyEnabled", "modelRetentionMode",
-        "performanceRetentionAllowed", "temporaryAudioRetentionHours", "excludedApps",
+        "performanceRetentionAllowed", "temporaryAudioRetentionHours",
+        "spokenSymbolConversionEnabled",
+        "disabledSpokenSymbols", "excludedApps",
       ])
     #expect(Set(object.keys) == Set(AppSettings.CodingKeys.allCases.map(\.stringValue)))
   }
