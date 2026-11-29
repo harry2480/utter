@@ -436,6 +436,67 @@ struct HUDControllerSessionInfoTests {
     #expect(presenter.calls == calls)
   }
 
+  @Test("#309: 録音中はチャンクごとに音量の履歴へ足し、表示は約20Hz に間引いて履歴を渡す")
+  func levelHistoryIsThrottled() throws {
+    let controller = makeController()
+    var machine = SessionStateMachine()
+    machine.start(at: clock.now)
+    controller.update(from: machine)
+    let session = try #require(machine.activeSession).id
+    #expect(controller.presentation?.levels == [])
+    let quiet = [Float](repeating: 0.01, count: 160)
+
+    controller.updateInputLevel(samples: quiet, for: session)
+    let first = try #require(controller.presentation?.levels)
+    #expect(first.count == 1)
+    let calls = presenter.calls.count
+
+    // 間隔に満たず、点灯する本数も変わらなければ、履歴に足すだけで表示は更新しない
+    clock.advance(by: .milliseconds(20))
+    controller.updateInputLevel(samples: quiet, for: session)
+    #expect(presenter.calls.count == calls)
+    #expect(controller.presentation?.levels?.count == 1)
+
+    // 間隔がたてば、それまでに足した分も含めて表示する
+    clock.advance(by: HUDController.levelHistoryRefreshInterval)
+    controller.updateInputLevel(samples: quiet, for: session)
+    #expect(presenter.calls.count == calls + 1)
+    #expect(controller.presentation?.levels?.count == 3)
+
+    // 点灯する本数が変わったときは、間隔に満たなくても表示する
+    controller.updateInputLevel(samples: [Float](repeating: 1, count: 160), for: session)
+    #expect(presenter.calls.count == calls + 2)
+    #expect(controller.presentation?.levels?.last == 1)
+    #expect(controller.presentation?.inputLevelBars == HUDInputLevel.barCount)
+  }
+
+  @Test("#309: 音量の履歴は上限を超えたら古いものから捨て、録音を止めたら捨て、次のセッションは空から始め、前のセッションのチャンクは足さない")
+  func levelHistoryCapacityAndLifetime() throws {
+    let controller = makeController()
+    var machine = SessionStateMachine()
+    machine.start(at: clock.now)
+    controller.update(from: machine)
+    let first = try #require(machine.activeSession).id
+    for _ in 0..<(AudioLevelHistory.defaultCapacity + 5) {
+      clock.advance(by: HUDController.levelHistoryRefreshInterval)
+      controller.updateInputLevel(samples: [0.1], for: first)
+    }
+    #expect(controller.presentation?.levels?.count == AudioLevelHistory.defaultCapacity)
+
+    machine.stopRecording(at: clock.now)
+    controller.update(from: machine)
+    #expect(controller.presentation?.levels == nil)
+    controller.updateInputLevel(samples: [0.1], for: first)
+    #expect(controller.presentation?.levels == nil)
+
+    _ = machine.cancel()
+    controller.update(from: machine)
+    machine.start(at: clock.now)
+    controller.update(from: machine)
+    controller.updateInputLevel(samples: [0.1], for: first)
+    #expect(controller.presentation?.levels == [])
+  }
+
   @Test("REC-03, AC-06: 送信先は整形中だけ受け付け、整形を終えたら出さない")
   func refinementDestinationOnlyWhileRefining() throws {
     let controller = makeController()

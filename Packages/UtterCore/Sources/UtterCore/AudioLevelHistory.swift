@@ -28,7 +28,12 @@ public struct AudioLevelHistory: Hashable, Sendable {
   /// 空・無音は 0。非有限のサンプルは無音として数える。1 を超える振幅（PCM の範囲外）は 1 に収める
   /// （#308 で計算を Double にしたため、Float の二乗があふれる極端な値も 0 ではなく 1 になる）
   public static func level(of samples: [Float]) -> Float {
-    guard let ratio = AudioLevel.ratio(of: samples), ratio.isFinite else { return 0 }
+    level(ratio: AudioLevel.ratio(of: samples))
+  }
+
+  /// `AudioLevel.ratio(of:)` で求めた値から音量を作る（同じチャンクの音量を何度も計算しないため）
+  static func level(ratio: Double?) -> Float {
+    guard let ratio, ratio.isFinite else { return 0 }
     return Float(min(max(ratio, 0), 1))
   }
 }
