@@ -23,22 +23,52 @@ public struct StandbyCommand: Hashable, Sendable, Codable {
   public let sessionID: SessionID
   /// キーボードが合図を書いた時刻（遅れて届いた開始の合図を捨てるのに使う）
   public let issuedAt: Date
+  /// 録音の目的。開始の合図でだけ意味を持つ。目的を持たない古い合図は音声入力として読む
+  public let purpose: StandbyPurpose
 
-  public init(sequence: Int64, action: Action, sessionID: SessionID, issuedAt: Date) {
+  public init(
+    sequence: Int64, action: Action, sessionID: SessionID, issuedAt: Date,
+    purpose: StandbyPurpose = .dictation
+  ) {
     self.sequence = sequence
     self.action = action
     self.sessionID = sessionID
     self.issuedAt = issuedAt
+    self.purpose = purpose
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case sequence, action, sessionID, issuedAt, purpose
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    sequence = try container.decode(Int64.self, forKey: .sequence)
+    action = try container.decode(Action.self, forKey: .action)
+    sessionID = try container.decode(SessionID.self, forKey: .sessionID)
+    issuedAt = try container.decode(Date.self, forKey: .issuedAt)
+    purpose = try container.decodeIfPresent(StandbyPurpose.self, forKey: .purpose) ?? .dictation
   }
 
   /// 前の合図の次の番号で合図を作る。番号は時刻（ミリ秒）を元にし、前の番号より必ず大きくする
   public static func next(
-    after previous: StandbyCommand?, action: Action, sessionID: SessionID, at now: Date
+    after previous: StandbyCommand?, action: Action, sessionID: SessionID, at now: Date,
+    purpose: StandbyPurpose = .dictation
   ) -> StandbyCommand {
     let milliseconds = Int64((now.timeIntervalSince1970 * 1000).rounded(.down))
     let sequence = max(milliseconds, (previous?.sequence ?? 0) + 1)
-    return StandbyCommand(sequence: sequence, action: action, sessionID: sessionID, issuedAt: now)
+    return StandbyCommand(
+      sequence: sequence, action: action, sessionID: sessionID, issuedAt: now, purpose: purpose)
   }
+}
+
+/// 待機セッションの録音の目的（iOS-04）。本文は持たず、対象はセッションIDで指す。
+public enum StandbyPurpose: Hashable, Sendable, Codable {
+  /// 音声入力。話した内容を整形して共有結果に書く
+  case dictation
+  /// 挿入前の結果を声で直す。話した内容は直し方の指示として扱い、`target` の結果の本文を書き換えた結果を書く
+  /// （TXT-04 の例外。書き換え方の指示としてだけ扱い、回答・実行はしない）
+  case revision(target: SessionID)
 }
 
 /// 本体アプリの待機セッションの状態。キーボードは、待機中か・結果ができたかをこれで判断する。
@@ -164,6 +194,10 @@ public enum StandbyFailure: String, Hashable, Sendable, Codable {
   case refinementNotConfigured
   /// 整形を Claude に限る設定で、Claude で整形できなかった（通信・時間切れ・使えない応答など, iOS-10）
   case refinementFailed
+  /// 声で直そうとしたが、Claude で書き換えられなかった。直す前の結果はそのまま残す
+  case revisionFailed
+  /// 声で直そうとした結果が見つからなかった（挿入済み・消された）
+  case revisionTargetMissing
 }
 
 /// 録音中にキーボードが書く生存の印（iOS-06）。本体アプリは途絶えたら録音を捨てる。

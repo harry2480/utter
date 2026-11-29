@@ -188,13 +188,14 @@ struct RecordingScreenDisplayTests {
   @Test(
     "iOS-IPC-02: 結果が消えるまでの残り時間を分に切り上げて出す",
     arguments: [
+      (2 * 24 * 60 * 60.0, nil),
       (600.0, "あと 10 分で消えます"),
       (61.0, "あと 2 分で消えます"),
       (30.0, "あと 1 分で消えます"),
       (0.0, "期限が切れました"),
       (-10.0, "期限が切れました"),
     ])
-  func remainingMessage(seconds: TimeInterval, message: String) {
+  func remainingMessage(seconds: TimeInterval, message: String?) {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     #expect(

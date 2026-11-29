@@ -3,14 +3,24 @@ import UtterCore
 
 /// キーボードが待機セッションへ合図を書き、状態を読む口（iOS-04）。本番は `StandbySessionStore`。
 public protocol KeyboardStandbySignals: Sendable {
+  /// 合図を書く。`purpose` は開始の合図でだけ意味を持つ
   func issueCommand(
-    _ action: StandbyCommand.Action, sessionID: SessionID, at now: Date
+    _ action: StandbyCommand.Action, sessionID: SessionID, at now: Date, purpose: StandbyPurpose
   ) async throws -> StandbyCommand
   func saveHeartbeat(_ heartbeat: KeyboardHeartbeat) async throws
   func loadHostState() async throws -> StandbyHostState?
 }
 
 extension StandbySessionStore: KeyboardStandbySignals {}
+
+extension KeyboardStandbySignals {
+  /// 音声入力の目的で合図を書く（止める・取り消すの合図もこれで書く）
+  func issueCommand(
+    _ action: StandbyCommand.Action, sessionID: SessionID, at now: Date
+  ) async throws -> StandbyCommand {
+    try await issueCommand(action, sessionID: sessionID, at: now, purpose: .dictation)
+  }
+}
 
 /// 録音の結果を入力欄へ挿入する口。本番は `SharedResultInsertionCoordinator`。
 public protocol KeyboardStandbyInserting: Sendable {
@@ -124,6 +134,8 @@ public final class KeyboardStandbyDictation {
   public private(set) var keepsRecordingWhenClosed = false
   /// 引き継いだ（このキーボードが始めていない）録音のセッション。結果は自動で挿入しない
   private var resumedSessions: Set<SessionID> = []
+  /// 挿入前の結果を声で直すために始めたセッション。結果は挿入のしかたによらず確かめてから入れる
+  private var revisionSessions: Set<SessionID> = []
   /// 取り消した・止めたセッション。本体アプリの状態がまだ録音中でも引き継がない
   private var relinquishedSessions: Set<SessionID> = []
   /// このキーボードが始めたセッション（引き継いでも「閉じる前からの録音」とは案内しない）
@@ -174,12 +186,42 @@ public final class KeyboardStandbyDictation {
     }
   }
 
+  /// 録音の開始の合図を書いている間か（状態はまだ `.ready` などのまま）。この間も録音の途中とみなして、
+  /// 結果を自動で入れない
+  public var isStartingRecording: Bool { isStartIssuing }
+
   /// 今の録音が、キーボードが閉じる前から続いているもの（引き継いだもの）か
   public var isResumedRecording: Bool {
     if case .recording(let id) = state {
       return resumedSessions.contains(id) && !ownSessions.contains(id)
     }
     return false
+  }
+
+  /// 録音中・処理中のセッションが、挿入前の結果を声で直すものか
+  public var isRevising: Bool {
+    switch state {
+    case .starting(let id), .recording(let id), .processing(let id): revisionSessions.contains(id)
+    default: false
+    }
+  }
+
+  /// 挿入前の結果（`target`）を声で直す録音を始める（iOS-04）。話した内容は直し方の指示として本体アプリへ送る。
+  /// 録音を始められる状態（待機中・結果の確認中・挿入後・失敗後）でだけ始める。止めるのは `toggle()` で行う
+  public func revise(_ target: SessionID) async {
+    guard !isIssuing else { return }
+    switch state {
+    case .ready, .inserted, .failed, .resultReady, .insertionUnknown:
+      break
+    case .unavailable, .starting, .recording, .processing:
+      return
+    }
+    isIssuing = true
+    defer { isIssuing = false }
+    isStartIssuing = true
+    cancelPending = false
+    defer { isStartIssuing = false }
+    await start(purpose: .revision(target: target))
   }
 
   /// マイクの操作。待機中なら録音を始め、録音中なら止める。それ以外では何もしない
@@ -341,15 +383,27 @@ public final class KeyboardStandbyDictation {
     if case .insertionUnknown = state { set(.ready) }
   }
 
+  /// 指定した録音の結果を扱い終えた。別の録音の結果が出ていれば、それは残す
+  public func resultHandled(sessionID: SessionID) {
+    switch state {
+    case .resultReady(let id) where id == sessionID,
+      .insertionUnknown(let id) where id == sessionID:
+      set(.ready)
+    default:
+      break
+    }
+  }
+
   // MARK: 合図
 
-  private func start() async {
+  private func start(purpose: StandbyPurpose = .dictation) async {
     let id = SessionID()
     let current = now()
     let startEpoch = epoch
     ownSessions.insert(id)
+    if case .revision = purpose { revisionSessions.insert(id) }
     do {
-      _ = try await signals.issueCommand(.start, sessionID: id, at: current)
+      _ = try await signals.issueCommand(.start, sessionID: id, at: current, purpose: purpose)
     } catch {
       if startEpoch == epoch { set(.failed(.hostLost)) }
       return
@@ -561,7 +615,8 @@ public final class KeyboardStandbyDictation {
 
   private func finish(_ id: SessionID, mode: StandbyInsertionMode, startEpoch: Int) async {
     // 引き継いだ録音は、閉じる前の入力欄と違う欄に表示されていることがある。自動では入れない（iOS-06）
-    let mode = resumedSessions.contains(id) ? .preview : mode
+    // 声で直した結果も、直した内容を確かめてから入れる
+    let mode = resumedSessions.contains(id) || revisionSessions.contains(id) ? .preview : mode
     switch mode {
     case .preview:
       set(.resultReady(id))

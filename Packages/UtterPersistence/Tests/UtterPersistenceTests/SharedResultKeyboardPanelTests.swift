@@ -24,6 +24,21 @@ struct SharedResultKeyboardPanelTests {
     #expect(!panel.isExpired)
   }
 
+  @Test("iOS-IPC-02: 期限を設けない結果（1日より先）は、残り時間を出さずに挿入できる")
+  func unlimitedResultHasNoRemainingTime() {
+    let now = Self.expiresAt
+    let expiresAt = now.addingTimeInterval(
+      TimeInterval(SharedResultConfiguration.unlimitedTimeToLive.components.seconds))
+    let panel = SharedResultKeyboardPanel(.insertable(text: "本文", expiresAt: expiresAt), at: now)
+
+    #expect(panel.remainingMinutes == nil)
+    #expect(!panel.isExpired)
+    #expect(panel.actions == [.insert, .discard])
+    #expect(
+      SharedResultConfiguration.withoutExpiry.timeToLive
+        == SharedResultConfiguration.unlimitedTimeToLive)
+  }
+
   @Test("iOS-05: 挿入できる結果には「挿入」と「消す」を出す")
   func insertableActions() {
     let panel = SharedResultKeyboardPanel(
@@ -79,11 +94,12 @@ struct SharedResultKeyboardPanelTests {
     #expect(!panel.isExpired)
   }
 
-  @Test("iOS-IPC-02: 期限が極端に先の壊れた値でも停止せず、上限で止める")
+  @Test("iOS-IPC-02: 期限が極端に先の壊れた値でも停止せず、上限で止める（残り時間としては出さない）")
   func farFutureExpiryDoesNotTrap() {
     let panel = SharedResultKeyboardPanel(
       .insertable(text: "本文", expiresAt: .distantFuture), at: Self.expiresAt)
-    #expect(panel.remainingMinutes != nil)
+    #expect(panel.remainingMinutes == nil)
+    #expect(panel.actions == [.insert, .discard])
 
     let farFuture = Date(timeIntervalSinceReferenceDate: .greatestFiniteMagnitude)
     let minutes = SharedResultKeyboardPanel.minutesRemaining(until: farFuture, at: Self.expiresAt)

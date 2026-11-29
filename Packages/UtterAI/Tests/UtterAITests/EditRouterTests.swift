@@ -84,6 +84,45 @@ struct EditRouterTests {
     #expect(outcome.proposedText == Self.editedText)
   }
 
+  @Test("iOS-04, AC-06: 自分の発話の書き換えは、整形の同意で送信し、選択テキストの送信の同意だけでは送信しない")
+  func ownUtteranceRevisionUsesRefinementConsent() async throws {
+    var refinement = ConsentState()
+    refinement.grant(.transmission(.textRefinement(.claude)))
+    let transmission = try OwnUtteranceRevisionTransmission(
+      text: "明日の会議は10時からです。", to: .claude, consent: refinement)
+    let request = EditRequest(transmission, instruction: "始まりますに変えて")
+    #expect(request.requiredConsent == .textRefinement(.claude))
+
+    let sending = successTransport()
+    let sent = try await claudeRouter(sending).edit(
+      request, consent: { [refinement] in refinement }, budget: nil, sensitivity: { .allowedInput })
+    #expect(sending.requests.withLock { $0.count } == 1)
+    #expect(sent.proposedText == Self.editedText)
+
+    let refused = successTransport()
+    let notSent = try await claudeRouter(refused).edit(
+      request, consent: { .editSelectionGranted(.claude) }, budget: nil,
+      sensitivity: { .allowedInput })
+    #expect(refused.requests.withLock { $0.isEmpty })
+    #expect(notSent.failureReason == .consentNotGranted)
+  }
+
+  @Test("iOS-04, AC-06: 整形に同意していなければ、自分の発話の書き換えの送信内容を作れない")
+  func ownUtteranceRevisionRequiresConsent() {
+    #expect(throws: OwnUtteranceRevisionError.transmissionNotConsented(.claude)) {
+      try OwnUtteranceRevisionTransmission(
+        text: "明日の会議", to: .claude, consent: .editSelectionGranted(.claude))
+    }
+    var refinement = ConsentState()
+    refinement.grant(.transmission(.textRefinement(.claude)))
+    #expect(throws: OwnUtteranceRevisionError.emptyText) {
+      try OwnUtteranceRevisionTransmission(text: " \n", to: .claude, consent: refinement)
+    }
+    let transmission = try? OwnUtteranceRevisionTransmission(
+      text: "秘密の文章", to: .claude, consent: refinement)
+    #expect(!String(describing: transmission).contains("秘密"))
+  }
+
   @Test("AC-06: 入力を作ったときの送信先とプロバイダーの送信先が違えば、両方に同意していても送信しない")
   func destinationMismatchDoesNotSend() async throws {
     let transport = successTransport()

@@ -50,6 +50,11 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private let configuration = KeyboardConfiguration()
+  /// 入力欄への挿入。最後に入れた本文を覚え、「取り消す」に使う
+  private lazy var textInserter = TextDocumentProxyInserter(controller: self)
+  /// 最後に入れた文章を消す（入れてから直す）
+  private let undoInsertionButton = KeyboardViewController.makeActionButton(
+    title: "取り消す", style: .outline)
   private lazy var services = makeServices()
   /// 本体アプリのセットアップ画面への報告の書き込み先。App Group を設定したビルドだけ（#200）
   private lazy var setupReportStore = configuration.appGroupID.flatMap {
@@ -68,6 +73,19 @@ final class KeyboardViewController: UIInputViewController {
   private let hostAppLabel = KeyboardViewController.makeLabel()
   private let remainingLabel = KeyboardViewController.makeLabel()
   private let fullAccessStepsLabel = KeyboardViewController.makeLabel()
+  /// 挿入前の結果を声で直す（iOS-04）。話した内容を直し方の指示として本体アプリへ送る
+  /// 挿入前の結果を本体アプリで手で直す（iOS-05）。キーボードの中では日本語入力を使えないため、本体アプリで直す
+  private let editButton = KeyboardViewController.makeActionButton(
+    title: "アプリで直す", style: .outline)
+  /// 結果を入れてから、次のキーボード（標準の日本語キーボードなど）に切り替えて入力欄でそのまま直す（iOS-05）
+  private let insertAndEditButton = KeyboardViewController.makeActionButton(
+    title: "入れて直す", style: .outline)
+  /// 更新の行（待機セッションを使わない従来の経路だけ）
+  private let secondaryButtons = UIStackView()
+  /// 声で直す・入れて直す・アプリで直すの行
+  private let fixButtons = UIStackView()
+  private let reviseButton = KeyboardViewController.makeActionButton(
+    title: "声で直す", style: .outline)
   private let insertButton = KeyboardViewController.makeActionButton(
     title: "カーソルの位置に入れる", style: .accent)
   private let confirmInsertedButton = KeyboardViewController.makeActionButton(
@@ -217,10 +235,16 @@ final class KeyboardViewController: UIInputViewController {
     reportSetup()
   }
 
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    insertEditedResultIfRequested()
+  }
+
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
     // 閉じたことを、待たずに記録する。閉じる前に始めた挿入を、表示し直した入力欄へ入れない（iOS-06, #271）
     displayGeneration += 1
+    textInserter.forgetLastInsertion()
     standby?.invalidatePendingInsertion()
     stopNetworkMonitor()
     stopClock()
@@ -253,7 +277,7 @@ final class KeyboardViewController: UIInputViewController {
       return .unavailable
     }
     let coordinator = SharedResultInsertionCoordinator(
-      store: store, inserter: TextDocumentProxyInserter(controller: self))
+      store: store, inserter: textInserter)
     // 待機セッションの置き場所を開けなければ、従来の経路（本体アプリで録音）だけにする
     let standby = StandbySessionStore(groupIdentifier: appGroupID).map { standbyStore in
       let dictation = KeyboardStandbyDictation(
@@ -367,7 +391,10 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   /// 利用者が選んだ共有結果への操作を行う。挿入結果が不明でも、自動ではやり直さない（iOS-IPC-03）
-  private func perform(_ action: SharedResultKeyboardAction) {
+  /// - Parameter switchesKeyboardAfterInsert: 挿入できたら次のキーボード（標準の日本語キーボードなど）に切り替える（入れて直す）
+  private func perform(
+    _ action: SharedResultKeyboardAction, switchesKeyboardAfterInsert: Bool = false
+  ) {
     guard !isBusy, case .ready(let coordinator, _, _) = services,
       let sessionID = snapshot.sessionID
     else {
@@ -393,6 +420,8 @@ final class KeyboardViewController: UIInputViewController {
         action, sessionID: sessionID, coordinator: coordinator
       ) { self.displayGeneration == display }
       isBusy = false
+      // 使い終えた結果は、読み直しの有無に関係なく待機側でも扱い終えたことにする（別の録音の結果は残す）
+      if finished { standby?.resultHandled(sessionID: sessionID) }
       // 操作の間に読み直した（「更新」・キーボードの再表示・入力欄の移動）なら、古い操作の結果で表示を上書きしない
       guard generation == loadGeneration, snapshot.sessionID == sessionID else {
         reload()
@@ -400,9 +429,60 @@ final class KeyboardViewController: UIInputViewController {
       }
       statusMessage = message
       if finished {
-        standby?.resultHandled()
         // 挿入した・消した結果は削除済み。続けて別の結果を出さず、次にキーボードを表示したときに読み直す
         loadGeneration += 1
+        snapshot.sessionID = nil
+        snapshot.preview = .cleared
+        render()
+        // 入れて直す: 入れた文章をその場で直せるよう、次のキーボードに切り替える
+        if switchesKeyboardAfterInsert, action == .insert {
+          advanceToNextInputMode()
+        }
+      } else {
+        reload()
+      }
+    }
+  }
+
+  /// 本体アプリで直して保存した結果があれば、表示されたこの入力欄に自動で入れる（アプリで直す → 戻る, iOS-05）。
+  ///
+  /// 要求は本体アプリが保存したときに書き、ここで1回だけ消費する（書いてから2分以内だけ有効）。
+  /// 入れてよい入力欄（制限がない）で、表示が続いているときだけ入れる。入れられなければ確かめる画面に出す
+  private func insertEditedResultIfRequested() {
+    guard let store = standbyStartStore, case .ready(let coordinator, _, _) = services else {
+      return
+    }
+    let display = displayGeneration
+    Task {
+      guard let sessionID = await store.consumeEditedInsertRequest(at: Date()) else { return }
+      // 閉じた・入れてはいけない入力欄なら入れず、確かめる画面に出す
+      // 要求を受け取るまでの間に録音を始めていた（開始の合図を書いている間を含む）ら、録音中に入れず確かめる画面に出す
+      guard displayGeneration == display, !isBusy, standby?.isBusy != true,
+        standby?.isStartingRecording != true,
+        currentAvailability().actions.contains(.sharedResult)
+      else {
+        reload()
+        return
+      }
+      isBusy = true
+      // 読み込み途中の古い結果で表示を上書きしない
+      loadGeneration += 1
+      let generation = loadGeneration
+      render()
+      let (message, finished) = await Self.run(
+        .insert, sessionID: sessionID, coordinator: coordinator
+      ) { self.displayGeneration == display }
+      isBusy = false
+      // 入れた結果は、読み直しの有無に関係なく待機側でも扱い終えたことにする（別の録音の結果は残す）
+      if finished { standby?.resultHandled(sessionID: sessionID) }
+      // 挿入の間に読み直した（キーボードの再表示など）なら、古い完了で表示を上書きしない
+      guard generation == loadGeneration else {
+        reload()
+        return
+      }
+      statusMessage = message
+      if finished {
+        // 入れた直後は「取り消す」で消せる
         snapshot.sessionID = nil
         snapshot.preview = .cleared
         render()
@@ -567,6 +647,39 @@ final class KeyboardViewController: UIInputViewController {
     render()
   }
 
+  /// 表示している挿入前の結果を声で直す録音を始める。止めるのはマイク（止めて直す）で行う
+  private func tapRevise() {
+    guard currentInputField().restrictions.isEmpty, let standby,
+      let target = snapshot.sessionID
+    else {
+      render()
+      return
+    }
+    statusMessage = nil
+    textInserter.forgetLastInsertion()
+    Task { await standby.revise(target) }
+  }
+
+  /// 表示している挿入前の結果を、本体アプリで手で直す。直して戻ると、直した結果を確かめる画面に出す
+  private func tapEdit() {
+    guard let target = snapshot.sessionID, let scheme = configuration.hostAppURLScheme,
+      let url = HostAppLaunchRequest.editResultURL(scheme: scheme, sessionID: target)
+    else {
+      render()
+      return
+    }
+    statusMessage = nil
+    openHostApp(url)
+  }
+
+  /// 最後に入れた文章を消す（入れてから直す）。入力欄が変わっていれば消さずに知らせる
+  private func undoLastInsertion() {
+    statusMessage =
+      textInserter.undoLastInsertion()
+      ? KeyboardMessages.insertionUndone : KeyboardMessages.insertionNotUndone
+    render()
+  }
+
   /// マイクのボタン。待機していれば録音を始め・止め、待機していなければ本体アプリを開く
   private func tapMic() {
     // 制限のある入力欄では録音しない（iOS-09）。押した時点でも確かめる
@@ -580,6 +693,12 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
     statusMessage = nil
+    // 次の録音を始めたら、前に入れた文章は取り消せなくする（止める操作では忘れない）
+    var isRecording = false
+    if case .recording = standby.state { isRecording = true }
+    if !isRecording {
+      textInserter.forgetLastInsertion()
+    }
     Task { await standby.toggle() }
   }
 
@@ -683,6 +802,10 @@ final class KeyboardViewController: UIInputViewController {
     case .cleared:
       break
     }
+    // 待機セッションで挿入できる結果を出すときは、操作のボタンで足りるため案内の文を出さない（スクロールさせない）
+    if standby != nil, case .loaded(.insertable) = snapshot.preview, panel?.isExpired != true {
+      previewMessage = nil
+    }
     previewMessageLabel.text = previewMessage
     previewMessageLabel.isHidden = previewMessage == nil
     let remaining = panel?.remainingMinutes.map(KeyboardMessages.remaining(minutes:))
@@ -698,6 +821,25 @@ final class KeyboardViewController: UIInputViewController {
     }
     let hasResultToHandle = actions.contains { $0 != .discard }
     primaryButtons.isHidden = !hasResultToHandle
+    // 直せるのは、挿入を待っている結果を出していて、録音していないときだけ
+    // （録音中に本体アプリを開いたり、キーボードを切り替えたりすると、録音を捨てうる）
+    var showsFix = false
+    if case .loaded(.insertable) = snapshot.preview, actions.contains(.insert),
+      standby?.isBusy != true
+    {
+      showsFix = true
+    }
+    // 声で直すのは、本体アプリが待機していて録音を始められるときだけ
+    let showsRevise = showsFix && standby.map { $0.state != .unavailable } == true
+    reviseButton.isHidden = !showsRevise
+    reviseButton.isEnabled = !isBusy
+    // 入れて直す・アプリで直すは録音を使わないため、待機していなくても出す。アプリで直すのは本体アプリを開けるビルドだけ
+    editButton.isHidden = !showsFix || configuration.hostAppURLScheme == nil
+    editButton.isEnabled = !isBusy
+    insertAndEditButton.isHidden = !showsFix
+    insertAndEditButton.isEnabled = !isBusy
+    fixButtons.isHidden =
+      reviseButton.isHidden && editButton.isHidden && insertAndEditButton.isHidden
 
     // マイクの行は、制限のない入力欄で、共有結果を読める（待機の状態を使える）ときだけ出す
     let standbyState = standby?.state ?? .unavailable
@@ -716,7 +858,11 @@ final class KeyboardViewController: UIInputViewController {
     // 待機していなくて、マイクから本体アプリを開けない（URL を設定していない・開けなかった）ときだけ、手動で切り替える案内を出す
     let needsManualGuide =
       standbyState == .unavailable && (configuration.hostAppURLScheme == nil || hostAppOpenFailed)
-    renderMicRow(standbyState, visible: offersMic)
+    // 挿入前の結果を出している間はマイクの行を隠し、結果の操作だけを出す（入れるか消すと戻る）
+    renderMicRow(standbyState, visible: offersMic && !hasResultToHandle)
+    // 待機セッションでは状態を読み直し続けるため「更新」は要らない。読み込みに失敗したときは、案内どおり読み直せるよう出す
+    reloadButton.isHidden = offersMic && !previewLoadFailed
+    secondaryButtons.isHidden = reloadButton.isHidden
     renderBusyCard(standbyState, visible: offersMic)
     // 開く URL を設定したビルドで、本体アプリへの移動を出せる入力欄だけ出す（制限のある入力欄では出さない）。
     // 録音中・処理中は開かない（開くとキーボードが閉じて録音を捨てうる）
@@ -772,24 +918,39 @@ final class KeyboardViewController: UIInputViewController {
 
     previewTextLabel.font = .systemFont(ofSize: 15)
     previewTextLabel.textColor = UtterPalette.text
-    previewTextLabel.numberOfLines = 4
+    previewTextLabel.numberOfLines = 3
     remainingLabel.textColor = UtterPalette.warningText
     remainingLabel.font = .systemFont(ofSize: 12)
     remainingLabel.textAlignment = .right
     noticesLabel.textColor = UtterPalette.warningText
 
-    // 挿入・入っていた・もう一度入れるの行と、消す・更新の行に分ける
-    for button in [insertButton, confirmInsertedButton, reinsertButton] {
+    // 声で直す・手で直すの行、挿入・入っていた・もう一度入れるの行、消す・更新の行に分ける
+    for button in [reviseButton, insertAndEditButton, editButton] {
+      fixButtons.addArrangedSubview(button)
+    }
+    for button in [discardButton, insertButton, confirmInsertedButton, reinsertButton] {
       primaryButtons.addArrangedSubview(button)
     }
-    let secondaryButtons = UIStackView(arrangedSubviews: [discardButton, reloadButton])
-    for row in [primaryButtons, secondaryButtons] {
+    // 3つ並ぶため、アイコンは付けない
+    Self.applyStyle(reviseButton, title: "声で直す", style: .outline, symbol: nil)
+    Self.applyStyle(insertAndEditButton, title: "入れて直す", style: .outline, symbol: nil)
+    Self.applyStyle(editButton, title: "アプリで直す", style: .outline, symbol: nil)
+    insertAndEditButton.addAction(
+      UIAction { [weak self] _ in self?.perform(.insert, switchesKeyboardAfterInsert: true) },
+      for: .touchUpInside)
+    reviseButton.addAction(
+      UIAction { [weak self] _ in self?.tapRevise() }, for: .touchUpInside)
+    editButton.addAction(
+      UIAction { [weak self] _ in self?.tapEdit() }, for: .touchUpInside)
+    secondaryButtons.addArrangedSubview(reloadButton)
+    for row in [fixButtons, primaryButtons, secondaryButtons] {
       row.axis = .horizontal
       row.spacing = 6
       row.distribution = .fillEqually
     }
     let sharedResultViews: [UIView] = [
-      previewMessageLabel, remainingLabel, previewTextLabel, primaryButtons, secondaryButtons,
+      previewMessageLabel, remainingLabel, previewTextLabel, fixButtons, primaryButtons,
+      secondaryButtons,
     ]
     let sections: [(UIStackView, [UIView])] = [
       (sharedResultSection, sharedResultViews),
@@ -829,6 +990,11 @@ final class KeyboardViewController: UIInputViewController {
     micTextStack.spacing = 2
     micTextStack.addArrangedSubview(titleRow)
     micTextStack.addArrangedSubview(micSubtitleLabel)
+    micTextStack.addArrangedSubview(undoInsertionButton)
+    micTextStack.setCustomSpacing(8, after: micSubtitleLabel)
+    undoInsertionButton.isHidden = true
+    undoInsertionButton.addAction(
+      UIAction { [weak self] _ in self?.undoLastInsertion() }, for: .touchUpInside)
     micButton.translatesAutoresizingMaskIntoConstraints = false
     micButtonArea.addSubview(micButton)
     micButtonArea.addSubview(voiceDeleteButton)
@@ -1105,6 +1271,8 @@ final class KeyboardViewController: UIInputViewController {
     }
     micRow.isHidden = !visible || isBusyState
     guard visible else { return }
+    // 入れた文章をまだ取り消せるときだけ出す
+    undoInsertionButton.isHidden = textInserter.lastInsertedText == nil
     micCheckView.isHidden = true
     micDotView.isHidden = false
     micSubtitleLabel.isHidden = true
@@ -1153,10 +1321,15 @@ final class KeyboardViewController: UIInputViewController {
       if recordingStartedAt == nil {
         recordingStartedAt = standby?.resumedCaptureStartedAt ?? Date()
       }
-      bandTitleLabel.isHidden = true
+      // 声で直すときは、話す内容が直し方の指示だと示す
+      let revising = standby?.isRevising ?? false
+      bandTitleLabel.text = KeyboardMessages.revisionRecordingTitle
+      bandTitleLabel.isHidden = !revising
       bandElapsedLabel.isHidden = false
       bandCancelButton.isHidden = false
-      Self.applyStyle(bandStopButton, title: "止めて入れる", style: .pill, symbol: "stop.fill")
+      Self.applyStyle(
+        bandStopButton, title: revising ? "止めて直す" : "止めて入れる", style: .pill,
+        symbol: "stop.fill")
       bandStopButton.isEnabled = !isBusy
       bandStopButton.alpha = 1
       bandCaptionLabel.text = KeyboardMessages.recordingCaption(
@@ -1165,7 +1338,7 @@ final class KeyboardViewController: UIInputViewController {
     case .processing:
       showsCard = visible
       recordingStartedAt = nil
-      bandTitleLabel.text = "文字にしています…"
+      bandTitleLabel.text = (standby?.isRevising ?? false) ? "直しています…" : "文字にしています…"
       bandTitleLabel.isHidden = false
       bandElapsedLabel.isHidden = true
       bandCancelButton.isHidden = true
@@ -1281,8 +1454,10 @@ final class KeyboardViewController: UIInputViewController {
       configuration.cornerStyle = .fixed
       configuration.background.cornerRadius = style == .outline || style == .accent ? 10 : 14
     }
+    // 枠だけのボタンは横に並べるため、左右の余白を詰める
+    let horizontalInset: CGFloat = style == .outline ? 8 : 20
     configuration.contentInsets = NSDirectionalEdgeInsets(
-      top: 10, leading: 20, bottom: 10, trailing: 20)
+      top: 10, leading: horizontalInset, bottom: 10, trailing: horizontalInset)
     let font = UIFont.systemFont(
       ofSize: style == .large ? 20 : style == .strong || isPill ? 17 : 15,
       weight: style == .outline ? .regular : .bold)

@@ -15,6 +15,7 @@ public actor StandbySessionStore {
   private static let heartbeatFileName = "keyboard-heartbeat.json"
   private static let startRequestFileName = "start-request.json"
   private static let liveCaptureFileName = "live-capture.json"
+  private static let editedInsertRequestFileName = "edited-insert-request.json"
 
   /// App Group 経由のディレクトリを使用して初期化する。コンテナを取得できなければ `nil`
   public init?(
@@ -46,12 +47,13 @@ public actor StandbySessionStore {
   /// - Throws: 読み書きできなければ `SharedResultStoreError.fileAccessDenied`
   @discardableResult
   public func issueCommand(
-    _ action: StandbyCommand.Action, sessionID: SessionID, at now: Date
+    _ action: StandbyCommand.Action, sessionID: SessionID, at now: Date,
+    purpose: StandbyPurpose = .dictation
   ) throws -> StandbyCommand {
     // 前の合図が壊れていても、新しい合図は時刻を元にした番号で書ける
     let previous = try? loadCommand()
     let command = StandbyCommand.next(
-      after: previous, action: action, sessionID: sessionID, at: now)
+      after: previous, action: action, sessionID: sessionID, at: now, purpose: purpose)
     try write(command, to: Self.commandFileName)
     return command
   }
@@ -121,6 +123,34 @@ public actor StandbySessionStore {
       return false
     }
     return request?.accepts(requestID, at: now) ?? false
+  }
+
+  // MARK: 本体アプリで直した結果の自動挿入（本体アプリが書き、キーボードが1回だけ消費する, iOS-05）
+
+  public func saveEditedInsertRequest(_ request: EditedResultInsertRequest) throws {
+    try write(request, to: Self.editedInsertRequestFileName)
+  }
+
+  /// 有効な自動挿入の要求があれば消費して、挿入する結果のセッションを返す。ない・期限切れ・壊れていれば `nil`。
+  /// 有効かどうかにかかわらず、読んだ要求は消す（同じ要求で2回入れない）。
+  ///
+  /// 本体アプリは別のプロセスで要求を書くため、読んでから消すまでの間に書かれた要求まで消さないよう、
+  /// 先に要求を消費用の別名へ移してから（名前の変更は1回で済む）、移した要求だけを読んで消す。
+  /// 移した後に書かれた要求は元の名前に残り、次の消費で使う。移せなければ `nil` を返す
+  public func consumeEditedInsertRequest(at now: Date) -> SessionID? {
+    let source = directory.appendingPathComponent(Self.editedInsertRequestFileName)
+    let claimedName = Self.editedInsertRequestFileName + ".consuming-" + UUID().uuidString
+    let claimed = directory.appendingPathComponent(claimedName)
+    do {
+      try FileManager.default.moveItem(at: source, to: claimed)
+    } catch {
+      return nil
+    }
+    defer { try? FileManager.default.removeItem(at: claimed) }
+    guard let request = try? read(EditedResultInsertRequest.self, from: claimedName) else {
+      return nil
+    }
+    return request.isValid(at: now) ? request.sessionID : nil
   }
 
   // MARK: ファイル

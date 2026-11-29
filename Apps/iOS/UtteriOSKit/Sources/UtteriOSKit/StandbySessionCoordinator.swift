@@ -54,6 +54,8 @@ public enum StandbyAudioDisruption: Hashable, Sendable {
 public protocol StandbyCapturing: AnyObject {
   /// 録音を始める
   func beginCapture(_ sessionID: SessionID)
+  /// 目的を添えて録音を始める。挿入前の結果を声で直すときは、認識した内容を直し方の指示として扱う
+  func beginCapture(_ sessionID: SessionID, purpose: StandbyPurpose)
   /// 録音を止めて、認識・整形・共有結果への保存まで進める
   /// - Returns: 保存できなければ理由。保存できたら `nil`
   func finishCapture(_ sessionID: SessionID) async -> StandbyFailure?
@@ -269,11 +271,11 @@ public final class StandbySessionCoordinator {
   private func apply(_ effects: [StandbySessionEffect]) async {
     for effect in effects {
       switch effect {
-      case .beginCapture(let sessionID):
+      case .beginCapture(let sessionID, let purpose):
         failure = nil
         // 合図を受けてからミュートを外す（待機中はマイクの使用表示を出さない, iOS-04）
         audio.setInputMuted(false)
-        capture.beginCapture(sessionID)
+        capture.beginCapture(sessionID, purpose: purpose)
       case .finishCapture(let sessionID):
         audio.setInputMuted(true)
         // 認識・整形に時間がかかるため、先に処理中であることを知らせる

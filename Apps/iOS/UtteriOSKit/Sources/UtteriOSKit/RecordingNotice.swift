@@ -40,6 +40,10 @@ public enum RecordingFailure: Hashable, Sendable {
   case saveFailed
   /// Claude で整形できなかった（整形を Claude に限る設定のとき, iOS-10）。認識した文はこの画面でだけコピーできる
   case refinementFailed(RefinementNotice)
+  /// 挿入前の結果を声で直そうとしたが、Claude で書き換えられなかった。直す前の結果はそのまま残す（iOS-04）
+  case revisionFailed(RefinementNotice)
+  /// 声で直そうとした結果が見つからない（挿入済み・消された）
+  case revisionTargetMissing
 
   public var message: String {
     switch self {
@@ -54,6 +58,9 @@ public enum RecordingFailure: Hashable, Sendable {
     case .saveFailed: "結果を保存できませんでした。下の本文をコピーできます。"
     case .refinementFailed(let notice):
       "\(notice.detail)ため、Claude で整形できず、入力していません。認識した文は下からコピーできます。"
+    case .revisionFailed(let notice):
+      "\(notice.detail)ため、Claude で直せませんでした。直す前の文章はそのまま残っています。"
+    case .revisionTargetMissing: "直す文章が見つかりませんでした（入れた・消されたなど）。"
     }
   }
 }
@@ -119,6 +126,17 @@ public enum RefinementNotice: Hashable, Sendable {
     case .timeout: self = .timeout
     case .networkUnavailable: self = .networkUnavailable
     case .invalidResponse, .cancelled: self = .unusableResponse
+    }
+  }
+
+  /// 声で直せなかった理由（`EditRouter` の結果）
+  init(editFailure reason: EditFailureReason) {
+    switch reason {
+    case .consentNotGranted: self = .consentNotGranted
+    case .destinationMismatch: self = .configurationUnavailable
+    case .sensitiveInputSuppressed: self = .sensitiveInput
+    case .providerFailed(let error): self.init(providerError: error)
+    case .emptyInstruction, .validationFailed: self = .unusableResponse
     }
   }
 
