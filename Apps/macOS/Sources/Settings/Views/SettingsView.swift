@@ -553,7 +553,7 @@ private struct SpokenSymbolSection: View {
 
   static let caption = [
     "「スラッシュ」「ハイフン」など話した記号の名前を、英数字の間などで記号に変えます（例: src スラッシュ app → src/app）。",
-    "文体が Raw のときは変えません。表にない語を記号にしたいときは、辞書の用語置換ルールで足してください。",
+    "文体が「そのまま」のときは変えません。表にない語を記号にしたいときは、辞書の用語置換ルールで足してください。",
   ].joined()
 
   var body: some View {

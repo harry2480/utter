@@ -106,7 +106,7 @@ struct SessionCoordinatorTests {
       appDisplayName: { $0 == "com.apple.Terminal" ? "ターミナル" : nil })
 
     session.toggle()
-    #expect(presenter.current?.chips == ["Natural", "ターミナル：コマンド", "ローカルSTT"])
+    #expect(presenter.current?.chips == ["自然な文", "ターミナル：コマンド", "ローカルSTT"])
     #expect(presenter.current?.recordingTimeText == "0:00 / 5:00")
     #expect(presenter.current?.inputLevelBars == 0)
     #expect(await eventually { recorder.isRecording })

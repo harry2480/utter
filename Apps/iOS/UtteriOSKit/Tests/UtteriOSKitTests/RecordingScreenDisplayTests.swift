@@ -49,7 +49,7 @@ struct RecordingScreenDisplayTests {
     let destination = ProcessingDestination(
       refinementFor: .raw, settings: settings(engine: .cloudAI, consented: true))
 
-    #expect(destination.name == "整形しない（Raw）")
+    #expect(destination.name == "整形しない")
   }
 
   @Test("AC-06: 同意していなければ、クラウド AI を選んでいても端末内で整形することを示す")
@@ -125,15 +125,15 @@ struct RecordingScreenDisplayTests {
   func rawRoutes(_ route: SessionRefinementRoute) {
     let destination = ProcessingDestination(refinementFor: .raw, route: route)
 
-    #expect(destination.name == "整形しない（Raw）")
+    #expect(destination.name == "整形しない")
     #expect(!destination.sendsText)
   }
 
   // MARK: 文体
 
-  @Test("TXT-01: 文体の名前は Raw / Natural / Structured")
+  @Test("TXT-01, #344: 文体の名前は そのまま / 自然な文 / 箇条書き・段落")
   func styleNames() {
-    #expect(RefinementMode.allCases.map(\.styleName) == ["Raw", "Natural", "Structured"])
+    #expect(RefinementMode.allCases.map(\.styleName) == ["そのまま", "自然な文", "箇条書き・段落"])
   }
 
   @Test("TXT-01: 保存する文体と整形モードを相互に変換する", arguments: RefinementMode.allCases)

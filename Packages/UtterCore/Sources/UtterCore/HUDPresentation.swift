@@ -217,9 +217,9 @@ public struct HUDPresentation: Hashable, Sendable {
 
   private static func modeText(for mode: HUDRefinementMode) -> String {
     switch mode {
-    case .raw: "Raw"
-    case .natural: "Natural"
-    case .structured: "Structured"
+    case .raw: "そのまま"
+    case .natural: "自然な文"
+    case .structured: "箇条書き・段落"
     }
   }
 
