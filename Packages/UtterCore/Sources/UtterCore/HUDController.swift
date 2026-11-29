@@ -196,7 +196,6 @@ public final class HUDController {
       } ?? true
     guard level != inputLevel || isDue else { return }
     inputLevel = level
-    levelHistoryRefreshedAt = now
     refresh()
   }
 
@@ -243,6 +242,10 @@ public final class HUDController {
     let info = sessionInfo(at: now)
     let next = state.content(at: now).flatMap {
       HUDPresentation($0, transcript: transcript, info: info)
+    }
+    // 経過時間のタイマーなど、チャンク以外の更新で履歴を表示したときも、表示した時刻を間引きの基準にする
+    if next?.levels != nil, levelHistory != nil {
+      levelHistoryRefreshedAt = now
     }
     if next != presentation {
       presentation = next

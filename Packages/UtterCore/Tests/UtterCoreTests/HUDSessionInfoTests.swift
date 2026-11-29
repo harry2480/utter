@@ -470,6 +470,31 @@ struct HUDControllerSessionInfoTests {
     #expect(controller.presentation?.inputLevelBars == HUDInputLevel.barCount)
   }
 
+  @Test("#309: チャンク以外の更新（経過時間・キーの案内など）で履歴を表示したら、その時刻から間隔を数える")
+  func otherRefreshResetsLevelHistoryInterval() throws {
+    let controller = makeController()
+    var machine = SessionStateMachine()
+    machine.start(at: clock.now)
+    controller.update(from: machine)
+    let session = try #require(machine.activeSession).id
+    let quiet = [Float](repeating: 0.01, count: 160)
+    controller.updateInputLevel(samples: quiet, for: session)
+    clock.advance(by: .milliseconds(20))
+    controller.updateInputLevel(samples: quiet, for: session)
+    #expect(controller.presentation?.levels?.count == 1)
+
+    // ほかの更新で、溜まっていた履歴を表示する
+    clock.advance(by: .milliseconds(20))
+    controller.updateKeyHints(HUDKeyHints(stopKey: "⌥Space", stopsOnRelease: false, cancelKey: nil))
+    #expect(controller.presentation?.levels?.count == 2)
+    let calls = presenter.calls.count
+
+    // その表示から間隔に満たなければ、履歴だけの変化では表示しない
+    clock.advance(by: .milliseconds(20))
+    controller.updateInputLevel(samples: quiet, for: session)
+    #expect(presenter.calls.count == calls)
+  }
+
   @Test("#309: 音量の履歴は上限を超えたら古いものから捨て、録音を止めたら捨て、次のセッションは空から始め、前のセッションのチャンクは足さない")
   func levelHistoryCapacityAndLifetime() throws {
     let controller = makeController()
