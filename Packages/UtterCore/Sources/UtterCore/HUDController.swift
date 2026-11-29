@@ -243,8 +243,9 @@ public final class HUDController {
     let next = state.content(at: now).flatMap {
       HUDPresentation($0, transcript: transcript, info: info)
     }
-    // 経過時間のタイマーなど、チャンク以外の更新で履歴を表示したときも、表示した時刻を間引きの基準にする
-    if next?.levels != nil, levelHistory != nil {
+    // 経過時間のタイマーなど、チャンク以外の更新で履歴を表示したときも、表示した時刻を間引きの基準にする。
+    // 表示する履歴が変わらない再通知では基準を進めない
+    if let levels = next?.levels, levels != presentation?.levels {
       levelHistoryRefreshedAt = now
     }
     if next != presentation {

@@ -495,6 +495,30 @@ struct HUDControllerSessionInfoTests {
     #expect(presenter.calls.count == calls)
   }
 
+  @Test("#309: 表示が変わらない再通知では、音量の履歴の間引きの基準時刻を進めない")
+  func unchangedRefreshKeepsLevelHistoryInterval() throws {
+    let controller = makeController()
+    var machine = SessionStateMachine()
+    machine.start(at: clock.now)
+    controller.update(from: machine)
+    let hints = HUDKeyHints(stopKey: "⌥Space", stopsOnRelease: false, cancelKey: nil)
+    controller.updateKeyHints(hints)
+    let session = try #require(machine.activeSession).id
+    let quiet = [Float](repeating: 0.01, count: 160)
+    controller.updateInputLevel(samples: quiet, for: session)
+    #expect(controller.presentation?.levels?.count == 1)
+
+    // 同じ状態の再通知は表示を変えない
+    clock.advance(by: .milliseconds(40))
+    controller.updateKeyHints(hints)
+    #expect(controller.presentation?.levels?.count == 1)
+
+    // 履歴を表示してから間隔を過ぎたので、次のチャンクで表示する
+    clock.advance(by: .milliseconds(20))
+    controller.updateInputLevel(samples: quiet, for: session)
+    #expect(controller.presentation?.levels?.count == 2)
+  }
+
   @Test("#309: 音量の履歴は上限を超えたら古いものから捨て、録音を止めたら捨て、次のセッションは空から始め、前のセッションのチャンクは足さない")
   func levelHistoryCapacityAndLifetime() throws {
     let controller = makeController()
