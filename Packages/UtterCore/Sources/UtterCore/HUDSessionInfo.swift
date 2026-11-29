@@ -114,9 +114,6 @@ public struct HUDRecordingTime: Hashable, Sendable {
 public struct HUDInputLevel: Hashable, Sendable {
   /// レベルメーターの本数
   public static let barCount = 5
-  /// 無音として0本にする音量の上限（dBFS）。これを超えると1本目から点灯する
-  static let floorDecibels: Double = -50
-
   /// 点灯する本数（0〜`barCount`）
   public let bars: Int
 
@@ -124,25 +121,10 @@ public struct HUDInputLevel: Hashable, Sendable {
     self.bars = min(max(bars, 0), Self.barCount)
   }
 
-  /// -1.0〜1.0 のモノラル PCM サンプルの実効値（RMS）から求める。空・無音なら0本
+  /// -1.0〜1.0 のモノラル PCM サンプルの実効値（RMS）から求める（`AudioLevel.ratio(of:)`）。空・無音・
+  /// `AudioLevel.floorDecibels` 以下なら0本で、それを超えると1本目から点灯する
   public init(samples: [Float]) {
-    guard !samples.isEmpty else {
-      self.init(bars: 0)
-      return
-    }
-    var sum = 0.0
-    for sample in samples where sample.isFinite {
-      let value = Double(sample)
-      sum += value * value
-    }
-    let rms = (sum / Double(samples.count)).squareRoot()
-    guard rms > 0 else {
-      self.init(bars: 0)
-      return
-    }
-    let decibels = 20 * log10(rms)
-    let ratio = (decibels - Self.floorDecibels) / -Self.floorDecibels
-    guard ratio > 0 else {
+    guard let ratio = AudioLevel.ratio(of: samples), ratio > 0 else {
       self.init(bars: 0)
       return
     }
