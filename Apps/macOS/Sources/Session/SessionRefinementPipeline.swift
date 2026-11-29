@@ -158,10 +158,13 @@ final class SessionRefinementPipeline: SessionRefining {
     let dictionary = await loadDictionary()
     if Task.isCancelled { throw CancellationError() }
     // 置換・記号の名前の変換（TXT-05）・辞書語は `RefinementRequestPreparer` で作り、スタイルはサイト別を含めて選んだ値を使う。
-    // 辞書を読めなければ、置換・辞書語なしで整形を続ける（発話を失わない）。記号の名前の変換は辞書がなくても行う。
-    // 記号の設定画面（#289）ができるまでは既定（すべてオン）
+    // 辞書を読めなければ、置換・辞書語なしで整形を続ける（発話を失わない）。記号の名前の変換は辞書がなくても行い、
+    // 設定（全体のオン・オフと記号ごとのオフ, #289）はこの録音の整形の時点で読んだ値を使う
     let request = RefinementRequestPreparer(
-      dictionary: dictionary, styleResolver: styleResolver.app
+      dictionary: dictionary, styleResolver: styleResolver.app,
+      spokenSymbols: SpokenSymbolSettings(
+        isEnabled: settings.spokenSymbolConversionEnabled,
+        disabledSymbolNames: settings.disabledSpokenSymbols)
     )
     .prepare(transcript: transcript, mode: mode, style: style)
 

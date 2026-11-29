@@ -203,6 +203,52 @@ struct SpokenSymbolConverterTests {
         == "すごいハイフン ！ シャープな音")
   }
 
+  @Test("TXT-05, #289: 保存した記号の名前から設定を作り、表から消えた記号など知らない名前は無視する")
+  func settingsFromStoredNames() {
+    let settings = SpokenSymbolSettings(
+      isEnabled: true, disabledSymbolNames: ["slash", "removedSymbol", "hyphen"])
+    #expect(settings.disabledSymbols == [.slash, .hyphen])
+    #expect(!settings.converts(.slash))
+    #expect(settings.converts(.dot))
+    #expect(!SpokenSymbolSettings(isEnabled: false, disabledSymbolNames: []).converts(.dot))
+  }
+
+  @Test("TXT-05, #289: 記号の rawValue は保存値の形式のため変えない（変えるとオフにした記号が黙ってオンに戻る）")
+  func symbolRawValuesAreStable() {
+    #expect(
+      SpokenSymbol.allCases.map(\.rawValue) == [
+        "slash", "backslash", "hyphen", "underscore", "dot", "comma", "colon", "semicolon", "at",
+        "hash", "percent", "ampersand", "equals", "plus", "asterisk", "tilde", "caret", "pipe",
+        "dollar", "question", "exclamation", "backquote", "singleQuote", "doubleQuote",
+        "angleBrackets", "parentheses", "squareBrackets", "curlyBrackets",
+      ])
+  }
+
+  @Test("TXT-05, #289: 設定画面の一覧は、表に行がない記号を並べない")
+  func symbolSummariesSkipMissingSymbols() {
+    let table = SpokenSymbolTable(
+      version: 1,
+      entries: [
+        SpokenSymbolTable.Entry(
+          symbol: .slash, name: "スラッシュ", output: "/", convertsBetweenJapanese: true)
+      ])
+    #expect(table.symbolSummaries.map(\.symbol) == [.slash])
+  }
+
+  @Test("TXT-05, #289: 設定画面の一覧は、表に載っている記号をすべて、記号と話し方の組で並べる")
+  func symbolSummaries() throws {
+    let summaries = SpokenSymbolTable.builtIn.symbolSummaries
+    #expect(summaries.map(\.symbol) == SpokenSymbol.allCases)
+    let slash = try #require(summaries.first { $0.symbol == .slash })
+    #expect(slash.outputs == ["/"])
+    #expect(slash.names.contains("スラッシュ"))
+    let angle = try #require(summaries.first { $0.symbol == .angleBrackets })
+    #expect(angle.outputs == ["<", ">"])
+    for summary in summaries {
+      #expect(Set(summary.names).count == summary.names.count)
+    }
+  }
+
   @Test("TXT-05: オフにした記号だけを変えない", arguments: SpokenSymbol.allCases)
   func disabledSymbol(_ symbol: SpokenSymbol) {
     let settings = SpokenSymbolSettings(disabledSymbols: [symbol])

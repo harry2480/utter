@@ -246,6 +246,28 @@ struct SessionRefinementPipelineTests {
     #expect(result.text == Self.localBasic("えーと明日のミーティングは10時からです"))
   }
 
+  @Test("TXT-05, #289: 記号の名前の変換は保存した設定に従い、全体・記号ごとにオフにすると変えない")
+  func spokenSymbolsFollowSettings() async throws {
+    var settings = RefinementSettings.ready()
+    settings.refinementEngine = .localBasic
+    let transport = CountingTransport()
+    let text = "src スラッシュ app ハイフン b"
+
+    let converted = try await refine(pipeline(settings, transport: transport), text)
+    #expect(converted.text.contains("src/app-b"))
+
+    settings.disabledSpokenSymbols = ["slash"]
+    let slashOff = try await refine(pipeline(settings, transport: transport), text)
+    #expect(slashOff.text.contains("スラッシュ"))
+    #expect(slashOff.text.contains("app-b"))
+
+    settings.spokenSymbolConversionEnabled = false
+    let allOff = try await refine(pipeline(settings, transport: transport), text)
+    #expect(allOff.text.contains("スラッシュ"))
+    #expect(allOff.text.contains("ハイフン"))
+    #expect(transport.count == 0)
+  }
+
   @Test("TXT-03, CTX-03: クラウドへは置換後の本文と辞書語を送る")
   func sendsReplacedTextAndTerms() async throws {
     let dictionary = DictionaryStore(database: database)

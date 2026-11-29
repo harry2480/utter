@@ -128,3 +128,33 @@ public struct SpokenSymbolTable: Hashable, Sendable {
       + brackets(.curlyBrackets, prefixes: ["波", "なみ"], open: "{", close: "}")
   }
 }
+
+// MARK: - 設定画面に並べる一覧
+
+extension SpokenSymbolTable {
+  /// 設定画面で記号ごとのオン・オフに並べる1行（#289）。記号と、変える話し方の一覧
+  public struct SymbolSummary: Hashable, Sendable, Identifiable {
+    public let symbol: SpokenSymbol
+    /// 変えた後の記号（対になる記号は両方）。表の順に重複を除く
+    public let outputs: [Character]
+    /// 話し方（表の名前）。表の順に重複を除く
+    public let names: [String]
+
+    public var id: SpokenSymbol { symbol }
+  }
+
+  /// 表に載っている記号ごとの一覧。並びは `SpokenSymbol.allCases` の順で、表にない記号は含めない
+  public var symbolSummaries: [SymbolSummary] {
+    SpokenSymbol.allCases.compactMap { symbol in
+      let rows = entries.filter { $0.symbol == symbol }
+      guard !rows.isEmpty else { return nil }
+      var outputs: [Character] = []
+      var names: [String] = []
+      for row in rows {
+        if !outputs.contains(row.output) { outputs.append(row.output) }
+        if !names.contains(row.name) { names.append(row.name) }
+      }
+      return SymbolSummary(symbol: symbol, outputs: outputs, names: names)
+    }
+  }
+}

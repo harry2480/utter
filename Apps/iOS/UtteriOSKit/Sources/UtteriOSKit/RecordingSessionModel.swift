@@ -4,6 +4,7 @@ import UtterAI
 import UtterCore
 import UtterPersistence
 import UtterSpeech
+import UtterText
 
 /// 本体アプリの録音セッションの進行（iOS-04, iOS-07, iOS-PERF-03）。
 ///
@@ -110,6 +111,8 @@ public final class RecordingSessionModel {
     let recorder: any AudioRecorder
     let recognizer: any SpeechRecognizer
     let refiner: any LocalRefiner
+    /// 記号の名前を記号にする変換の設定（TXT-05, #289）。整形のたびに読む
+    let spokenSymbols: () -> SpokenSymbolSettings
     let cloudRefinement: CloudRefinement?
     let cloudRevision: CloudRevision?
     let store: SharedResultStore
@@ -129,6 +132,8 @@ public final class RecordingSessionModel {
   ///   - recorder: 録音の実装
   ///   - recognizer: 音声認識。STT エンジンの判定（#54）までは `UnconfiguredSpeechRecognizer`
   ///   - refiner: ローカル整形。既定は Local Basic（AI-03）。クラウド整形の退避先にも使う
+  ///   - spokenSymbols: 記号の名前を記号にする変換の設定（TXT-05, #289）。整形のたびに呼び、保存した設定の変更を次の整形から使う。
+  ///     既定はすべてオン
   ///   - cloudRefinement: クラウド整形。`nil` ならローカル整形だけを使う
   ///   - cloudRevision: 挿入前の結果を声で直す書き換え（iOS-04）。`nil` なら直せない
   ///   - refinementMode: 最初の整形モード（文体）。既定は Natural。後から `refinementMode` で変えられる
@@ -146,6 +151,7 @@ public final class RecordingSessionModel {
     recorder: any AudioRecorder,
     recognizer: any SpeechRecognizer,
     refiner: any LocalRefiner = LocalBasicRefiner(),
+    spokenSymbols: @escaping () -> SpokenSymbolSettings = { SpokenSymbolSettings() },
     cloudRefinement: CloudRefinement? = nil,
     cloudRevision: CloudRevision? = nil,
     refinementMode: RefinementMode = .natural,
@@ -165,7 +171,7 @@ public final class RecordingSessionModel {
     stateMachine = SessionStateMachine(
       configuration: sessionConfiguration, makeSessionID: makeSessionID)
     dependencies = Dependencies(
-      recorder: recorder, recognizer: recognizer, refiner: refiner,
+      recorder: recorder, recognizer: recognizer, refiner: refiner, spokenSymbols: spokenSymbols,
       cloudRefinement: cloudRefinement, cloudRevision: cloudRevision, store: storage.store,
       rescue: SharedResultRescueCoordinator(store: storage.store, copier: copier, now: date),
       insertion: SharedResultInsertionCoordinator(
@@ -689,8 +695,10 @@ public final class RecordingSessionModel {
       return
     }
     let mode = sessionRefinementMode ?? refinementMode
-    // iOS には辞書がないため、記号の名前の変換（TXT-05。設定画面 #289 までは既定のすべてオン）だけを行う。Raw では変えない
-    let request = RefinementRequestPreparer(dictionary: nil).prepare(transcript: text, mode: mode)
+    // iOS には辞書がないため、記号の名前の変換（TXT-05。整形と予算の画面の設定, #289）だけを行う。Raw では変えない
+    let request = RefinementRequestPreparer(
+      dictionary: nil, spokenSymbols: dependencies.spokenSymbols()
+    ).prepare(transcript: text, mode: mode)
     let refined: String
     let route: SessionRefinementRoute
     if let cloud = dependencies.cloudRefinement {

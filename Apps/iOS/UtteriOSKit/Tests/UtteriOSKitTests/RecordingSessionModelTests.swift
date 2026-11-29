@@ -4,6 +4,7 @@ import UtterAI
 import UtterCore
 import UtterPersistence
 import UtterSpeech
+import UtterText
 
 @testable import UtteriOSKit
 
@@ -28,11 +29,12 @@ struct RecordingSessionModelTests {
     sessionConfiguration: SessionConfiguration = SessionConfiguration(),
     audioBuffer: AudioStreamBuffer = AudioStreamBuffer(),
     clock: TestClock = TestClock(),
-    sleep: (@Sendable (Duration) async throws -> Void)? = nil
+    sleep: (@Sendable (Duration) async throws -> Void)? = nil,
+    spokenSymbols: @escaping () -> SpokenSymbolSettings = { SpokenSymbolSettings() }
   ) -> RecordingSessionModel {
     let createdAt = createdAt
     return RecordingSessionModel(
-      recorder: recorder, recognizer: recognizer,
+      recorder: recorder, recognizer: recognizer, spokenSymbols: spokenSymbols,
       storage: storage ?? SharedResultStorage(store: store, sharing: .appGroup),
       copier: copier, policy: policy, sessionConfiguration: sessionConfiguration,
       audioBuffer: audioBuffer, now: { clock.now },
@@ -86,6 +88,33 @@ struct RecordingSessionModelTests {
 
     #expect(await waitUntil { model.phase == .idle })
     #expect(try await storedResults().map(\.text) == ["src/app を開く。"])
+  }
+
+  @Test("TXT-05, #289: 記号の名前の変換は整形のたびに設定を読み、オフにした記号・全体のオフでは変えない")
+  func spokenSymbolsFollowSettings() async throws {
+    var settings = SpokenSymbolSettings(disabledSymbols: [.slash])
+    let model = model(
+      recognizer: StubSpeechRecognizer(steps: [.confirmed("src スラッシュ app ハイフン b")]),
+      spokenSymbols: { settings })
+
+    await model.toggleRecording()
+    recorder.emit(seconds: 1)
+    await model.toggleRecording()
+    #expect(await waitUntil { model.phase == .idle })
+    let first = try await storedResults().map(\.text)
+    #expect(first.count == 1)
+    #expect(first.first?.contains("スラッシュ") == true)
+    #expect(first.first?.contains("app-b") == true)
+
+    // 設定を変えたら、次の整形から使う
+    settings = SpokenSymbolSettings(isEnabled: false)
+    await model.toggleRecording()
+    recorder.emit(seconds: 1)
+    await model.toggleRecording()
+    #expect(await waitUntil { model.phase == .idle })
+    let texts = try await storedResults().map(\.text)
+    #expect(texts.count == 2)
+    #expect(texts.contains { $0.contains("スラッシュ") && $0.contains("ハイフン") })
   }
 
   @Test("iOS-PERF-03: マイクを許可されていなければ録音せず、理由を示す")

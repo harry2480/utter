@@ -4,6 +4,7 @@ import UtterAI
 import UtterCore
 import UtterPersistence
 import UtterSpeech
+import UtterText
 
 /// 設定画面（AC-05, AC-12, AI-04, AI-05, AI-07, CTX-01, CTX-02, CTX-03, PERM-03, REC-01, REC-02, REC-05,
 /// REC-06, 2.2節, 4章, 6章, 7章）。
@@ -526,6 +527,9 @@ private struct StyleAndDictionarySettingsTab: View {
         Text("アプリやサイトごとの書き分け（丁寧・簡潔など）は「アプリ別の設定」タブで選びます。メニューからも切り替えられます。")
           .font(.caption).foregroundStyle(.secondary)
       }
+      SpokenSymbolSection(
+        isEnabled: $model.form.spokenSymbolConversionEnabled,
+        disabledSymbols: $model.form.disabledSpokenSymbols)
       Section {
         LabeledContent("ユーザー辞書") {
           Button("辞書を編集…") { openWindow(id: DictionaryEditorScene.windowID) }
@@ -538,6 +542,54 @@ private struct StyleAndDictionarySettingsTab: View {
       }
     }
     .formStyle(.grouped)
+  }
+}
+
+/// 話した記号の名前を記号にする変換（TXT-05, #289）の全体のオン・オフと記号ごとのオフ
+private struct SpokenSymbolSection: View {
+  @Binding var isEnabled: Bool
+  /// オフにした記号（`SpokenSymbol` の rawValue）
+  @Binding var disabledSymbols: Set<String>
+
+  static let caption = [
+    "「スラッシュ」「ハイフン」など話した記号の名前を、英数字の間などで記号に変えます（例: src スラッシュ app → src/app）。",
+    "文体が Raw のときは変えません。表にない語を記号にしたいときは、辞書の用語置換ルールで足してください。",
+  ].joined()
+
+  var body: some View {
+    Section {
+      Toggle("話した記号の名前を記号にする", isOn: $isEnabled)
+      DisclosureGroup("記号ごとのオン・オフ") {
+        ForEach(SpokenSymbolTable.builtIn.symbolSummaries) { summary in
+          Toggle(isOn: binding(for: summary.symbol)) {
+            VStack(alignment: .leading) {
+              Text(summary.outputs.map(String.init).joined(separator: " "))
+                .font(.body.monospaced())
+              Text(summary.names.joined(separator: "・"))
+                .font(.caption).foregroundStyle(.secondary)
+            }
+          }
+        }
+      }
+      .disabled(!isEnabled)
+    } header: {
+      Text("記号の名前")
+    } footer: {
+      Text(Self.caption)
+        .font(.caption).foregroundStyle(.secondary)
+    }
+  }
+
+  private func binding(for symbol: SpokenSymbol) -> Binding<Bool> {
+    Binding(
+      get: { !disabledSymbols.contains(symbol.rawValue) },
+      set: { isOn in
+        if isOn {
+          disabledSymbols.remove(symbol.rawValue)
+        } else {
+          disabledSymbols.insert(symbol.rawValue)
+        }
+      })
   }
 }
 

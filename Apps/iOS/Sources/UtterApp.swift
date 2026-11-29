@@ -3,6 +3,7 @@ import SwiftUI
 import UtterAI
 import UtterPersistence
 import UtterSpeech
+import UtterText
 import UtteriOSKit
 
 /// iOS 本体アプリの起動部（Composition Root）。
@@ -77,7 +78,15 @@ struct UtterApp: App {
       recorder: AudioEngineRecorder(
         requestsSpeechRecognitionPermission: speechEngine.requestsSpeechRecognitionPermission,
         holdsSession: { standbyAudio.isHolding }),
-      recognizer: Self.makeRecognizer(speechEngine), cloudRefinement: cloudRefinement,
+      recognizer: Self.makeRecognizer(speechEngine),
+      // 整形と予算の画面で保存した記号の名前の設定（TXT-05, #289）を、整形のたびに読む
+      spokenSymbols: {
+        let settings = settingsStore.load()
+        return SpokenSymbolSettings(
+          isEnabled: settings.spokenSymbolConversionEnabled,
+          disabledSymbolNames: settings.disabledSpokenSymbols)
+      },
+      cloudRefinement: cloudRefinement,
       cloudRevision: cloudRevision,
       refinementMode: home.style, storage: storage, copier: PasteboardCopier(),
       // 結果に期限を設けない。挿入するか消すまで残す（利用者の判断, iOS-IPC-02 の例外）
