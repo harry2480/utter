@@ -53,6 +53,8 @@ targets:
       - path: Sources/Design/UtterPalette.swift
       # 本体ウィンドウの画面の切り替え（#306）
       - path: Sources/MainWindow/MainWindowRoute.swift
+      # ペット画面の状態と保存（#319）
+      - path: Sources/MainWindow/Pet/PetScreenState.swift
       # 録音の割り込みの値（録音エンジンのアダプターは含めない）
       - path: Sources/Audio/MacRecordingInterruptions.swift
     dependencies:
