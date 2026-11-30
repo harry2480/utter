@@ -36,7 +36,7 @@ struct PetView: View {
 }
 
 /// ペットの絵。種類と顔つきが同じなら描き直さない
-private struct PetFigureView: View, Equatable {
+struct PetFigureView: View, Equatable {
   let kind: PetKind
   let expression: PetExpression
 
@@ -57,6 +57,9 @@ extension PetKind {
   var figure: any PetFigure {
     switch self {
     case .cat: CatFigure()
+    case .dog: DogFigure()
+    case .chick: ChickFigure()
+    case .slime: SlimeFigure()
     }
   }
 }
@@ -89,10 +92,12 @@ struct PetFace {
   var eyeY: Double
   /// 左右の目の中心の間隔の半分
   var eyeOffset: Double
-  /// 口の高さ
+  /// 口の高さ。頬の高さの基準にもなる（口を描かないときも使う）
   var mouthY: Double
   /// 線と目の色
   var ink: Color
+  /// 口を描くか。くちばしのように種類の側で口を描くときは `false`
+  var drawsMouth = true
 
   func draw(_ expression: PetExpression, in context: inout GraphicsContext, side: Double) {
     let scale = PetCanvasScale(side: side)
@@ -106,7 +111,9 @@ struct PetFace {
     for x in [0.5 - eyeOffset, 0.5 + eyeOffset] {
       drawEye(expression.eyes, x: x, in: &context, scale: scale)
     }
-    drawMouth(expression.mouth, in: &context, scale: scale)
+    if drawsMouth {
+      drawMouth(expression.mouth, in: &context, scale: scale)
+    }
   }
 
   private func drawEye(
@@ -178,81 +185,14 @@ struct PetFace {
   }
 }
 
-/// ねこ（#318）。茶トラの顔と体
-struct CatFigure: PetFigure {
-  private let fur = UtterTheme.catFur
-  private let innerEar = UtterTheme.catInnerEar
-  private let ink = UtterTheme.petInk
-
-  func draw(_ expression: PetExpression, in context: inout GraphicsContext, side: Double) {
-    let scale = PetCanvasScale(side: side)
-    let outline = scale.lineWidth(0.03)
-
-    // 体
-    let body = scale.ellipse(center: 0.5, 0.83, width: 0.56, height: 0.3)
-    context.fill(body, with: .color(fur))
-    context.stroke(body, with: .color(ink), style: outline)
-
-    // 耳（外側と内側）
-    for direction in [-1.0, 1.0] {
-      var ear = Path()
-      ear.move(to: scale.point(0.5 + direction * 0.33, 0.4))
-      ear.addLine(to: scale.point(0.5 + direction * 0.27, 0.08))
-      ear.addLine(to: scale.point(0.5 + direction * 0.06, 0.24))
-      ear.closeSubpath()
-      context.fill(ear, with: .color(fur))
-      context.stroke(ear, with: .color(ink), style: outline)
-
-      var inner = Path()
-      inner.move(to: scale.point(0.5 + direction * 0.28, 0.33))
-      inner.addLine(to: scale.point(0.5 + direction * 0.26, 0.16))
-      inner.addLine(to: scale.point(0.5 + direction * 0.14, 0.25))
-      inner.closeSubpath()
-      context.fill(inner, with: .color(innerEar))
-    }
-
-    // 頭
-    let head = scale.ellipse(center: 0.5, 0.47, width: 0.74, height: 0.58)
-    context.fill(head, with: .color(fur))
-    context.stroke(head, with: .color(ink), style: outline)
-
-    // 額の縞
-    var stripes = Path()
-    for x in [0.44, 0.5, 0.56] {
-      stripes.move(to: scale.point(x, 0.2))
-      stripes.addLine(to: scale.point(x, 0.28))
-    }
-    context.stroke(stripes, with: .color(ink.opacity(0.45)), style: scale.lineWidth(0.025))
-
-    // ひげ
-    var whiskers = Path()
-    for direction in [-1.0, 1.0] {
-      for (fromY, toY) in [(0.55, 0.52), (0.59, 0.6)] {
-        whiskers.move(to: scale.point(0.5 + direction * 0.2, fromY))
-        whiskers.addLine(to: scale.point(0.5 + direction * 0.36, toY))
-      }
-    }
-    context.stroke(whiskers, with: .color(ink.opacity(0.7)), style: scale.lineWidth(0.015))
-
-    // 鼻
-    var nose = Path()
-    nose.move(to: scale.point(0.47, 0.535))
-    nose.addLine(to: scale.point(0.53, 0.535))
-    nose.addLine(to: scale.point(0.5, 0.57))
-    nose.closeSubpath()
-    context.fill(nose, with: .color(UtterTheme.petNose))
-
-    PetFace(eyeY: 0.45, eyeOffset: 0.13, mouthY: 0.58, ink: ink)
-      .draw(expression, in: &context, side: side)
-  }
-}
-
-#Preview("ねこ・全状態") {
-  HStack(spacing: 20) {
-    ForEach(PetMood.allCases, id: \.self) { mood in
-      VStack(spacing: 8) {
-        PetView(kind: .cat, mood: mood)
-        Text(mood.rawValue).font(.caption)
+#Preview("全種類・全状態") {
+  Grid(horizontalSpacing: 20, verticalSpacing: 16) {
+    ForEach(PetKind.allCases, id: \.self) { kind in
+      GridRow {
+        Text(kind.displayName).font(.caption)
+        ForEach(PetMood.allCases, id: \.self) { mood in
+          PetView(kind: kind, mood: mood)
+        }
       }
     }
   }

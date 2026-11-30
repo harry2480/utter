@@ -102,6 +102,12 @@ struct PetAppearanceTests {
 
   @Test("PET-02: 設定の識別子から種類を決め、知らない識別子はねこ")
   func kindFromID() {
+    for kind in PetKind.allCases {
+      #expect(PetKind(id: kind.rawValue) == kind)
+    }
+    // 設定に保存する識別子は変えない
+    #expect(PetKind.allCases.map(\.rawValue) == ["cat", "dog", "chick", "slime"])
+    #expect(PetKind.allCases.map(\.displayName) == ["ねこ", "いぬ", "ひよこ", "スライム"])
     #expect(PetKind(id: "cat") == .cat)
     #expect(PetKind(id: "custom-1") == .cat)
     #expect(PetKind(id: AppSettings.defaultPetID) == .cat)
