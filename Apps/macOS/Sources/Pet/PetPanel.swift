@@ -46,14 +46,13 @@ final class PetPanel: NSPanel {
 
 /// 画面の隅のペットの中身。隠している間は何も置かない（動きを止め、次に出すときに起点から始める）
 struct PetCornerView: View {
-  let settings: PetCornerSettings?
-  let mood: PetMood
+  let display: PetCornerDisplay?
 
   var body: some View {
-    if let settings, settings.isVisible(mood: mood) {
-      PetView(kind: settings.kind, mood: mood, size: settings.size.points)
+    if let display {
+      PetView(kind: display.kind, mood: display.mood, size: display.size.points)
         .frame(
-          width: settings.size.footprint.width, height: settings.size.footprint.height,
+          width: display.size.footprint.width, height: display.size.footprint.height,
           alignment: .bottom)
     } else {
       Color.clear.frame(width: 1, height: 1)
@@ -64,47 +63,93 @@ struct PetCornerView: View {
 /// HUD の表示に合わせて、画面の隅のペットを出す（PET-01, PET-03, #321）。
 ///
 /// `HUDController` の表示先の1つとして、HUD と同じ表示内容を受け取り、表情（`PetMood`）を決める。HUD を隠したら待機にする。
-/// 設定は起動時と、HUD を表示し始めるとき・隠すときに読む（チャンクごとの更新では読み直さない）。
-/// 録音中と処理中だけ出す設定（`petOnlyWhileActive`）なら、待機中は隠す。ペットが無効なとき・置く場所が HUD の横のときは出さない。
+/// 出すか・どう出すかは `PetCornerState` が決める。依頼はその場では画面に反映せず、溜めてメインスレッドの次の処理でまとめて反映する
+/// （`HUDPanelPresenter` と同じく、Esc のイベントタップのコールバックの中でウィンドウの操作や設定の読み込みをしないため, REC-01）。
+/// 起動時の読み込みも次の処理へ回し、アプリの起動を終えてから出す。画面の構成が変わったら（ディスプレイの抜き差し・Dock の変更など）置き直す。
 @MainActor
 final class PetCornerPresenter: HUDPresenting {
   private let panel = PetPanel()
   private let settings: @MainActor () -> PetCornerSettings?
   private var hostingView: NSHostingView<PetCornerView>?
-  private var current: PetCornerSettings?
-  private var mood: PetMood = .idle
-  private var isHUDShown = false
+  private var state = PetCornerState()
+  /// 画面に反映した内容
+  private var applied: PetCornerDisplay?
+  /// まだ反映していない依頼（届いた順）
+  private var pending: [PetCornerState.Event] = []
+  private var needsPlacement = false
+  private var isScheduled = false
+  private var screenObserver: (any NSObjectProtocol)?
 
-  /// - Parameter settings: 設定の画面の隅のペット。表示を始めるとき・隠すときに読む
+  /// - Parameter settings: 設定の画面の隅のペット。表示を始めるとき・隠すとき・読み直すときに読む
   init(settings: @escaping @MainActor () -> PetCornerSettings?) {
     self.settings = settings
+    screenObserver = NotificationCenter.default.addObserver(
+      forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.needsPlacement = true
+        self?.scheduleFlush()
+      }
+    }
     reloadSettings()
   }
 
-  func show(_ presentation: HUDPresentation) {
-    if !isHUDShown {
-      isHUDShown = true
-      current = settings()
+  isolated deinit {
+    if let screenObserver {
+      NotificationCenter.default.removeObserver(screenObserver)
     }
-    update(mood: PetMood(presentation))
+  }
+
+  func show(_ presentation: HUDPresentation) {
+    enqueue(.show(PetMood(presentation)))
   }
 
   func hide() {
-    isHUDShown = false
-    current = settings()
-    update(mood: .idle, force: true)
+    enqueue(.hide)
   }
 
-  /// 設定を読み直して反映する（設定の画面で変えたとき, #319・#332）
+  /// 設定を読み直して反映する（設定の画面で変えたとき, #319・#332）。HUD を出している間は、隠すときに反映する
   func reloadSettings() {
-    current = settings()
-    update(mood: mood, force: true)
+    enqueue(.reload)
   }
 
-  private func update(mood next: PetMood, force: Bool = false) {
-    guard force || next != mood else { return }
-    mood = next
-    let view = PetCornerView(settings: current, mood: mood)
+  private func enqueue(_ event: PetCornerState.Event) {
+    // 録音中の表示の更新（チャンクごと）で溜まり続けないよう、続く表情の更新は最後の1件だけを残す
+    if case .show = event, case .show = pending.last {
+      pending[pending.count - 1] = event
+    } else {
+      pending.append(event)
+    }
+    scheduleFlush()
+  }
+
+  private func scheduleFlush() {
+    guard !isScheduled else { return }
+    isScheduled = true
+    Task { @MainActor [weak self] in
+      self?.flush()
+    }
+  }
+
+  private func flush() {
+    isScheduled = false
+    let events = pending
+    pending = []
+    for event in events {
+      state.apply(event, settings: settings)
+    }
+    let next = state.display
+    let placementChanged = needsPlacement
+    needsPlacement = false
+    guard next != applied || placementChanged else { return }
+    applied = next
+    guard let next else {
+      panel.orderOut(nil)
+      // 隠している間はペットを外し、動きを止める
+      hostingView?.rootView = PetCornerView(display: nil)
+      return
+    }
+    let view = PetCornerView(display: next)
     if let hostingView {
       hostingView.rootView = view
     } else {
@@ -114,10 +159,6 @@ final class PetCornerPresenter: HUDPresenting {
       panel.contentView = hostingView
       self.hostingView = hostingView
     }
-    guard let current, current.isVisible(mood: mood) else {
-      panel.orderOut(nil)
-      return
-    }
-    panel.present(size: current.size.footprint)
+    panel.present(size: next.size.footprint)
   }
 }
