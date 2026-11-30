@@ -53,7 +53,7 @@ struct UtterApp: App {
         .environment(updater)
         // メニューの「設定…」で本体ウィンドウの「設定」を出す（#325）
         .environment(Self.mainWindowNavigation)
-        .environment(Self.settingsNavigation)
+        .environment(settings.navigation)
     }
     .menuBarExtraStyle(.window)
     // 機能ごとの画面。1機能1行で、関係する機能の近くに足す

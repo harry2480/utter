@@ -57,4 +57,13 @@ struct MainWindowNavigationTests {
     #expect(navigation.selection == .settings)
     #expect(settings.selection == .apps)
   }
+
+  @Test("「設定」を出しているときに「設定で開く」を呼んでも、画面はそのままでタブだけ変わる（#325）")
+  func showSettingsWhileOnSettings() {
+    let navigation = MainWindowNavigation(selection: .settings)
+    let settings = SettingsNavigation()
+    navigation.showSettings(.apps, in: settings)
+    #expect(navigation.selection == .settings)
+    #expect(settings.selection == .apps)
+  }
 }
