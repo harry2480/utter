@@ -3,9 +3,16 @@ import UtterCore
 
 /// ペットの種類（PET-02, #318）。設定の `petID` の値を rawValue で持つ。
 ///
-/// 種類を増やすときはここにケースを足し、`PetView` の描画（`PetFigure`）を用意する（いぬ・ひよこ・スライムは #330）。
+/// 種類を増やすときはここにケースを足し、`PetView` の描画（`PetFigure`）を用意する。
+/// rawValue は設定に保存するため、変えない。
 enum PetKind: String, CaseIterable, Sendable {
   case cat
+  /// #330
+  case dog
+  /// #330
+  case chick
+  /// #330
+  case slime
 
   /// 設定の識別子から決める。知らない識別子（自作のペットや、なくなった種類）は既定のねこ
   init(id: String) {
@@ -16,6 +23,9 @@ enum PetKind: String, CaseIterable, Sendable {
   var displayName: String {
     switch self {
     case .cat: "ねこ"
+    case .dog: "いぬ"
+    case .chick: "ひよこ"
+    case .slime: "スライム"
     }
   }
 }

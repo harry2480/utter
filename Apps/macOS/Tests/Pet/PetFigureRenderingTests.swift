@@ -1,0 +1,58 @@
+import AppKit
+import SwiftUI
+import Testing
+import UtterCore
+
+/// 組み込みのペットの描画（PET-02, #318, #330）
+@MainActor
+struct PetFigureRenderingTests {
+  private let side = 64
+
+  /// 描いた絵の画素（RGBA）。描けなければ `nil`
+  private func pixels(_ kind: PetKind, _ mood: PetMood) -> [UInt8]? {
+    let expression = PetAppearance(mood: mood, reduceMotion: true).expression
+    let renderer = ImageRenderer(
+      content: PetFigureView(kind: kind, expression: expression)
+        .frame(width: Double(side), height: Double(side)))
+    renderer.scale = 1
+    guard let image = renderer.cgImage else { return nil }
+    var buffer = [UInt8](repeating: 0, count: side * side * 4)
+    let drawn = buffer.withUnsafeMutableBytes { bytes -> Bool in
+      guard
+        let context = CGContext(
+          data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8,
+          bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return false }
+      context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
+      return true
+    }
+    return drawn ? buffer : nil
+  }
+
+  /// 不透明に近い画素の割合
+  private func coverage(_ pixels: [UInt8]) -> Double {
+    let alphas = stride(from: 3, to: pixels.count, by: 4).map { pixels[$0] }
+    return Double(alphas.filter { $0 > 128 }.count) / Double(alphas.count)
+  }
+
+  @Test("全種類 × 全状態を描け、枠の多くを埋める", arguments: PetKind.allCases)
+  func drawsEveryMood(kind: PetKind) throws {
+    for mood in PetMood.allCases {
+      let drawn = try #require(pixels(kind, mood))
+      #expect(coverage(drawn) > 0.3, "\(kind) \(mood)")
+    }
+  }
+
+  @Test("同じ種類でも、状態ごとに絵が変わる", arguments: PetKind.allCases)
+  func moodsLookDifferent(kind: PetKind) throws {
+    let images = try PetMood.allCases.map { try #require(pixels(kind, $0)) }
+    #expect(Set(images).count == PetMood.allCases.count)
+  }
+
+  @Test("種類ごとに絵が違う")
+  func kindsLookDifferent() throws {
+    let images = try PetKind.allCases.map { try #require(pixels($0, .idle)) }
+    #expect(Set(images).count == PetKind.allCases.count)
+  }
+}

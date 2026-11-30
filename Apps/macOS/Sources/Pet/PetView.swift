@@ -36,7 +36,7 @@ struct PetView: View {
 }
 
 /// ペットの絵。種類と顔つきが同じなら描き直さない
-private struct PetFigureView: View, Equatable {
+struct PetFigureView: View, Equatable {
   let kind: PetKind
   let expression: PetExpression
 
@@ -57,6 +57,9 @@ extension PetKind {
   var figure: any PetFigure {
     switch self {
     case .cat: CatFigure()
+    case .dog: DogFigure()
+    case .chick: ChickFigure()
+    case .slime: SlimeFigure()
     }
   }
 }
@@ -93,6 +96,8 @@ struct PetFace {
   var mouthY: Double
   /// 線と目の色
   var ink: Color
+  /// 口を描くか。くちばしのように種類の側で口を描くときは `false`
+  var drawsMouth = true
 
   func draw(_ expression: PetExpression, in context: inout GraphicsContext, side: Double) {
     let scale = PetCanvasScale(side: side)
@@ -106,7 +111,9 @@ struct PetFace {
     for x in [0.5 - eyeOffset, 0.5 + eyeOffset] {
       drawEye(expression.eyes, x: x, in: &context, scale: scale)
     }
-    drawMouth(expression.mouth, in: &context, scale: scale)
+    if drawsMouth {
+      drawMouth(expression.mouth, in: &context, scale: scale)
+    }
   }
 
   private func drawEye(
@@ -247,12 +254,14 @@ struct CatFigure: PetFigure {
   }
 }
 
-#Preview("ねこ・全状態") {
-  HStack(spacing: 20) {
-    ForEach(PetMood.allCases, id: \.self) { mood in
-      VStack(spacing: 8) {
-        PetView(kind: .cat, mood: mood)
-        Text(mood.rawValue).font(.caption)
+#Preview("全種類・全状態") {
+  Grid(horizontalSpacing: 20, verticalSpacing: 16) {
+    ForEach(PetKind.allCases, id: \.self) { kind in
+      GridRow {
+        Text(kind.displayName).font(.caption)
+        ForEach(PetMood.allCases, id: \.self) { mood in
+          PetView(kind: kind, mood: mood)
+        }
       }
     }
   }

@@ -54,6 +54,26 @@ enum UtterTheme {
   static let catFur = Color(hex: 0xF2A65A)
   /// ねこの耳の内側
   static let catInnerEar = Color(hex: 0xF7C6B8)
+  /// いぬの毛（#330）
+  static let dogFur = Color(hex: 0xD49A5E)
+  /// いぬのたれ耳
+  static let dogEar = Color(hex: 0x8A5A33)
+  /// いぬの口のまわり
+  static let dogMuzzle = Color(hex: 0xF6E7CF)
+  /// いぬの鼻
+  static let dogNose = Color(hex: 0x2B211C)
+  /// ひよこの体（#330）
+  static let chickBody = Color(hex: 0xFFD54A)
+  /// ひよこの羽
+  static let chickWing = Color(hex: 0xF2B62B)
+  /// ひよこのくちばしと足
+  static let chickBeak = Color(hex: 0xF08A24)
+  /// スライムの体（#330）
+  static let slimeBody = Color(hex: 0x74C7F2)
+  /// スライムの光
+  static let slimeShine = Color(hex: 0xE6F6FF)
+  /// スライムの線と目（体が青いため、ほかのペットより青寄りの暗い色）
+  static let slimeInk = Color(hex: 0x1E3A5F)
 }
 
 extension Color {

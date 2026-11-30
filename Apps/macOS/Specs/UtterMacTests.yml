@@ -34,8 +34,9 @@ targets:
           - "*View.swift"
           - "*Scene.swift"
           - "SystemPermissionAccess.swift"
-      # ペットの種類と、状態ごとの顔つき・動き（描画の PetView は含めない, #318）
-      - path: Sources/Pet/PetAppearance.swift
+      # ペットの種類と、状態ごとの顔つき・動き・描画（全種類 × 全状態を描けるかを確かめる, #318, #330）
+      - path: Sources/Pet
+      - path: Sources/Design/UtterTheme.swift
       # 録音の割り込みの値（録音エンジンのアダプターは含めない）
       - path: Sources/Audio/MacRecordingInterruptions.swift
     dependencies:
