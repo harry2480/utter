@@ -14,8 +14,8 @@ struct PetView: View {
   var size: Double = PetSize.medium.points
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  /// 今の状態になった時刻（動きの起点）
-  @State private var moodStartedAt = Date.now
+  /// 動きの起点（どの状態になった時刻か）。描画している状態と違えば、状態が変わったばかりとして起点から描く
+  @State private var motionStart: (mood: PetMood, date: Date)?
 
   var body: some View {
     let appearance = PetAppearance(mood: mood, reduceMotion: reduceMotion)
@@ -23,14 +23,18 @@ struct PetView: View {
     TimelineView(
       .animation(minimumInterval: 1 / 60, paused: appearance.motion == .still)
     ) { timeline in
-      let pose = appearance.motion.pose(at: timeline.date.timeIntervalSince(moodStartedAt))
+      let elapsed =
+        motionStart.flatMap { $0.mood == mood ? timeline.date.timeIntervalSince($0.date) : nil }
+        ?? 0
+      let pose = appearance.motion.pose(at: elapsed)
       PetFigureView(kind: kind, expression: appearance.expression)
         .scaleEffect(x: 1, y: pose.squash, anchor: .bottom)
         .rotationEffect(.degrees(pose.rotationDegrees), anchor: .bottom)
         .offset(x: pose.offsetX * size, y: pose.offsetY * size)
     }
     .frame(width: size, height: size)
-    .onChange(of: mood) { moodStartedAt = .now }
+    .onAppear { motionStart = (mood, .now) }
+    .onChange(of: mood) { motionStart = (mood, .now) }
     .accessibilityHidden(true)
   }
 }

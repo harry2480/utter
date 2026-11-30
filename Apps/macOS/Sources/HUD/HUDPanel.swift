@@ -34,10 +34,11 @@ final class HUDPanel: NSPanel {
 
   /// `contentView` の大きさに合わせて表示する。
   ///
-  /// 表示を始めるときはマウスポインターのある画面の下部中央に置く。表示中は下端の中央を保ったまま大きさだけ変え
+  /// 表示を始めるときはマウスポインターのある画面の下部中央に置く。中身の下に影の余白（`bottomInset`）があるときは、
+  /// その分だけ下げて、中身の下端の位置を余白がないときとそろえる（#320）。表示中は下端の中央を保ったまま大きさだけ変え
   /// （上へ伸び縮みする）、内容の更新のたびに別の画面へ移らないようにする。
   /// `visibleFrame` を使うため、Dock とメニューバーには重ならない。
-  func present() {
+  func present(bottomInset: CGFloat = 0) {
     guard let contentView else { return }
     let size = contentView.fittingSize
     if isVisible {
@@ -53,7 +54,7 @@ final class HUDPanel: NSPanel {
       setFrame(
         NSRect(
           x: visibleFrame.midX - size.width / 2,
-          y: visibleFrame.minY + Self.bottomMargin,
+          y: visibleFrame.minY + Self.bottomMargin - bottomInset,
           width: size.width,
           height: size.height),
         display: true)
