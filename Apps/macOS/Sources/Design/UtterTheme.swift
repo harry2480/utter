@@ -39,9 +39,85 @@ enum UtterTheme {
   /// 明るい画面の警告面・文字
   static let warningFill = Color(hex: 0xFCEBDD)
   static let warningText = Color(hex: 0x8A2E08)
+
+  // 本体ウィンドウ（WIN-01, #305）。ダーク基調で、システムの外観によらず同じ色。値は `WindowPalette`
+  /// 本体ウィンドウの面
+  static let windowSurface = Color(WindowPalette.surface)
+  /// 本体ウィンドウのサイドバー
+  static let windowSidebar = Color(WindowPalette.sidebar)
+  /// 本体ウィンドウのカード
+  static let windowCard = Color(WindowPalette.card)
+  /// カードの中で一段明るい面
+  static let windowRaised = Color(WindowPalette.raised)
+  /// 罫線・カードの枠
+  static let windowStroke = Color(WindowPalette.stroke)
+  /// 主文字
+  static let windowText = Color(WindowPalette.text)
+  /// 補助文字
+  static let windowSecondaryText = Color(WindowPalette.secondaryText)
+  /// アクセント（水色）
+  static let windowAccent = Color(WindowPalette.accent)
+  /// アクセントの面の上の文字
+  static let windowOnAccent = Color(WindowPalette.onAccent)
+  /// 警告の文字
+  static let windowWarning = Color(WindowPalette.warning)
+  /// 警告の面
+  static let windowWarningFill = Color(WindowPalette.warningFill)
+
+  /// ペットの線と目（#318）。明暗どちらの背景でも同じ色で描く
+  static let petInk = Color(hex: 0x3B2A20)
+  /// ペットの目の光
+  static let petEyeHighlight = Color(hex: 0xFFFFFF)
+  /// ペットの頬
+  static let petBlush = Color(hex: 0xFF8FA3)
+  /// ペットの開いた口の中
+  static let petMouth = Color(hex: 0x8A3A45)
+  /// ペットの鼻
+  static let petNose = Color(hex: 0xE0707F)
+  /// ねこの毛（茶トラ）
+  static let catFur = Color(hex: 0xF2A65A)
+  /// ねこの耳の内側
+  static let catInnerEar = Color(hex: 0xF7C6B8)
+  /// いぬの毛（#330）
+  static let dogFur = Color(hex: 0xD49A5E)
+  /// いぬのたれ耳
+  static let dogEar = Color(hex: 0x8A5A33)
+  /// いぬの口のまわり
+  static let dogMuzzle = Color(hex: 0xF6E7CF)
+  /// いぬの鼻
+  static let dogNose = Color(hex: 0x2B211C)
+  /// ひよこの体（#330）
+  static let chickBody = Color(hex: 0xFFD54A)
+  /// ひよこの羽
+  static let chickWing = Color(hex: 0xF2B62B)
+  /// ひよこのくちばしと足
+  static let chickBeak = Color(hex: 0xF08A24)
+  /// スライムの体（#330）
+  static let slimeBody = Color(hex: 0x74C7F2)
+  /// スライムの光
+  static let slimeShine = Color(hex: 0xE6F6FF)
+  /// スライムの線と目（体が青いため、ほかのペットより青寄りの暗い色）
+  static let slimeInk = Color(hex: 0x1E3A5F)
+}
+
+/// 本体ウィンドウの見出しの文字（#305）。各画面にフォントを直書きしない
+enum UtterTypography {
+  /// 画面の見出し（ホーム・辞書など）
+  static let pageTitle = Font.title2.weight(.semibold)
+  /// セクションの見出し
+  static let sectionTitle = Font.headline
+  /// セクションの説明・行の補足
+  static let caption = Font.callout
+  /// 行の名前
+  static let rowTitle = Font.body
 }
 
 extension Color {
+  /// `SRGBColor` の色（#305）
+  init(_ color: SRGBColor) {
+    self.init(hex: color.hex)
+  }
+
   fileprivate init(hex: UInt32) {
     self.init(
       .sRGB,

@@ -34,6 +34,8 @@ import UtterSpeech
 @Observable
 final class AppComposition {
   let hud: HUDController
+  /// 画面の隅のペット（#321）。設定の画面で変えたときに読み直す（#319・#332）
+  let petCorner: PetCornerPresenter
   let session: SessionCoordinator
   let shortcuts: ShortcutCoordinator
   /// 起動時の復旧。一時音声の保存先を作れなければ `nil`（保存も復旧もしない）
@@ -63,8 +65,15 @@ final class AppComposition {
     chatGPTAccount: ChatGPTAccountSession, database: AppDatabaseProvider
   ) {
     let settingsStore = AppSettingsStore(defaults: .standard)
+    // HUD と画面の隅のペット（#321）に同じ表示内容を伝える
+    let petCorner = PetCornerPresenter(settings: {
+      PetCornerSettings(settings: settingsStore.load())
+    })
     let hud = HUDController(
-      presenter: HUDPanelPresenter(style: { settingsStore.load().hudStyle }),
+      presenter: HUDPresenterGroup([
+        HUDPanelPresenter(appearance: { HUDAppearance(settings: settingsStore.load()) }),
+        petCorner,
+      ]),
       scheduler: TaskHUDRefreshScheduler()
     )
     let preview = InsertionPreviewPanel()
@@ -110,6 +119,7 @@ final class AppComposition {
       measurer: measurer,
       appDisplayName: Self.appDisplayName)
     self.hud = hud
+    self.petCorner = petCorner
     self.session = session
     let retentionPolicy = ModelRetentionPolicy.fromSettings(initialSettings)
     let resourceMonitoring = recognizer.flatMap { recognizer in

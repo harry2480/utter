@@ -50,6 +50,9 @@ public struct AppSettings: Hashable, Sendable {
   /// 廃止・改名されたら既定値をここで直し、旧既定値のまま保存された設定は版の移行で新しい既定値に置き換える
   public static let defaultRefinementModel = "claude-haiku-5-5"
 
+  /// ペットの識別子の既定値（PET-02, #317）。組み込みの「ねこ」（#318）
+  public static let defaultPetID = "cat"
+
   /// 版 1 の整形用モデル名の既定値。提供終了しており、AI-07（低遅延の小型モデル）にも合わない。
   /// 版 1 は利用者が選ばなくても既定値を保存するため、この値は既定値のまま保存されたものとみなして移行する
   static let version1DefaultRefinementModel = "claude-3-5-sonnet-20241022"
@@ -176,6 +179,25 @@ public struct AppSettings: Hashable, Sendable {
   /// HUD の見た目（REC-03, #311）。既定はコンパクト
   public var hudStyle: HUDStyle
 
+  /// ペットを出すか（PET-01, #317）。任意機能のため既定はオフ
+  public var petEnabled: Bool
+
+  /// 選んだペットの識別子（PET-02, #317）。組み込みのペットの名前（既定は `cat`）か、自作のペット（#323）の識別子。
+  ///
+  /// 知らない識別子も消さずに残し、描画するときに組み込みの既定へ戻す。前後の空白は除き、空なら既定にする
+  public var petID: String {
+    didSet { petID = Self.normalizedPetID(petID) }
+  }
+
+  /// ペットの大きさ（PET-03, #317）。既定は中
+  public var petSize: PetSize
+
+  /// ペットを置く場所（PET-03, #317）。既定は HUD の横
+  public var petPlacement: PetPlacement
+
+  /// ペットを録音から入力完了までの間だけ出すか（#317, #321）。既定はオフ（有効にしている間は待機中も出す）
+  public var petOnlyWhileActive: Bool
+
   /// 話した記号の名前を記号にする変換（TXT-05）を使うか。既定は使う。Raw では設定によらず変えない
   public var spokenSymbolConversionEnabled: Bool
 
@@ -222,6 +244,11 @@ public struct AppSettings: Hashable, Sendable {
     temporaryAudioRetentionHours: Int = AppSettings.defaultTemporaryAudioRetentionHours,
     disabledStyleGroups: [String] = [],
     hudStyle: HUDStyle = .compact,
+    petEnabled: Bool = false,
+    petID: String = AppSettings.defaultPetID,
+    petSize: PetSize = .medium,
+    petPlacement: PetPlacement = .besideHUD,
+    petOnlyWhileActive: Bool = false,
     spokenSymbolConversionEnabled: Bool = true,
     disabledSpokenSymbols: [String] = [],
     excludedApps: [String] = []
@@ -253,6 +280,11 @@ public struct AppSettings: Hashable, Sendable {
     self.temporaryAudioRetentionHours = Self.normalizedRetentionHours(temporaryAudioRetentionHours)
     self.disabledStyleGroups = Self.normalizedIdentifiers(disabledStyleGroups)
     self.hudStyle = hudStyle
+    self.petEnabled = petEnabled
+    self.petID = Self.normalizedPetID(petID)
+    self.petSize = petSize
+    self.petPlacement = petPlacement
+    self.petOnlyWhileActive = petOnlyWhileActive
     self.spokenSymbolConversionEnabled = spokenSymbolConversionEnabled
     self.disabledSpokenSymbols = Self.normalizedIdentifiers(disabledSpokenSymbols)
     self.excludedApps = Self.normalizedExcludedApps(excludedApps)
@@ -306,6 +338,12 @@ public struct AppSettings: Hashable, Sendable {
     value.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
+  /// ペットの識別子の正規化。前後の空白を除き、空なら既定のペットにする
+  private static func normalizedPetID(_ id: String) -> String {
+    let trimmed = trimmed(id)
+    return trimmed.isEmpty ? defaultPetID : trimmed
+  }
+
   /// 識別子の一覧（記号の名前・区分）の正規化。前後の空白を除き、空の値と重複を除いて並べる
   private static func normalizedIdentifiers(_ names: [String]) -> [String] {
     Set(names.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
@@ -353,6 +391,11 @@ extension AppSettings: Codable {
     case temporaryAudioRetentionHours
     case disabledStyleGroups
     case hudStyle
+    case petEnabled
+    case petID
+    case petSize
+    case petPlacement
+    case petOnlyWhileActive
     case spokenSymbolConversionEnabled
     case disabledSpokenSymbols
     case excludedApps
@@ -460,6 +503,13 @@ extension AppSettings: Codable {
     disabledStyleGroups = Self.normalizedIdentifiers((groupNames ?? []).compactMap(\.value))
     // 読めない・ない・知らない値はコンパクト（既定）で読む（#311）
     hudStyle = value(HUDStyle.self, .hudStyle) ?? hudStyle
+    // 読めない・ない値は既定（オフ・ねこ・中・HUD の横・待機中も出す）で読む（#317）。
+    // 初期化子の中では didSet が呼ばれないため、識別子はここで正規化する
+    petEnabled = value(Bool.self, .petEnabled) ?? petEnabled
+    petID = Self.normalizedPetID(value(String.self, .petID) ?? petID)
+    petSize = value(PetSize.self, .petSize) ?? petSize
+    petPlacement = value(PetPlacement.self, .petPlacement) ?? petPlacement
+    petOnlyWhileActive = value(Bool.self, .petOnlyWhileActive) ?? petOnlyWhileActive
     // 読めない・ない値は、全体はオン・オフにした記号はなし（既定）で読む（TXT-05）。文字列でない要素だけを除く
     spokenSymbolConversionEnabled =
       value(Bool.self, .spokenSymbolConversionEnabled) ?? spokenSymbolConversionEnabled
@@ -523,6 +573,11 @@ extension AppSettings: Codable {
     try container.encode(temporaryAudioRetentionHours, forKey: .temporaryAudioRetentionHours)
     try container.encode(disabledStyleGroups, forKey: .disabledStyleGroups)
     try container.encode(hudStyle, forKey: .hudStyle)
+    try container.encode(petEnabled, forKey: .petEnabled)
+    try container.encode(petID, forKey: .petID)
+    try container.encode(petSize, forKey: .petSize)
+    try container.encode(petPlacement, forKey: .petPlacement)
+    try container.encode(petOnlyWhileActive, forKey: .petOnlyWhileActive)
     try container.encode(spokenSymbolConversionEnabled, forKey: .spokenSymbolConversionEnabled)
     try container.encode(disabledSpokenSymbols, forKey: .disabledSpokenSymbols)
     try container.encode(excludedApps, forKey: .excludedApps)
