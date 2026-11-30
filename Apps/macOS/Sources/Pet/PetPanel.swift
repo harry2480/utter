@@ -182,7 +182,9 @@ final class PetCornerPresenter: HUDPresenting {
   private func didDrag(to frame: CGRect) {
     let screens = NSScreen.screens.map(\.visibleFrame)
     let requested = PetCornerPlacement.position(of: frame)
-    let fitted = PetCornerPlacement.frame(size: frame.size, position: requested, screens: screens)
+    // ドラッグ中に大きさが変わっても（ドラッグ中は置き直さない）、今の表示の大きさで置く
+    let size = state.display?.size.footprint ?? frame.size
+    let fitted = PetCornerPlacement.frame(size: size, position: requested, screens: screens)
     if fitted != frame {
       panel.setFrame(fitted, display: true)
     }
