@@ -24,13 +24,15 @@ struct UtterApp: App {
   private static let database = AppDatabaseProvider()
   /// 設定画面で選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別の設定」を開くときに使う（#316）
   private static let settingsNavigation = SettingsNavigation()
+  /// 本体ウィンドウで選んでいる画面。メニューの「設定…」と ⌘, で「設定」を出すときにも使う（#325）
+  private static let mainWindowNavigation = MainWindowNavigation()
 
   @State private var composition = AppComposition(
     claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
     chatGPTAccount: Self.chatGPTAccount, database: Self.database)
   /// メニューの状態と切り替え（#197）。設定画面と同じ保存先・データベースを使う
   @State private var menuBar = MenuBarModel.standard(database: Self.database)
-  /// 設定画面の状態一式。設定のウィンドウと本体ウィンドウの「設定」（#324）で共有する。
+  /// 設定画面の状態一式。本体ウィンドウの「設定」（#324）に出す。
   /// STT エンジンは `composition.sttEngine` と同じ `AppComposition.selectedEngine()` で決める（ビルド設定から決まり、起動中は変わらない）
   @State private var settings = SettingsModels(
     claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
@@ -49,11 +51,15 @@ struct UtterApp: App {
         .environment(composition.shortcuts)
         .environment(menuBar)
         .environment(updater)
+        // メニューの「設定…」で本体ウィンドウの「設定」を出す（#325）
+        .environment(Self.mainWindowNavigation)
+        .environment(settings.navigation)
     }
     .menuBarExtraStyle(.window)
     // 機能ごとの画面。1機能1行で、関係する機能の近くに足す
-    MainWindowScene(petCorner: composition.petCorner, settings: settings, dictionary: dictionary)
-    SettingsScene(models: settings)
+    MainWindowScene(
+      navigation: Self.mainWindowNavigation, petCorner: composition.petCorner, settings: settings,
+      dictionary: dictionary)
     DictionaryEditorScene(model: dictionary)
     InputHistoryScene(database: Self.database)
     PermissionOnboardingScene(sttEngine: composition.sttEngine, shortcuts: composition.shortcuts)

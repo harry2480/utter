@@ -38,4 +38,32 @@ struct MainWindowNavigationTests {
     navigation.show(.style)
     #expect(navigation.selection == .style)
   }
+
+  @Test("⌘,・メニューの「設定…」は「設定」を出し、タブは前に選んでいたもののまま（#325）")
+  func showSettingsKeepsTab() {
+    let navigation = MainWindowNavigation(selection: .dictionary)
+    let settings = SettingsNavigation()
+    settings.show(.privacy)
+    navigation.showSettings(in: settings)
+    #expect(navigation.selection == .settings)
+    #expect(settings.selection == .privacy)
+  }
+
+  @Test("スタイル画面の「設定で開く」は「設定」の「アプリ別の設定」を出す（#316, #325）")
+  func showSettingsWithTab() {
+    let navigation = MainWindowNavigation(selection: .style)
+    let settings = SettingsNavigation()
+    navigation.showSettings(.apps, in: settings)
+    #expect(navigation.selection == .settings)
+    #expect(settings.selection == .apps)
+  }
+
+  @Test("「設定」を出しているときに「設定で開く」を呼んでも、画面はそのままでタブだけ変わる（#325）")
+  func showSettingsWhileOnSettings() {
+    let navigation = MainWindowNavigation(selection: .settings)
+    let settings = SettingsNavigation()
+    navigation.showSettings(.apps, in: settings)
+    #expect(navigation.selection == .settings)
+    #expect(settings.selection == .apps)
+  }
 }

@@ -94,7 +94,7 @@ public final class APIKeySettingsModel {
     feedback = nil
   }
 
-  /// このキーの欄を出している数。同じモデルを2つの画面で共有するとき（macOS の設定のウィンドウと本体ウィンドウ）に数える
+  /// このキーの欄を出している数。同じモデルの欄を2つ以上の画面に出すときに、最後の欄が消えるまで入力を残すために数える
   public private(set) var visibleFieldCount = 0
 
   /// 欄が表示されたときに呼ぶ。保存の状態を読み直す（`refresh()`）

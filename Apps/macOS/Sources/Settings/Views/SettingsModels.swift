@@ -5,8 +5,8 @@ import UtterSpeech
 
 /// 設定画面の状態一式（#324）。
 ///
-/// 設定のウィンドウ（`Settings` シーン, ⌘,）と本体ウィンドウの「設定」で同じものを共有し、
-/// 2つの画面の入力・保存・Keychain の状態が食い違わないようにする（片方で保存した値を、もう片方の古い入力で戻さない）
+/// `UtterApp` が1つ持ち、本体ウィンドウの「設定」に出す（設定のウィンドウ・`Settings` シーンはなくした, #325）。
+/// ウィンドウを閉じても入力の状態を持ち続け、開いたときに読み直す（`SettingsModel.screenAppeared()`）
 @MainActor
 final class SettingsModels {
   let model: SettingsModel
@@ -49,33 +49,5 @@ final class SettingsModels {
     }
     self.sttEngine = sttEngine
     self.navigation = navigation
-  }
-}
-
-/// 設定画面（`Settings` シーン, ⌘,）。
-///
-/// 設定画面は1つの Settings シーンにまとめ、項目は設計の6つのタブで分ける（API キーは関係するタブの欄に置く）。
-/// 状態は本体ウィンドウの「設定」（#324）と共有する
-struct SettingsScene: Scene {
-  let models: SettingsModels
-
-  var body: some Scene {
-    Settings {
-      SettingsView(models: models, layout: .sidebar)
-    }
-  }
-}
-
-/// メニューの「設定…」
-struct SettingsMenuItem: View {
-  @Environment(\.openSettings) private var openSettings
-
-  var body: some View {
-    // Dock に出ないアプリでは設定画面が前面に来ないため、先にアプリを前面にする
-    Button("設定…") {
-      bringToFront()
-      openSettings()
-    }
-    .keyboardShortcut(",")
   }
 }
