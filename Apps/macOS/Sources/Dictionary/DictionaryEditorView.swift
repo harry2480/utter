@@ -39,8 +39,8 @@ private struct DictionaryEditorForm: View {
   @State private var replacementInput = ""
   @State private var ignoresCaseInput = false
   @State private var editingRuleIndex: Int?
-  /// 編集を始めたときの置換ルールの読み。位置の行が変わったかを見る
-  @State private var editingRuleOriginal: String?
+  /// 編集を始めたときの置換ルール。位置の行が変わったか（中身が更新されたかも含む）を見る
+  @State private var editingRuleOriginal: ReplacementRule?
 
   var body: some View {
     Form {
@@ -96,7 +96,7 @@ private struct DictionaryEditorForm: View {
             Button("編集") {
               editingRuleIndex = index
               patternInput = rule.pattern
-              editingRuleOriginal = rule.pattern
+              editingRuleOriginal = rule
               replacementInput = rule.replacement
               ignoresCaseInput = rule.ignoresCase
             }
@@ -133,7 +133,7 @@ private struct DictionaryEditorForm: View {
         resetTermInput()
       }
       if let index = editingRuleIndex,
-        !editor.rules.indices.contains(index) || editor.rules[index].pattern != editingRuleOriginal
+        !editor.rules.indices.contains(index) || editor.rules[index] != editingRuleOriginal
       {
         resetRuleInput()
       }

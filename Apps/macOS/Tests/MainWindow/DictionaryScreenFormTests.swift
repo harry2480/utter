@@ -62,8 +62,8 @@ struct DictionaryScreenFormTests {
     #expect(form.editingTermIndex(in: ["B", "C", "D"]) == 1)
 
     form.editRule(pattern: "し", replacement: "C", ignoresCase: false)
-    #expect(form.editingRuleIndex(in: ["あ", "い", "し"]) == 2)
-    #expect(form.editingRuleIndex(in: ["し"]) == 0)
+    #expect(form.editingRuleIndex(in: [rule("あ"), rule("い"), rule("し", "C")]) == 2)
+    #expect(form.editingRuleIndex(in: [rule("し", "C")]) == 0)
   }
 
   @Test("編集中の行がもうなければ、位置はない")
@@ -73,7 +73,25 @@ struct DictionaryScreenFormTests {
     form.editTerm(spelling: "C")
     #expect(form.editingTermIndex(in: ["A", "B"]) == nil)
     form.editRule(pattern: "し", replacement: "C", ignoresCase: false)
-    #expect(form.editingRuleIndex(in: ["あ"]) == nil)
+    #expect(form.editingRuleIndex(in: [rule("あ")]) == nil)
+  }
+
+  @Test("もう一方の画面で編集中の置換ルールの中身が変わったら、位置はない（古い入力で上書きしない）")
+  func editingRuleIndexIsNilWhenRuleChanged() {
+    var form = DictionaryScreenForm()
+    form.editRule(pattern: "し", replacement: "A", ignoresCase: false)
+    #expect(form.editingRuleIndex(in: [rule("し", "B")]) == nil)
+    #expect(form.editingRuleIndex(in: [rule("し", "A", ignoresCase: true)]) == nil)
+  }
+
+  @Test("もう一方の画面で編集中の置換ルールが更新されたら、入力欄を空にして追加に戻る")
+  func reconcileResetsWhenEditingRuleChanged() {
+    var form = DictionaryScreenForm()
+    form.editRule(pattern: "し", replacement: "A", ignoresCase: false)
+    form.replacementInput = "A2"
+    form.reconcile(terms: [], rules: [rule("し", "B")])
+    #expect(form.editingRule == nil)
+    #expect(form.replacementInput.isEmpty)
   }
 
   @Test("ほかの画面で編集中の行が消されたら、入力欄を空にして追加に戻る")
@@ -81,13 +99,13 @@ struct DictionaryScreenFormTests {
     var form = DictionaryScreenForm()
     form.editTerm(spelling: "C")
     form.editRule(pattern: "し", replacement: "C", ignoresCase: true)
-    form.reconcile(terms: ["A", "B"], rulePatterns: ["し"])
+    form.reconcile(terms: ["A", "B"], rules: [rule("し", "C", ignoresCase: true)])
     #expect(form.editingTerm == nil)
     #expect(form.termInput.isEmpty)
     #expect(form.editingRule == "し")
     #expect(form.patternInput == "し")
 
-    form.reconcile(terms: ["A"], rulePatterns: ["あ"])
+    form.reconcile(terms: ["A"], rules: [rule("あ")])
     #expect(form.editingRule == nil)
     #expect(form.patternInput.isEmpty)
     #expect(form.ignoresCaseInput == false)
@@ -98,7 +116,7 @@ struct DictionaryScreenFormTests {
     var form = DictionaryScreenForm()
     form.editTerm(spelling: "C")
     form.termInput = "C2"
-    form.reconcile(terms: ["C", "D", "E"], rulePatterns: [])
+    form.reconcile(terms: ["C", "D", "E"], rules: [])
     #expect(form.editingTerm == "C")
     #expect(form.termInput == "C2")
   }
@@ -108,8 +126,14 @@ struct DictionaryScreenFormTests {
     var form = DictionaryScreenForm()
     form.termInput = "入力中"
     form.patternInput = "読み"
-    form.reconcile(terms: [], rulePatterns: [])
+    form.reconcile(terms: [], rules: [])
     #expect(form.termInput == "入力中")
     #expect(form.patternInput == "読み")
+  }
+
+  private func rule(_ pattern: String, _ replacement: String = "x", ignoresCase: Bool = false)
+    -> DictionaryRuleSnapshot
+  {
+    DictionaryRuleSnapshot(pattern: pattern, replacement: replacement, ignoresCase: ignoresCase)
   }
 }

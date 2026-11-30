@@ -38,7 +38,8 @@ enum DictionaryScreenSection: String, CaseIterable, Identifiable, Sendable {
 ///
 /// 辞書の中身の編集・検証・保存は `DictionaryEditorModel` が持ち、ここは画面の入力だけを持つ。
 /// 編集中の行は位置ではなく中身（辞書語の表記・置換ルールの読み。どちらも辞書の中で重ならない）で持ち、送るときに位置を引き直す。
-/// 旧辞書ウィンドウと `DictionaryEditorModel` を共有するため、もう一方の画面で行を足したり消したりしても、別の行を書き換えない
+/// 旧辞書ウィンドウと `DictionaryEditorModel` を共有するため、もう一方の画面で行を足したり消したりしても、別の行を書き換えない。
+/// もう一方の画面で編集中の行を消したり、編集中の置換ルールの中身を変えたりしたら、編集をやめる（古い入力で上書きしない）
 struct DictionaryScreenForm: Equatable, Sendable {
   var section: DictionaryScreenSection = .terms
 
@@ -49,8 +50,11 @@ struct DictionaryScreenForm: Equatable, Sendable {
   var patternInput = ""
   var replacementInput = ""
   var ignoresCaseInput = false
+  /// 編集を始めたときの置換ルール。追加のときは `nil`
+  private(set) var editingRuleOriginal: DictionaryRuleSnapshot?
+
   /// 編集中の置換ルールの読み。追加のときは `nil`
-  private(set) var editingRule: String?
+  var editingRule: String? { editingRuleOriginal?.pattern }
 
   /// 辞書語の編集を始める。入力欄に今の値を入れる
   mutating func editTerm(spelling: String) {
@@ -66,7 +70,8 @@ struct DictionaryScreenForm: Equatable, Sendable {
 
   /// 置換ルールの編集を始める。入力欄に今の値を入れる
   mutating func editRule(pattern: String, replacement: String, ignoresCase: Bool) {
-    editingRule = pattern
+    editingRuleOriginal = DictionaryRuleSnapshot(
+      pattern: pattern, replacement: replacement, ignoresCase: ignoresCase)
     patternInput = pattern
     replacementInput = replacement
     ignoresCaseInput = ignoresCase
@@ -77,15 +82,16 @@ struct DictionaryScreenForm: Equatable, Sendable {
     patternInput = ""
     replacementInput = ""
     ignoresCaseInput = false
-    editingRule = nil
+    editingRuleOriginal = nil
   }
 
-  /// 辞書の今の中身に合わせる。編集中の行がなくなっていたら（この画面かもう一方の画面で消したら）入力欄を空にして追加に戻す
-  mutating func reconcile(terms: [String], rulePatterns: [String]) {
+  /// 辞書の今の中身に合わせる。編集中の行がなくなっていたら（この画面かもう一方の画面で消したら）、
+  /// または編集中の置換ルールの中身が編集を始めたときと変わっていたら（もう一方の画面で更新したら）、入力欄を空にして追加に戻す
+  mutating func reconcile(terms: [String], rules: [DictionaryRuleSnapshot]) {
     if let editingTerm, !terms.contains(editingTerm) {
       resetTerm()
     }
-    if let editingRule, !rulePatterns.contains(editingRule) {
+    if let editingRuleOriginal, !rules.contains(editingRuleOriginal) {
       resetRule()
     }
   }
@@ -95,8 +101,15 @@ struct DictionaryScreenForm: Equatable, Sendable {
     editingTerm.flatMap { terms.firstIndex(of: $0) }
   }
 
-  /// 編集中の置換ルールの、今の辞書での位置。編集中でないか、もうなければ `nil`
-  func editingRuleIndex(in rulePatterns: [String]) -> Int? {
-    editingRule.flatMap { rulePatterns.firstIndex(of: $0) }
+  /// 編集中の置換ルールの、今の辞書での位置。編集中でないか、もうないか、中身が変わっていれば `nil`
+  func editingRuleIndex(in rules: [DictionaryRuleSnapshot]) -> Int? {
+    editingRuleOriginal.flatMap { rules.firstIndex(of: $0) }
   }
+}
+
+/// 置換ルールの中身（読み・表記・大文字小文字を区別しないか）。編集中のルールが変わったかを見る
+struct DictionaryRuleSnapshot: Equatable, Sendable {
+  let pattern: String
+  let replacement: String
+  let ignoresCase: Bool
 }

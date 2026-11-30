@@ -47,11 +47,10 @@ struct DictionaryScreen: View {
     }
     .disabled(model.isBusy)
     .task { await model.load() }
-    // もう一方の画面（旧辞書ウィンドウ）で編集中の行が消えたら、編集をやめる
+    // もう一方の画面（旧辞書ウィンドウ）で編集中の行が消えたり、編集中の置換ルールが変わったりしたら、編集をやめる
     .onChange(of: model.editor) { _, editor in
       guard let editor else { return }
-      form.reconcile(
-        terms: editor.terms.map(\.spelling), rulePatterns: editor.rules.map(\.pattern))
+      form.reconcile(terms: editor.termSpellings, rules: editor.ruleSnapshots)
     }
     // 前の一覧の検証エラーを、切り替えた先の一覧に残さない
     .onChange(of: form.section) { model.clearError() }
@@ -96,34 +95,34 @@ private struct DictionaryTermsCard: View {
     }
   }
 
-  /// 押した時点の辞書で位置を引き直して消す（もう一方の画面で並びが変わっていても、押した行を消す）
+  /// 押した行を消す。位置はモデルを呼ぶ直前に、保存中でない辞書から引き直す
+  /// （保存の途中の辞書から取った位置を、保存の後の辞書に使わない）。
+  /// 編集中の行を消したときの入力欄の片付けは、辞書の変化（`onChange(of: model.editor)`）で行う
   private func delete(_ spelling: String) {
-    guard let index = spellings.firstIndex(of: spelling) else { return }
-    // 編集中の行を消したときの入力欄の片付けは、辞書の変化（`onChange(of: model.editor)`）で行う
-    Task { await model.removeTerm(at: index) }
-  }
-
-  /// 編集中なら、送る時点の辞書で編集中の行の位置を引き直す。もうなければ（もう一方の画面で消したら）編集をやめる
-  private func submit() {
-    let input = form.termInput
-    if form.editingTerm != nil {
-      guard let index = form.editingTermIndex(in: spellings) else {
-        form.resetTerm()
-        return
-      }
-      Task {
-        if await model.updateTerm(at: index, to: input) { form.resetTerm() }
-      }
-    } else {
-      Task {
-        if await model.addTerm(input) { form.resetTerm() }
-      }
+    Task {
+      guard !model.isBusy, let editor = model.editor,
+        let index = editor.termSpellings.firstIndex(of: spelling)
+      else { return }
+      await model.removeTerm(at: index)
     }
   }
 
-  /// 今の辞書の辞書語の表記
-  private var spellings: [String] {
-    (model.editor ?? editor).terms.map(\.spelling)
+  /// 追加するか、編集中の行を更新する。位置はモデルを呼ぶ直前に、保存中でない辞書から引き直す。
+  /// 保存中なら入力を残したまま何もしない。編集中の行がもうなければ（もう一方の画面で消したら）編集をやめる
+  private func submit() {
+    Task {
+      guard !model.isBusy, let editor = model.editor else { return }
+      let input = form.termInput
+      if form.editingTerm != nil {
+        guard let index = form.editingTermIndex(in: editor.termSpellings) else {
+          form.resetTerm()
+          return
+        }
+        if await model.updateTerm(at: index, to: input) { form.resetTerm() }
+      } else {
+        if await model.addTerm(input) { form.resetTerm() }
+      }
+    }
   }
 }
 
@@ -194,32 +193,36 @@ private struct DictionaryRulesCard: View {
     }
   }
 
-  /// 押した時点の辞書で位置を引き直して消す（もう一方の画面で並びが変わっていても、押した行を消す）
+  /// 押した行を消す。位置はモデルを呼ぶ直前に、保存中でない辞書から引き直す。
+  /// 編集中の行を消したときの入力欄の片付けは、辞書の変化（`onChange(of: model.editor)`）で行う
   private func delete(_ pattern: String) {
-    guard let index = patterns.firstIndex(of: pattern) else { return }
-    // 編集中の行を消したときの入力欄の片付けは、辞書の変化（`onChange(of: model.editor)`）で行う
-    Task { await model.removeRule(at: index) }
+    Task {
+      guard !model.isBusy, let editor = model.editor,
+        let index = editor.rules.firstIndex(where: { $0.pattern == pattern })
+      else { return }
+      await model.removeRule(at: index)
+    }
   }
 
-  /// 編集中なら、送る時点の辞書で編集中の行の位置を引き直す。もうなければ（もう一方の画面で消したら）編集をやめる
+  /// 追加するか、編集中の行を更新する。位置はモデルを呼ぶ直前に、保存中でない辞書から引き直す。
+  /// 保存中なら入力を残したまま何もしない。編集中のルールがもうないか中身が変わっていれば（もう一方の画面で消したり更新したりしたら）編集をやめる
   private func submit() {
-    let pattern = form.patternInput
-    let replacement = form.replacementInput
-    let ignoresCase = form.ignoresCaseInput
-    if form.editingRule != nil {
-      guard let index = form.editingRuleIndex(in: patterns) else {
-        form.resetRule()
-        return
-      }
-      Task {
+    Task {
+      guard !model.isBusy, let editor = model.editor else { return }
+      let pattern = form.patternInput
+      let replacement = form.replacementInput
+      let ignoresCase = form.ignoresCaseInput
+      if form.editingRule != nil {
+        guard let index = form.editingRuleIndex(in: editor.ruleSnapshots) else {
+          form.resetRule()
+          return
+        }
         if await model.updateRule(
           at: index, pattern: pattern, replacement: replacement, ignoresCase: ignoresCase)
         {
           form.resetRule()
         }
-      }
-    } else {
-      Task {
+      } else {
         if await model.addRule(
           pattern: pattern, replacement: replacement, ignoresCase: ignoresCase)
         {
@@ -228,10 +231,20 @@ private struct DictionaryRulesCard: View {
       }
     }
   }
+}
 
-  /// 今の辞書の置換ルールの読み
-  private var patterns: [String] {
-    (model.editor ?? editor).rules.map(\.pattern)
+extension DictionaryEditor {
+  /// 辞書語の表記（並びは辞書の並び）
+  fileprivate var termSpellings: [String] {
+    terms.map(\.spelling)
+  }
+
+  /// 置換ルールの中身（並びは辞書の並び）
+  fileprivate var ruleSnapshots: [DictionaryRuleSnapshot] {
+    rules.map {
+      DictionaryRuleSnapshot(
+        pattern: $0.pattern, replacement: $0.replacement, ignoresCase: $0.ignoresCase)
+    }
   }
 }
 
