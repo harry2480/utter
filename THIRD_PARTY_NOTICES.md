@@ -14,7 +14,7 @@ utter（[Apache License 2.0](LICENSE)）の配布物に含まれる第三者の�
 
 | 名前 | 版（リビジョン） | ライセンス | 組み込み先 |
 |---|---|---|---|
-| [GRDB.swift](#grdbswift) | 7.11.1（`b83108d10f42680d78f23fe4d4d80fc88dab3212`） | MIT | macOS アプリ・iOS アプリ（UtterPersistence 経由） |
+| [GRDB.swift](#grdbswift) | 7.12.0（`92a554cd0d5e8d67cb18993c6054e73fe42c066c`） | MIT | macOS アプリ・iOS アプリ（UtterPersistence 経由） |
 | [Sparkle](#sparkle) | 2.10.0（`eef1a539a373c1f1a320624b1130fc5de7b2e100`） | MIT ＋ 同梱の外部コード（BSD 2条項型・MIT・zlib 型） | macOS アプリ（自動更新。既定で無効だがリンク・同梱する） |
 
 ## 現在は配布物に含まれないもの
@@ -36,9 +36,9 @@ utter（[Apache License 2.0](LICENSE)）の配布物に含まれる第三者の�
 ## GRDB.swift
 
 - 取得元：<https://github.com/groue/GRDB.swift>
-- 版：7.11.1（リビジョン `b83108d10f42680d78f23fe4d4d80fc88dab3212`）
+- 版：7.12.0（リビジョン `92a554cd0d5e8d67cb18993c6054e73fe42c066c`）
 - ライセンス：MIT
-- 本文の出典：<https://github.com/groue/GRDB.swift/blob/b83108d10f42680d78f23fe4d4d80fc88dab3212/LICENSE>
+- 本文の出典：<https://github.com/groue/GRDB.swift/blob/92a554cd0d5e8d67cb18993c6054e73fe42c066c/LICENSE>
 
 ```text
 Copyright (C) 2015-2025 Gwendal Roué
