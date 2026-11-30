@@ -20,6 +20,9 @@ struct PetScreenStateTests {
     #expect(state.isEnabled == false)
     #expect(state.kind == .cat)
     #expect(state.size == .medium)
+    #expect(state.placement == .besideHUD)
+    #expect(state.onlyWhileActive == false)
+    #expect(state.canChooseOnlyWhileActive == false)
     #expect(state.previewMood == .idle)
   }
 
@@ -39,15 +42,30 @@ struct PetScreenStateTests {
     #expect(PetSize.allCases.map(\.displayName) == ["小", "中", "大"])
   }
 
-  @Test("設定に書くのはこの画面の項目だけで、場所・録音中だけ表示などはそのまま")
-  func applyingKeepsOtherSettings() {
+  @Test("置く場所の名前は HUD の横・画面の隅")
+  func placementNames() {
+    #expect(PetPlacement.allCases.map(\.displayName) == ["HUD の横", "画面の隅"])
+  }
+
+  @Test("録音中と処理中だけ表示は、画面の隅に置くときだけ選べる")
+  func onlyWhileActiveIsChoosableOnlyAtScreenCorner() {
     var settings = AppSettings()
     settings.petPlacement = .screenCorner
-    settings.petOnlyWhileActive = true
+    #expect(PetScreenState(settings: settings).canChooseOnlyWhileActive)
+    settings.petPlacement = .besideHUD
+    #expect(PetScreenState(settings: settings).canChooseOnlyWhileActive == false)
+  }
+
+  @Test("設定に書くのはこの画面の項目だけで、同意などはそのまま")
+  func applyingKeepsOtherSettings() {
+    var settings = AppSettings()
+    settings.consentState.grant(.transmission(.speechRecognition))
     var state = PetScreenState(settings: settings, previewMood: .failed)
     state.isEnabled = true
     state.kind = .slime
     state.size = .large
+    state.placement = .screenCorner
+    state.onlyWhileActive = true
 
     let applied = state.applying(to: settings)
     #expect(applied.petEnabled)
@@ -55,6 +73,7 @@ struct PetScreenStateTests {
     #expect(applied.petSize == .large)
     #expect(applied.petPlacement == .screenCorner)
     #expect(applied.petOnlyWhileActive)
+    #expect(applied.consentState.isGranted(.transmission(.speechRecognition)))
   }
 
   @Test("知らないペットの識別子は、ねこを選んでいることにする")
@@ -88,13 +107,19 @@ struct PetScreenStateTests {
     model.setEnabled(true)
     model.select(.chick)
     model.setSize(.small)
+    model.setPlacement(.screenCorner)
+    model.setOnlyWhileActive(true)
 
     let saved = store.load()
     #expect(saved.petEnabled)
     #expect(saved.petID == "chick")
     #expect(saved.petSize == .small)
+    #expect(saved.petPlacement == .screenCorner)
+    #expect(saved.petOnlyWhileActive)
     #expect(model.state.kind == .chick)
-    #expect(savedCount == 3)
+    #expect(model.state.placement == .screenCorner)
+    #expect(model.state.onlyWhileActive)
+    #expect(savedCount == 5)
     #expect(model.saveFailed == false)
   }
 
@@ -105,6 +130,8 @@ struct PetScreenStateTests {
     model.select(.cat)
     model.setSize(.medium)
     model.setEnabled(false)
+    model.setPlacement(.besideHUD)
+    model.setOnlyWhileActive(false)
     #expect(savedCount == 0)
   }
 
@@ -135,6 +162,23 @@ struct PetScreenStateTests {
     #expect(saved.petPlacement == .screenCorner)
     #expect(saved.petOnlyWhileActive)
     #expect(saved.consentState.isGranted(.transmission(.speechRecognition)))
+    // 画面の値も保存済みの最新の値にそろう
+    #expect(model.state.placement == .screenCorner)
+    #expect(model.state.onlyWhileActive)
+  }
+
+  @Test("ほかで変わった値と同じ値を選んだときは保存しないが、画面の値は保存済みの値にそろえる")
+  func unchangedAgainstLatestSettings() throws {
+    var savedCount = 0
+    let model = PetScreenModel(store: store, onSaved: { savedCount += 1 })
+    var other = store.load()
+    other.petPlacement = .screenCorner
+    try store.save(other)
+
+    model.setPlacement(.screenCorner)
+
+    #expect(savedCount == 0)
+    #expect(model.state.placement == .screenCorner)
   }
 
   // 保存に失敗したとき（`saveFailed`・画面の値を進めない・知らせない）は、`AppSettingsStore` が
