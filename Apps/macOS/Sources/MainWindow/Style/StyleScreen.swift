@@ -73,10 +73,10 @@ private struct StyleGroupCard: View {
       UtterCardDivider()
       VStack(alignment: .leading, spacing: UtterSpacing.small) {
         HStack(alignment: .firstTextBaseline, spacing: UtterSpacing.small) {
-          Text("文体：\(style.styleName)")
+          Text(isOn ? "文体：\(style.styleName)" : "オフ：文体を変えません（標準）")
             .font(UtterTypography.rowTitle.weight(.semibold))
             .foregroundStyle(UtterTheme.windowText)
-          Text(style.styleSummary)
+          Text(isOn ? style.styleSummary : "オンにすると「\(style.styleName)」にします")
             .font(UtterTypography.caption)
             .foregroundStyle(UtterTheme.windowSecondaryText)
             .fixedSize(horizontal: false, vertical: true)
@@ -85,8 +85,6 @@ private struct StyleGroupCard: View {
         StyleExample(spoken: example.spoken, written: example.written)
       }
       .padding(.vertical, UtterSpacing.small)
-      // オフのときは文体を変えないため、例を淡くする（文字でも「オフ」と分かるよう、スイッチの状態を残す）
-      .opacity(isOn ? 1 : 0.5)
     }
   }
 }
