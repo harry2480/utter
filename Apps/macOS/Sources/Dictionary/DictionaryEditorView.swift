@@ -33,10 +33,14 @@ private struct DictionaryEditorForm: View {
 
   @State private var termInput = ""
   @State private var editingTermIndex: Int?
+  /// 編集を始めたときの辞書語。位置の行が変わったかを見る
+  @State private var editingTermOriginal: String?
   @State private var patternInput = ""
   @State private var replacementInput = ""
   @State private var ignoresCaseInput = false
   @State private var editingRuleIndex: Int?
+  /// 編集を始めたときの置換ルールの読み。位置の行が変わったかを見る
+  @State private var editingRuleOriginal: String?
 
   var body: some View {
     Form {
@@ -57,6 +61,7 @@ private struct DictionaryEditorForm: View {
             Button("編集") {
               editingTermIndex = index
               termInput = term.spelling
+              editingTermOriginal = term.spelling
             }
             Button("削除", role: .destructive) {
               Task {
@@ -91,6 +96,7 @@ private struct DictionaryEditorForm: View {
             Button("編集") {
               editingRuleIndex = index
               patternInput = rule.pattern
+              editingRuleOriginal = rule.pattern
               replacementInput = rule.replacement
               ignoresCaseInput = rule.ignoresCase
             }
@@ -118,6 +124,20 @@ private struct DictionaryEditorForm: View {
     }
     .formStyle(.grouped)
     .disabled(model.isBusy)
+    // 本体ウィンドウの辞書画面（#314）と状態を共有するため、向こうで行が足されたり消されたりして、
+    // 編集中の位置の行が編集を始めたときと変わったら、別の行を書き換えないよう編集をやめる
+    .onChange(of: editor) { _, editor in
+      if let index = editingTermIndex,
+        !editor.terms.indices.contains(index) || editor.terms[index].spelling != editingTermOriginal
+      {
+        resetTermInput()
+      }
+      if let index = editingRuleIndex,
+        !editor.rules.indices.contains(index) || editor.rules[index].pattern != editingRuleOriginal
+      {
+        resetRuleInput()
+      }
+    }
   }
 
   /// 行を削除した後の、編集中の行の位置。編集中の行を削除したら nil
@@ -156,6 +176,7 @@ private struct DictionaryEditorForm: View {
   private func resetTermInput() {
     termInput = ""
     editingTermIndex = nil
+    editingTermOriginal = nil
   }
 
   private func resetRuleInput() {
@@ -163,5 +184,6 @@ private struct DictionaryEditorForm: View {
     replacementInput = ""
     ignoresCaseInput = false
     editingRuleIndex = nil
+    editingRuleOriginal = nil
   }
 }

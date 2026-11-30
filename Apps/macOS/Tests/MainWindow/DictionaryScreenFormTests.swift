@@ -7,11 +7,11 @@ struct DictionaryScreenFormTests {
     let form = DictionaryScreenForm()
     #expect(form.section == .terms)
     #expect(form.termInput.isEmpty)
-    #expect(form.editingTermIndex == nil)
+    #expect(form.editingTerm == nil)
     #expect(form.patternInput.isEmpty)
     #expect(form.replacementInput.isEmpty)
     #expect(form.ignoresCaseInput == false)
-    #expect(form.editingRuleIndex == nil)
+    #expect(form.editingRule == nil)
   }
 
   @Test("切り替えは辞書・置換の順")
@@ -23,6 +23,7 @@ struct DictionaryScreenFormTests {
   func summaries() {
     #expect(DictionaryScreenSection.terms.summary.contains("整形に渡り"))
     #expect(DictionaryScreenSection.terms.summary.contains("スタイル区分"))
+    #expect(DictionaryScreenSection.terms.summary.contains("Edit Mode"))
     #expect(DictionaryScreenSection.rules.summary.contains("この Mac の中"))
     #expect(DictionaryScreenSection.rules.summary.contains("送りません"))
   }
@@ -30,76 +31,85 @@ struct DictionaryScreenFormTests {
   @Test("辞書語の編集を始めると、入力欄に今の値が入り、取り消すと空に戻る")
   func editAndResetTerm() {
     var form = DictionaryScreenForm()
-    form.editTerm(at: 2, spelling: "utter")
-    #expect(form.editingTermIndex == 2)
+    form.editTerm(spelling: "utter")
+    #expect(form.editingTerm == "utter")
     #expect(form.termInput == "utter")
     form.resetTerm()
-    #expect(form.editingTermIndex == nil)
+    #expect(form.editingTerm == nil)
     #expect(form.termInput.isEmpty)
   }
 
   @Test("置換ルールの編集を始めると、入力欄に今の値が入り、取り消すと空に戻る")
   func editAndResetRule() {
     var form = DictionaryScreenForm()
-    form.editRule(at: 1, pattern: "あったー", replacement: "utter", ignoresCase: true)
-    #expect(form.editingRuleIndex == 1)
+    form.editRule(pattern: "あったー", replacement: "utter", ignoresCase: true)
+    #expect(form.editingRule == "あったー")
     #expect(form.patternInput == "あったー")
     #expect(form.replacementInput == "utter")
     #expect(form.ignoresCaseInput)
     form.resetRule()
-    #expect(form.editingRuleIndex == nil)
+    #expect(form.editingRule == nil)
     #expect(form.patternInput.isEmpty)
     #expect(form.replacementInput.isEmpty)
     #expect(form.ignoresCaseInput == false)
   }
 
-  @Test("編集中の行より前を削除すると、編集中の位置が1つ前にずれる")
-  func removingEarlierRowShiftsEditingIndex() {
+  @Test("編集中の行の位置は、送る時点の辞書で引き直す（もう一方の画面で前の行が消えても、同じ行を指す）")
+  func editingIndexFollowsCurrentDictionary() {
     var form = DictionaryScreenForm()
-    form.editTerm(at: 3, spelling: "語")
-    form.termRemoved(at: 1)
-    #expect(form.editingTermIndex == 2)
-    #expect(form.termInput == "語")
+    form.editTerm(spelling: "C")
+    #expect(form.editingTermIndex(in: ["A", "B", "C", "D"]) == 2)
+    #expect(form.editingTermIndex(in: ["B", "C", "D"]) == 1)
 
-    form.editRule(at: 3, pattern: "読み", replacement: "表記", ignoresCase: false)
-    form.ruleRemoved(at: 0)
-    #expect(form.editingRuleIndex == 2)
-    #expect(form.patternInput == "読み")
+    form.editRule(pattern: "し", replacement: "C", ignoresCase: false)
+    #expect(form.editingRuleIndex(in: ["あ", "い", "し"]) == 2)
+    #expect(form.editingRuleIndex(in: ["し"]) == 0)
   }
 
-  @Test("編集中の行より後を削除しても、編集中の位置は変わらない")
-  func removingLaterRowKeepsEditingIndex() {
+  @Test("編集中の行がもうなければ、位置はない")
+  func editingIndexIsNilWhenRowIsGone() {
     var form = DictionaryScreenForm()
-    form.editTerm(at: 1, spelling: "語")
-    form.termRemoved(at: 4)
-    #expect(form.editingTermIndex == 1)
-
-    form.editRule(at: 1, pattern: "読み", replacement: "表記", ignoresCase: false)
-    form.ruleRemoved(at: 4)
-    #expect(form.editingRuleIndex == 1)
+    #expect(form.editingTermIndex(in: ["A"]) == nil)
+    form.editTerm(spelling: "C")
+    #expect(form.editingTermIndex(in: ["A", "B"]) == nil)
+    form.editRule(pattern: "し", replacement: "C", ignoresCase: false)
+    #expect(form.editingRuleIndex(in: ["あ"]) == nil)
   }
 
-  @Test("編集中の行を削除すると、入力欄も空にして追加に戻る")
-  func removingEditingRowResetsInput() {
+  @Test("ほかの画面で編集中の行が消されたら、入力欄を空にして追加に戻る")
+  func reconcileResetsWhenEditingRowIsRemoved() {
     var form = DictionaryScreenForm()
-    form.editTerm(at: 1, spelling: "語")
-    form.termRemoved(at: 1)
-    #expect(form.editingTermIndex == nil)
+    form.editTerm(spelling: "C")
+    form.editRule(pattern: "し", replacement: "C", ignoresCase: true)
+    form.reconcile(terms: ["A", "B"], rulePatterns: ["し"])
+    #expect(form.editingTerm == nil)
     #expect(form.termInput.isEmpty)
+    #expect(form.editingRule == "し")
+    #expect(form.patternInput == "し")
 
-    form.editRule(at: 0, pattern: "読み", replacement: "表記", ignoresCase: true)
-    form.ruleRemoved(at: 0)
-    #expect(form.editingRuleIndex == nil)
+    form.reconcile(terms: ["A"], rulePatterns: ["あ"])
+    #expect(form.editingRule == nil)
     #expect(form.patternInput.isEmpty)
     #expect(form.ignoresCaseInput == false)
   }
 
-  @Test("追加の入力中に行を削除しても、入力欄はそのまま")
-  func removingWhileAddingKeepsInput() {
+  @Test("ほかの行が足されたり消されたりしても、編集中の行が残っていれば編集を続ける")
+  func reconcileKeepsEditingRow() {
+    var form = DictionaryScreenForm()
+    form.editTerm(spelling: "C")
+    form.termInput = "C2"
+    form.reconcile(terms: ["C", "D", "E"], rulePatterns: [])
+    #expect(form.editingTerm == "C")
+    #expect(form.termInput == "C2")
+  }
+
+  @Test("追加の入力中は、辞書が変わっても入力欄はそのまま")
+  func reconcileKeepsAddingInput() {
     var form = DictionaryScreenForm()
     form.termInput = "入力中"
-    form.termRemoved(at: 0)
-    #expect(form.editingTermIndex == nil)
+    form.patternInput = "読み"
+    form.reconcile(terms: [], rulePatterns: [])
     #expect(form.termInput == "入力中")
+    #expect(form.patternInput == "読み")
   }
 }

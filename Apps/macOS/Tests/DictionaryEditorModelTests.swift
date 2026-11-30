@@ -78,6 +78,21 @@ struct DictionaryEditorModelTests {
     #expect(model.errorMessage == nil)
   }
 
+  @Test("失敗の表示は消せて、辞書の内容は変わらない（#314）")
+  func clearErrorKeepsDictionary() async throws {
+    let model = makeModel()
+    await model.load()
+    #expect(await model.addTerm("utter"))
+    #expect(!(await model.addTerm("utter")))
+    #expect(model.errorMessage != nil)
+    let before = model.editor
+
+    model.clearError()
+    #expect(model.errorMessage == nil)
+    #expect(model.editor == before)
+    #expect(try store().terms() == ["utter"])
+  }
+
   @Test("TXT-03: 保存された内容から辞書を組み立てられなければ、編集できない状態にする")
   func conflictingStoredRulesFailToLoad() async throws {
     // 大文字小文字を無視するルールと、同じ読みの区別するルールは同時に持てない

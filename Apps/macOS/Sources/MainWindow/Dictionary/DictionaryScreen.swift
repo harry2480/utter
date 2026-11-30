@@ -47,6 +47,14 @@ struct DictionaryScreen: View {
     }
     .disabled(model.isBusy)
     .task { await model.load() }
+    // もう一方の画面（旧辞書ウィンドウ）で編集中の行が消えたら、編集をやめる
+    .onChange(of: model.editor) { _, editor in
+      guard let editor else { return }
+      form.reconcile(
+        terms: editor.terms.map(\.spelling), rulePatterns: editor.rules.map(\.pattern))
+    }
+    // 前の一覧の検証エラーを、切り替えた先の一覧に残さない
+    .onChange(of: form.section) { model.clearError() }
   }
 }
 
@@ -61,17 +69,11 @@ private struct DictionaryTermsCard: View {
       if editor.terms.isEmpty {
         DictionaryEmptyRow(message: DictionaryScreenSection.terms.emptyMessage)
       }
-      ForEach(Array(editor.terms.enumerated()), id: \.element.spelling) { index, term in
+      ForEach(editor.terms, id: \.spelling) { term in
         DictionaryRow(
-          isEditing: form.editingTermIndex == index,
-          onEdit: { form.editTerm(at: index, spelling: term.spelling) },
-          onDelete: {
-            Task {
-              if await model.removeTerm(at: index) {
-                form.termRemoved(at: index)
-              }
-            }
-          }
+          isEditing: form.editingTerm == term.spelling,
+          onEdit: { form.editTerm(spelling: term.spelling) },
+          onDelete: { delete(term.spelling) }
         ) {
           Text(term.spelling)
             .font(UtterTypography.rowTitle)
@@ -85,8 +87,8 @@ private struct DictionaryTermsCard: View {
         TextField("辞書語", text: $form.termInput)
           .textFieldStyle(.roundedBorder)
           .onSubmit(submit)
-        Button(form.editingTermIndex == nil ? "追加" : "更新", action: submit)
-        if form.editingTermIndex != nil {
+        Button(form.editingTerm == nil ? "追加" : "更新", action: submit)
+        if form.editingTerm != nil {
           Button("取消") { form.resetTerm() }
         }
       }
@@ -94,18 +96,34 @@ private struct DictionaryTermsCard: View {
     }
   }
 
+  /// 押した時点の辞書で位置を引き直して消す（もう一方の画面で並びが変わっていても、押した行を消す）
+  private func delete(_ spelling: String) {
+    guard let index = spellings.firstIndex(of: spelling) else { return }
+    // 編集中の行を消したときの入力欄の片付けは、辞書の変化（`onChange(of: model.editor)`）で行う
+    Task { await model.removeTerm(at: index) }
+  }
+
+  /// 編集中なら、送る時点の辞書で編集中の行の位置を引き直す。もうなければ（もう一方の画面で消したら）編集をやめる
   private func submit() {
     let input = form.termInput
-    let editing = form.editingTermIndex
-    Task {
-      let saved =
-        if let editing {
-          await model.updateTerm(at: editing, to: input)
-        } else {
-          await model.addTerm(input)
-        }
-      if saved { form.resetTerm() }
+    if form.editingTerm != nil {
+      guard let index = form.editingTermIndex(in: spellings) else {
+        form.resetTerm()
+        return
+      }
+      Task {
+        if await model.updateTerm(at: index, to: input) { form.resetTerm() }
+      }
+    } else {
+      Task {
+        if await model.addTerm(input) { form.resetTerm() }
+      }
     }
+  }
+
+  /// 今の辞書の辞書語の表記
+  private var spellings: [String] {
+    (model.editor ?? editor).terms.map(\.spelling)
   }
 }
 
@@ -120,21 +138,14 @@ private struct DictionaryRulesCard: View {
       if editor.rules.isEmpty {
         DictionaryEmptyRow(message: DictionaryScreenSection.rules.emptyMessage)
       }
-      ForEach(Array(editor.rules.enumerated()), id: \.element.pattern) { index, rule in
+      ForEach(editor.rules, id: \.pattern) { rule in
         DictionaryRow(
-          isEditing: form.editingRuleIndex == index,
+          isEditing: form.editingRule == rule.pattern,
           onEdit: {
             form.editRule(
-              at: index, pattern: rule.pattern, replacement: rule.replacement,
-              ignoresCase: rule.ignoresCase)
+              pattern: rule.pattern, replacement: rule.replacement, ignoresCase: rule.ignoresCase)
           },
-          onDelete: {
-            Task {
-              if await model.removeRule(at: index) {
-                form.ruleRemoved(at: index)
-              }
-            }
-          }
+          onDelete: { delete(rule.pattern) }
         ) {
           VStack(alignment: .leading, spacing: UtterSpacing.hairline) {
             HStack(spacing: UtterSpacing.small) {
@@ -173,31 +184,54 @@ private struct DictionaryRulesCard: View {
           Toggle("大文字小文字を区別しない", isOn: $form.ignoresCaseInput)
             .toggleStyle(.checkbox)
           Spacer(minLength: UtterSpacing.small)
-          if form.editingRuleIndex != nil {
+          if form.editingRule != nil {
             Button("取消") { form.resetRule() }
           }
-          Button(form.editingRuleIndex == nil ? "追加" : "更新", action: submit)
+          Button(form.editingRule == nil ? "追加" : "更新", action: submit)
         }
       }
       .padding(.vertical, UtterSpacing.small)
     }
   }
 
+  /// 押した時点の辞書で位置を引き直して消す（もう一方の画面で並びが変わっていても、押した行を消す）
+  private func delete(_ pattern: String) {
+    guard let index = patterns.firstIndex(of: pattern) else { return }
+    // 編集中の行を消したときの入力欄の片付けは、辞書の変化（`onChange(of: model.editor)`）で行う
+    Task { await model.removeRule(at: index) }
+  }
+
+  /// 編集中なら、送る時点の辞書で編集中の行の位置を引き直す。もうなければ（もう一方の画面で消したら）編集をやめる
   private func submit() {
     let pattern = form.patternInput
     let replacement = form.replacementInput
     let ignoresCase = form.ignoresCaseInput
-    let editing = form.editingRuleIndex
-    Task {
-      let saved =
-        if let editing {
-          await model.updateRule(
-            at: editing, pattern: pattern, replacement: replacement, ignoresCase: ignoresCase)
-        } else {
-          await model.addRule(pattern: pattern, replacement: replacement, ignoresCase: ignoresCase)
+    if form.editingRule != nil {
+      guard let index = form.editingRuleIndex(in: patterns) else {
+        form.resetRule()
+        return
+      }
+      Task {
+        if await model.updateRule(
+          at: index, pattern: pattern, replacement: replacement, ignoresCase: ignoresCase)
+        {
+          form.resetRule()
         }
-      if saved { form.resetRule() }
+      }
+    } else {
+      Task {
+        if await model.addRule(
+          pattern: pattern, replacement: replacement, ignoresCase: ignoresCase)
+        {
+          form.resetRule()
+        }
+      }
     }
+  }
+
+  /// 今の辞書の置換ルールの読み
+  private var patterns: [String] {
+    (model.editor ?? editor).rules.map(\.pattern)
   }
 }
 
