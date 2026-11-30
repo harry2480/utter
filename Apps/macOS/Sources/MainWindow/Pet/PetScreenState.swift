@@ -41,6 +41,11 @@ struct PetScreenState: Equatable, Sendable {
     placement == .screenCorner
   }
 
+  /// 「録音中と処理中だけ表示」のスイッチに出す値。選べないとき（HUD の横）は実際の動きに合わせてオンにする
+  var showsOnlyWhileActive: Bool {
+    canChooseOnlyWhileActive ? onlyWhileActive : true
+  }
+
   /// この画面で変えられる項目だけを `settings` に書いた値。ほかの項目（同意など）はそのまま
   func applying(to settings: AppSettings) -> AppSettings {
     var settings = settings
@@ -90,7 +95,7 @@ extension PetSize {
 
 /// 「ペット」画面のモデル（#319）。変えたらその場で保存し、画面の隅のペットに読み直させる。
 ///
-/// 保存は `AppSettingsStore` の既存の流れ（読み込んだ最新の設定に、この画面の項目だけを書いて保存する）に従う。
+/// 保存は `AppSettingsStore` の既存の流れに従い、保存済みの最新の設定に、変えた1項目だけを足して保存する。
 /// HUD の横のペットは HUD を出すたびに設定を読むため、知らせる必要はない
 @MainActor
 @Observable
@@ -131,8 +136,12 @@ final class PetScreenModel {
     update { $0.placement = placement }
   }
 
+  /// 画面の隅に置いているときだけ保存する（HUD の横では選べない）
   func setOnlyWhileActive(_ onlyWhileActive: Bool) {
-    update { $0.onlyWhileActive = onlyWhileActive }
+    update { state in
+      guard state.canChooseOnlyWhileActive else { return }
+      state.onlyWhileActive = onlyWhileActive
+    }
   }
 
   /// プレビューの状態を切り替える。保存しない

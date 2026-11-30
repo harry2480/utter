@@ -56,6 +56,26 @@ struct PetScreenStateTests {
     #expect(PetScreenState(settings: settings).canChooseOnlyWhileActive == false)
   }
 
+  @Test("HUD の横では録音中と処理中だけ表示をオンと見せ、変えても保存しない。画面の隅に戻すと前の選択に戻る")
+  func onlyWhileActiveAcrossPlacements() {
+    var savedCount = 0
+    let model = PetScreenModel(store: store, onSaved: { savedCount += 1 })
+    #expect(model.state.showsOnlyWhileActive)
+
+    model.setOnlyWhileActive(false)
+    #expect(savedCount == 0)
+
+    model.setPlacement(.screenCorner)
+    #expect(model.state.showsOnlyWhileActive == false)
+    model.setOnlyWhileActive(true)
+    model.setPlacement(.besideHUD)
+    model.setOnlyWhileActive(false)
+    #expect(store.load().petOnlyWhileActive)
+    model.setPlacement(.screenCorner)
+    #expect(model.state.showsOnlyWhileActive)
+    #expect(savedCount == 4)
+  }
+
   @Test("設定に書くのはこの画面の項目だけで、同意などはそのまま")
   func applyingKeepsOtherSettings() {
     var settings = AppSettings()
@@ -92,6 +112,8 @@ struct PetScreenStateTests {
 
     model.setEnabled(true)
     model.setSize(.large)
+    model.setPlacement(.screenCorner)
+    model.setOnlyWhileActive(true)
     #expect(store.load().petID == "custom-dragon")
 
     // 表示上はねこを選んでいるが、ねこを選び直したら識別子を書き換える

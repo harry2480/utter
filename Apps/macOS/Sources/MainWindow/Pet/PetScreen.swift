@@ -80,8 +80,9 @@ struct PetScreen: View {
             detail: state.canChooseOnlyWhileActive
               ? "オフにすると、録音していないときも画面の隅に出します"
               : "HUD の横のペットは、いつも HUD と一緒に出ます",
+            // HUD の横では HUD と一緒に出て消えるため、実際の動き（オン）を出す。保存済みの値は画面の隅に戻したときに使う
             isOn: Binding(
-              get: { model.state.onlyWhileActive }, set: { model.setOnlyWhileActive($0) })
+              get: { model.state.showsOnlyWhileActive }, set: { model.setOnlyWhileActive($0) })
           )
           .disabled(!state.canChooseOnlyWhileActive)
         }
