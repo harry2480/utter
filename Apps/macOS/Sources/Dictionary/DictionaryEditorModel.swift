@@ -80,6 +80,11 @@ final class DictionaryEditorModel {
     }
   }
 
+  /// 直前の操作の失敗の表示を消す（本体ウィンドウの辞書画面で一覧を切り替えたとき, #314）
+  func clearError() {
+    errorMessage = nil
+  }
+
   @discardableResult
   func addTerm(_ spelling: String) async -> Bool {
     await apply { editor throws(DictionaryEditError) in try editor.addTerm(spelling) }

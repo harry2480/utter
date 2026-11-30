@@ -12,11 +12,17 @@ struct MainWindowScene: Scene {
   @State private var pet: PetScreenModel
   @State private var style: StyleScreenModel
   private let settingsNavigation: SettingsNavigation
+  private let dictionary: DictionaryEditorModel
 
   /// - Parameters:
   ///   - petCorner: 画面の隅のペット。ペット画面で設定を変えたら読み直させる（#319）
   ///   - settingsNavigation: 設定画面のタブ。スタイル画面から「アプリ別の設定」を開く（#316）
-  init(petCorner: PetCornerPresenter, settingsNavigation: SettingsNavigation) {
+  ///   - dictionary: 辞書の編集の状態。旧辞書ウィンドウと共有する（#314）
+  init(
+    petCorner: PetCornerPresenter, settingsNavigation: SettingsNavigation,
+    dictionary: DictionaryEditorModel
+  ) {
+    self.dictionary = dictionary
     _style = State(initialValue: StyleScreenModel(store: AppSettingsStore(defaults: .standard)))
     self.settingsNavigation = settingsNavigation
     _pet = State(
@@ -28,7 +34,8 @@ struct MainWindowScene: Scene {
   var body: some Scene {
     Window("utter", id: Self.windowID) {
       MainWindowView(
-        navigation: navigation, pet: pet, style: style, settingsNavigation: settingsNavigation)
+        navigation: navigation, pet: pet, style: style, settingsNavigation: settingsNavigation,
+        dictionary: dictionary)
     }
     .defaultSize(width: 820, height: 560)
     .defaultLaunchBehavior(.suppressed)
@@ -42,6 +49,7 @@ struct MainWindowView: View {
   let pet: PetScreenModel
   let style: StyleScreenModel
   let settingsNavigation: SettingsNavigation
+  let dictionary: DictionaryEditorModel
 
   var body: some View {
     // 最小の幅は、ペット画面の状態の切り替え（6つ）が省略されずに収まる幅（#319）
@@ -50,7 +58,8 @@ struct MainWindowView: View {
         .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
     } detail: {
       MainWindowDetail(
-        route: navigation.selection, pet: pet, style: style, settingsNavigation: settingsNavigation)
+        route: navigation.selection, pet: pet, style: style, settingsNavigation: settingsNavigation,
+        dictionary: dictionary)
     }
     .frame(minWidth: 720, minHeight: 420)
     .utterWindowRoot()
@@ -85,6 +94,7 @@ private struct MainWindowDetail: View {
   let pet: PetScreenModel
   let style: StyleScreenModel
   let settingsNavigation: SettingsNavigation
+  let dictionary: DictionaryEditorModel
 
   var body: some View {
     ScrollView {
@@ -98,7 +108,9 @@ private struct MainWindowDetail: View {
           PetScreen(model: pet)
         case .style:
           StyleScreen(model: style, settingsNavigation: settingsNavigation)
-        case .home, .dictionary, .settings:
+        case .dictionary:
+          DictionaryScreen(model: dictionary)
+        case .home, .settings:
           UtterSectionHeader(title: "準備中", subtitle: "この画面の中身は今後追加します")
         }
       }
@@ -118,7 +130,8 @@ private struct MainWindowDetail: View {
     navigation: MainWindowNavigation(selection: .pet),
     pet: PetScreenModel(store: AppSettingsStore(defaults: defaults)),
     style: StyleScreenModel(store: AppSettingsStore(defaults: defaults)),
-    settingsNavigation: SettingsNavigation()
+    settingsNavigation: SettingsNavigation(),
+    dictionary: DictionaryEditorModel { throw CancellationError() }
   )
   .frame(width: 820, height: 560)
 }
