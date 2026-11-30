@@ -1,4 +1,5 @@
 import SwiftUI
+import UtterPersistence
 
 /// 本体ウィンドウ（WIN-01, #306）。ホーム・辞書・スタイル・ペット・設定をサイドバーで切り替える。
 ///
@@ -8,10 +9,19 @@ struct MainWindowScene: Scene {
   static let windowID = "main"
 
   @State private var navigation = MainWindowNavigation()
+  @State private var pet: PetScreenModel
+
+  /// - Parameter petCorner: 画面の隅のペット。ペット画面で設定を変えたら読み直させる（#319）
+  init(petCorner: PetCornerPresenter) {
+    _pet = State(
+      initialValue: PetScreenModel(
+        store: AppSettingsStore(defaults: .standard),
+        onSaved: { [petCorner] in petCorner.reloadSettings() }))
+  }
 
   var body: some Scene {
     Window("utter", id: Self.windowID) {
-      MainWindowView(navigation: navigation)
+      MainWindowView(navigation: navigation, pet: pet)
     }
     .defaultSize(width: 820, height: 560)
     .defaultLaunchBehavior(.suppressed)
@@ -22,15 +32,17 @@ struct MainWindowScene: Scene {
 /// 本体ウィンドウの中身。左にサイドバー、右に選んでいる画面
 struct MainWindowView: View {
   let navigation: MainWindowNavigation
+  let pet: PetScreenModel
 
   var body: some View {
+    // 最小の幅は、ペット画面の状態の切り替え（6つ）が省略されずに収まる幅（#319）
     NavigationSplitView {
       MainWindowSidebar(navigation: navigation)
         .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
     } detail: {
-      MainWindowDetail(route: navigation.selection)
+      MainWindowDetail(route: navigation.selection, pet: pet)
     }
-    .frame(minWidth: 640, minHeight: 420)
+    .frame(minWidth: 720, minHeight: 420)
     .utterWindowRoot()
   }
 }
@@ -57,9 +69,10 @@ private struct MainWindowSidebar: View {
   }
 }
 
-/// 選んでいる画面。今は見出しだけ（中身は画面ごとの Issue で作る）
+/// 選んでいる画面。中身のまだない画面は見出しだけ（画面ごとの Issue で作る）
 private struct MainWindowDetail: View {
   let route: MainWindowRoute
+  let pet: PetScreenModel
 
   var body: some View {
     ScrollView {
@@ -68,7 +81,12 @@ private struct MainWindowDetail: View {
           .font(UtterTypography.pageTitle)
           .foregroundStyle(UtterTheme.windowText)
           .accessibilityAddTraits(.isHeader)
-        UtterSectionHeader(title: "準備中", subtitle: "この画面の中身は今後追加します")
+        switch route {
+        case .pet:
+          PetScreen(model: pet)
+        case .home, .dictionary, .style, .settings:
+          UtterSectionHeader(title: "準備中", subtitle: "この画面の中身は今後追加します")
+        }
       }
       .padding(UtterSpacing.extraLarge)
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -81,6 +99,10 @@ private struct MainWindowDetail: View {
 }
 
 #Preview("本体ウィンドウ") {
-  MainWindowView(navigation: MainWindowNavigation(selection: .pet))
-    .frame(width: 820, height: 560)
+  let defaults = UserDefaults(suiteName: "utter-main-window-preview") ?? .standard
+  MainWindowView(
+    navigation: MainWindowNavigation(selection: .pet),
+    pet: PetScreenModel(store: AppSettingsStore(defaults: defaults))
+  )
+  .frame(width: 820, height: 560)
 }
