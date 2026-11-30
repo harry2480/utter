@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import UtterCore
 import UtterPersistence
@@ -71,6 +72,26 @@ struct PetAppearanceTests {
     let shake = PetMotion.shake.pose(at: PetMotion.shake.period * 0.25)
     #expect(shake.offsetX > 0)
     #expect(shake.offsetY == 0)
+  }
+
+  @Test(
+    "どの時刻でも、枠からはみ出す量は上限以内", arguments: [PetMotion.still, .bounce, .sway, .hop, .shake])
+  func overflowWithinLimit(motion: PetMotion) {
+    let limit = PetMotion.maximumOverflow
+    for step in 0..<400 {
+      let pose = motion.pose(at: max(motion.period, 1) * Double(step) / 200)
+      // 上へずれる量
+      #expect(-pose.offsetY <= limit.top)
+      // 下端の中心を軸に傾けたときの、枠の上の角の横の動き（一辺 1 の枠で、軸から角まで横 0.5・縦 1）
+      let angle = abs(pose.rotationDegrees) * .pi / 180
+      let corner = 0.5 * cos(angle) + sin(angle) - 0.5
+      #expect(abs(pose.offsetX) + max(corner, 0) <= limit.horizontal)
+    }
+  }
+
+  @Test("状態が変わる前の時刻（負の経過時間）では起点の姿勢", arguments: [PetMotion.bounce, .sway, .hop, .shake])
+  func negativeTime(motion: PetMotion) {
+    #expect(motion.pose(at: -0.05) == motion.pose(at: 0))
   }
 
   @Test("読めない時刻では元の姿勢")

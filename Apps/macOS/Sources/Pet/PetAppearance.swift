@@ -67,6 +67,10 @@ enum PetMotion: Hashable, Sendable {
   /// 小刻みに震える（失敗）
   case shake
 
+  /// どの動きでも、ペットの枠（一辺 1）からはみ出す量の上限。置く側はこの分の余白を取る（#320・#321）。
+  /// 上は跳ねる高さ、横は揺れる傾きとずれ（枠の上の角が動く量）から決める。動きを変えたらテストで確かめる
+  static let maximumOverflow = PetOverflow(top: 0.15, horizontal: 0.13)
+
   /// 1回の動きにかける秒数
   var period: Double {
     switch self {
@@ -74,14 +78,16 @@ enum PetMotion: Hashable, Sendable {
     case .bounce: 0.6
     case .sway: 1.6
     case .hop: 0.8
-    case .shake: 0.12
+    // 60fps で1周期あたり12フレーム描ける長さにする
+    case .shake: 0.2
     }
   }
 
-  /// `time` 秒（任意の起点からの時刻）の姿勢。大きさはペットの一辺を 1 とした割合で返す
+  /// 状態が変わってから `time` 秒の姿勢。起点（0 秒）ではずれも傾きもない。大きさはペットの一辺を 1 とした割合で返す
   func pose(at time: Double) -> PetPose {
     guard period > 0, time.isFinite else { return .rest }
-    let phase = (time / period).truncatingRemainder(dividingBy: 1)
+    // 状態が変わった直後の描画で起点より前の時刻が来ても、起点の姿勢にする
+    let phase = (max(time, 0) / period).truncatingRemainder(dividingBy: 1)
     let wave = sin(2 * .pi * phase)
     switch self {
     case .still:
@@ -101,6 +107,14 @@ enum PetMotion: Hashable, Sendable {
       return PetPose(offsetX: 0.025 * wave, offsetY: 0, rotationDegrees: 0, squash: 1)
     }
   }
+}
+
+/// ペットの枠からはみ出す量。ペットの一辺を 1 とした割合
+struct PetOverflow: Hashable, Sendable {
+  /// 上へ
+  let top: Double
+  /// 左右それぞれへ
+  let horizontal: Double
 }
 
 /// ある時刻のペットの姿勢。ずらす量はペットの一辺を 1 とした割合

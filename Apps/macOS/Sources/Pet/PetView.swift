@@ -4,8 +4,9 @@ import UtterCore
 /// 状態に合わせて顔つきと動きが変わる小さなペット（PET-01, PET-04, #318）。
 ///
 /// 画像ファイルを使わず、ベクターで描く。装飾なので VoiceOver では読み上げない（状態の文言は HUD が持つ）。
-/// 「視差効果を減らす」のときは動かさず、顔つきだけを変える。動いている間は `size` の枠から少しはみ出す
-/// （跳ねるときに一辺の 14% ほど上へ）ため、置く側（#320・#321）で余白を取る。
+/// 「視差効果を減らす」のときは動かさず、顔つきだけを変える。動きは状態が変わった時刻から始めるため、
+/// どの動きも元の姿勢から始まる。動いている間は `size` の枠から `PetMotion.maximumOverflow` の分だけ
+/// はみ出すため、置く側（#320・#321）で余白を取る。
 struct PetView: View {
   let kind: PetKind
   let mood: PetMood
@@ -13,21 +14,36 @@ struct PetView: View {
   var size: Double = PetSize.medium.points
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  /// 今の状態になった時刻（動きの起点）
+  @State private var moodStartedAt = Date.now
 
   var body: some View {
     let appearance = PetAppearance(mood: mood, reduceMotion: reduceMotion)
-    TimelineView(.animation(paused: appearance.motion == .still)) { timeline in
-      let pose = appearance.motion.pose(at: timeline.date.timeIntervalSinceReferenceDate)
-      Canvas { context, canvasSize in
-        kind.figure.draw(
-          appearance.expression, in: &context, side: min(canvasSize.width, canvasSize.height))
-      }
-      .scaleEffect(x: 1, y: pose.squash, anchor: .bottom)
-      .rotationEffect(.degrees(pose.rotationDegrees), anchor: .bottom)
-      .offset(x: pose.offsetX * size, y: pose.offsetY * size)
+    // 毎フレーム変わるのは姿勢だけなので、描画（PetFigureView）は顔つきが変わるときだけやり直す
+    TimelineView(
+      .animation(minimumInterval: 1 / 60, paused: appearance.motion == .still)
+    ) { timeline in
+      let pose = appearance.motion.pose(at: timeline.date.timeIntervalSince(moodStartedAt))
+      PetFigureView(kind: kind, expression: appearance.expression)
+        .scaleEffect(x: 1, y: pose.squash, anchor: .bottom)
+        .rotationEffect(.degrees(pose.rotationDegrees), anchor: .bottom)
+        .offset(x: pose.offsetX * size, y: pose.offsetY * size)
     }
     .frame(width: size, height: size)
+    .onChange(of: mood) { moodStartedAt = .now }
     .accessibilityHidden(true)
+  }
+}
+
+/// ペットの絵。種類と顔つきが同じなら描き直さない
+private struct PetFigureView: View, Equatable {
+  let kind: PetKind
+  let expression: PetExpression
+
+  var body: some View {
+    Canvas { context, canvasSize in
+      kind.figure.draw(expression, in: &context, side: min(canvasSize.width, canvasSize.height))
+    }
   }
 }
 
@@ -106,7 +122,7 @@ struct PetFace {
       context.fill(
         scale.ellipse(
           center: x + width * 0.2, y - height * 0.22, width: width * 0.35, height: width * 0.35),
-        with: .color(.white))
+        with: .color(UtterTheme.petEyeHighlight))
     case .focused:
       context.fill(
         Path(
@@ -173,7 +189,7 @@ struct CatFigure: PetFigure {
     let outline = scale.lineWidth(0.03)
 
     // 体
-    let body = scale.ellipse(center: 0.5, 0.84, width: 0.56, height: 0.3)
+    let body = scale.ellipse(center: 0.5, 0.83, width: 0.56, height: 0.3)
     context.fill(body, with: .color(fur))
     context.stroke(body, with: .color(ink), style: outline)
 
@@ -250,4 +266,14 @@ struct CatFigure: PetFigure {
     }
   }
   .padding(32)
+}
+
+#Preview("ねこ・暗い背景") {
+  HStack(spacing: 20) {
+    ForEach(PetMood.allCases, id: \.self) { mood in
+      PetView(kind: .cat, mood: mood)
+    }
+  }
+  .padding(32)
+  .background(UtterTheme.hudSurface)
 }

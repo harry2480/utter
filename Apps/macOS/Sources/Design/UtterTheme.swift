@@ -42,6 +42,8 @@ enum UtterTheme {
 
   /// ペットの線と目（#318）。明暗どちらの背景でも同じ色で描く
   static let petInk = Color(hex: 0x3B2A20)
+  /// ペットの目の光
+  static let petEyeHighlight = Color(hex: 0xFFFFFF)
   /// ペットの頬
   static let petBlush = Color(hex: 0xFF8FA3)
   /// ペットの開いた口の中
