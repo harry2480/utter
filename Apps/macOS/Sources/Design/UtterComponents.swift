@@ -1,15 +1,30 @@
+import AppKit
 import SwiftUI
 
 extension View {
   /// 本体ウィンドウ（WIN-01）のルートに付ける。外観をダークに固定し、面の色を敷く（#305）。
   ///
   /// 部品の色は固定値だが、スイッチ・入力欄・色を指定しない文字などシステムの部品はウィンドウの外観に従うため、
-  /// ルートで外観をダークにそろえる。ウィンドウ（#306）でも `NSWindow.appearance` を `.darkAqua` にする。
+  /// ルートで外観をダークにそろえる。`preferredColorScheme` はアプリの他のウィンドウやメニューの外観まで変えることがあるため使わず、
+  /// これを付けたビューが入っているウィンドウだけを `.darkAqua` にする（#306）。
   /// システムの外観に追従させることにしたら、ここだけを変える
   func utterWindowRoot() -> some View {
     environment(\.colorScheme, .dark)
-      .preferredColorScheme(.dark)
       .background(UtterTheme.windowSurface)
+      .background(DarkWindowAppearance())
+  }
+}
+
+/// 入っているウィンドウの外観だけをダークにする（#306）。他のウィンドウ・メニュー・HUD には影響しない
+private struct DarkWindowAppearance: NSViewRepresentable {
+  func makeNSView(context: Context) -> NSView { DarkAppearanceView() }
+  func updateNSView(_ nsView: NSView, context: Context) {}
+
+  private final class DarkAppearanceView: NSView {
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      window?.appearance = NSAppearance(named: .darkAqua)
+    }
   }
 }
 
@@ -199,7 +214,7 @@ private struct UtterRowLabel: View {
   .utterWindowRoot()
 }
 
-#Preview("無効な行・明るい外観のシステムでも崩れない") {
+#Preview("無効な行") {
   @Previewable @State var isOn = false
   VStack(alignment: .leading, spacing: UtterSpacing.large) {
     UtterSectionHeader(title: "画面の隅のペット")
@@ -214,5 +229,4 @@ private struct UtterRowLabel: View {
   .padding(UtterSpacing.extraLarge)
   .frame(width: 520)
   .utterWindowRoot()
-  .preferredColorScheme(.light)
 }

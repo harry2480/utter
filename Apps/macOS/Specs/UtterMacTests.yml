@@ -51,6 +51,8 @@ targets:
       - path: Sources/Design/UtterTheme.swift
       # 本体ウィンドウの色と余白・角丸のトークン（コントラスト比を確かめる, #305）
       - path: Sources/Design/UtterPalette.swift
+      # 本体ウィンドウの画面の切り替え（#306）
+      - path: Sources/MainWindow/MainWindowRoute.swift
       # 録音の割り込みの値（録音エンジンのアダプターは含めない）
       - path: Sources/Audio/MacRecordingInterruptions.swift
     dependencies:
