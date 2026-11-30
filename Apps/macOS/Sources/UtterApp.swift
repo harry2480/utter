@@ -42,6 +42,7 @@ struct UtterApp: App {
     }
     .menuBarExtraStyle(.window)
     // 機能ごとの画面。1機能1行で、関係する機能の近くに足す
+    MainWindowScene()
     SettingsScene(
       claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
       chatGPTAccount: Self.chatGPTAccount, database: Self.database,

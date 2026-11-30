@@ -4,7 +4,7 @@ extension View {
   /// 本体ウィンドウ（WIN-01）のルートに付ける。外観をダークに固定し、面の色を敷く（#305）。
   ///
   /// 部品の色は固定値だが、スイッチ・入力欄・色を指定しない文字などシステムの部品はウィンドウの外観に従うため、
-  /// ルートで外観をダークにそろえる。ウィンドウ（#306）でも `NSWindow.appearance` を `.darkAqua` にする。
+  /// ルートで外観をダークにそろえる（`preferredColorScheme` はそれを含むウィンドウの外観も変える, #306）。
   /// システムの外観に追従させることにしたら、ここだけを変える
   func utterWindowRoot() -> some View {
     environment(\.colorScheme, .dark)
