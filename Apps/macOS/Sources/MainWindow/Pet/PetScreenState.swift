@@ -79,9 +79,10 @@ final class PetScreenModel {
     state = PetScreenState(settings: store.load())
   }
 
-  /// 保存済みの値を読み直す（画面を開くたび。ほかの画面で変わった値も反映する）。プレビューの状態はそのまま
+  /// 保存済みの値を読み直す（画面を開くたび。ほかの画面で変わった値も反映する）。プレビューの状態はそのまま、保存の失敗の表示は消す
   func reload() {
     state = PetScreenState(settings: store.load(), previewMood: state.previewMood)
+    saveFailed = false
   }
 
   func setEnabled(_ isEnabled: Bool) {

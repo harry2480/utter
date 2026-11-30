@@ -109,6 +109,7 @@ struct PetScreenStateTests {
     var other = store.load()
     other.petPlacement = .screenCorner
     other.petOnlyWhileActive = true
+    other.consentState.grant(.transmission(.speechRecognition))
     try store.save(other)
 
     model.setEnabled(true)
@@ -117,9 +118,13 @@ struct PetScreenStateTests {
     #expect(saved.petEnabled)
     #expect(saved.petPlacement == .screenCorner)
     #expect(saved.petOnlyWhileActive)
+    #expect(saved.consentState.isGranted(.transmission(.speechRecognition)))
   }
 
-  @Test("読み直すと保存済みの値になり、プレビューの状態はそのまま")
+  // 保存に失敗したとき（`saveFailed`・画面の値を進めない・知らせない）は、`AppSettingsStore` が
+  // UserDefaults への書き込みの失敗を差し込めないため、ここでは確かめない（JSON への変換は失敗しない値だけを持つ）
+
+  @Test("読み直すと保存済みの値になり、プレビューの状態はそのまま、保存の失敗の表示は消える")
   func reloadKeepsPreview() throws {
     let model = PetScreenModel(store: store)
     model.preview(.done)
@@ -133,5 +138,6 @@ struct PetScreenStateTests {
     #expect(model.state.kind == .dog)
     #expect(model.state.size == .large)
     #expect(model.state.previewMood == .done)
+    #expect(model.saveFailed == false)
   }
 }

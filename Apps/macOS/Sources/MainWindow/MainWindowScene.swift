@@ -35,13 +35,14 @@ struct MainWindowView: View {
   let pet: PetScreenModel
 
   var body: some View {
+    // 最小の幅は、ペット画面の状態の切り替え（6つ）が省略されずに収まる幅（#319）
     NavigationSplitView {
       MainWindowSidebar(navigation: navigation)
         .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
     } detail: {
       MainWindowDetail(route: navigation.selection, pet: pet)
     }
-    .frame(minWidth: 640, minHeight: 420)
+    .frame(minWidth: 720, minHeight: 420)
     .utterWindowRoot()
   }
 }

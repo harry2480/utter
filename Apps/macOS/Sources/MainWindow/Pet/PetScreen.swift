@@ -28,7 +28,7 @@ struct PetScreen: View {
 
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {
         UtterSectionHeader(title: "ペット", subtitle: "表示するペットを選びます")
-        PetChoiceGrid(selection: state.kind, mood: state.previewMood) { model.select($0) }
+        PetChoiceGrid(selection: state.kind) { model.select($0) }
       }
 
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {
@@ -61,21 +61,25 @@ struct PetScreen: View {
   }
 }
 
-/// 組み込みのペットの一覧。選んでいるものは枠の色と太さ、チェックの印で分かる（色だけに頼らない）
+/// 組み込みのペットの一覧。選んでいるものは枠の色と太さ、チェックの印で分かる（色だけに頼らない）。
+/// 一覧のペットは待機中の顔で止めておき、動きは下のプレビューの1匹だけで見せる
 private struct PetChoiceGrid: View {
   let selection: PetKind
-  let mood: PetMood
   let select: (PetKind) -> Void
 
   var body: some View {
-    HStack(spacing: UtterSpacing.medium) {
+    // ウィンドウが狭いときは折り返し、名前を省略しない
+    LazyVGrid(
+      columns: [GridItem(.adaptive(minimum: 120), spacing: UtterSpacing.medium)],
+      spacing: UtterSpacing.medium
+    ) {
       ForEach(PetKind.allCases, id: \.self) { kind in
         let isSelected = kind == selection
         Button {
           select(kind)
         } label: {
           VStack(spacing: UtterSpacing.small) {
-            PetView(kind: kind, mood: mood, size: PetSize.medium.points)
+            PetView(kind: kind, mood: .idle, size: PetSize.medium.points)
             HStack(spacing: UtterSpacing.extraSmall) {
               if isSelected {
                 Image(systemName: "checkmark.circle.fill")
@@ -101,9 +105,8 @@ private struct PetChoiceGrid: View {
           .contentShape(RoundedRectangle(cornerRadius: UtterCornerRadius.card, style: .continuous))
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel(kind.displayName)
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
       }
     }
   }
@@ -122,7 +125,9 @@ private struct PetMoodPreview: View {
         // 大きさを変えても下の切り替えが動かないよう、大の大きさの場所を取る
         PetView(kind: kind, mood: mood, size: size.points)
           .frame(height: PetSize.large.points * 1.4)
-          .accessibilityLabel("\(kind.displayName)、\(mood.previewTitle)")
+          // PetView は読み上げから外しているため、包んだ要素にラベルを付ける
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel("\(kind.displayName)、\(size.displayName)、\(mood.previewTitle)")
         Picker("状態", selection: Binding(get: { mood }, set: { preview($0) })) {
           ForEach(PetScreenState.previewMoods, id: \.self) { mood in
             Text(mood.previewTitle).tag(mood)
