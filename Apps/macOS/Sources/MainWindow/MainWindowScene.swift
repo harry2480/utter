@@ -7,9 +7,11 @@ import UtterPersistence
 /// 起動時・前回の状態の復元では開かない（メニューバー常駐のアプリのため。開く項目は #307）。
 /// 各画面の中身は #313・#314・#316・#319・#324 で作る
 struct MainWindowScene: Scene {
-  static let windowID = "main"
+  static let windowID = MainWindowActivation.mainWindowID
 
   private let navigation: MainWindowNavigation
+  /// 開いている間だけ Dock と ⌘Tab に出す（#326）
+  private let activation: MainWindowActivation
   @State private var pet: PetScreenModel
   @State private var style: StyleScreenModel
   private let settings: SettingsModels
@@ -18,13 +20,15 @@ struct MainWindowScene: Scene {
   /// - Parameters:
   ///   - petCorner: 画面の隅のペット。ペット画面で設定を変えたら読み直させる（#319）
   ///   - navigation: 選んでいる画面。メニューの「設定…」と ⌘, でも使う（#325）
+  ///   - activation: 本体ウィンドウを開いている間だけ Dock と ⌘Tab に出す（#326）
   ///   - settings: 設定画面の状態一式。「設定」に出す（#324）。スタイル画面から「アプリ別の設定」を開くときにもタブを使う（#316）
   ///   - dictionary: 辞書の編集の状態。旧辞書ウィンドウと共有する（#314）
   init(
-    navigation: MainWindowNavigation, petCorner: PetCornerPresenter, settings: SettingsModels,
-    dictionary: DictionaryEditorModel
+    navigation: MainWindowNavigation, activation: MainWindowActivation,
+    petCorner: PetCornerPresenter, settings: SettingsModels, dictionary: DictionaryEditorModel
   ) {
     self.navigation = navigation
+    self.activation = activation
     self.dictionary = dictionary
     _style = State(initialValue: StyleScreenModel(store: AppSettingsStore(defaults: .standard)))
     self.settings = settings
@@ -37,7 +41,11 @@ struct MainWindowScene: Scene {
   var body: some Scene {
     Window("utter", id: Self.windowID) {
       MainWindowView(
-        navigation: navigation, pet: pet, style: style, settings: settings, dictionary: dictionary)
+        navigation: navigation, pet: pet, style: style, settings: settings, dictionary: dictionary
+      )
+      // ウィンドウを閉じると中身が消えるので、開閉をここで知らせる（最小化では消えない）
+      .onAppear { activation.windowOpened(Self.windowID) }
+      .onDisappear { activation.windowClosed(Self.windowID) }
     }
     .defaultSize(width: 820, height: 560)
     // アプリのメニューの「設定…」（⌘,）を、本体ウィンドウの「設定」を開く項目に置き換える（#325）

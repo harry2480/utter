@@ -53,6 +53,8 @@ targets:
       - path: Sources/Design/UtterPalette.swift
       # 本体ウィンドウの画面の切り替え（#306）
       - path: Sources/MainWindow/MainWindowRoute.swift
+      # 本体ウィンドウを開いている間だけ Dock に出す判定（#326）
+      - path: Sources/MainWindow/MainWindowActivation.swift
       # ペット画面の状態と保存（#319）
       - path: Sources/MainWindow/Pet/PetScreenState.swift
       # スタイル画面の状態と保存（#316）
