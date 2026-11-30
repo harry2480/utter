@@ -171,6 +171,24 @@ struct APIKeySettingsModelTests {
     #expect(model.feedback == nil)
   }
 
+  @Test("AC-12: 同じキーの欄が2つ表示中なら、片方が消えても入力を残し、最後の欄が消えたら消す")
+  func keepsInputWhileAnotherFieldIsVisible() {
+    let model = APIKeySettingsModel(store: StubAPIKeyStore())
+    model.fieldAppeared()
+    model.fieldAppeared()
+    model.input = "sk-ant-typing"
+
+    model.fieldDisappeared()
+    #expect(model.input == "sk-ant-typing")
+    #expect(model.visibleFieldCount == 1)
+
+    model.fieldDisappeared()
+    #expect(model.input.isEmpty)
+    #expect(model.feedback == nil)
+    model.fieldDisappeared()
+    #expect(model.visibleFieldCount == 0)
+  }
+
   @Test("AC-12: 文字列表現に入力中のキーを出さない")
   func redactsInput() {
     let model = APIKeySettingsModel(store: StubAPIKeyStore())

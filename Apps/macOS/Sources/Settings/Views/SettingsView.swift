@@ -400,12 +400,12 @@ private struct RefinementSettingsTab: View {
       }
       CostSections(model: model)
       APIKeySection(model: apiKey, labels: .claude)
-        .onAppear { apiKey.refresh() }
-        .onDisappear { apiKey.clearInput() }
+        .onAppear { apiKey.fieldAppeared() }
+        .onDisappear { apiKey.fieldDisappeared() }
       if model.form.provider == .openAIAPIKey {
         APIKeySection(model: openAIAPIKey, labels: .openAI)
-          .onAppear { openAIAPIKey.refresh() }
-          .onDisappear { openAIAPIKey.clearInput() }
+          .onAppear { openAIAPIKey.fieldAppeared() }
+          .onDisappear { openAIAPIKey.fieldDisappeared() }
       }
     }
     .formStyle(.grouped)
