@@ -20,8 +20,11 @@ targets:
       # Session が使う型（TaskHUDRefreshScheduler）と、表示の依頼のまとめ（HUDDisplayQueue）。パネルと画面は含めない
       - path: Sources/HUD/TaskHUDRefreshScheduler.swift
       - path: Sources/HUD/HUDDisplayQueue.swift
-      # 表示を始めるときに読む見た目と、HUD の左のペットの列の大きさ（#320）
+      # 表示を始めるときに読む見た目と、HUD の左のペットの列の大きさ（#320）。
+      # 実際のレイアウトの大きさを測るため、HUD の画面と入れ物も含める（パネルは含めない）
       - path: Sources/HUD/HUDAppearance.swift
+      - path: Sources/HUD/HUDView.swift
+      - path: Sources/HUD/HUDContainerView.swift
       # 辞書の編集画面の状態（View を除く）
       - path: Sources/Dictionary/DictionaryEditorModel.swift
       # 設定画面の状態（View を除く）

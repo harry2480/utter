@@ -50,9 +50,17 @@ final class HUDPanelPresenter: HUDPresenting {
       switch step {
       case .hide:
         panel.orderOut(nil)
+        // 隠している間はペットを置かない（動きを止め、次の表示で起点から始める, #320）
+        if let hostingView {
+          let current = hostingView.rootView
+          hostingView.rootView = HUDContainerView(
+            presentation: current.presentation, appearance: current.appearance, isShown: false)
+        }
       case .show(let presentation, let announcement, let startsDisplay):
         if startsDisplay {
           currentAppearance = appearance()
+          // 動くペットにはウィンドウの影が追いつかないため、ペットを出す間は HUD 側の影にする（HUDContainerView）
+          panel.hasShadow = currentAppearance.pet == nil
         }
         present(presentation, announcement: announcement)
       }
@@ -70,7 +78,7 @@ final class HUDPanelPresenter: HUDPresenting {
       panel.contentView = hostingView
       self.hostingView = hostingView
     }
-    panel.present()
+    panel.present(bottomInset: currentAppearance.pet == nil ? 0 : HUDPet.shadowInset)
     if let announcement {
       NSAccessibility.post(
         element: NSApplication.shared,

@@ -38,21 +38,29 @@ struct HUDAppearanceTests {
     let pet = HUDPet(kind: .cat, size: size)
     let hud = CGSize(width: 300, height: 44)
     let panel = pet.panelSize(hud: hud)
-    // HUD の中心（左のペットの列の幅 + HUD の幅の半分）がパネルの中心と一致する
-    #expect(abs(pet.columnWidth + hud.width / 2 - panel.width / 2) < 1e-9)
-    #expect(abs(panel.width - (hud.width + 2 * pet.columnWidth)) < 1e-9)
+    // HUD の中心（影の余白 + 左のペットの列の幅 + HUD の幅の半分）がパネルの中心と一致する
+    #expect(HUDPet.shadowInset + pet.columnWidth + Double(hud.width) / 2 == Double(panel.width) / 2)
   }
 
-  @Test("ペットの列は動きのはみ出しと HUD との間を含み、パネルの高さはペットと HUD の高い方")
-  func petColumnIncludesOverflow() {
-    let pet = HUDPet(kind: .cat, size: .medium)
+  @Test("ペットの列は動きのはみ出しと HUD との間を含み、端数のない幅・高さにそろえる", arguments: PetSize.allCases)
+  func petColumnIncludesOverflow(size: PetSize) {
+    let pet = HUDPet(kind: .cat, size: size)
     let overflow = PetMotion.maximumOverflow
-    #expect(pet.columnWidth == pet.side * (1 + 2 * overflow.horizontal) + HUDPet.spacing)
-    #expect(pet.columnHeight == pet.side * (1 + overflow.top))
-    // 低いカプセルではペットの列の高さ、高いカードでは HUD の高さ
+    #expect(pet.columnWidth >= pet.side * (1 + 2 * overflow.horizontal) + HUDPet.spacing)
+    #expect(pet.columnHeight >= pet.side * (1 + overflow.top))
+    // 整数で、ペットの列の幅（間を除く）は偶数
+    #expect(pet.columnWidth == pet.columnWidth.rounded())
+    #expect(pet.columnHeight == pet.columnHeight.rounded())
+    #expect(Int(pet.columnWidth - HUDPet.spacing).isMultiple(of: 2))
+  }
+
+  @Test("パネルの高さはペットと HUD の高い方に影の余白を足したもの")
+  func panelHeight() {
+    let pet = HUDPet(kind: .cat, size: .medium)
+    let inset = 2 * HUDPet.shadowInset
     #expect(
-      abs(pet.panelSize(hud: CGSize(width: 300, height: 40)).height - pet.columnHeight) < 1e-9)
-    #expect(pet.panelSize(hud: CGSize(width: 300, height: 200)).height == 200)
+      Double(pet.panelSize(hud: CGSize(width: 300, height: 40)).height) == pet.columnHeight + inset)
+    #expect(Double(pet.panelSize(hud: CGSize(width: 300, height: 200)).height) == 200 + inset)
   }
 
   @Test("大きいペットほど列が広い")
