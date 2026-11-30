@@ -64,7 +64,7 @@ final class AppComposition {
   ) {
     let settingsStore = AppSettingsStore(defaults: .standard)
     let hud = HUDController(
-      presenter: HUDPanelPresenter(style: { settingsStore.load().hudStyle }),
+      presenter: HUDPanelPresenter(appearance: { HUDAppearance(settings: settingsStore.load()) }),
       scheduler: TaskHUDRefreshScheduler()
     )
     let preview = InsertionPreviewPanel()
