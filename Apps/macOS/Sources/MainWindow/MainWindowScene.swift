@@ -74,7 +74,9 @@ private struct MainWindowDetail: View {
       .frame(maxWidth: .infinity, alignment: .leading)
     }
     .background(UtterTheme.windowSurface)
-    .navigationTitle(route.title)
+    // ウィンドウの名前は「utter」のまま（既存の設定のウィンドウと見分けるため）にし、画面の名前はサブタイトルに出す
+    .navigationTitle("utter")
+    .navigationSubtitle(route.title)
   }
 }
 

@@ -39,7 +39,8 @@ enum MainWindowRoute: String, CaseIterable, Identifiable, Sendable {
 @MainActor
 @Observable
 final class MainWindowNavigation {
-  /// 選んでいる画面。ウィンドウを開いた直後はホーム
+  /// 選んでいる画面。アプリを起動して最初に開いたときはホーム。
+  /// Scene が持つため、ウィンドウを閉じても選んでいた画面を覚えておき、開き直すとその画面から始まる
   private(set) var selection: MainWindowRoute
 
   init(selection: MainWindowRoute = .home) {

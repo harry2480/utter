@@ -3,36 +3,36 @@ import Testing
 /// 本体ウィンドウの画面の切り替え（#306）
 @MainActor
 struct MainWindowNavigationTests {
-  @Test func サイドバーはホーム・辞書・スタイル・ペット・設定の順に並ぶ() {
+  @Test("サイドバーはホーム・辞書・スタイル・ペット・設定の順に並ぶ") func sidebarOrder() {
     #expect(MainWindowRoute.allCases == [.home, .dictionary, .style, .pet, .settings])
     #expect(MainWindowRoute.allCases.map(\.title) == ["ホーム", "辞書", "スタイル", "ペット", "設定"])
   }
 
-  @Test func 名前とアイコンは画面ごとに異なる() {
+  @Test("名前とアイコンは画面ごとに異なる") func titlesAndIconsAreUnique() {
     let routes = MainWindowRoute.allCases
     #expect(Set(routes.map(\.title)).count == routes.count)
     #expect(Set(routes.map(\.systemImage)).count == routes.count)
   }
 
-  @Test func 開いた直後はホームを選んでいる() {
+  @Test("アプリを起動して最初に開いたときはホームを選んでいる") func startsAtHome() {
     #expect(MainWindowNavigation().selection == .home)
   }
 
-  @Test(arguments: MainWindowRoute.allCases)
-  func サイドバーで選んだ画面に切り替わる(route: MainWindowRoute) {
+  @Test("サイドバーで選んだ画面に切り替わる", arguments: MainWindowRoute.allCases)
+  func selectSwitchesRoute(route: MainWindowRoute) {
     let navigation = MainWindowNavigation()
     navigation.select(route)
     #expect(navigation.selection == route)
   }
 
-  @Test func 選択を外されても今の画面のままにする() {
+  @Test("選択を外されても今の画面のままにする") func deselectKeepsCurrentRoute() {
     let navigation = MainWindowNavigation()
     navigation.show(.pet)
     navigation.select(nil)
     #expect(navigation.selection == .pet)
   }
 
-  @Test func 画面を続けて切り替えると最後に選んだ画面になる() {
+  @Test("画面を続けて切り替えると最後に選んだ画面になる") func lastShownRouteWins() {
     let navigation = MainWindowNavigation(selection: .settings)
     navigation.show(.dictionary)
     navigation.show(.style)
