@@ -38,17 +38,15 @@ struct HUDPet: Equatable {
   /// ペットの一辺（pt）
   var side: Double { size.points }
 
-  /// HUD の左に取るペットの列の幅。動きではみ出す分（`PetMotion.maximumOverflow`）と HUD との間を含む。
-  /// カプセルを画面の下中央からずらさないよう、HUD の右にも同じ幅の余白を取る。
-  /// ウィンドウの位置と大きさに端数が出ないよう、偶数の整数にそろえる（端数があると、表示中の更新のたびに
-  /// 丸められた枠と計算した枠が食い違い、`setFrame` を呼び続けるおそれがある）
+  /// HUD の左に取るペットの列の幅。動きではみ出す分を含むペットの大きさ（`PetSize.footprint`）と HUD との間。
+  /// カプセルを画面の下中央からずらさないよう、HUD の右にも同じ幅の余白を取る
   var columnWidth: Double {
-    Self.evenCeiling(side * (1 + 2 * PetMotion.maximumOverflow.horizontal)) + Self.spacing
+    size.footprint.width + Self.spacing
   }
 
   /// ペットの列の高さ。跳ねて上へはみ出す分を含む
   var columnHeight: Double {
-    (side * (1 + PetMotion.maximumOverflow.top)).rounded(.up)
+    size.footprint.height
   }
 
   /// HUD の大きさ `hud` に、ペットの列・反対側の余白・影の余白を足したパネルの大きさ。HUD とペットは下端をそろえる
@@ -56,9 +54,5 @@ struct HUDPet: Equatable {
     CGSize(
       width: hud.width + 2 * columnWidth + 2 * Self.shadowInset,
       height: max(hud.height, columnHeight) + 2 * Self.shadowInset)
-  }
-
-  private static func evenCeiling(_ value: Double) -> Double {
-    (value / 2).rounded(.up) * 2
   }
 }

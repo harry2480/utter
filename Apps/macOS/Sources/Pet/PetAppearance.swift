@@ -181,4 +181,14 @@ extension PetSize {
     case .large: 64
     }
   }
+
+  /// 動きではみ出す分（`PetMotion.maximumOverflow`）を含めて、ペットが占める大きさ（pt）。
+  /// ウィンドウの位置と大きさに端数が出ないよう、幅は偶数・高さは整数にそろえる（端数があると、表示中の更新のたびに
+  /// 丸められた枠と計算した枠が食い違い、`setFrame` を呼び続けるおそれがある, #320, #321）
+  var footprint: CGSize {
+    let overflow = PetMotion.maximumOverflow
+    return CGSize(
+      width: (points * (1 + 2 * overflow.horizontal) / 2).rounded(.up) * 2,
+      height: (points * (1 + overflow.top)).rounded(.up))
+  }
 }
