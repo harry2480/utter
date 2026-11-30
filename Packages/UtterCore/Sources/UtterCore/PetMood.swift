@@ -62,3 +62,22 @@ public enum PetPlacement: String, Codable, Hashable, Sendable, CaseIterable {
   /// 画面の隅（#321）
   case screenCorner
 }
+
+/// 画面の隅のペットを利用者が動かした位置（PET-03, #331）。
+///
+/// 画面全体の座標（主画面の左下が原点、上向きが正の macOS の座標）で、ペットの足元の中央を持つ。
+/// 大きさを変えても足元の位置は変わらない。どの画面にあるかは持たず、出すときに今ある画面の中へ収める
+public struct PetPosition: Codable, Hashable, Sendable {
+  public var x: Double
+  public var y: Double
+
+  public init(x: Double, y: Double) {
+    self.x = x
+    self.y = y
+  }
+
+  /// 有限の値だけを持つか。保存値が壊れていたら使わない
+  public var isFinite: Bool {
+    x.isFinite && y.isFinite
+  }
+}

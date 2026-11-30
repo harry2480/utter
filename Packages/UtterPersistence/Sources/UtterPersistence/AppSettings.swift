@@ -198,6 +198,11 @@ public struct AppSettings: Hashable, Sendable {
   /// ペットを録音から入力完了までの間だけ出すか（#317, #321）。既定はオフ（有効にしている間は待機中も出す）
   public var petOnlyWhileActive: Bool
 
+  /// 画面の隅のペットを動かした位置（#331）。`nil`（既定）なら主画面の右下に出す。有限でない値は持たない
+  public var petPosition: PetPosition? {
+    didSet { petPosition = Self.normalizedPetPosition(petPosition) }
+  }
+
   /// 話した記号の名前を記号にする変換（TXT-05）を使うか。既定は使う。Raw では設定によらず変えない
   public var spokenSymbolConversionEnabled: Bool
 
@@ -249,6 +254,7 @@ public struct AppSettings: Hashable, Sendable {
     petSize: PetSize = .medium,
     petPlacement: PetPlacement = .besideHUD,
     petOnlyWhileActive: Bool = false,
+    petPosition: PetPosition? = nil,
     spokenSymbolConversionEnabled: Bool = true,
     disabledSpokenSymbols: [String] = [],
     excludedApps: [String] = []
@@ -285,6 +291,7 @@ public struct AppSettings: Hashable, Sendable {
     self.petSize = petSize
     self.petPlacement = petPlacement
     self.petOnlyWhileActive = petOnlyWhileActive
+    self.petPosition = Self.normalizedPetPosition(petPosition)
     self.spokenSymbolConversionEnabled = spokenSymbolConversionEnabled
     self.disabledSpokenSymbols = Self.normalizedIdentifiers(disabledSpokenSymbols)
     self.excludedApps = Self.normalizedExcludedApps(excludedApps)
@@ -344,6 +351,12 @@ public struct AppSettings: Hashable, Sendable {
     return trimmed.isEmpty ? defaultPetID : trimmed
   }
 
+  /// ペットの位置の正規化。有限でない値は動かしていない（`nil`）にする
+  private static func normalizedPetPosition(_ position: PetPosition?) -> PetPosition? {
+    guard let position, position.isFinite else { return nil }
+    return position
+  }
+
   /// 識別子の一覧（記号の名前・区分）の正規化。前後の空白を除き、空の値と重複を除いて並べる
   private static func normalizedIdentifiers(_ names: [String]) -> [String] {
     Set(names.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
@@ -396,6 +409,7 @@ extension AppSettings: Codable {
     case petSize
     case petPlacement
     case petOnlyWhileActive
+    case petPosition
     case spokenSymbolConversionEnabled
     case disabledSpokenSymbols
     case excludedApps
@@ -510,6 +524,8 @@ extension AppSettings: Codable {
     petSize = value(PetSize.self, .petSize) ?? petSize
     petPlacement = value(PetPlacement.self, .petPlacement) ?? petPlacement
     petOnlyWhileActive = value(Bool.self, .petOnlyWhileActive) ?? petOnlyWhileActive
+    // 読めない・ない値は動かしていない（主画面の右下）で読む（#331）
+    petPosition = Self.normalizedPetPosition(value(PetPosition.self, .petPosition))
     // 読めない・ない値は、全体はオン・オフにした記号はなし（既定）で読む（TXT-05）。文字列でない要素だけを除く
     spokenSymbolConversionEnabled =
       value(Bool.self, .spokenSymbolConversionEnabled) ?? spokenSymbolConversionEnabled
@@ -578,6 +594,7 @@ extension AppSettings: Codable {
     try container.encode(petSize, forKey: .petSize)
     try container.encode(petPlacement, forKey: .petPlacement)
     try container.encode(petOnlyWhileActive, forKey: .petOnlyWhileActive)
+    try container.encodeIfPresent(petPosition, forKey: .petPosition)
     try container.encode(spokenSymbolConversionEnabled, forKey: .spokenSymbolConversionEnabled)
     try container.encode(disabledSpokenSymbols, forKey: .disabledSpokenSymbols)
     try container.encode(excludedApps, forKey: .excludedApps)

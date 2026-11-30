@@ -66,9 +66,14 @@ final class AppComposition {
   ) {
     let settingsStore = AppSettingsStore(defaults: .standard)
     // HUD と画面の隅のペット（#321）に同じ表示内容を伝える
-    let petCorner = PetCornerPresenter(settings: {
-      PetCornerSettings(settings: settingsStore.load())
-    })
+    let petCorner = PetCornerPresenter(
+      settings: { PetCornerSettings(settings: settingsStore.load()) },
+      onMoved: { position in
+        // 動かした位置だけを最新の設定に書く（#331）。保存できなくても、今回の起動の間は動かした位置に出す
+        var settings = settingsStore.load()
+        settings.petPosition = position
+        try? settingsStore.save(settings)
+      })
     let hud = HUDController(
       presenter: HUDPresenterGroup([
         HUDPanelPresenter(appearance: { HUDAppearance(settings: settingsStore.load()) }),

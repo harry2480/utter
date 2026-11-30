@@ -4,9 +4,17 @@ import UtterCore
 
 /// 画面の隅にペットを載せる非アクティブ化パネル（PET-03, #321）。
 ///
-/// HUD のパネル（`HUDPanel`）と同じく、表示してもアプリをアクティブにせず、キーウィンドウにもならず、クリックも受けない。
+/// HUD のパネル（`HUDPanel`）と同じく、表示してもアプリをアクティブにせず、キーウィンドウにもならない。
+/// HUD と違い、ペットをドラッグで動かせるようマウスを受ける（#331）。受けるのは左ボタンのドラッグだけで、ほかの操作には何もしない。
 /// 全 Space とフルスクリーンのアプリの上にも出す。ペットは動くため、ウィンドウの影は付けない（中身の形から作る影が追いつかない）。
 final class PetPanel: NSPanel {
+  /// ドラッグで動かし終えたとき。動かした後の枠を渡す
+  var onDragEnded: (@MainActor (CGRect) -> Void)?
+  /// ドラッグ中か。ドラッグ中は表示の更新で置き直さない
+  private(set) var isDragging = false
+  /// ボタンを押したときのマウスの位置とパネルの原点（画面全体の座標）
+  private var dragStart: (mouse: CGPoint, origin: CGPoint)?
+
   convenience init() {
     self.init(
       contentRect: .zero,
@@ -19,7 +27,8 @@ final class PetPanel: NSPanel {
     collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
     hidesOnDeactivate = false
     becomesKeyOnlyIfNeeded = true
-    ignoresMouseEvents = true
+    // ドラッグで動かすためにマウスを受ける（#331）。フォーカスは奪わない（非アクティブ化パネルで、キーにならない）
+    ignoresMouseEvents = false
     isOpaque = false
     backgroundColor = .clear
     hasShadow = false
@@ -30,11 +39,38 @@ final class PetPanel: NSPanel {
   override var canBecomeKey: Bool { false }
   override var canBecomeMain: Bool { false }
 
-  /// `size` の大きさで、主画面（メニューバーのある画面）の右下に出す。位置と大きさが同じなら置き直さない
-  func present(size: CGSize) {
-    let visibleFrame = NSScreen.screens.first?.visibleFrame ?? .zero
-    let next = PetCornerPlacement.frame(size: size, in: visibleFrame)
-    if next != frame {
+  /// 左ボタンのドラッグでパネルを動かす。マウスの位置は画面全体の座標で測る（パネルが動いても基準がずれない）
+  override func sendEvent(_ event: NSEvent) {
+    switch event.type {
+    case .leftMouseDown:
+      dragStart = (NSEvent.mouseLocation, frame.origin)
+    case .leftMouseDragged:
+      guard let dragStart else { break }
+      let mouse = NSEvent.mouseLocation
+      isDragging = true
+      setFrameOrigin(
+        CGPoint(
+          x: dragStart.origin.x + mouse.x - dragStart.mouse.x,
+          y: dragStart.origin.y + mouse.y - dragStart.mouse.y))
+    case .leftMouseUp:
+      let moved = isDragging
+      dragStart = nil
+      isDragging = false
+      if moved {
+        onDragEnded?(frame)
+      }
+    default:
+      break
+    }
+    super.sendEvent(event)
+  }
+
+  /// `size` の大きさで出す。動かしていなければ（`position` が `nil`）主画面（メニューバーのある画面）の右下、
+  /// 動かしていればその位置を今ある画面の中へ収めて置く（#331）。位置と大きさが同じなら置き直さない。ドラッグ中は置き直さない
+  func present(size: CGSize, position: PetPosition?) {
+    let next = PetCornerPlacement.frame(
+      size: size, position: position, screens: NSScreen.screens.map(\.visibleFrame))
+    if next != frame, !isDragging {
       setFrame(next, display: true)
     }
     if !isVisible {
@@ -70,19 +106,28 @@ struct PetCornerView: View {
 final class PetCornerPresenter: HUDPresenting {
   private let panel = PetPanel()
   private let settings: @MainActor () -> PetCornerSettings?
+  private let onMoved: @MainActor (PetPosition) -> Void
   private var hostingView: NSHostingView<PetCornerView>?
   private var state = PetCornerState()
   /// 画面に反映した内容
   private var applied: PetCornerDisplay?
+  /// 画面に反映した位置（#331）
+  private var appliedPosition: PetPosition?
   /// まだ反映していない依頼（届いた順）
   private var pending: [PetCornerState.Event] = []
   private var needsPlacement = false
   private var isScheduled = false
   private var screenObserver: (any NSObjectProtocol)?
 
-  /// - Parameter settings: 設定の画面の隅のペット。表示を始めるとき・隠すとき・読み直すときに読む
-  init(settings: @escaping @MainActor () -> PetCornerSettings?) {
+  /// - Parameters:
+  ///   - settings: 設定の画面の隅のペット。表示を始めるとき・隠すとき・読み直すときに読む
+  ///   - onMoved: 利用者がペットを動かし終えたとき（画面の中へ収めた後の位置）。設定に保存する（#331）
+  init(
+    settings: @escaping @MainActor () -> PetCornerSettings?,
+    onMoved: @escaping @MainActor (PetPosition) -> Void = { _ in }
+  ) {
     self.settings = settings
+    self.onMoved = onMoved
     screenObserver = NotificationCenter.default.addObserver(
       forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
     ) { [weak self] _ in
@@ -90,6 +135,9 @@ final class PetCornerPresenter: HUDPresenting {
         self?.needsPlacement = true
         self?.scheduleFlush()
       }
+    }
+    panel.onDragEnded = { [weak self] frame in
+      self?.didDrag(to: frame)
     }
     reloadSettings()
   }
@@ -111,6 +159,23 @@ final class PetCornerPresenter: HUDPresenting {
   /// 設定を読み直して反映する（設定の画面で変えたとき, #319・#332）。HUD を出している間は、隠すときに反映する
   func reloadSettings() {
     enqueue(.reload)
+  }
+
+  /// 動かし終えた位置を画面の中へ収め、状態と設定に残す。
+  /// マウスのイベントの中で呼ばれるため、保存（設定の読み書き）は次の処理へ回す
+  private func didDrag(to frame: CGRect) {
+    let screens = NSScreen.screens.map(\.visibleFrame)
+    let requested = PetCornerPlacement.position(of: frame)
+    let fitted = PetCornerPlacement.frame(size: frame.size, position: requested, screens: screens)
+    if fitted != frame {
+      panel.setFrame(fitted, display: true)
+    }
+    let position = PetCornerPlacement.position(of: fitted)
+    state.move(to: position)
+    appliedPosition = position
+    Task { @MainActor [weak self] in
+      self?.onMoved(position)
+    }
   }
 
   private func enqueue(_ event: PetCornerState.Event) {
@@ -139,10 +204,11 @@ final class PetCornerPresenter: HUDPresenting {
       state.apply(event, settings: settings)
     }
     let next = state.display
-    let placementChanged = needsPlacement
+    let placementChanged = needsPlacement || state.position != appliedPosition
     needsPlacement = false
     guard next != applied || placementChanged else { return }
     applied = next
+    appliedPosition = state.position
     guard let next else {
       panel.orderOut(nil)
       // 隠している間はペットを外し、動きを止める
@@ -159,6 +225,6 @@ final class PetCornerPresenter: HUDPresenting {
       panel.contentView = hostingView
       self.hostingView = hostingView
     }
-    panel.present(size: next.size.footprint)
+    panel.present(size: next.size.footprint, position: state.position)
   }
 }

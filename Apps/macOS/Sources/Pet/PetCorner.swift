@@ -8,19 +8,22 @@ struct PetCornerSettings: Equatable {
   let size: PetSize
   /// 録音から入力完了・失敗の表示までの間だけ出すか
   let onlyWhileActive: Bool
+  /// 利用者が動かした位置（#331）。`nil` なら主画面の右下
+  var position: PetPosition?
 
   /// 設定から決める。ペットが有効で、置く場所が「画面の隅」のときだけ値を持つ（HUD の横は #320）
   init?(settings: AppSettings) {
     guard settings.petEnabled, settings.petPlacement == .screenCorner else { return nil }
     self.init(
       kind: PetKind(id: settings.petID), size: settings.petSize,
-      onlyWhileActive: settings.petOnlyWhileActive)
+      onlyWhileActive: settings.petOnlyWhileActive, position: settings.petPosition)
   }
 
-  init(kind: PetKind, size: PetSize, onlyWhileActive: Bool) {
+  init(kind: PetKind, size: PetSize, onlyWhileActive: Bool, position: PetPosition? = nil) {
     self.kind = kind
     self.size = size
     self.onlyWhileActive = onlyWhileActive
+    self.position = position
   }
 
   /// `mood` のときに出すか。録音中と処理中だけ出す設定なら、待機中は出さない
@@ -74,6 +77,16 @@ struct PetCornerState {
     }
   }
 
+  /// 利用者がペットを動かした（#331）。読み込んだ設定の位置を差し替え、HUD を出している間も動かした位置に置く
+  mutating func move(to position: PetPosition) {
+    settings?.position = position
+  }
+
+  /// 置く位置。動かしていなければ `nil`（主画面の右下）
+  var position: PetPosition? {
+    settings?.position
+  }
+
   /// 画面に出す内容。出さないときは `nil`
   var display: PetCornerDisplay? {
     guard let settings, settings.isVisible(mood: mood) else { return nil }
@@ -81,7 +94,7 @@ struct PetCornerState {
   }
 }
 
-/// 画面の隅のどこに置くか（#321）。位置は右下に固定する（動かせるようにするのは #331）
+/// 画面の隅のどこに置くか（#321, #331）。動かしていなければ主画面の右下、動かしていればその位置を今ある画面の中へ収めて置く
 enum PetCornerPlacement {
   /// 画面の端（Dock とメニューバーを除いた範囲）からの間隔
   static let margin: Double = 20
@@ -93,5 +106,54 @@ enum PetCornerPlacement {
       y: visibleFrame.minY + margin,
       width: size.width,
       height: size.height)
+  }
+
+  /// `size` のパネルを置く枠。`screens` は画面ごとの使える範囲（`visibleFrame`）で、先頭が主画面。
+  ///
+  /// 動かしていなければ（`position` が `nil`）主画面の右下。動かしていれば、足元の中央を `position` に合わせ、
+  /// 重なりがいちばん大きい画面（どの画面とも重ならなければいちばん近い画面）の中へ収める。
+  /// ディスプレイを外した・解像度を変えたなどで画面の外に出る位置でも、ペットが見えなくならない
+  static func frame(size: CGSize, position: PetPosition?, screens: [CGRect]) -> CGRect {
+    guard let primary = screens.first else { return frame(size: size, in: .zero) }
+    guard let position else { return frame(size: size, in: primary) }
+    let proposed = CGRect(
+      x: position.x - size.width / 2, y: position.y, width: size.width, height: size.height)
+    return clamped(proposed, into: screen(for: proposed, among: screens))
+  }
+
+  /// パネルの枠から、保存する位置（足元の中央）を求める
+  static func position(of frame: CGRect) -> PetPosition {
+    PetPosition(x: frame.midX, y: frame.minY)
+  }
+
+  /// `frame` を置く画面。重なりがいちばん大きい画面、どれとも重ならなければ足元の中央にいちばん近い画面。同じなら前の画面
+  private static func screen(for frame: CGRect, among screens: [CGRect]) -> CGRect {
+    var best = screens[0]
+    var bestArea = 0.0
+    for screen in screens {
+      let overlap = frame.intersection(screen)
+      let area = overlap.isNull ? 0 : Double(overlap.width * overlap.height)
+      if area > bestArea {
+        best = screen
+        bestArea = area
+      }
+    }
+    guard bestArea == 0 else { return best }
+    let foot = CGPoint(x: frame.midX, y: frame.minY)
+    return screens.min { distance(from: foot, to: $0) < distance(from: foot, to: $1) } ?? best
+  }
+
+  private static func distance(from point: CGPoint, to rect: CGRect) -> Double {
+    let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
+    let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
+    return Double(dx * dx + dy * dy)
+  }
+
+  /// `frame` を `screen` の中へ動かす。画面より大きければ左下に合わせる
+  private static func clamped(_ frame: CGRect, into screen: CGRect) -> CGRect {
+    var result = frame
+    result.origin.x = max(screen.minX, min(frame.minX, screen.maxX - frame.width))
+    result.origin.y = max(screen.minY, min(frame.minY, screen.maxY - frame.height))
+    return result
   }
 }
