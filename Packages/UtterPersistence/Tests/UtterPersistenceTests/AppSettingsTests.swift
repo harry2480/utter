@@ -210,6 +210,72 @@ struct AppSettingsTests {
     #expect(unknown.historyEnabled)
   }
 
+  @Test("PET-01, #317: ペットは既定でオフ・ねこ・中・HUD の横・待機中も出す。保存・復元できる")
+  func petDefaultsAndRoundTrip() throws {
+    let settings = AppSettings()
+    #expect(!settings.petEnabled)
+    #expect(settings.petID == "cat")
+    #expect(settings.petSize == .medium)
+    #expect(settings.petPlacement == .besideHUD)
+    #expect(!settings.petOnlyWhileActive)
+
+    let restored = try roundTrip(
+      AppSettings(
+        petEnabled: true, petID: "custom-1", petSize: .large, petPlacement: .screenCorner,
+        petOnlyWhileActive: true))
+    #expect(restored.petEnabled)
+    #expect(restored.petID == "custom-1")
+    #expect(restored.petSize == .large)
+    #expect(restored.petPlacement == .screenCorner)
+    #expect(restored.petOnlyWhileActive)
+  }
+
+  @Test("#317: ペットの項目がない・読めない保存値は、ほかの項目を変えずに既定で読む（版を上げない）")
+  func petMigrationFallsBackToDefaults() throws {
+    let stored = try decode(#"{"version": 2, "historyEnabled": true}"#)
+    #expect(!stored.petEnabled)
+    #expect(stored.petID == AppSettings.defaultPetID)
+    #expect(stored.petSize == .medium)
+    #expect(stored.petPlacement == .besideHUD)
+    #expect(!stored.petOnlyWhileActive)
+    #expect(stored.historyEnabled)
+
+    // 版番号のない（版 1 の）保存値も既定で読む
+    let version1 = try decode(#"{"historyEnabled": true}"#)
+    #expect(!version1.petEnabled)
+    #expect(version1.petID == AppSettings.defaultPetID)
+    #expect(version1.petSize == .medium)
+    #expect(version1.petPlacement == .besideHUD)
+    #expect(!version1.petOnlyWhileActive)
+
+    let broken = try decode(
+      #"""
+      {"version": 2, "historyEnabled": true, "petEnabled": "yes", "petID": 3,
+       "petSize": "huge", "petPlacement": "floating", "petOnlyWhileActive": 1}
+      """#)
+    #expect(!broken.petEnabled)
+    #expect(broken.petID == AppSettings.defaultPetID)
+    #expect(broken.petSize == .medium)
+    #expect(broken.petPlacement == .besideHUD)
+    #expect(!broken.petOnlyWhileActive)
+    #expect(broken.historyEnabled)
+  }
+
+  @Test("PET-02, #317: ペットの識別子は前後の空白を除き、空なら既定。知らない識別子は残す")
+  func petIDNormalization() throws {
+    #expect(AppSettings(petID: "  dog \n").petID == "dog")
+    #expect(AppSettings(petID: "   ").petID == AppSettings.defaultPetID)
+
+    var settings = AppSettings()
+    settings.petID = ""
+    #expect(settings.petID == AppSettings.defaultPetID)
+    settings.petID = " future-pet "
+    #expect(settings.petID == "future-pet")
+
+    #expect(try decode(#"{"version": 2, "petID": "  "}"#).petID == AppSettings.defaultPetID)
+    #expect(try decode(#"{"version": 2, "petID": " slime "}"#).petID == "slime")
+  }
+
   @Test("AI-01, #50: クラウド整形の送信先は既定で Claude、ChatGPT のモデル名は既定で未選択")
   func cloudRefinementProviderDefaults() {
     let settings = AppSettings()
@@ -1050,7 +1116,8 @@ struct AppSettingsTests {
         "siteStyleOverrides", "refinementModel",
         "priceTable", "monthlyBudget", "consentState", "historyEnabled", "modelRetentionMode",
         "performanceRetentionAllowed", "temporaryAudioRetentionHours",
-        "disabledStyleGroups", "hudStyle", "spokenSymbolConversionEnabled",
+        "disabledStyleGroups", "hudStyle", "petEnabled", "petID", "petSize", "petPlacement",
+        "petOnlyWhileActive", "spokenSymbolConversionEnabled",
         "disabledSpokenSymbols", "excludedApps",
       ])
     #expect(Set(object.keys) == Set(AppSettings.CodingKeys.allCases.map(\.stringValue)))
