@@ -39,6 +39,19 @@ enum UtterTheme {
   /// 明るい画面の警告面・文字
   static let warningFill = Color(hex: 0xFCEBDD)
   static let warningText = Color(hex: 0x8A2E08)
+
+  /// ペットの線と目（#318）。明暗どちらの背景でも同じ色で描く
+  static let petInk = Color(hex: 0x3B2A20)
+  /// ペットの頬
+  static let petBlush = Color(hex: 0xFF8FA3)
+  /// ペットの開いた口の中
+  static let petMouth = Color(hex: 0x8A3A45)
+  /// ペットの鼻
+  static let petNose = Color(hex: 0xE0707F)
+  /// ねこの毛（茶トラ）
+  static let catFur = Color(hex: 0xF2A65A)
+  /// ねこの耳の内側
+  static let catInnerEar = Color(hex: 0xF7C6B8)
 }
 
 extension Color {
