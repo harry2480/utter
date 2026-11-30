@@ -17,6 +17,7 @@ struct SettingsScene: Scene {
   /// 「認識モデルと省電力」タブのモデルの取得状態。OS が管理するモデルを使うエンジンを選んだときだけ（PERM-03）
   @State private var speechModel: SpeechModelSettingsModel?
   private let sttEngine: STTEngineKind?
+  private let navigation: SettingsNavigation
 
   /// - Parameters:
   ///   - claudeAPIKeyStore: Claude API キーの保存先。整形（`SessionRefinementPipeline`）と同じものを渡す
@@ -25,10 +26,11 @@ struct SettingsScene: Scene {
   ///   - chatGPTAccount: Sign in with ChatGPT のアカウント。整形（`SessionRefinementPipeline`）と同じものを渡す
   ///   - database: アプリで1つだけ開くデータベース。推定費用の累計を読む（辞書・入力履歴と共有する）
   ///   - sttEngine: 使っている STT エンジン（`AppComposition.selectedEngine()`）。未選択なら `nil`
+  ///   - navigation: 選んでいるタブ。本体ウィンドウのスタイル画面と共有する（#316）
   init(
     claudeAPIKeyStore: any APIKeyStore, openAIAPIKeyStore: any APIKeyStore,
     chatGPTAccount: ChatGPTAccountSession, database: AppDatabaseProvider,
-    sttEngine: STTEngineKind?
+    sttEngine: STTEngineKind?, navigation: SettingsNavigation
   ) {
     _model = State(
       initialValue: SettingsModel(
@@ -44,13 +46,15 @@ struct SettingsScene: Scene {
     let modelAssets = STTEngineSetting.makeModelAssets(for: sttEngine)
     _speechModel = State(initialValue: modelAssets.map { SpeechModelSettingsModel(assets: $0) })
     self.sttEngine = sttEngine
+    self.navigation = navigation
   }
 
   var body: some Scene {
     Settings {
       SettingsView(
         model: model, apiKeyModel: apiKeyModel, openAIAPIKeyModel: openAIAPIKeyModel,
-        chatGPTAccount: chatGPTAccount, sttEngine: sttEngine, speechModel: speechModel)
+        chatGPTAccount: chatGPTAccount, sttEngine: sttEngine, speechModel: speechModel,
+        navigation: navigation)
     }
   }
 }

@@ -27,7 +27,8 @@ struct SettingsView: View {
   let sttEngine: STTEngineKind?
   /// 「認識モデルと省電力」タブのモデルの取得状態。モデルの取得・削除はタブのボタンからだけ行う（PERM-03）
   let speechModel: SpeechModelSettingsModel?
-  @State private var selection: SettingsTab = .recording
+  /// 選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別の設定」を開くときにも使う（#316）
+  let navigation: SettingsNavigation
 
   var body: some View {
     VStack(spacing: 0) {
@@ -62,20 +63,20 @@ struct SettingsView: View {
         .padding(.bottom, 8)
       ForEach(SettingsTab.allCases, id: \.self) { tab in
         Button {
-          selection = tab
+          navigation.show(tab)
         } label: {
           Label(tab.title, systemImage: tab.systemImage)
             .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
             .padding(.horizontal, 10)
             .background(
-              selection == tab ? Color.primary.opacity(0.1) : Color.clear,
+              navigation.selection == tab ? Color.primary.opacity(0.1) : Color.clear,
               in: RoundedRectangle(cornerRadius: 8, style: .continuous)
             )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .fontWeight(selection == tab ? .bold : .regular)
-        .accessibilityAddTraits(selection == tab ? .isSelected : [])
+        .fontWeight(navigation.selection == tab ? .bold : .regular)
+        .accessibilityAddTraits(navigation.selection == tab ? .isSelected : [])
       }
       Spacer(minLength: 0)
     }
@@ -84,7 +85,7 @@ struct SettingsView: View {
   }
 
   @ViewBuilder private var detail: some View {
-    switch selection {
+    switch navigation.selection {
     case .recording:
       RecordingSettingsTab(model: model)
     case .styleAndDictionary:
@@ -105,38 +106,6 @@ struct SettingsView: View {
   private var speechRecognitionTab: some View {
     SpeechRecognitionSettingsTab(
       settings: model, engine: sttEngine, model: speechModel, openAIAPIKey: openAIAPIKeyModel)
-  }
-}
-
-/// 設定画面のタブ（設計の6タブ）
-private enum SettingsTab: Hashable, CaseIterable {
-  case recording
-  case styleAndDictionary
-  case refinement
-  case apps
-  case privacy
-  case speechRecognition
-
-  var title: String {
-    switch self {
-    case .recording: "録音とショートカット"
-    case .styleAndDictionary: "文体と辞書"
-    case .refinement: "整形の実行先と費用"
-    case .apps: "アプリ別の設定"
-    case .privacy: "プライバシー"
-    case .speechRecognition: "認識モデルと省電力"
-    }
-  }
-
-  var systemImage: String {
-    switch self {
-    case .recording: "mic"
-    case .styleAndDictionary: "character.book.closed"
-    case .refinement: "text.badge.checkmark"
-    case .apps: "app.badge"
-    case .privacy: "hand.raised"
-    case .speechRecognition: "waveform"
-    }
   }
 }
 
@@ -654,12 +623,17 @@ private struct StyleSections: View {
     } header: {
       Text("サイト別の上書き")
     }
-    Section("既定の対応表") {
+    Section {
       DisclosureGroup("アプリごとの既定のスタイル（\(AppStyleResolver.builtInStyles.count) 件）") {
         ForEach(AppStyleResolver.builtInStyles.sorted(by: { $0.key < $1.key }), id: \.key) {
           LabeledContent($0.key, value: $0.value.label)
         }
       }
+    } header: {
+      Text("既定の対応表")
+    } footer: {
+      Text("区分（チャット・メール・コード・ターミナル・文書）ごとのオン/オフは、本体ウィンドウの「スタイル」で切り替えます。")
+        .font(.caption).foregroundStyle(.secondary)
     }
   }
 }

@@ -10,9 +10,15 @@ struct MainWindowScene: Scene {
 
   @State private var navigation = MainWindowNavigation()
   @State private var pet: PetScreenModel
+  @State private var style: StyleScreenModel
+  private let settingsNavigation: SettingsNavigation
 
-  /// - Parameter petCorner: 画面の隅のペット。ペット画面で設定を変えたら読み直させる（#319）
-  init(petCorner: PetCornerPresenter) {
+  /// - Parameters:
+  ///   - petCorner: 画面の隅のペット。ペット画面で設定を変えたら読み直させる（#319）
+  ///   - settingsNavigation: 設定画面のタブ。スタイル画面から「アプリ別の設定」を開く（#316）
+  init(petCorner: PetCornerPresenter, settingsNavigation: SettingsNavigation) {
+    _style = State(initialValue: StyleScreenModel(store: AppSettingsStore(defaults: .standard)))
+    self.settingsNavigation = settingsNavigation
     _pet = State(
       initialValue: PetScreenModel(
         store: AppSettingsStore(defaults: .standard),
@@ -21,7 +27,8 @@ struct MainWindowScene: Scene {
 
   var body: some Scene {
     Window("utter", id: Self.windowID) {
-      MainWindowView(navigation: navigation, pet: pet)
+      MainWindowView(
+        navigation: navigation, pet: pet, style: style, settingsNavigation: settingsNavigation)
     }
     .defaultSize(width: 820, height: 560)
     .defaultLaunchBehavior(.suppressed)
@@ -33,6 +40,8 @@ struct MainWindowScene: Scene {
 struct MainWindowView: View {
   let navigation: MainWindowNavigation
   let pet: PetScreenModel
+  let style: StyleScreenModel
+  let settingsNavigation: SettingsNavigation
 
   var body: some View {
     // 最小の幅は、ペット画面の状態の切り替え（6つ）が省略されずに収まる幅（#319）
@@ -40,7 +49,8 @@ struct MainWindowView: View {
       MainWindowSidebar(navigation: navigation)
         .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
     } detail: {
-      MainWindowDetail(route: navigation.selection, pet: pet)
+      MainWindowDetail(
+        route: navigation.selection, pet: pet, style: style, settingsNavigation: settingsNavigation)
     }
     .frame(minWidth: 720, minHeight: 420)
     .utterWindowRoot()
@@ -73,6 +83,8 @@ private struct MainWindowSidebar: View {
 private struct MainWindowDetail: View {
   let route: MainWindowRoute
   let pet: PetScreenModel
+  let style: StyleScreenModel
+  let settingsNavigation: SettingsNavigation
 
   var body: some View {
     ScrollView {
@@ -84,7 +96,9 @@ private struct MainWindowDetail: View {
         switch route {
         case .pet:
           PetScreen(model: pet)
-        case .home, .dictionary, .style, .settings:
+        case .style:
+          StyleScreen(model: style, settingsNavigation: settingsNavigation)
+        case .home, .dictionary, .settings:
           UtterSectionHeader(title: "準備中", subtitle: "この画面の中身は今後追加します")
         }
       }
@@ -102,7 +116,9 @@ private struct MainWindowDetail: View {
   let defaults = UserDefaults(suiteName: "utter-main-window-preview") ?? .standard
   MainWindowView(
     navigation: MainWindowNavigation(selection: .pet),
-    pet: PetScreenModel(store: AppSettingsStore(defaults: defaults))
+    pet: PetScreenModel(store: AppSettingsStore(defaults: defaults)),
+    style: StyleScreenModel(store: AppSettingsStore(defaults: defaults)),
+    settingsNavigation: SettingsNavigation()
   )
   .frame(width: 820, height: 560)
 }
