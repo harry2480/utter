@@ -79,12 +79,16 @@ final class PetPanel: NSPanel {
   }
 
   /// `size` の大きさで出す。動かしていなければ（`position` が `nil`）主画面（メニューバーのある画面）の右下、
-  /// 動かしていればその位置を今ある画面の中へ収めて置く（#331）。位置と大きさが同じなら置き直さない。ドラッグ中は置き直さない
+  /// 動かしていればその位置を今ある画面の中へ収めて置く（#331）。位置と大きさが同じなら置き直さない。ドラッグ中は置き直さない。
+  /// ボタンを押してドラッグとみなす前に置き直したときは、ドラッグの起点の原点も置き直した後に合わせる（動き始めにパネルが跳ばないように）
   func present(size: CGSize, position: PetPosition?) {
     let next = PetCornerPlacement.frame(
       size: size, position: position, screens: NSScreen.screens.map(\.visibleFrame))
     if next != frame, !isDragging {
       setFrame(next, display: true)
+      if let start = dragStart {
+        dragStart = (start.mouse, next.origin)
+      }
     }
     if !isVisible {
       // アプリをアクティブにせずに前面へ出す
