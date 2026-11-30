@@ -30,6 +30,8 @@ struct UtterApp: App {
     chatGPTAccount: Self.chatGPTAccount, database: Self.database)
   /// メニューの状態と切り替え（#197）。設定画面と同じ保存先・データベースを使う
   @State private var menuBar = MenuBarModel.standard(database: Self.database)
+  /// 辞書の編集の状態。旧辞書ウィンドウと本体ウィンドウの辞書画面（#314）で共有する
+  @State private var dictionary = DictionaryEditorModel.standard(database: Self.database)
   /// 自動更新。appcast URL と公開鍵がビルド設定で与えられていなければ Sparkle を起動しない（既定無効）。
   @State private var updater = SoftwareUpdater(infoDictionary: Bundle.main.infoDictionary ?? [:])
 
@@ -44,12 +46,14 @@ struct UtterApp: App {
     }
     .menuBarExtraStyle(.window)
     // 機能ごとの画面。1機能1行で、関係する機能の近くに足す
-    MainWindowScene(petCorner: composition.petCorner, settingsNavigation: Self.settingsNavigation)
+    MainWindowScene(
+      petCorner: composition.petCorner, settingsNavigation: Self.settingsNavigation,
+      dictionary: dictionary)
     SettingsScene(
       claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
       chatGPTAccount: Self.chatGPTAccount, database: Self.database,
       sttEngine: composition.sttEngine, navigation: Self.settingsNavigation)
-    DictionaryEditorScene(database: Self.database)
+    DictionaryEditorScene(model: dictionary)
     InputHistoryScene(database: Self.database)
     PermissionOnboardingScene(sttEngine: composition.sttEngine, shortcuts: composition.shortcuts)
     ConsentSettingsScene()
