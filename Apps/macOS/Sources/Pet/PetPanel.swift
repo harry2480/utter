@@ -14,6 +14,8 @@ final class PetPanel: NSPanel {
   private(set) var isDragging = false
   /// ボタンを押したときのマウスの位置とパネルの原点（画面全体の座標）
   private var dragStart: (mouse: CGPoint, origin: CGPoint)?
+  /// これより動いたらドラッグとみなす（クリックの手の揺れで位置を保存しない）
+  static let dragThreshold: Double = 3
 
   convenience init() {
     self.init(
@@ -47,7 +49,11 @@ final class PetPanel: NSPanel {
     case .leftMouseDragged:
       guard let dragStart else { break }
       let mouse = NSEvent.mouseLocation
-      isDragging = true
+      if !isDragging {
+        guard hypot(mouse.x - dragStart.mouse.x, mouse.y - dragStart.mouse.y) >= Self.dragThreshold
+        else { break }
+        isDragging = true
+      }
       setFrameOrigin(
         CGPoint(
           x: dragStart.origin.x + mouse.x - dragStart.mouse.x,
@@ -63,6 +69,13 @@ final class PetPanel: NSPanel {
       break
     }
     super.sendEvent(event)
+  }
+
+  /// 隠すときはドラッグの状態を消す（隠れたパネルにはボタンを離したイベントが届かず、ドラッグ中のまま残らないように）
+  override func orderOut(_ sender: Any?) {
+    dragStart = nil
+    isDragging = false
+    super.orderOut(sender)
   }
 
   /// `size` の大きさで出す。動かしていなければ（`position` が `nil`）主画面（メニューバーのある画面）の右下、
@@ -113,6 +126,8 @@ final class PetCornerPresenter: HUDPresenting {
   private var applied: PetCornerDisplay?
   /// 画面に反映した位置（#331）
   private var appliedPosition: PetPosition?
+  /// この起動の間に利用者が動かした位置（#331）。保存に失敗しても、読み込んだ設定の位置よりこちらを使う
+  private var movedPosition: PetPosition?
   /// まだ反映していない依頼（届いた順）
   private var pending: [PetCornerState.Event] = []
   private var needsPlacement = false
@@ -162,7 +177,8 @@ final class PetCornerPresenter: HUDPresenting {
   }
 
   /// 動かし終えた位置を画面の中へ収め、状態と設定に残す。
-  /// マウスのイベントの中で呼ばれるため、保存（設定の読み書き）は次の処理へ回す
+  /// マウスのイベントの中で呼ばれる（Esc のイベントタップのコールバックではないため、その場で保存してよい）。
+  /// 次に設定を読んだときに古い位置へ戻らないよう、保存より先に動かした位置を持っておく
   private func didDrag(to frame: CGRect) {
     let screens = NSScreen.screens.map(\.visibleFrame)
     let requested = PetCornerPlacement.position(of: frame)
@@ -171,11 +187,10 @@ final class PetCornerPresenter: HUDPresenting {
       panel.setFrame(fitted, display: true)
     }
     let position = PetCornerPlacement.position(of: fitted)
+    movedPosition = position
     state.move(to: position)
     appliedPosition = position
-    Task { @MainActor [weak self] in
-      self?.onMoved(position)
-    }
+    onMoved(position)
   }
 
   private func enqueue(_ event: PetCornerState.Event) {
@@ -200,8 +215,15 @@ final class PetCornerPresenter: HUDPresenting {
     isScheduled = false
     let events = pending
     pending = []
+    let read = { [settings, movedPosition] () -> PetCornerSettings? in
+      var current = settings()
+      if let movedPosition {
+        current?.position = movedPosition
+      }
+      return current
+    }
     for event in events {
-      state.apply(event, settings: settings)
+      state.apply(event, settings: read)
     }
     let next = state.display
     let placementChanged = needsPlacement || state.position != appliedPosition

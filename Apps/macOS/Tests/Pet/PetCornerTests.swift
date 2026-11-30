@@ -109,6 +109,38 @@ struct PetCornerTests {
     let frame = PetCornerPlacement.frame(
       size: PetSize.large.footprint, position: PetPosition(x: 300, y: 300), screens: [tiny])
     #expect(frame.origin == tiny.origin)
+    #expect(frame.size == PetSize.large.footprint)
+  }
+
+  @Test("並べた2台の画面の隙間に落ちた位置は、近い方の画面の中へ収める")
+  func gapBetweenScreens() {
+    let right = CGRect(x: 1600, y: 80, width: 1000, height: 800)
+    let frame = PetCornerPlacement.frame(
+      size: PetSize.small.footprint, position: PetPosition(x: 1560, y: 300),
+      screens: [Self.primary, right])
+    #expect(right.contains(frame))
+    #expect(frame.minX == right.minX)
+  }
+
+  @Test("上下に並べた画面（下の画面は y が負）でも、その画面の中に置く")
+  func stackedScreens() {
+    let below = CGRect(x: 0, y: -900, width: 1440, height: 900)
+    let frame = PetCornerPlacement.frame(
+      size: PetSize.medium.footprint, position: PetPosition(x: 700, y: -500),
+      screens: [Self.primary, below])
+    #expect(below.contains(frame))
+    #expect(frame.minY == -500)
+  }
+
+  @Test("重なりが同じなら、前の画面（主画面に近い順）に置く")
+  func tieKeepsEarlierScreen() {
+    let a = CGRect(x: 0, y: 0, width: 100, height: 100)
+    let b = CGRect(x: 100, y: 0, width: 100, height: 100)
+    let size = CGSize(width: 40, height: 40)
+    // 2台の境目をまたぎ、両方と同じだけ重なる
+    let frame = PetCornerPlacement.frame(
+      size: size, position: PetPosition(x: 100, y: 10), screens: [a, b])
+    #expect(a.contains(frame))
   }
 
   @Test("画面がひとつもないときも、落ちずに枠を返す")
@@ -166,6 +198,10 @@ struct PetCornerTests {
     state.move(to: PetPosition(x: 30, y: 40))
     state.apply(.show(.recognizing)) { Self.always }
     #expect(state.position == PetPosition(x: 30, y: 40))
+
+    // 設定を読み直すと、読んだ設定の位置になる（動かした位置を保存し損ねたときは、presenter が読む値に重ねる）
+    state.apply(.hide) { PetCornerSettings(kind: .cat, size: .medium, onlyWhileActive: false) }
+    #expect(state.position == nil)
 
     var hidden = PetCornerState()
     hidden.apply(.reload) { nil }

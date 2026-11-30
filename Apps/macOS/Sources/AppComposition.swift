@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import OSLog
 import Observation
 import UtterAI
 import UtterCore
@@ -70,9 +71,14 @@ final class AppComposition {
       settings: { PetCornerSettings(settings: settingsStore.load()) },
       onMoved: { position in
         // 動かした位置だけを最新の設定に書く（#331）。保存できなくても、今回の起動の間は動かした位置に出す
+        // （`PetCornerPresenter` が動かした位置を持つ）。失敗は記録だけ残す（位置は秘密情報ではないが、値は出さない）
         var settings = settingsStore.load()
         settings.petPosition = position
-        try? settingsStore.save(settings)
+        do {
+          try settingsStore.save(settings)
+        } catch {
+          Logger(subsystem: "utter.mac", category: "pet").error("ペットの位置を保存できませんでした")
+        }
       })
     let hud = HUDController(
       presenter: HUDPresenterGroup([
