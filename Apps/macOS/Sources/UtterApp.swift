@@ -22,6 +22,8 @@ struct UtterApp: App {
     store: KeychainChatGPTAccountStore.standard())
   /// アプリが使う SQLite データベース。辞書・使用量・入力履歴で1つを共有する
   private static let database = AppDatabaseProvider()
+  /// 設定画面で選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別の設定」を開くときに使う（#316）
+  private static let settingsNavigation = SettingsNavigation()
 
   @State private var composition = AppComposition(
     claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
@@ -42,11 +44,11 @@ struct UtterApp: App {
     }
     .menuBarExtraStyle(.window)
     // 機能ごとの画面。1機能1行で、関係する機能の近くに足す
-    MainWindowScene(petCorner: composition.petCorner)
+    MainWindowScene(petCorner: composition.petCorner, settingsNavigation: Self.settingsNavigation)
     SettingsScene(
       claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
       chatGPTAccount: Self.chatGPTAccount, database: Self.database,
-      sttEngine: composition.sttEngine)
+      sttEngine: composition.sttEngine, navigation: Self.settingsNavigation)
     DictionaryEditorScene(database: Self.database)
     InputHistoryScene(database: Self.database)
     PermissionOnboardingScene(sttEngine: composition.sttEngine, shortcuts: composition.shortcuts)
