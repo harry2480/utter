@@ -41,4 +41,16 @@ struct WindowPaletteTests {
   func hexMasking() {
     #expect(SRGBColor(0xFF12_3456).hex == 0x12_3456)
   }
+
+  @Test("余白と角丸のトークンは小さい順に並ぶ")
+  func tokensIncrease() {
+    let spacing = [
+      UtterSpacing.hairline, UtterSpacing.extraSmall, UtterSpacing.small, UtterSpacing.medium,
+      UtterSpacing.large, UtterSpacing.extraLarge,
+    ]
+    #expect(spacing == spacing.sorted())
+    #expect(Set(spacing).count == spacing.count)
+    let radius = [UtterCornerRadius.control, UtterCornerRadius.row, UtterCornerRadius.card]
+    #expect(radius == radius.sorted())
+  }
 }

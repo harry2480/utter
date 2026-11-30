@@ -100,6 +100,18 @@ enum UtterTheme {
   static let slimeInk = Color(hex: 0x1E3A5F)
 }
 
+/// 本体ウィンドウの見出しの文字（#305）。各画面にフォントを直書きしない
+enum UtterTypography {
+  /// 画面の見出し（ホーム・辞書など）
+  static let pageTitle = Font.title2.weight(.semibold)
+  /// セクションの見出し
+  static let sectionTitle = Font.headline
+  /// セクションの説明・行の補足
+  static let caption = Font.callout
+  /// 行の名前
+  static let rowTitle = Font.body
+}
+
 extension Color {
   /// `SRGBColor` の色（#305）
   init(_ color: SRGBColor) {

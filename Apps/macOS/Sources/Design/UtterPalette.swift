@@ -36,7 +36,7 @@ struct SRGBColor: Hashable, Sendable {
 
 /// 本体ウィンドウ（WIN-01, #305）の色。ダーク基調で、システムの外観によらずこの色で描く。
 ///
-/// 文字（`text`・`secondaryText`・`accent`・`warning`）は、どの面（`surface`・`card`・`raised`）の上でも
+/// 文字（`text`・`secondaryText`・`accent`・`warning`）は、どの面（`surface`・`sidebar`・`card`・`raised`）の上でも
 /// 通常の文字のコントラスト比 4.5:1 以上になるよう選び、テストで確かめる。色だけで状態を伝えず、文言や形を添える
 enum WindowPalette {
   /// ウィンドウの面（いちばん暗い）
@@ -47,7 +47,8 @@ enum WindowPalette {
   static let card = SRGBColor(0x20232B)
   /// カードの中で一段明るい面（選んでいる項目・入力欄）
   static let raised = SRGBColor(0x2B2F39)
-  /// 罫線・カードの枠
+  /// 罫線・カードの枠。区切りの飾りで、カードの境目は面の明るさの差と余白でも分かるようにする
+  /// （面との差は非テキストの基準 3:1 に届かないため、枠だけで区切りを伝えない）
   static let stroke = SRGBColor(0x383D49)
   /// 主文字
   static let text = SRGBColor(0xECEEF2)
@@ -70,6 +71,8 @@ enum WindowPalette {
 
 /// 本体ウィンドウの余白（pt, #305）。各画面に数値を直書きしない
 enum UtterSpacing {
+  /// 名前と補足の行の間
+  static let hairline: Double = 2
   /// 文字とアイコンの間など
   static let extraSmall: Double = 4
   /// 行の中の要素の間
@@ -80,6 +83,12 @@ enum UtterSpacing {
   static let large: Double = 16
   /// 画面の端の余白
   static let extraLarge: Double = 24
+}
+
+/// 本体ウィンドウの部品の大きさ（pt, #305）
+enum UtterMetrics {
+  /// 設定の行・オン・オフの行の最小の高さ
+  static let rowMinHeight: Double = 36
 }
 
 /// 本体ウィンドウの角丸（pt, #305）

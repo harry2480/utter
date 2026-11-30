@@ -1,15 +1,16 @@
 import SwiftUI
 
-/// 本体ウィンドウの見出しの文字（#305）。各画面にフォントを直書きしない
-enum UtterTypography {
-  /// 画面の見出し（ホーム・辞書など）
-  static let pageTitle = Font.title2.weight(.semibold)
-  /// セクションの見出し
-  static let sectionTitle = Font.headline
-  /// セクションの説明・行の補足
-  static let caption = Font.callout
-  /// 行の名前
-  static let rowTitle = Font.body
+extension View {
+  /// 本体ウィンドウ（WIN-01）のルートに付ける。外観をダークに固定し、面の色を敷く（#305）。
+  ///
+  /// 部品の色は固定値だが、スイッチ・入力欄・色を指定しない文字などシステムの部品はウィンドウの外観に従うため、
+  /// ルートで外観をダークにそろえる。ウィンドウ（#306）でも `NSWindow.appearance` を `.darkAqua` にする。
+  /// システムの外観に追従させることにしたら、ここだけを変える
+  func utterWindowRoot() -> some View {
+    environment(\.colorScheme, .dark)
+      .preferredColorScheme(.dark)
+      .background(UtterTheme.windowSurface)
+  }
 }
 
 /// 本体ウィンドウのセクション見出し（#305）。見出しと、必要なら説明を出す
@@ -66,12 +67,16 @@ struct UtterCardDivider: View {
   }
 }
 
-/// 設定の行（#305）。左に名前と補足、右に値や操作部品（`accessory`）を置く。
-/// VoiceOver では名前と補足を1つにまとめて読み、操作部品は別の要素として残す
+/// 設定の行（#305）。左に名前と補足、右に操作部品（`accessory`）を置く。
+/// VoiceOver では名前と補足を1つにまとめて読み、操作部品は別の要素として残す。
+/// 値を出すだけの行は `init(title:detail:value:)` を使う（名前と値を1つの要素として読む）。
+/// `.disabled` を掛けると、名前と補足も淡くなる
 struct UtterSettingRow<Accessory: View>: View {
   let title: String
   var detail: String?
   @ViewBuilder let accessory: Accessory
+
+  @Environment(\.isEnabled) private var isEnabled
 
   var body: some View {
     HStack(alignment: .center, spacing: UtterSpacing.medium) {
@@ -80,8 +85,9 @@ struct UtterSettingRow<Accessory: View>: View {
       accessory
         .foregroundStyle(UtterTheme.windowSecondaryText)
     }
-    .frame(minHeight: 36)
+    .frame(minHeight: UtterMetrics.rowMinHeight)
     .padding(.vertical, UtterSpacing.extraSmall)
+    .opacity(isEnabled ? 1 : 0.5)
   }
 }
 
@@ -92,12 +98,31 @@ extension UtterSettingRow where Accessory == EmptyView {
   }
 }
 
-/// オン・オフの行（#305）。`Toggle` を使い、行の名前をスイッチのラベルにする（VoiceOver ではスイッチとして名前・状態を読む）。
-/// オン・オフは色だけでなく、スイッチのつまみの位置でも分かる
+/// 値を出すだけの設定の行（#305）。VoiceOver では「名前、値」と1つの要素で読み、補足はヒントにする
+struct UtterValueRow: View {
+  let title: String
+  var detail: String?
+  let value: String
+
+  var body: some View {
+    UtterSettingRow(title: title, detail: detail) {
+      Text(value)
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(title)
+    .accessibilityValue(value)
+    .accessibilityHint(detail ?? "")
+  }
+}
+
+/// オン・オフの行（#305）。`Toggle` を使い、行の名前をスイッチのラベルにする（VoiceOver ではスイッチとして名前・状態を読み、補足はヒントにする）。
+/// オン・オフは色だけでなく、スイッチのつまみの位置でも分かる。`.disabled` を掛けると、名前と補足も淡くなる
 struct UtterToggleRow: View {
   let title: String
   var detail: String?
   @Binding var isOn: Bool
+
+  @Environment(\.isEnabled) private var isEnabled
 
   var body: some View {
     Toggle(isOn: $isOn) {
@@ -105,8 +130,11 @@ struct UtterToggleRow: View {
     }
     .toggleStyle(.switch)
     .tint(UtterTheme.windowAccent)
-    .frame(minHeight: 36)
+    .frame(minHeight: UtterMetrics.rowMinHeight)
     .padding(.vertical, UtterSpacing.extraSmall)
+    .opacity(isEnabled ? 1 : 0.5)
+    .accessibilityLabel(title)
+    .accessibilityHint(detail ?? "")
   }
 }
 
@@ -116,10 +144,11 @@ private struct UtterRowLabel: View {
   let detail: String?
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 2) {
+    VStack(alignment: .leading, spacing: UtterSpacing.hairline) {
       Text(title)
         .font(UtterTypography.rowTitle)
         .foregroundStyle(UtterTheme.windowText)
+        .fixedSize(horizontal: false, vertical: true)
       if let detail {
         Text(detail)
           .font(UtterTypography.caption)
@@ -145,14 +174,12 @@ private struct UtterRowLabel: View {
       UtterCardDivider()
       UtterToggleRow(title: "録音中と処理中だけ表示", isOn: $isOff)
       UtterCardDivider()
-      UtterSettingRow(title: "大きさ", detail: "小・中・大から選びます") {
-        Text("中")
-      }
+      UtterValueRow(title: "大きさ", detail: "小・中・大から選びます", value: "中")
       UtterCardDivider()
       UtterSettingRow(title: "選んでいるペット") {
         Text("ねこ")
           .padding(.horizontal, UtterSpacing.small)
-          .padding(.vertical, 2)
+          .padding(.vertical, UtterSpacing.hairline)
           .foregroundStyle(UtterTheme.windowOnAccent)
           .background(
             UtterTheme.windowAccent,
@@ -169,6 +196,23 @@ private struct UtterRowLabel: View {
   }
   .padding(UtterSpacing.extraLarge)
   .frame(width: 520)
-  .background(UtterTheme.windowSurface)
-  .preferredColorScheme(.dark)
+  .utterWindowRoot()
+}
+
+#Preview("無効な行・明るい外観のシステムでも崩れない") {
+  @Previewable @State var isOn = false
+  VStack(alignment: .leading, spacing: UtterSpacing.large) {
+    UtterSectionHeader(title: "画面の隅のペット")
+    UtterCard {
+      UtterToggleRow(title: "録音中と処理中だけ表示", detail: "ペットが無効なときは選べません", isOn: $isOn)
+        .disabled(true)
+      UtterCardDivider()
+      UtterValueRow(title: "置く場所", value: "画面の隅")
+    }
+    Text("色を指定しない文字")
+  }
+  .padding(UtterSpacing.extraLarge)
+  .frame(width: 520)
+  .utterWindowRoot()
+  .preferredColorScheme(.light)
 }
