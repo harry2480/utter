@@ -44,6 +44,19 @@ struct PetFigureRenderingTests {
     }
   }
 
+  @Test("全種類 × 全状態で、絵が枠の上と左右の端に届かない（動きのはみ出しの上限の前提）", arguments: PetKind.allCases)
+  func staysInsideFrame(kind: PetKind) throws {
+    // 下の端は体が枠の近くまであり、端の行にアンチエイリアスがかかるため見ない
+    func alpha(_ pixels: [UInt8], x: Int, y: Int) -> UInt8 { pixels[(y * side + x) * 4 + 3] }
+    for mood in PetMood.allCases {
+      let drawn = try #require(pixels(kind, mood))
+      let top = (0..<side).map { alpha(drawn, x: $0, y: 0) }
+      let left = (0..<side).map { alpha(drawn, x: 0, y: $0) }
+      let right = (0..<side).map { alpha(drawn, x: side - 1, y: $0) }
+      #expect((top + left + right).allSatisfy { $0 == 0 }, "\(kind) \(mood)")
+    }
+  }
+
   @Test("同じ種類でも、状態ごとに絵が変わる", arguments: PetKind.allCases)
   func moodsLookDifferent(kind: PetKind) throws {
     let images = try PetMood.allCases.map { try #require(pixels(kind, $0)) }

@@ -1,7 +1,77 @@
 import SwiftUI
 
-// ねこ以外の組み込みのペット（PET-02, #330）。ねこ（`CatFigure`）と同じく、一辺 1 の正方形の内側に描き、
-// 顔の部品は `PetFace` で共通に描く。動きではみ出す量（`PetMotion.maximumOverflow`）は枠の内側に描く前提で決めている。
+// 組み込みのペット（PET-02, #318, #330）。一辺 1 の正方形の内側に描き、顔の部品は `PetFace` で共通に描く。
+// 動きではみ出す量（`PetMotion.maximumOverflow`）は枠の内側に描く前提で決めている（テストで確かめる）。
+// 種類を足すときはここに描画を足し、`PetKind` と `PetKind.figure` にケースを足す。
+
+/// ねこ（#318）。茶トラの顔と体
+struct CatFigure: PetFigure {
+  private let fur = UtterTheme.catFur
+  private let innerEar = UtterTheme.catInnerEar
+  private let ink = UtterTheme.petInk
+
+  func draw(_ expression: PetExpression, in context: inout GraphicsContext, side: Double) {
+    let scale = PetCanvasScale(side: side)
+    let outline = scale.lineWidth(0.03)
+
+    // 体
+    let body = scale.ellipse(center: 0.5, 0.83, width: 0.56, height: 0.3)
+    context.fill(body, with: .color(fur))
+    context.stroke(body, with: .color(ink), style: outline)
+
+    // 耳（外側と内側）
+    for direction in [-1.0, 1.0] {
+      var ear = Path()
+      ear.move(to: scale.point(0.5 + direction * 0.33, 0.4))
+      ear.addLine(to: scale.point(0.5 + direction * 0.27, 0.08))
+      ear.addLine(to: scale.point(0.5 + direction * 0.06, 0.24))
+      ear.closeSubpath()
+      context.fill(ear, with: .color(fur))
+      context.stroke(ear, with: .color(ink), style: outline)
+
+      var inner = Path()
+      inner.move(to: scale.point(0.5 + direction * 0.28, 0.33))
+      inner.addLine(to: scale.point(0.5 + direction * 0.26, 0.16))
+      inner.addLine(to: scale.point(0.5 + direction * 0.14, 0.25))
+      inner.closeSubpath()
+      context.fill(inner, with: .color(innerEar))
+    }
+
+    // 頭
+    let head = scale.ellipse(center: 0.5, 0.47, width: 0.74, height: 0.58)
+    context.fill(head, with: .color(fur))
+    context.stroke(head, with: .color(ink), style: outline)
+
+    // 額の縞
+    var stripes = Path()
+    for x in [0.44, 0.5, 0.56] {
+      stripes.move(to: scale.point(x, 0.2))
+      stripes.addLine(to: scale.point(x, 0.28))
+    }
+    context.stroke(stripes, with: .color(ink.opacity(0.45)), style: scale.lineWidth(0.025))
+
+    // ひげ
+    var whiskers = Path()
+    for direction in [-1.0, 1.0] {
+      for (fromY, toY) in [(0.55, 0.52), (0.59, 0.6)] {
+        whiskers.move(to: scale.point(0.5 + direction * 0.2, fromY))
+        whiskers.addLine(to: scale.point(0.5 + direction * 0.36, toY))
+      }
+    }
+    context.stroke(whiskers, with: .color(ink.opacity(0.7)), style: scale.lineWidth(0.015))
+
+    // 鼻
+    var nose = Path()
+    nose.move(to: scale.point(0.47, 0.535))
+    nose.addLine(to: scale.point(0.53, 0.535))
+    nose.addLine(to: scale.point(0.5, 0.57))
+    nose.closeSubpath()
+    context.fill(nose, with: .color(UtterTheme.petNose))
+
+    PetFace(eyeY: 0.45, eyeOffset: 0.13, mouthY: 0.58, ink: ink)
+      .draw(expression, in: &context, side: side)
+  }
+}
 
 /// いぬ（#330）。たれ耳の茶色いいぬ
 struct DogFigure: PetFigure {
@@ -44,7 +114,7 @@ struct DogFigure: PetFigure {
       scale.ellipse(center: 0.5, 0.545, width: 0.09, height: 0.06),
       with: .color(UtterTheme.dogNose))
 
-    PetFace(eyeY: 0.42, eyeOffset: 0.14, mouthY: 0.6, ink: ink)
+    PetFace(eyeY: 0.42, eyeOffset: 0.13, mouthY: 0.6, ink: ink)
       .draw(expression, in: &context, side: side)
   }
 }
@@ -91,6 +161,7 @@ struct ChickFigure: PetFigure {
       wing.addQuadCurve(
         to: scale.point(0.5 + direction * 0.3, 0.56),
         control: scale.point(0.5 + direction * 0.22, 0.64))
+      wing.closeSubpath()
       context.fill(wing, with: .color(UtterTheme.chickWing))
       context.stroke(wing, with: .color(ink), style: scale.lineWidth(0.02))
     }
@@ -100,13 +171,18 @@ struct ChickFigure: PetFigure {
     drawBeak(expression.mouth, in: &context, scale: scale, shading: beakColor)
   }
 
-  /// くちばし。口が開く顔つき（録音中・入力完了）では上下に開ける
+  /// くちばし。口が開く顔つき（録音中・入力完了）では上下に大きく開け、もぐもぐ（整形中）では少し開けて
+  /// 下に波線を添える。への字（失敗）は下に短い線を添える
   private func drawBeak(
     _ mouth: PetExpression.Mouth, in context: inout GraphicsContext, scale: PetCanvasScale,
     shading: GraphicsContext.Shading
   ) {
-    let opens = mouth == .open || mouth == .smile
-    let gap = opens ? 0.035 : 0
+    let gap: Double
+    switch mouth {
+    case .open, .smile: gap = 0.035
+    case .wavy: gap = 0.015
+    case .small, .frown: gap = 0
+    }
     var upper = Path()
     upper.move(to: scale.point(0.45, 0.56))
     upper.addLine(to: scale.point(0.55, 0.56))
@@ -121,13 +197,21 @@ struct ChickFigure: PetFigure {
       context.fill(part, with: shading)
       context.stroke(part, with: .color(ink), style: scale.lineWidth(0.015))
     }
-    if mouth == .frown || mouth == .wavy {
-      // への字・もぐもぐは、くちばしの下に小さな線を添えて見分ける
-      var line = Path()
-      line.move(to: scale.point(0.47, 0.67))
-      line.addLine(to: scale.point(0.53, 0.67))
-      context.stroke(line, with: .color(ink), style: scale.lineWidth(0.015))
+    let y = 0.68 + gap
+    var line = Path()
+    switch mouth {
+    case .wavy:
+      line.move(to: scale.point(0.44, y))
+      for (index, x) in [0.47, 0.5, 0.53, 0.56].enumerated() {
+        line.addLine(to: scale.point(x, index.isMultiple(of: 2) ? y - 0.02 : y))
+      }
+    case .frown:
+      line.move(to: scale.point(0.46, y))
+      line.addLine(to: scale.point(0.54, y))
+    case .small, .open, .smile:
+      return
     }
+    context.stroke(line, with: .color(ink), style: scale.lineWidth(0.025))
   }
 }
 
@@ -154,7 +238,7 @@ struct SlimeFigure: PetFigure {
 
     // 光
     context.fill(
-      scale.ellipse(center: 0.36, 0.42, width: 0.1, height: 0.16),
+      scale.ellipse(center: 0.37, 0.43, width: 0.1, height: 0.16),
       with: .color(UtterTheme.slimeShine.opacity(0.85)))
 
     PetFace(eyeY: 0.6, eyeOffset: 0.13, mouthY: 0.71, ink: ink)

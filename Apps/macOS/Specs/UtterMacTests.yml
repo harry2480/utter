@@ -1,6 +1,6 @@
 # アプリのユニットテストのターゲット（UtterMacTests）と、UtterMac のスキームでのテスト実行。project.yml の include で読み込む
 targets:
-  # 画面を除くロジックのユニットテスト。アプリを起動しないよう、テスト対象のソースを直接コンパイルする（TEST_HOST なし）
+  # 画面を除くロジックのユニットテスト（ペットの絵だけは描けるかを確かめるため含める）。アプリを起動しないよう、テスト対象のソースを直接コンパイルする（TEST_HOST なし）
   UtterMacTests:
     type: bundle.unit-test
     platform: macOS
@@ -34,8 +34,11 @@ targets:
           - "*View.swift"
           - "*Scene.swift"
           - "SystemPermissionAccess.swift"
-      # ペットの種類と、状態ごとの顔つき・動き・描画（全種類 × 全状態を描けるかを確かめる, #318, #330）
-      - path: Sources/Pet
+      # ペットの種類と、状態ごとの顔つき・動き・描画（全種類 × 全状態を描けるかを確かめる, #318, #330）。
+      # 画面を除く方針の例外として、ペットの絵（Canvas）を含める。パネルなどを足しても入らないよう、ファイルで指定する
+      - path: Sources/Pet/PetAppearance.swift
+      - path: Sources/Pet/PetView.swift
+      - path: Sources/Pet/PetFigures.swift
       - path: Sources/Design/UtterTheme.swift
       # 録音の割り込みの値（録音エンジンのアダプターは含めない）
       - path: Sources/Audio/MacRecordingInterruptions.swift
