@@ -40,6 +40,30 @@ enum UtterTheme {
   static let warningFill = Color(hex: 0xFCEBDD)
   static let warningText = Color(hex: 0x8A2E08)
 
+  // 本体ウィンドウ（WIN-01, #305）。ダーク基調で、システムの外観によらず同じ色。値は `WindowPalette`
+  /// 本体ウィンドウの面
+  static let windowSurface = Color(WindowPalette.surface)
+  /// 本体ウィンドウのサイドバー
+  static let windowSidebar = Color(WindowPalette.sidebar)
+  /// 本体ウィンドウのカード
+  static let windowCard = Color(WindowPalette.card)
+  /// カードの中で一段明るい面
+  static let windowRaised = Color(WindowPalette.raised)
+  /// 罫線・カードの枠
+  static let windowStroke = Color(WindowPalette.stroke)
+  /// 主文字
+  static let windowText = Color(WindowPalette.text)
+  /// 補助文字
+  static let windowSecondaryText = Color(WindowPalette.secondaryText)
+  /// アクセント（水色）
+  static let windowAccent = Color(WindowPalette.accent)
+  /// アクセントの面の上の文字
+  static let windowOnAccent = Color(WindowPalette.onAccent)
+  /// 警告の文字
+  static let windowWarning = Color(WindowPalette.warning)
+  /// 警告の面
+  static let windowWarningFill = Color(WindowPalette.warningFill)
+
   /// ペットの線と目（#318）。明暗どちらの背景でも同じ色で描く
   static let petInk = Color(hex: 0x3B2A20)
   /// ペットの目の光
@@ -77,6 +101,11 @@ enum UtterTheme {
 }
 
 extension Color {
+  /// `SRGBColor` の色（#305）
+  init(_ color: SRGBColor) {
+    self.init(hex: color.hex)
+  }
+
   fileprivate init(hex: UInt32) {
     self.init(
       .sRGB,
