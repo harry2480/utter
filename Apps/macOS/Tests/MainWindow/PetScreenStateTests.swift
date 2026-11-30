@@ -64,6 +64,22 @@ struct PetScreenStateTests {
     #expect(PetScreenState(settings: settings).kind == .cat)
   }
 
+  @Test("知らないペットの識別子は、表示や大きさを変えても残し、ペットを選んだときだけ書き換える")
+  func unknownPetIDIsKeptUntilSelected() throws {
+    var settings = AppSettings()
+    settings.petID = "custom-dragon"
+    try store.save(settings)
+    let model = PetScreenModel(store: store)
+
+    model.setEnabled(true)
+    model.setSize(.large)
+    #expect(store.load().petID == "custom-dragon")
+
+    // 表示上はねこを選んでいるが、ねこを選び直したら識別子を書き換える
+    model.select(.cat)
+    #expect(store.load().petID == "cat")
+  }
+
   @Test("変えたらその場で保存し、保存できたことを知らせる")
   func savesImmediately() throws {
     var savedCount = 0

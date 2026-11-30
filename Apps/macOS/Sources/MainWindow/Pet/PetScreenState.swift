@@ -11,23 +11,31 @@ struct PetScreenState: Equatable, Sendable {
   static let previewMoods: [PetMood] = [.idle, .recording, .recognizing, .refining, .done, .failed]
 
   var isEnabled: Bool
-  var kind: PetKind
+  /// 保存済みのペットの識別子。知らない識別子（自作のペット #323 や、なくなった種類）もそのまま持ち、
+  /// 表示の切り替えや大きさの変更では書き換えない。書き換えるのはペットを選んだとき（`kind` に代入したとき）だけ
+  private(set) var petID: String
   var size: PetSize
   /// プレビューに出す状態。保存しない
   var previewMood: PetMood = .idle
 
   init(settings: AppSettings, previewMood: PetMood = .idle) {
     isEnabled = settings.petEnabled
-    kind = PetKind(id: settings.petID)
+    petID = settings.petID
     size = settings.petSize
     self.previewMood = previewMood
+  }
+
+  /// 選んでいるペット。知らない識別子なら、表示に使う既定のねこ
+  var kind: PetKind {
+    get { PetKind(id: petID) }
+    set { petID = newValue.rawValue }
   }
 
   /// この画面で変えられる項目だけを `settings` に書いた値。ほかの項目（場所・録音中だけ表示・同意など）はそのまま
   func applying(to settings: AppSettings) -> AppSettings {
     var settings = settings
     settings.petEnabled = isEnabled
-    settings.petID = kind.rawValue
+    settings.petID = petID
     settings.petSize = size
     return settings
   }
