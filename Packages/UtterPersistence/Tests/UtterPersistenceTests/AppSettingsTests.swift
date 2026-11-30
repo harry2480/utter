@@ -261,6 +261,30 @@ struct AppSettingsTests {
     #expect(broken.historyEnabled)
   }
 
+  @Test("PET-03, #331: ペットの位置は既定で持たず、保存・復元できる。ない・読めない・有限でない値は持たない")
+  func petPosition() throws {
+    #expect(AppSettings().petPosition == nil)
+    let restored = try roundTrip(AppSettings(petPosition: PetPosition(x: -120.5, y: 300)))
+    #expect(restored.petPosition == PetPosition(x: -120.5, y: 300))
+
+    // 動かしていないときは保存値に項目を書かない
+    let data = try JSONEncoder().encode(AppSettings())
+    let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect(object["petPosition"] == nil)
+
+    let stored = try decode(#"{"version": 2, "historyEnabled": true}"#)
+    #expect(stored.petPosition == nil)
+    #expect(stored.historyEnabled)
+    let broken = try decode(#"{"version": 2, "historyEnabled": true, "petPosition": {"x": "a"}}"#)
+    #expect(broken.petPosition == nil)
+    #expect(broken.historyEnabled)
+
+    #expect(AppSettings(petPosition: PetPosition(x: .infinity, y: 0)).petPosition == nil)
+    var settings = AppSettings(petPosition: PetPosition(x: 1, y: 2))
+    settings.petPosition = PetPosition(x: 0, y: .nan)
+    #expect(settings.petPosition == nil)
+  }
+
   @Test("PET-02, #317: ペットの識別子は前後の空白を除き、空なら既定。知らない識別子は残す")
   func petIDNormalization() throws {
     #expect(AppSettings(petID: "  dog \n").petID == "dog")
@@ -1101,7 +1125,7 @@ struct AppSettingsTests {
       AppSettings(
         recordingShortcut: KeyCombination(key: .space),
         editModeShortcut: KeyCombination(key: .space, modifiers: [.command, .option]),
-        monthlyBudget: budget))
+        monthlyBudget: budget, petPosition: PetPosition(x: 10, y: 20)))
     let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
 
     // 項目を足すときは、秘密情報（API キー・OAuth トークン）でないことを確認してからここに足す
@@ -1117,7 +1141,7 @@ struct AppSettingsTests {
         "priceTable", "monthlyBudget", "consentState", "historyEnabled", "modelRetentionMode",
         "performanceRetentionAllowed", "temporaryAudioRetentionHours",
         "disabledStyleGroups", "hudStyle", "petEnabled", "petID", "petSize", "petPlacement",
-        "petOnlyWhileActive", "spokenSymbolConversionEnabled",
+        "petOnlyWhileActive", "petPosition", "spokenSymbolConversionEnabled",
         "disabledSpokenSymbols", "excludedApps",
       ])
     #expect(Set(object.keys) == Set(AppSettings.CodingKeys.allCases.map(\.stringValue)))
