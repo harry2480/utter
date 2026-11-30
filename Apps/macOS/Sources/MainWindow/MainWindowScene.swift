@@ -1,4 +1,5 @@
 import SwiftUI
+import UtterAI
 import UtterPersistence
 
 /// 本体ウィンドウ（WIN-01, #306）。ホーム・辞書・スタイル・ペット・設定をサイドバーで切り替える。
@@ -11,20 +12,20 @@ struct MainWindowScene: Scene {
   @State private var navigation = MainWindowNavigation()
   @State private var pet: PetScreenModel
   @State private var style: StyleScreenModel
-  private let settingsNavigation: SettingsNavigation
+  private let settings: SettingsModels
   private let dictionary: DictionaryEditorModel
 
   /// - Parameters:
   ///   - petCorner: 画面の隅のペット。ペット画面で設定を変えたら読み直させる（#319）
-  ///   - settingsNavigation: 設定画面のタブ。スタイル画面から「アプリ別の設定」を開く（#316）
+  ///   - settings: 設定画面の状態一式。「設定」に出し（#324）、設定のウィンドウと共有する。
+  ///     スタイル画面から「アプリ別の設定」を開くときにもタブを使う（#316）
   ///   - dictionary: 辞書の編集の状態。旧辞書ウィンドウと共有する（#314）
   init(
-    petCorner: PetCornerPresenter, settingsNavigation: SettingsNavigation,
-    dictionary: DictionaryEditorModel
+    petCorner: PetCornerPresenter, settings: SettingsModels, dictionary: DictionaryEditorModel
   ) {
     self.dictionary = dictionary
     _style = State(initialValue: StyleScreenModel(store: AppSettingsStore(defaults: .standard)))
-    self.settingsNavigation = settingsNavigation
+    self.settings = settings
     _pet = State(
       initialValue: PetScreenModel(
         store: AppSettingsStore(defaults: .standard),
@@ -34,8 +35,7 @@ struct MainWindowScene: Scene {
   var body: some Scene {
     Window("utter", id: Self.windowID) {
       MainWindowView(
-        navigation: navigation, pet: pet, style: style, settingsNavigation: settingsNavigation,
-        dictionary: dictionary)
+        navigation: navigation, pet: pet, style: style, settings: settings, dictionary: dictionary)
     }
     .defaultSize(width: 820, height: 560)
     .defaultLaunchBehavior(.suppressed)
@@ -48,7 +48,7 @@ struct MainWindowView: View {
   let navigation: MainWindowNavigation
   let pet: PetScreenModel
   let style: StyleScreenModel
-  let settingsNavigation: SettingsNavigation
+  let settings: SettingsModels
   let dictionary: DictionaryEditorModel
 
   var body: some View {
@@ -58,7 +58,7 @@ struct MainWindowView: View {
         .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
     } detail: {
       MainWindowDetail(
-        route: navigation.selection, pet: pet, style: style, settingsNavigation: settingsNavigation,
+        route: navigation.selection, pet: pet, style: style, settings: settings,
         dictionary: dictionary)
     }
     .frame(minWidth: 720, minHeight: 420)
@@ -93,34 +93,46 @@ private struct MainWindowDetail: View {
   let route: MainWindowRoute
   let pet: PetScreenModel
   let style: StyleScreenModel
-  let settingsNavigation: SettingsNavigation
+  let settings: SettingsModels
   let dictionary: DictionaryEditorModel
 
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: UtterSpacing.large) {
-        Text(route.title)
-          .font(UtterTypography.pageTitle)
-          .foregroundStyle(UtterTheme.windowText)
-          .accessibilityAddTraits(.isHeader)
-        switch route {
-        case .pet:
-          PetScreen(model: pet)
-        case .style:
-          StyleScreen(model: style, settingsNavigation: settingsNavigation)
-        case .dictionary:
-          DictionaryScreen(model: dictionary)
-        case .home, .settings:
-          UtterSectionHeader(title: "準備中", subtitle: "この画面の中身は今後追加します")
+    Group {
+      switch route {
+      case .settings:
+        // 設定はタブごとに自分でスクロールし、下に「保存」を置くため、外側をスクロールにしない（#324）
+        SettingsView(models: settings, layout: .topTabs)
+      default:
+        ScrollView {
+          VStack(alignment: .leading, spacing: UtterSpacing.large) {
+            Text(route.title)
+              .font(UtterTypography.pageTitle)
+              .foregroundStyle(UtterTheme.windowText)
+              .accessibilityAddTraits(.isHeader)
+            screen
+          }
+          .padding(UtterSpacing.extraLarge)
+          .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(UtterTheme.windowSurface)
       }
-      .padding(UtterSpacing.extraLarge)
-      .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .background(UtterTheme.windowSurface)
     // ウィンドウの名前は「utter」のまま（既存の設定のウィンドウと見分けるため）にし、画面の名前はサブタイトルに出す
     .navigationTitle("utter")
     .navigationSubtitle(route.title)
+  }
+
+  @ViewBuilder private var screen: some View {
+    switch route {
+    case .pet:
+      PetScreen(model: pet)
+    case .style:
+      StyleScreen(model: style, settingsNavigation: settings.navigation)
+    case .dictionary:
+      DictionaryScreen(model: dictionary)
+    case .home, .settings:
+      UtterSectionHeader(title: "準備中", subtitle: "この画面の中身は今後追加します")
+    }
   }
 }
 
@@ -130,7 +142,10 @@ private struct MainWindowDetail: View {
     navigation: MainWindowNavigation(selection: .pet),
     pet: PetScreenModel(store: AppSettingsStore(defaults: defaults)),
     style: StyleScreenModel(store: AppSettingsStore(defaults: defaults)),
-    settingsNavigation: SettingsNavigation(),
+    settings: SettingsModels(
+      claudeAPIKeyStore: StubAPIKeyStore(), openAIAPIKeyStore: StubAPIKeyStore(),
+      chatGPTAccount: ChatGPTAccountSession(store: StubChatGPTAccountStore()),
+      database: AppDatabaseProvider(), sttEngine: nil, navigation: SettingsNavigation()),
     dictionary: DictionaryEditorModel { throw CancellationError() }
   )
   .frame(width: 820, height: 560)

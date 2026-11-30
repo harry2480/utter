@@ -93,6 +93,24 @@ public final class APIKeySettingsModel {
     input = ""
     feedback = nil
   }
+
+  /// このキーの欄を出している数。同じモデルを2つの画面で共有するとき（macOS の設定のウィンドウと本体ウィンドウ）に数える
+  public private(set) var visibleFieldCount = 0
+
+  /// 欄が表示されたときに呼ぶ。保存の状態を読み直す（`refresh()`）
+  public func fieldAppeared() {
+    visibleFieldCount += 1
+    refresh()
+  }
+
+  /// 欄が消えたときに呼ぶ。最後の欄が消えたときだけ入力と結果を消す（`clearInput()`）。
+  /// ほかの画面で同じキーの欄が表示中なら、そこで入力中のキーを消さない
+  public func fieldDisappeared() {
+    visibleFieldCount = max(0, visibleFieldCount - 1)
+    if visibleFieldCount == 0 {
+      clearInput()
+    }
+  }
 }
 
 // 入力中のキーを出さないよう、文字列表現とリフレクションには状態だけを出す。
