@@ -240,6 +240,14 @@ struct AppSettingsTests {
     #expect(!stored.petOnlyWhileActive)
     #expect(stored.historyEnabled)
 
+    // 版番号のない（版 1 の）保存値も既定で読む
+    let version1 = try decode(#"{"historyEnabled": true}"#)
+    #expect(!version1.petEnabled)
+    #expect(version1.petID == AppSettings.defaultPetID)
+    #expect(version1.petSize == .medium)
+    #expect(version1.petPlacement == .besideHUD)
+    #expect(!version1.petOnlyWhileActive)
+
     let broken = try decode(
       #"""
       {"version": 2, "historyEnabled": true, "petEnabled": "yes", "petID": 3,

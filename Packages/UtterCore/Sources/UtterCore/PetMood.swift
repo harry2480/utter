@@ -11,7 +11,8 @@ public enum PetMood: String, Hashable, Sendable, CaseIterable {
   case recognizing
   /// 整形中（挿入中も含む）
   case refining
-  /// 入力を終え、挿入先を残している
+  /// 入力を終え、挿入先を残している。挿入先が分からない挿入・プレビューへの退避では HUD に挿入先が出ないため、
+  /// この表情を経ずに待機へ戻る
   case done
   /// 失敗の表示中
   case failed
@@ -20,7 +21,8 @@ public enum PetMood: String, Hashable, Sendable, CaseIterable {
   ///
   /// - 処理中は段階で分ける。挿入は短く、利用者からは整形の続きに見えるため整形中にまとめる。
   ///   段階が分からないとき（処理中なのに `stage` が `nil` か録音）は、処理の最初の段階の認識中とする
-  /// - 通知だけを残しているとき（機密入力で録音を始めなかったなど）は、入力を終えていないため `idle` とする
+  /// - 通知だけを残しているとき（機密入力で録音を始めなかったなど）は、入力を終えていないため `idle` とする。
+  ///   通知の区分は見ないため、失敗に近い通知でも失敗の表情にはしない
   public init(indicator: HUDIndicator?, stage: HUDProcessingStage?) {
     switch indicator {
     case nil, .notice: self = .idle
@@ -40,7 +42,7 @@ public enum PetMood: String, Hashable, Sendable, CaseIterable {
     self.init(indicator: presentation?.indicator, stage: presentation?.stage)
   }
 
-  /// 録音から入力完了までの間（`petOnlyWhileActive` で出す間, #321）か。待機中だけ `false`
+  /// 録音から入力完了・失敗の表示までの間（`petOnlyWhileActive` で出す間, #321）か。待機中だけ `false`
   public var isActive: Bool {
     self != .idle
   }
