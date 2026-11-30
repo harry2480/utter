@@ -117,6 +117,30 @@ struct SettingsModelTests {
     #expect(model.form.refinementMode == .raw)
   }
 
+  @Test("編集していなければ、開いたときに保存済みの値を読み直す（#324）")
+  func reloadUnlessEditingReloadsWhenClean() throws {
+    let model = makeModel()
+    #expect(!model.hasUnsavedChanges)
+    try store.save(AppSettings(refinementMode: .raw))
+    model.reloadUnlessEditing()
+    #expect(model.form == SettingsForm(settings: store.load()))
+    #expect(!model.hasUnsavedChanges)
+  }
+
+  @Test("もう一方のウィンドウで入力中なら、開いても入力と問題の表示を消さず、メニューで変えた値だけ取り込む（#324）")
+  func reloadUnlessEditingKeepsInput() throws {
+    let model = makeModel()
+    model.form.maxRecordingMinutes = "0"
+    #expect(!model.save())
+    #expect(model.hasUnsavedChanges)
+    try store.save(AppSettings(refinementMode: .raw))
+
+    model.reloadUnlessEditing()
+    #expect(model.form.maxRecordingMinutes == "0")
+    #expect(model.issues == [.maxRecordingDuration])
+    #expect(model.form.refinementMode == .raw)
+  }
+
   @Test("AI-05: 今月の推定費用の累計・予算・残り・単価表の更新日を表示する")
   func costSummaryShowsCurrentMonth() async throws {
     try store.save(try costSettings(limit: 10))

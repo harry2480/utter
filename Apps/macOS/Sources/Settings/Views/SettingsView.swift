@@ -14,6 +14,14 @@ import UtterText
 /// 入力はまとめて「保存」で検証・保存する（数値・通貨・サイトなどの入力途中の値を保存しない）。
 /// API キー（AC-12）とサインイン（#50）は、それぞれの欄で Keychain にすぐ保存し、下の「保存」とは別に扱う。
 struct SettingsView: View {
+  /// タブの置き方
+  enum Layout {
+    /// 設定のウィンドウ。タブを左に縦に並べる
+    case sidebar
+    /// 本体ウィンドウの「設定」（#324）。本体のサイドバーと二重にならないよう、タブを上部に横に並べる
+    case topTabs
+  }
+
   @Bindable var model: SettingsModel
   /// 「整形の実行先と費用」タブの Claude API キーの状態。キーは Keychain に即時に保存し、下の「保存」とは別に扱う（AC-12）
   let apiKeyModel: APIKeySettingsModel
@@ -29,15 +37,35 @@ struct SettingsView: View {
   let speechModel: SpeechModelSettingsModel?
   /// 選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別の設定」を開くときにも使う（#316）
   let navigation: SettingsNavigation
+  let layout: Layout
+
+  /// - Parameters:
+  ///   - models: 設定の状態一式。設定のウィンドウと本体ウィンドウで共有する（#324）
+  ///   - layout: タブの置き方
+  init(models: SettingsModels, layout: Layout) {
+    model = models.model
+    apiKeyModel = models.apiKeyModel
+    openAIAPIKeyModel = models.openAIAPIKeyModel
+    chatGPTAccount = models.chatGPTAccount
+    sttEngine = models.sttEngine
+    speechModel = models.speechModel
+    navigation = models.navigation
+    self.layout = layout
+  }
 
   var body: some View {
     VStack(spacing: 0) {
-      HStack(spacing: 0) {
-        sidebar
+      switch layout {
+      case .sidebar:
+        HStack(spacing: 0) {
+          sidebar
+          Divider()
+          detailArea
+        }
+      case .topTabs:
+        topTabs
         Divider()
-        detail
-          .scrollContentBackground(.hidden)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
+        detailArea
       }
       Divider()
       SettingsFooter(model: model)
@@ -45,13 +73,55 @@ struct SettingsView: View {
     }
     .background(UtterTheme.pageBackground)
     .tint(UtterTheme.accent)
-    .frame(minWidth: 860, minHeight: 600)
+    .frame(minWidth: layout == .sidebar ? 860 : nil, minHeight: layout == .sidebar ? 600 : nil)
     .onAppear {
-      model.reload()
+      // 設定のウィンドウと本体ウィンドウで状態を共有するため、もう一方で入力中の値は消さない（#324）
+      model.reloadUnlessEditing()
       // メニューで変えた入力モード・文体・整形の実行先を、開いたままの画面にも反映する（#197）
       model.followStoreChanges()
       Task { await model.refreshCost() }
     }
+  }
+
+  private var detailArea: some View {
+    detail
+      .scrollContentBackground(.hidden)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+
+  /// 上部のタブ。6つの名前を省略せずに出すため、幅が足りなければ横にスクロールする
+  private var topTabs: some View {
+    ScrollView(.horizontal) {
+      HStack(spacing: 4) {
+        ForEach(SettingsTab.allCases, id: \.self) { tab in
+          tabButton(tab, fillsWidth: false)
+            .fixedSize()
+        }
+      }
+      .padding(.horizontal, 12)
+      .padding(.vertical, 8)
+    }
+    .scrollIndicators(.automatic)
+  }
+
+  /// タブの切り替えのボタン。選んでいるタブは背景と太字で分かり、VoiceOver では「選択済み」と読む
+  /// - Parameter fillsWidth: 左に並べるときは、選んでいる背景を幅いっぱいに出す
+  private func tabButton(_ tab: SettingsTab, fillsWidth: Bool) -> some View {
+    Button {
+      navigation.show(tab)
+    } label: {
+      Label(tab.title, systemImage: tab.systemImage)
+        .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: 32, alignment: .leading)
+        .padding(.horizontal, 10)
+        .background(
+          navigation.selection == tab ? Color.primary.opacity(0.1) : Color.clear,
+          in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+        )
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .fontWeight(navigation.selection == tab ? .bold : .regular)
+    .accessibilityAddTraits(navigation.selection == tab ? .isSelected : [])
   }
 
   /// 左の区分の一覧
@@ -62,21 +132,7 @@ struct SettingsView: View {
         .padding(.horizontal, 10)
         .padding(.bottom, 8)
       ForEach(SettingsTab.allCases, id: \.self) { tab in
-        Button {
-          navigation.show(tab)
-        } label: {
-          Label(tab.title, systemImage: tab.systemImage)
-            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-            .padding(.horizontal, 10)
-            .background(
-              navigation.selection == tab ? Color.primary.opacity(0.1) : Color.clear,
-              in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .fontWeight(navigation.selection == tab ? .bold : .regular)
-        .accessibilityAddTraits(navigation.selection == tab ? .isSelected : [])
+        tabButton(tab, fillsWidth: true)
       }
       Spacer(minLength: 0)
     }
