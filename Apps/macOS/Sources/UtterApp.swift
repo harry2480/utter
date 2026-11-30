@@ -30,7 +30,8 @@ struct UtterApp: App {
     chatGPTAccount: Self.chatGPTAccount, database: Self.database)
   /// メニューの状態と切り替え（#197）。設定画面と同じ保存先・データベースを使う
   @State private var menuBar = MenuBarModel.standard(database: Self.database)
-  /// 設定画面の状態一式。設定のウィンドウと本体ウィンドウの「設定」（#324）で共有する
+  /// 設定画面の状態一式。設定のウィンドウと本体ウィンドウの「設定」（#324）で共有する。
+  /// STT エンジンは `composition.sttEngine` と同じ `AppComposition.selectedEngine()` で決める（ビルド設定から決まり、起動中は変わらない）
   @State private var settings = SettingsModels(
     claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
     chatGPTAccount: Self.chatGPTAccount, database: Self.database,

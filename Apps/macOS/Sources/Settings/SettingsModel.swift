@@ -65,22 +65,26 @@ final class SettingsModel {
     saveFailed = false
   }
 
-  /// 保存していない編集があるか（最後に読み込んだ・保存した値から入力を変えたか）
-  var hasUnsavedChanges: Bool {
-    form != SettingsForm(settings: saved)
+  /// 設定を出している画面の数（設定のウィンドウと本体ウィンドウの「設定」, #324）
+  private(set) var visibleScreenCount = 0
+
+  /// 設定の画面が表示されたときに呼ぶ。ほかに表示中の画面がなければ保存済みの値を読み直す（`reload()`。
+  /// 閉じて開き直したら、保存していない入力と問題の表示を捨てる。これまでの設定のウィンドウと同じ）。
+  /// ほかの画面が表示中なら、そこで入力中の値と問題の表示を残し、メニューで変えた値だけを取り込む（`adoptExternalChanges()`）。
+  ///
+  /// 設定のウィンドウと本体ウィンドウの「設定」は同じモデルを共有するため、片方を開いたときにもう片方の入力を消さない
+  func screenAppeared() {
+    if visibleScreenCount == 0 {
+      reload()
+    } else {
+      adoptExternalChanges()
+    }
+    visibleScreenCount += 1
   }
 
-  /// 画面を開いたときに呼ぶ。編集中でなければ保存済みの値を読み直し（`reload()`）、
-  /// 編集中ならその入力と問題の表示を残して、メニューで変えた値だけを取り込む（`adoptExternalChanges()`）。
-  ///
-  /// 設定のウィンドウと本体ウィンドウの「設定」は同じモデルを共有するため（#324）、片方を開いたときに
-  /// もう片方で入力中の値を消さない
-  func reloadUnlessEditing() {
-    if hasUnsavedChanges {
-      adoptExternalChanges()
-    } else {
-      reload()
-    }
+  /// 設定の画面が隠れたとき（ウィンドウを閉じた・本体ウィンドウでほかの画面に移った）に呼ぶ
+  func screenDisappeared() {
+    visibleScreenCount = max(0, visibleScreenCount - 1)
   }
 
   /// メニューで保存された入力モード・文体・整形の実行先を取り込む（#197）。

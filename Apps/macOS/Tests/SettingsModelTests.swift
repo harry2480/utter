@@ -117,28 +117,43 @@ struct SettingsModelTests {
     #expect(model.form.refinementMode == .raw)
   }
 
-  @Test("編集していなければ、開いたときに保存済みの値を読み直す（#324）")
-  func reloadUnlessEditingReloadsWhenClean() throws {
+  @Test("ほかに表示中の画面がなければ、開いたときに保存済みの値を読み直し、入力と問題の表示を捨てる（閉じて開き直す, #324）")
+  func firstScreenReloads() throws {
     let model = makeModel()
-    #expect(!model.hasUnsavedChanges)
-    try store.save(AppSettings(refinementMode: .raw))
-    model.reloadUnlessEditing()
-    #expect(model.form == SettingsForm(settings: store.load()))
-    #expect(!model.hasUnsavedChanges)
-  }
-
-  @Test("もう一方のウィンドウで入力中なら、開いても入力と問題の表示を消さず、メニューで変えた値だけ取り込む（#324）")
-  func reloadUnlessEditingKeepsInput() throws {
-    let model = makeModel()
+    model.screenAppeared()
     model.form.maxRecordingMinutes = "0"
     #expect(!model.save())
-    #expect(model.hasUnsavedChanges)
+    model.screenDisappeared()
+    // メニューでは変えない項目を、ほかの経路で保存する
+    try store.save(AppSettings(maxRecordingDuration: 300))
+
+    model.screenAppeared()
+    #expect(model.form == SettingsForm(settings: store.load()))
+    #expect(model.form.maxRecordingMinutes != "0")
+    #expect(model.issues.isEmpty)
+    #expect(!model.saveFailed)
+  }
+
+  @Test("もう一方の画面が表示中なら、開いても入力と問題の表示を消さず、メニューで変えた値だけ取り込む（#324）")
+  func secondScreenKeepsInput() throws {
+    let model = makeModel()
+    model.screenAppeared()
+    model.form.maxRecordingMinutes = "0"
+    #expect(!model.save())
     try store.save(AppSettings(refinementMode: .raw))
 
-    model.reloadUnlessEditing()
+    model.screenAppeared()
+    #expect(model.visibleScreenCount == 2)
     #expect(model.form.maxRecordingMinutes == "0")
     #expect(model.issues == [.maxRecordingDuration])
     #expect(model.form.refinementMode == .raw)
+
+    // 片方を閉じても、もう片方が表示中のうちは数が残り、両方閉じたら 0 に戻る
+    model.screenDisappeared()
+    #expect(model.visibleScreenCount == 1)
+    model.screenDisappeared()
+    model.screenDisappeared()
+    #expect(model.visibleScreenCount == 0)
   }
 
   @Test("AI-05: 今月の推定費用の累計・予算・残り・単価表の更新日を表示する")

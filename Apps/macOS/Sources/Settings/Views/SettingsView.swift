@@ -73,14 +73,17 @@ struct SettingsView: View {
     }
     .background(UtterTheme.pageBackground)
     .tint(UtterTheme.accent)
-    .frame(minWidth: layout == .sidebar ? 860 : nil, minHeight: layout == .sidebar ? 600 : nil)
+    // 本体ウィンドウでも、タブの中身は設定のウィンドウ（860 − 左の一覧 230）と同じ幅を下回らない
+    .frame(minWidth: layout == .sidebar ? 860 : 630, minHeight: layout == .sidebar ? 600 : nil)
     .onAppear {
-      // 設定のウィンドウと本体ウィンドウで状態を共有するため、もう一方で入力中の値は消さない（#324）
-      model.reloadUnlessEditing()
+      // ほかに表示中の画面がなければ読み直す。設定のウィンドウと本体ウィンドウで状態を共有するため、
+      // もう一方が表示中なら、そこで入力中の値は消さない（#324）
+      model.screenAppeared()
       // メニューで変えた入力モード・文体・整形の実行先を、開いたままの画面にも反映する（#197）
       model.followStoreChanges()
       Task { await model.refreshCost() }
     }
+    .onDisappear { model.screenDisappeared() }
   }
 
   private var detailArea: some View {
