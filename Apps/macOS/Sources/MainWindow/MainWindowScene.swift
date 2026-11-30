@@ -9,7 +9,7 @@ import UtterPersistence
 struct MainWindowScene: Scene {
   static let windowID = "main"
 
-  @State private var navigation = MainWindowNavigation()
+  private let navigation: MainWindowNavigation
   @State private var pet: PetScreenModel
   @State private var style: StyleScreenModel
   private let settings: SettingsModels
@@ -17,12 +17,14 @@ struct MainWindowScene: Scene {
 
   /// - Parameters:
   ///   - petCorner: 画面の隅のペット。ペット画面で設定を変えたら読み直させる（#319）
-  ///   - settings: 設定画面の状態一式。「設定」に出し（#324）、設定のウィンドウと共有する。
-  ///     スタイル画面から「アプリ別の設定」を開くときにもタブを使う（#316）
+  ///   - navigation: 選んでいる画面。メニューの「設定…」と ⌘, でも使う（#325）
+  ///   - settings: 設定画面の状態一式。「設定」に出す（#324）。スタイル画面から「アプリ別の設定」を開くときにもタブを使う（#316）
   ///   - dictionary: 辞書の編集の状態。旧辞書ウィンドウと共有する（#314）
   init(
-    petCorner: PetCornerPresenter, settings: SettingsModels, dictionary: DictionaryEditorModel
+    navigation: MainWindowNavigation, petCorner: PetCornerPresenter, settings: SettingsModels,
+    dictionary: DictionaryEditorModel
   ) {
+    self.navigation = navigation
     self.dictionary = dictionary
     _style = State(initialValue: StyleScreenModel(store: AppSettingsStore(defaults: .standard)))
     self.settings = settings
@@ -38,6 +40,12 @@ struct MainWindowScene: Scene {
         navigation: navigation, pet: pet, style: style, settings: settings, dictionary: dictionary)
     }
     .defaultSize(width: 820, height: 560)
+    // アプリのメニューの「設定…」（⌘,）を、本体ウィンドウの「設定」を開く項目に置き換える（#325）
+    .commands {
+      CommandGroup(replacing: .appSettings) {
+        OpenSettingsButton(navigation: navigation, settingsNavigation: settings.navigation)
+      }
+    }
     .defaultLaunchBehavior(.suppressed)
     .restorationBehavior(.disabled)
   }
@@ -58,8 +66,7 @@ struct MainWindowView: View {
         .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
     } detail: {
       MainWindowDetail(
-        route: navigation.selection, pet: pet, style: style, settings: settings,
-        dictionary: dictionary)
+        navigation: navigation, pet: pet, style: style, settings: settings, dictionary: dictionary)
     }
     .frame(minWidth: 720, minHeight: 420)
     .utterWindowRoot()
@@ -90,18 +97,20 @@ private struct MainWindowSidebar: View {
 
 /// 選んでいる画面。中身のまだない画面は見出しだけ（画面ごとの Issue で作る）
 private struct MainWindowDetail: View {
-  let route: MainWindowRoute
+  let navigation: MainWindowNavigation
   let pet: PetScreenModel
   let style: StyleScreenModel
   let settings: SettingsModels
   let dictionary: DictionaryEditorModel
+
+  private var route: MainWindowRoute { navigation.selection }
 
   var body: some View {
     Group {
       switch route {
       case .settings:
         // 設定はタブごとに自分でスクロールし、下に「保存」を置くため、外側をスクロールにしない（#324）
-        SettingsView(models: settings, layout: .topTabs)
+        SettingsView(models: settings)
       default:
         ScrollView {
           VStack(alignment: .leading, spacing: UtterSpacing.large) {
@@ -117,7 +126,7 @@ private struct MainWindowDetail: View {
         .background(UtterTheme.windowSurface)
       }
     }
-    // ウィンドウの名前は「utter」のまま（既存の設定のウィンドウと見分けるため）にし、画面の名前はサブタイトルに出す
+    // ウィンドウの名前は「utter」のままにし、画面の名前はサブタイトルに出す
     .navigationTitle("utter")
     .navigationSubtitle(route.title)
   }
@@ -127,12 +136,34 @@ private struct MainWindowDetail: View {
     case .pet:
       PetScreen(model: pet)
     case .style:
-      StyleScreen(model: style, settingsNavigation: settings.navigation)
+      StyleScreen(
+        model: style,
+        openAppSettings: { navigation.showSettings(.apps, in: settings.navigation) })
     case .dictionary:
       DictionaryScreen(model: dictionary)
     case .home, .settings:
       UtterSectionHeader(title: "準備中", subtitle: "この画面の中身は今後追加します")
     }
+  }
+}
+
+/// 本体ウィンドウの「設定」を開く（⌘,・メニューの「設定…」, #325）。
+///
+/// 本体ウィンドウを開いて（開いていれば前に出して）「設定」に切り替える。タブは前に選んでいたもののまま。
+/// Dock に出ないアプリでは開いた画面が前面に来ないため、アプリを前面にする
+struct OpenSettingsButton: View {
+  let navigation: MainWindowNavigation
+  let settingsNavigation: SettingsNavigation
+
+  @Environment(\.openWindow) private var openWindow
+
+  var body: some View {
+    Button("設定…") {
+      navigation.showSettings(in: settingsNavigation)
+      openWindow(id: MainWindowScene.windowID)
+      bringToFront()
+    }
+    .keyboardShortcut(",")
   }
 }
 

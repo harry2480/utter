@@ -77,3 +77,13 @@ private struct QuitMenuItem: View {
     .keyboardShortcut("q")
   }
 }
+
+/// メニューの「設定…」。本体ウィンドウの「設定」を開く（#325）
+private struct SettingsMenuItem: View {
+  @Environment(MainWindowNavigation.self) private var navigation
+  @Environment(SettingsNavigation.self) private var settingsNavigation
+
+  var body: some View {
+    OpenSettingsButton(navigation: navigation, settingsNavigation: settingsNavigation)
+  }
+}

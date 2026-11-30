@@ -8,9 +8,8 @@ import UtterPersistence
 /// アプリ・サイトごとの上書きは設定画面の「アプリ別の設定」にあり、ここからはそこへ案内するだけにする（同じ項目を2か所に置かない）
 struct StyleScreen: View {
   let model: StyleScreenModel
-  let settingsNavigation: SettingsNavigation
-
-  @Environment(\.openSettings) private var openSettings
+  /// 設定の「アプリ別の設定」を出す（#316, #325）
+  let openAppSettings: () -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: UtterSpacing.extraLarge) {
@@ -47,11 +46,7 @@ struct StyleScreen: View {
             title: "アプリ別・サイト別の上書き",
             detail: "特定のアプリやサイトだけ文体を変えるときは、設定の「アプリ別の設定」で指定します。上書きは、この画面のオン/オフより優先します"
           ) {
-            Button("設定で開く") {
-              settingsNavigation.show(.apps)
-              bringToFront()
-              openSettings()
-            }
+            Button("設定で開く", action: openAppSettings)
           }
         }
       }

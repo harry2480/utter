@@ -35,7 +35,8 @@ enum MainWindowRoute: String, CaseIterable, Identifiable, Sendable {
 
 /// 本体ウィンドウで選んでいる画面（#306）。
 ///
-/// サイドバーの選択はここだけを読み書きする。メニューから特定の画面を開く（#307）ときも `show(_:)` を使う
+/// サイドバーの選択はここだけを読み書きする。メニューから特定の画面を開く（#307）ときも `show(_:)` を使う。
+/// `UtterApp` が1つ持ち、メニュー・⌘, からも使う（#325）
 @MainActor
 @Observable
 final class MainWindowNavigation {
@@ -50,6 +51,13 @@ final class MainWindowNavigation {
   /// 画面を切り替える
   func show(_ route: MainWindowRoute) {
     selection = route
+  }
+
+  /// 「設定」を出す（⌘,・メニューの「設定…」・スタイル画面の「設定で開く」, #325）。
+  /// タブを指定したら、そのタブにしてから出す。指定しなければ、前に選んでいたタブのまま
+  func showSettings(_ tab: SettingsTab? = nil, in settings: SettingsNavigation) {
+    if let tab { settings.show(tab) }
+    show(.settings)
   }
 
   /// サイドバーの選択が変わったとき。⌘クリックで選択を外されても（`nil`）、今の画面のままにする
