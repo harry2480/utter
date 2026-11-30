@@ -2,7 +2,8 @@ import SwiftUI
 import UtterCore
 import UtterPersistence
 
-/// 本体ウィンドウの「ペット」画面（PET-01, PET-02, #319）。表示のオン・オフ、ペットの選択、状態ごとのようす、大きさ
+/// 本体ウィンドウの「ペット」画面（PET-01, PET-02, PET-03, #319, #332）。
+/// 表示のオン・オフ、ペットの選択、状態ごとのようす、大きさ、表示する場所と録音中と処理中だけ表示するか
 struct PetScreen: View {
   let model: PetScreenModel
 
@@ -54,6 +55,36 @@ struct PetScreen: View {
             .labelsHidden()
             .fixedSize()
           }
+        }
+      }
+
+      VStack(alignment: .leading, spacing: UtterSpacing.medium) {
+        UtterSectionHeader(title: "表示する場所")
+        UtterCard {
+          UtterSettingRow(title: "置く場所", detail: "画面の隅のペットは、録音していないときも出せます") {
+            Picker(
+              "置く場所",
+              selection: Binding(get: { model.state.placement }, set: { model.setPlacement($0) })
+            ) {
+              ForEach(PetPlacement.allCases, id: \.self) { placement in
+                Text(placement.displayName).tag(placement)
+              }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+          }
+          UtterCardDivider()
+          UtterToggleRow(
+            title: "録音中と処理中だけ表示",
+            detail: state.canChooseOnlyWhileActive
+              ? "オフにすると、録音していないときも画面の隅に出します"
+              : "HUD の横のペットは、いつも HUD と一緒に出ます",
+            // HUD の横では HUD と一緒に出て消えるため、実際の動き（オン）を出す。保存済みの値は画面の隅に戻したときに使う
+            isOn: Binding(
+              get: { model.state.showsOnlyWhileActive }, set: { model.setOnlyWhileActive($0) })
+          )
+          .disabled(!state.canChooseOnlyWhileActive)
         }
       }
     }

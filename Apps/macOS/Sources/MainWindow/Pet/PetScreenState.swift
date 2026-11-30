@@ -4,8 +4,7 @@ import UtterPersistence
 
 /// 本体ウィンドウの「ペット」画面の状態（PET-01, PET-02, #319）。
 ///
-/// 保存する値（表示するか・種類・大きさ）と、保存しないプレビューの状態を持つ。
-/// 「表示する場所」と「録音中と処理中だけ表示」は #332 で足す
+/// 保存する値（表示するか・種類・大きさ・置く場所・録音中と処理中だけ表示するか, #332）と、保存しないプレビューの状態を持つ
 struct PetScreenState: Equatable, Sendable {
   /// プレビューで切り替えられる状態（並び順が画面の並び順）
   static let previewMoods: [PetMood] = [.idle, .recording, .recognizing, .refining, .done, .failed]
@@ -15,6 +14,10 @@ struct PetScreenState: Equatable, Sendable {
   /// 表示の切り替えや大きさの変更では書き換えない。書き換えるのはペットを選んだとき（`kind` に代入したとき）だけ
   private(set) var petID: String
   var size: PetSize
+  /// 置く場所（#332）。HUD の横（#320）か画面の隅（#321）
+  var placement: PetPlacement
+  /// 録音から入力完了・失敗の表示までの間だけ出すか（#332）。画面の隅に置くときだけ効く
+  var onlyWhileActive: Bool
   /// プレビューに出す状態。保存しない
   var previewMood: PetMood = .idle
 
@@ -22,6 +25,8 @@ struct PetScreenState: Equatable, Sendable {
     isEnabled = settings.petEnabled
     petID = settings.petID
     size = settings.petSize
+    placement = settings.petPlacement
+    onlyWhileActive = settings.petOnlyWhileActive
     self.previewMood = previewMood
   }
 
@@ -31,12 +36,24 @@ struct PetScreenState: Equatable, Sendable {
     set { petID = newValue.rawValue }
   }
 
-  /// この画面で変えられる項目だけを `settings` に書いた値。ほかの項目（場所・録音中だけ表示・同意など）はそのまま
+  /// 「録音中と処理中だけ表示」を選べるか。HUD の横のペットは HUD と一緒に出て消えるため、画面の隅に置くときだけ選べる
+  var canChooseOnlyWhileActive: Bool {
+    placement == .screenCorner
+  }
+
+  /// 「録音中と処理中だけ表示」のスイッチに出す値。選べないとき（HUD の横）は実際の動きに合わせてオンにする
+  var showsOnlyWhileActive: Bool {
+    canChooseOnlyWhileActive ? onlyWhileActive : true
+  }
+
+  /// この画面で変えられる項目だけを `settings` に書いた値。ほかの項目（同意など）はそのまま
   func applying(to settings: AppSettings) -> AppSettings {
     var settings = settings
     settings.petEnabled = isEnabled
     settings.petID = petID
     settings.petSize = size
+    settings.petPlacement = placement
+    settings.petOnlyWhileActive = onlyWhileActive
     return settings
   }
 }
@@ -55,6 +72,16 @@ extension PetMood {
   }
 }
 
+extension PetPlacement {
+  /// ペット画面の置く場所の選択に出す名前
+  var displayName: String {
+    switch self {
+    case .besideHUD: "HUD の横"
+    case .screenCorner: "画面の隅"
+    }
+  }
+}
+
 extension PetSize {
   /// ペット画面の大きさの選択に出す名前
   var displayName: String {
@@ -68,7 +95,7 @@ extension PetSize {
 
 /// 「ペット」画面のモデル（#319）。変えたらその場で保存し、画面の隅のペットに読み直させる。
 ///
-/// 保存は `AppSettingsStore` の既存の流れ（読み込んだ最新の設定に、この画面の項目だけを書いて保存する）に従う。
+/// 保存は `AppSettingsStore` の既存の流れに従い、保存済みの最新の設定に、変えた1項目だけを足して保存する。
 /// HUD の横のペットは HUD を出すたびに設定を読むため、知らせる必要はない
 @MainActor
 @Observable
@@ -105,19 +132,39 @@ final class PetScreenModel {
     update { $0.size = size }
   }
 
+  func setPlacement(_ placement: PetPlacement) {
+    update { $0.placement = placement }
+  }
+
+  /// 画面の隅に置いているときだけ保存する（HUD の横では選べない）
+  func setOnlyWhileActive(_ onlyWhileActive: Bool) {
+    update { state in
+      guard state.canChooseOnlyWhileActive else { return }
+      state.onlyWhileActive = onlyWhileActive
+    }
+  }
+
   /// プレビューの状態を切り替える。保存しない
   func preview(_ mood: PetMood) {
     state.previewMood = mood
   }
 
+  /// 保存済みの最新の値に変更を1つだけ足して保存する。画面を開いた後にほかで変わった値（この画面の項目も含む）を、
+  /// 画面が持っていた古い値で上書きしない
   private func update(_ change: (inout PetScreenState) -> Void) {
-    var next = state
+    let latest = store.load()
+    let saved = PetScreenState(settings: latest, previewMood: state.previewMood)
+    var next = saved
     change(&next)
-    guard next != state else { return }
+    guard next != saved else {
+      state = saved
+      return
+    }
     do {
-      try store.save(next.applying(to: store.load()))
+      try store.save(next.applying(to: latest))
     } catch {
       // 保存できなければ画面の値を進めない（保存済みの値と画面がずれないようにする）
+      state = saved
       saveFailed = true
       return
     }
