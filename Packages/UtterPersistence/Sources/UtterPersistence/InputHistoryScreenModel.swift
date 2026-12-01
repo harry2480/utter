@@ -128,7 +128,8 @@ public final class InputHistoryScreenModel {
   public func search(_ query: String) async {
     guard isOpen else { return }
     self.query = query
-    await perform(changesHistory: false) { (generation: Int) async throws(InputHistoryScreenFailure) in
+    await perform(changesHistory: false) {
+      (generation: Int) async throws(InputHistoryScreenFailure) in
       guard self.phase == .enabled else { return }
       try await self.reloadEntries(generation: generation, failure: .historyNotLoaded)
     }
