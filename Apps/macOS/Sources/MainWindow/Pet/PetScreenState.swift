@@ -130,7 +130,13 @@ final class PetScreenModel {
   /// 保存してある自作のペット（#323）。取り込んだ順
   private(set) var customPets: [CustomPetID] = []
   /// 自作のペットの取り込み・削除に失敗した理由（#323）。ファイル名は入れない。次の取り込み・削除・ペットの選択か読み直しで消える
-  private(set) var customPetError: String?
+  private(set) var customPetError: String? {
+    didSet {
+      if customPetError != nil { customPetErrorCount += 1 }
+    }
+  }
+  /// 失敗を出した回数。同じ文言の失敗が続いても、画面が読み上げ直せるようにする
+  private(set) var customPetErrorCount = 0
   /// 取り込んでいる最中か（#323）
   private(set) var isImporting = false
 
@@ -210,16 +216,22 @@ final class PetScreenModel {
       try library.delete(id)
     } catch let error as CustomPetImageError {
       customPetError = error.message
-      // 途中まで消えて一覧から外れたものを画面にも反映する
-      customPets = library.pets()
+      // 途中まで消えて一覧から外れたものは、消せたときと同じく後始末をする
+      finishDeletion(of: id, library: library)
       return
     } catch {
       customPetError = CustomPetImageError.deleteFailed.message
-      customPets = library.pets()
+      finishDeletion(of: id, library: library)
       return
     }
-    imageCache.invalidate(id)
+    finishDeletion(of: id, library: library)
+  }
+
+  /// 一覧を読み直し、一覧から消えていれば、読んだ画像を捨てて、選んでいたならねこを選び直す
+  private func finishDeletion(of id: CustomPetID, library: any CustomPetLibrary) {
     customPets = library.pets()
+    guard !customPets.contains(id) else { return }
+    imageCache.invalidate(id)
     if PetScreenState(settings: store.load()).custom == id {
       update { $0.kind = .cat }
     }

@@ -15,6 +15,7 @@ struct PetScreenCustomPetTests {
       var importError: CustomPetImageError?
       var failsImportWithOtherError = false
       var deleteError: CustomPetImageError?
+      var deletesBeforeFailing = false
     }
 
     private let state = Mutex(State())
@@ -37,8 +38,11 @@ struct PetScreenCustomPetTests {
       state.withLock { $0.pets.append(id) }
     }
 
-    func failDelete(with error: CustomPetImageError) {
-      state.withLock { $0.deleteError = error }
+    func failDelete(with error: CustomPetImageError, afterRemoving: Bool = false) {
+      state.withLock {
+        $0.deleteError = error
+        $0.deletesBeforeFailing = afterRemoving
+      }
     }
 
     func pets() -> [CustomPetID] { state.withLock { $0.pets } }
@@ -56,7 +60,11 @@ struct PetScreenCustomPetTests {
 
     func delete(_ id: CustomPetID) throws {
       try state.withLock { state in
-        if let error = state.deleteError { throw error }
+        if let error = state.deleteError {
+          // 途中まで消えて一覧から外れてから失敗する
+          if state.deletesBeforeFailing { state.pets.removeAll { $0 == id } }
+          throw error
+        }
         state.pets.removeAll { $0 == id }
       }
     }
@@ -271,5 +279,39 @@ struct PetScreenCustomPetTests {
     #expect(model.customPets.isEmpty)
     model.reload()
     #expect(model.customPets == [id])
+  }
+
+  @Test("途中まで消えて一覧から外れてから失敗したら、理由を出したうえで、画像を捨ててねこを選び直す")
+  func partialDeletionCleansUp() {
+    let id = CustomPetID()
+    let reader = CountingReader()
+    let cache = CustomPetImageCache(reader: reader)
+    let library = StubLibrary(pets: [id])
+    let model = PetScreenModel(store: store, library: library, imageCache: cache)
+    model.selectCustom(id)
+    _ = cache.image(for: id, mood: .idle)
+    let reads = reader.readCount
+    library.failDelete(with: .deleteFailed, afterRemoving: true)
+
+    model.deleteCustom(id)
+
+    #expect(model.customPetError == CustomPetImageError.deleteFailed.message)
+    #expect(model.customPets.isEmpty)
+    #expect(store.load().petID == PetKind.cat.rawValue)
+    _ = cache.image(for: id, mood: .idle)
+    #expect(reader.readCount > reads)
+  }
+
+  @Test("同じ文言の失敗が続いても、失敗の回数は増える（読み上げ直すため）")
+  func repeatedFailureIncrementsCount() async {
+    let library = StubLibrary()
+    library.failImport(with: .unsupportedFormat)
+    let model = PetScreenModel(
+      store: store, library: library, imageCache: CustomPetImageCache(reader: nil))
+    await model.importCustomPet(from: image)
+    let first = model.customPetErrorCount
+    await model.importCustomPet(from: image)
+    #expect(model.customPetError == CustomPetImageError.unsupportedFormat.message)
+    #expect(model.customPetErrorCount == first + 1)
   }
 }

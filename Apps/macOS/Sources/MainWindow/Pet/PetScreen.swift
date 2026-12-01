@@ -136,8 +136,9 @@ struct PetScreen: View {
     }
     .onAppear { model.reload() }
     // 取り込みはパネルを閉じた後に終わるため、失敗を VoiceOver でも知らせる
-    .onChange(of: model.customPetError) { _, error in
-      if let error {
+    // 同じ文言の失敗が続いても読み上げ直すよう、失敗の回数の変化で知らせる
+    .onChange(of: model.customPetErrorCount) {
+      if let error = model.customPetError {
         AccessibilityNotification.Announcement(error).post()
       }
     }
