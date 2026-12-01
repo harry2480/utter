@@ -39,8 +39,12 @@ struct PetScreenState: Equatable, Sendable {
 
   /// 選んでいる自作のペット（#323）。組み込みのペットなら nil
   var custom: CustomPetID? {
-    get { CustomPetID(rawValue: petID) }
-    set { petID = newValue?.rawValue ?? PetKind.cat.rawValue }
+    CustomPetID(rawValue: petID)
+  }
+
+  /// 自作のペットを選ぶ（#323）
+  mutating func selectCustom(_ id: CustomPetID) {
+    petID = id.rawValue
   }
 
   /// 一覧で選んでいる組み込みのペット。保存してある自作のペットを選んでいるときは nil。
@@ -125,7 +129,7 @@ final class PetScreenModel {
   private(set) var saveFailed = false
   /// 保存してある自作のペット（#323）。取り込んだ順
   private(set) var customPets: [CustomPetID] = []
-  /// 自作のペットの取り込み・削除に失敗した理由（#323）。ファイル名は入れない。次の操作か読み直しで消える
+  /// 自作のペットの取り込み・削除に失敗した理由（#323）。ファイル名は入れない。次の取り込み・削除・ペットの選択か読み直しで消える
   private(set) var customPetError: String?
   /// 取り込んでいる最中か（#323）
   private(set) var isImporting = false
@@ -170,6 +174,8 @@ final class PetScreenModel {
     isImporting = true
     customPetError = nil
     defer { isImporting = false }
+    // 取り込んでいる間に利用者がほかのペットを選んだら、取り込んだペットで上書きしない
+    let selectionAtStart = store.load().petID
     let result = await Task.detached { () -> Result<CustomPetID, CustomPetImageError> in
       do {
         return .success(try library.importPet(images: [.idle: url]))
@@ -182,7 +188,9 @@ final class PetScreenModel {
     switch result {
     case .success(let id):
       customPets = library.pets()
-      selectCustom(id)
+      if store.load().petID == selectionAtStart {
+        selectCustom(id)
+      }
     case .failure(let error):
       customPetError = error.message
     }
@@ -191,7 +199,7 @@ final class PetScreenModel {
   /// 自作のペットを選ぶ（#323）
   func selectCustom(_ id: CustomPetID) {
     customPetError = nil
-    update { $0.custom = id }
+    update { $0.selectCustom(id) }
   }
 
   /// 自作のペットを削除する（#323）。選んでいたペットなら、組み込みのねこを選び直す
@@ -202,9 +210,12 @@ final class PetScreenModel {
       try library.delete(id)
     } catch let error as CustomPetImageError {
       customPetError = error.message
+      // 途中まで消えて一覧から外れたものを画面にも反映する
+      customPets = library.pets()
       return
     } catch {
       customPetError = CustomPetImageError.deleteFailed.message
+      customPets = library.pets()
       return
     }
     imageCache.invalidate(id)
@@ -214,7 +225,7 @@ final class PetScreenModel {
     }
   }
 
-  /// 自作のペットの一覧に出す名前（取り込んだ順の番号）
+  /// 自作のペットの一覧に出す名前（取り込んだ順の番号）。削除すると後ろのペットの番号は詰まる
   func customPetName(_ id: CustomPetID) -> String {
     let number = (customPets.firstIndex(of: id) ?? customPets.count) + 1
     return "自作 \(number)"
@@ -225,6 +236,7 @@ final class PetScreenModel {
   }
 
   func select(_ kind: PetKind) {
+    customPetError = nil
     update { $0.kind = kind }
   }
 

@@ -37,16 +37,20 @@ struct PetScreen: View {
           kinds: PetKind.allCases, customPets: model.customPets,
           selectedKind: state.selectedKind(customPets: model.customPets),
           selectedCustom: state.selectedCustom(customPets: model.customPets),
-          canCreate: model.canUseCustomPets && !model.isImporting,
+          canCreate: model.canUseCustomPets,
+          isImporting: model.isImporting,
           name: { model.customPetName($0) },
           selectKind: { model.select($0) },
           selectCustom: { model.selectCustom($0) },
           delete: { pendingDeletion = $0 },
           create: chooseImage)
         if model.canUseCustomPets {
-          Text("「自分で作る」で選んだ画像は、この Mac の中だけで使い、送信しません。PNG か JPEG（10 MB まで）を選べます")
-            .font(UtterTypography.caption)
-            .foregroundStyle(UtterTheme.windowSecondaryText)
+          Text(
+            "「自分で作る」で選んだ画像は、この Mac の中だけで使い、送信しません。"
+              + "PNG か JPEG（\(CustomPetImageLimits.maximumFileBytes / 1_000_000) MB まで）を選べます"
+          )
+          .font(UtterTypography.caption)
+          .foregroundStyle(UtterTheme.windowSecondaryText)
         }
         if let error = model.customPetError {
           Text(error)
@@ -131,6 +135,12 @@ struct PetScreen: View {
       }
     }
     .onAppear { model.reload() }
+    // 取り込みはパネルを閉じた後に終わるため、失敗を VoiceOver でも知らせる
+    .onChange(of: model.customPetError) { _, error in
+      if let error {
+        AccessibilityNotification.Announcement(error).post()
+      }
+    }
   }
 
   /// 「自分で作る」。ペットにする画像を選ばせて取り込む。選べるのは利用者が選んだファイルだけ
@@ -153,7 +163,10 @@ private struct PetChoiceGrid: View {
   let customPets: [CustomPetID]
   let selectedKind: PetKind?
   let selectedCustom: CustomPetID?
+  /// 自作のペットを扱えるか。扱えなければ「自分で作る…」を出さない
   let canCreate: Bool
+  /// 取り込み中は「自分で作る…」を押せなくする
+  let isImporting: Bool
   let name: (CustomPetID) -> String
   let selectKind: (PetKind) -> Void
   let selectCustom: (CustomPetID) -> Void
@@ -195,13 +208,17 @@ private struct PetChoiceGrid: View {
           Button("削除…", role: .destructive) { delete(id) }
         }
       }
-      PetChoiceCard(title: "自分で作る…", isSelected: false, action: create) {
-        Image(systemName: "plus.circle")
-          .font(.system(size: PetSize.medium.points * 0.6))
-          .foregroundStyle(UtterTheme.windowAccent)
-          .frame(width: PetSize.medium.points, height: PetSize.medium.points)
+      if canCreate {
+        PetChoiceCard(
+          title: isImporting ? "取り込み中…" : "自分で作る…", isSelected: false, action: create
+        ) {
+          Image(systemName: "plus.circle")
+            .font(.system(size: PetSize.medium.points * 0.6))
+            .foregroundStyle(UtterTheme.windowAccent)
+            .frame(width: PetSize.medium.points, height: PetSize.medium.points)
+        }
+        .disabled(isImporting)
       }
-      .disabled(!canCreate)
     }
   }
 }
