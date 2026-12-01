@@ -242,3 +242,63 @@ struct UsageStatisticsTextTests {
     #expect(UsageStatisticsReport.FailureCount(failure: nil, count: 1).displayName == "理由不明")
   }
 }
+
+/// 統計の画面の状態（#297）
+@MainActor
+struct UsageStatisticsModelTests {
+  private let calendar: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+    return calendar
+  }()
+
+  private func date(_ year: Int, _ month: Int, _ day: Int) -> Date {
+    calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12))!
+  }
+
+  private func spend(_ store: UsageEventStore, _ amount: Decimal, _ currency: String, at date: Date)
+    throws
+  {
+    try store.record(
+      UsageEvent(
+        occurredAt: date, purpose: .refinement, destination: .claude, model: "m",
+        inputTokens: 1, outputTokens: 1,
+        estimatedCost: UsageEvent.EstimatedCost(
+          amount: amount, currencyCode: currency,
+          priceTableUpdatedOn: UsageDate(year: 2026, month: 11, day: 1)!),
+        outcome: .succeeded),
+      calendar: calendar)
+  }
+
+  @Test("先月を選んでも、予算の進みには今月の内訳（予算の通貨の分だけ）と今日の日を使う")
+  func thisMonthBreakdown() async throws {
+    let store = UsageEventStore(database: try UtterDatabase.inMemory())
+    try spend(store, 40, "JPY", at: date(2026, 12, 2))
+    try spend(store, 1, "USD", at: date(2026, 12, 2))
+    try spend(store, 500, "JPY", at: date(2026, 11, 2))
+    let now = date(2026, 12, 5)
+    let model = UsageStatisticsModel { [calendar] period in
+      try store.usageStatisticsStatus(
+        period: period, asOf: now, calendar: calendar, isRecordingEnabled: true)
+    }
+    model.period = .lastMonth
+    await model.reload()
+    let breakdown = try #require(
+      model.thisMonthBreakdown(currencyCode: "JPY", year: 2026, month: 12))
+    #expect(breakdown.total == 40)
+    #expect(breakdown.dayOfMonth == 5)
+    #expect(model.thisMonthBreakdown(currencyCode: "JPY", year: 2026, month: 11) == nil)
+  }
+
+  @Test("記録しない・読めないときは今月の内訳を持たない")
+  func noBreakdownWithoutRecords() async {
+    let notRecording = UsageStatisticsModel { _ in .notRecording }
+    await notRecording.reload()
+    #expect(notRecording.state == .notRecording)
+    #expect(notRecording.thisMonthBreakdown(currencyCode: "JPY", year: 2026, month: 12) == nil)
+
+    let failing = UsageStatisticsModel { _ in throw CancellationError() }
+    await failing.reload()
+    #expect(failing.state == .failed)
+  }
+}

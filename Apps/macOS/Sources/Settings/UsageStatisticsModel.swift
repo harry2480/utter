@@ -1,75 +1,17 @@
 import Foundation
-import Observation
 import UtterAI
-import UtterCore
 import UtterPersistence
 
-/// 設定の「使用量」タブの状態（AI-08, AC-22, #297）。
-///
-/// 選んだ期間の集計（`UsageStatisticsReport`）と、予算の進みに使う今月の集計を読む。読むだけで、記録・送信はしない
-@MainActor
-@Observable
-final class UsageStatisticsModel {
-  enum State: Equatable {
-    case loading
-    /// 「統計を記録する」がオフ
-    case notRecording
-    case recorded(UsageStatisticsReport)
-    /// データベースを読めなかった
-    case failed
-  }
-
-  /// 選んでいる期間。変えたら `reload()` を呼ぶ
-  var period: UsageStatisticsPeriod = .thisMonth
-  private(set) var state: State = .loading
-  /// 今月の集計（予算の進みの「内訳に含まれない分」と経過日数に使う）
-  private(set) var thisMonth: UsageStatisticsReport?
-
-  private let load: @MainActor (UsageStatisticsPeriod) async throws -> UsageStatisticsStatus
-  /// 読み込みを重ねたとき、最後に始めた読み込みの結果だけを出すための番号
-  private var generation = 0
-
-  init(load: @escaping @MainActor (UsageStatisticsPeriod) async throws -> UsageStatisticsStatus) {
-    self.load = load
-  }
-
-  /// 選んでいる期間の集計を読み直す。読み直す間は前の結果を出したままにする
-  func reload() async {
-    generation += 1
-    let current = generation
-    let period = period
-    var next: State
-    var thisMonth: UsageStatisticsReport?
-    do {
-      let status = try await load(period)
-      switch status {
-      case .notRecording:
-        next = .notRecording
-      case .recorded(let report):
-        next = .recorded(report)
-        if period == .thisMonth {
-          thisMonth = report
-        } else if case .recorded(let current) = try await load(.thisMonth) {
-          thisMonth = current
-        }
-      }
-    } catch {
-      next = .failed
-    }
-    guard current == generation else { return }
-    state = next
-    self.thisMonth = thisMonth
-  }
-
-  /// 今月の予算の進み。予算・単価表がそろって今月の推定費用を出せるときだけ
+extension UsageStatisticsModel {
+  /// 今月の予算の進み（#297）。予算・単価表がそろって今月の推定費用を出せるときだけ
   func budgetProgress(summary: EstimatedCostSummary?) -> MonthlyBudgetProgress? {
-    guard let summary, let thisMonth,
-      case .day(let today)? = thisMonth.buckets.last?.key,
-      today.year == summary.month.year, today.month == summary.month.month
+    guard let summary,
+      let breakdown = thisMonthBreakdown(
+        currencyCode: summary.currency.code, year: summary.month.year,
+        month: summary.month.month)
     else { return nil }
     return MonthlyBudgetProgress(
-      summary: summary, breakdownTotal: thisMonth.costTotals[summary.currency.code] ?? 0,
-      dayOfMonth: today.day)
+      summary: summary, breakdownTotal: breakdown.total, dayOfMonth: breakdown.dayOfMonth)
   }
 }
 
