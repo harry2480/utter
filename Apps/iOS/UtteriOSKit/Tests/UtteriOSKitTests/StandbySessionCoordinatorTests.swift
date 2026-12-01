@@ -735,6 +735,12 @@ final class StubStandbyCapture: StandbyCapturing {
   private(set) var purposes: [StandbyPurpose] = []
   private(set) var finished: [SessionID] = []
   private(set) var abandoned: [SessionID] = []
+  /// 入力履歴への保存を挿入まで待たせたセッション
+  private(set) var heldForHistory: [SessionID] = []
+
+  func holdHistoryUntilInserted(_ sessionID: SessionID) {
+    heldForHistory.append(sessionID)
+  }
 
   func beginCapture(_ sessionID: SessionID) {
     beginCapture(sessionID, purpose: .dictation)

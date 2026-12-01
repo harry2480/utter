@@ -2,14 +2,19 @@ import Foundation
 import Observation
 import UtterCore
 
-/// 入力履歴の画面の状態（7章, AC-12）。有効化・無効化・一覧・個別削除・全削除を扱う。
+/// 入力履歴の画面の状態（7章, AC-12, iOS-HIST-01・03）。有効化・無効化・一覧・検索・個別削除・全削除・保存期間を扱う。
+///
+/// 検索（`search(_:)`）は整形後の文と認識したままの文の部分一致で、検索語は画面を閉じたら手放す。
+/// 保存期間は `managesRetention` を指定したとき（iOS）だけ扱い、読み込み・期間の変更のたびに期間を過ぎた履歴を消す。
+/// 指定しないとき（macOS）は、保存期間を読まず、履歴を期間で消さない（今までどおり）。
 ///
 /// 履歴は初期無効のオプトインで、画面で `enable()` を呼んだときだけ有効になる。無効にすると保存済みの履歴をすべて削除する
 /// （`InputHistoryStore` の順序どおり、設定を先に無効にしてから削除する）。無効のまま画面を開いたときも、
 /// 無効化の際に削除できず残った履歴があれば削除する。
 ///
 /// 設定（`AppSettingsStore`）は `Sendable` でないため、この型はメインアクターに隔離する。データベースの読み書きは
-/// メインスレッドを避けて行う。画面を閉じたら `close()` を呼び、一覧の本文を手放す。閉じた後に終わった操作の結果は画面に戻さない。
+/// メインスレッドを避けて行う。画面を開いたら `open()`、閉じたら `close()` を呼び、一覧の本文を手放す。
+/// 閉じた後に終わった操作の結果も、閉じた後に始まった操作（`load()` を含む）の結果も画面に戻さない（開くのは `open()` だけ）。
 /// 操作は受け付けた順に1つずつ行い、閉じても途中の操作（削除・設定の保存）は最後まで行う。開き直した後の操作はその完了を待つため、
 /// 閉じる前の削除が開き直した後に有効にして記録した履歴を消すことはない。そのためアプリ全体で1つを使い回す。
 /// 履歴への記録（セッション完了時の `InputHistoryStore.record`）はこの型の責務ではない。
@@ -33,27 +38,54 @@ public final class InputHistoryScreenModel {
   public private(set) var failure: InputHistoryScreenFailure?
   /// 操作の途中か、操作が待っているか。画面を閉じても、閉じる前の操作が終わるまでは `true`
   public private(set) var isBusy = false
+  /// 一覧の検索語。空ならすべてを出す。画面を閉じたら空にする（検索語にも本文が含まれうるため）
+  public private(set) var query = ""
+  /// 保存期間。`managesRetention` を指定したときだけ、読み込んだ後に持つ
+  public private(set) var retention: InputHistoryRetention?
 
   private let settingsStore: AppSettingsStore
   private let historyStore: InputHistoryStore
+  private let managesRetention: Bool
+  private let now: @Sendable () -> Date
   /// `close()` のたびに進める。閉じる前に受け付けた操作の結果を画面に反映しないために使う
   private var generation = 0
+  /// `open()` から `close()` までの間か。閉じている間に行った操作の結果は画面に反映しない
+  private var isOpen = false
   /// 受け付けて終わっていない操作の数
   private var pendingOperations = 0
   /// 最後に受け付けた操作。次の操作はこの完了を待つ
   private var lastOperation: Task<Void, Never>?
 
-  public init(settingsStore: AppSettingsStore, historyStore: InputHistoryStore) {
+  /// - Parameters:
+  ///   - managesRetention: 保存期間を扱うか（iOS-HIST-03）。既定は扱わない（macOS）
+  ///   - now: 保存期間の境目を決める現在時刻
+  public init(
+    settingsStore: AppSettingsStore, historyStore: InputHistoryStore,
+    managesRetention: Bool = false, now: @escaping @Sendable () -> Date = { Date() }
+  ) {
     self.settingsStore = settingsStore
     self.historyStore = historyStore
+    self.managesRetention = managesRetention
+    self.now = now
   }
 
-  /// 設定と履歴を読み込む。画面を開いたとき・更新するときに呼ぶ
+  /// 画面を開いたときに呼ぶ。設定と履歴を読み込む
+  public func open() async {
+    isOpen = true
+    await load()
+  }
+
+  /// 設定と履歴を読み込み直す（更新の操作）。開いていない（`open()` の前・`close()` の後）なら画面を変えない
   public func load() async {
     await perform { (generation: Int) async throws(InputHistoryScreenFailure) in
-      if self.settingsStore.load().historyEnabled {
+      let settings = self.settingsStore.load()
+      if self.managesRetention, self.isCurrent(generation) {
+        self.retention = settings.historyRetention
+      }
+      if settings.historyEnabled {
         // 読み込みに失敗しても、有効の画面（再読み込みの操作）を出す
         self.show(.enabled, generation: generation)
+        await self.removeExpiredEntries(settings.historyRetention)
         try await self.reloadEntries(generation: generation, failure: .historyNotLoaded)
       } else {
         self.show(.disabled, generation: generation)
@@ -81,6 +113,35 @@ public final class InputHistoryScreenModel {
     }
   }
 
+  /// 一覧を `query` で絞り込む（整形後の文と認識したままの文の部分一致, iOS-HIST-03）。空ならすべてを出す。
+  /// 履歴が無効のときは検索語だけを覚える
+  public func search(_ query: String) async {
+    guard isOpen else { return }
+    self.query = query
+    await perform { (generation: Int) async throws(InputHistoryScreenFailure) in
+      guard self.phase == .enabled else { return }
+      try await self.reloadEntries(generation: generation, failure: .historyNotLoaded)
+    }
+  }
+
+  /// 保存期間を変え、期間を過ぎた履歴を消す（iOS-HIST-03）。`managesRetention` を指定していなければ何もしない
+  public func setRetention(_ retention: InputHistoryRetention) async {
+    guard managesRetention else { return }
+    await perform { (generation: Int) async throws(InputHistoryScreenFailure) in
+      var settings = self.settingsStore.load()
+      settings.historyRetention = retention
+      do {
+        try self.settingsStore.save(settings)
+      } catch {
+        throw .settingsNotSaved
+      }
+      if self.isCurrent(generation) { self.retention = retention }
+      guard settings.historyEnabled else { return }
+      await self.removeExpiredEntries(retention)
+      try await self.reloadEntries(generation: generation, failure: .historyNotLoaded)
+    }
+  }
+
   /// セッションの履歴を削除する
   public func remove(session: SessionID) async {
     await perform { (generation: Int) async throws(InputHistoryScreenFailure) in
@@ -101,10 +162,13 @@ public final class InputHistoryScreenModel {
 
   /// 画面を閉じたときに呼ぶ。一覧の本文を手放し、途中の操作の結果を捨てる（削除・設定の保存は取り消さない）
   public func close() {
+    isOpen = false
     generation += 1
     phase = .closed
     entries = []
     failure = nil
+    query = ""
+    retention = nil
   }
 
   // MARK: - 内部
@@ -119,11 +183,11 @@ public final class InputHistoryScreenModel {
     isBusy = true
     let current = Task { @MainActor in
       await previous?.value
-      if generation == self.generation { self.failure = nil }
+      if self.isCurrent(generation) { self.failure = nil }
       do throws(InputHistoryScreenFailure) {
         try await operation(generation)
       } catch {
-        if generation == self.generation { self.failure = error }
+        if self.isCurrent(generation) { self.failure = error }
       }
       self.pendingOperations -= 1
       self.isBusy = self.pendingOperations > 0
@@ -132,8 +196,13 @@ public final class InputHistoryScreenModel {
     await current.value
   }
 
+  /// 開いていて、閉じる前に受け付けた操作でもないか。画面に結果を反映してよいとき `true`
+  private func isCurrent(_ generation: Int) -> Bool {
+    isOpen && generation == self.generation
+  }
+
   private func show(_ phase: Phase, generation: Int) {
-    guard generation == self.generation else { return }
+    guard isCurrent(generation) else { return }
     self.phase = phase
     if phase != .enabled { entries = [] }
   }
@@ -149,20 +218,35 @@ public final class InputHistoryScreenModel {
     }
   }
 
+  /// 一覧を読み直す。保存期間を扱うときは、期間を過ぎた履歴（消せずに残ったもの）を、どの読み直しでも一覧に出さない
   private func reloadEntries(
     generation: Int, failure: InputHistoryScreenFailure
   ) async throws(InputHistoryScreenFailure) {
     let entries: [InputHistoryEntry]
+    let query = query
+    let cutoff = managesRetention ? settingsStore.load().historyRetention.cutoff(at: now()) : nil
     do {
-      entries = try await Self.run(historyStore, failure: failure) { try $0.entries() }
+      entries = try await Self.run(historyStore, failure: failure) {
+        try $0.entries(matching: query)
+      }
     } catch {
       // 削除した本文を古い一覧のまま表示・コピーさせない
-      if generation == self.generation { self.entries = [] }
+      if isCurrent(generation) { self.entries = [] }
       throw error
     }
-    guard generation == self.generation else { return }
+    guard isCurrent(generation) else { return }
     phase = .enabled
-    self.entries = entries
+    self.entries = cutoff.map { cutoff in entries.filter { $0.createdAt >= cutoff } } ?? entries
+  }
+
+  /// 保存期間を過ぎた履歴を消す。保存期間を扱わないとき・無期限のときは何もしない。
+  ///
+  /// 消せなくても（端末のロック中など）投げない。一覧の読み込みは続け、期間を過ぎた履歴は一覧に出さない（次の機会に消す）
+  private func removeExpiredEntries(_ retention: InputHistoryRetention) async {
+    guard managesRetention, let cutoff = retention.cutoff(at: now()) else { return }
+    _ = try? await Self.run(historyStore, failure: .historyNotRemoved) {
+      try $0.removeEntries(createdBefore: cutoff)
+    }
   }
 
   private func removeAllEntries() async throws(InputHistoryScreenFailure) {
