@@ -37,7 +37,7 @@ struct CustomPetImageStoreTests {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
   }
 
-  private func store(_ processor: any CustomPetImageProcessing) -> CustomPetImageStore {
+  private func makeStore(_ processor: any CustomPetImageProcessing) -> CustomPetImageStore {
     CustomPetImageStore(
       directory: root.appending(path: "Pets", directoryHint: .isDirectory), processor: processor)
   }
@@ -85,7 +85,7 @@ struct CustomPetImageStoreTests {
   @Test("待機の画像と状態別の画像を縮小して保存し、読み出せる")
   func importsAndReads() throws {
     let processor = StubProcessor()
-    let store = store(processor)
+    let store = makeStore(processor)
     let idle = try file("idle.png", Self.pngHeader + Data([1]))
     let recording = try file("rec.jpg", Self.jpegHeader + Data([2]))
 
@@ -109,7 +109,7 @@ struct CustomPetImageStoreTests {
     let processor = StubProcessor()
     let recording = try file("rec.png", Self.pngHeader)
     #expect(throws: CustomPetImageError.missingIdleImage) {
-      try store(processor).importPet(images: [.recording: recording])
+      try makeStore(processor).importPet(images: [.recording: recording])
     }
     #expect(processor.calls == 0)
     #expect(savedPetFolders().isEmpty)
@@ -119,7 +119,7 @@ struct CustomPetImageStoreTests {
   func rejectsUnsupportedFormat() throws {
     let gif = try file("idle.png", Data("GIF89a-not-really-png".utf8))
     #expect(throws: CustomPetImageError.unsupportedFormat) {
-      try store(StubProcessor()).importPet(images: [.idle: gif])
+      try makeStore(StubProcessor()).importPet(images: [.idle: gif])
     }
     #expect(savedPetFolders().isEmpty)
   }
@@ -131,7 +131,7 @@ struct CustomPetImageStoreTests {
       "large.png",
       Self.pngHeader + Data(count: CustomPetImageLimits.maximumFileBytes))
     #expect(throws: CustomPetImageError.fileTooLarge) {
-      try store(processor).importPet(images: [.idle: large])
+      try makeStore(processor).importPet(images: [.idle: large])
     }
     #expect(processor.calls == 0)
   }
@@ -140,7 +140,7 @@ struct CustomPetImageStoreTests {
   func rejectsMissingFile() throws {
     let missing = root.appending(path: "missing.png", directoryHint: .notDirectory)
     #expect(throws: CustomPetImageError.unreadableImage) {
-      try store(StubProcessor()).importPet(images: [.idle: missing])
+      try makeStore(StubProcessor()).importPet(images: [.idle: missing])
     }
   }
 
@@ -149,13 +149,13 @@ struct CustomPetImageStoreTests {
     let folder = root.appending(path: "folder.png", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     #expect(throws: CustomPetImageError.unreadableImage) {
-      try store(StubProcessor()).importPet(images: [.idle: folder])
+      try makeStore(StubProcessor()).importPet(images: [.idle: folder])
     }
 
     let target = try file("target.png", Self.pngHeader)
     let link = root.appending(path: "link.png", directoryHint: .notDirectory)
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
-    let store = store(StubProcessor())
+    let store = makeStore(StubProcessor())
     let id = try store.importPet(images: [.idle: link])
     #expect(store.storedMoods(for: id) == [.idle])
   }
@@ -167,7 +167,7 @@ struct CustomPetImageStoreTests {
     try Data().write(to: pets)
     let idle = try file("idle.png", Self.pngHeader)
     #expect(throws: CustomPetImageError.saveFailed) {
-      try store(StubProcessor()).importPet(images: [.idle: idle])
+      try makeStore(StubProcessor()).importPet(images: [.idle: idle])
     }
     let entries = try FileManager.default.contentsOfDirectory(
       atPath: root.path(percentEncoded: false))
@@ -179,7 +179,7 @@ struct CustomPetImageStoreTests {
     let idle = try file("idle.png", Self.pngHeader)
     let broken = try file("broken.png", Data("broken".utf8))
     #expect(throws: CustomPetImageError.unsupportedFormat) {
-      try store(StubProcessor()).importPet(images: [.idle: idle, .failed: broken])
+      try makeStore(StubProcessor()).importPet(images: [.idle: idle, .failed: broken])
     }
     #expect(savedPetFolders().isEmpty)
   }
@@ -189,7 +189,7 @@ struct CustomPetImageStoreTests {
     let processor = StubProcessor(failsWith: CocoaError(.fileReadCorruptFile))
     let idle = try file("idle.png", Self.pngHeader)
     #expect(throws: CustomPetImageError.unreadableImage) {
-      try store(processor).importPet(images: [.idle: idle])
+      try makeStore(processor).importPet(images: [.idle: idle])
     }
     #expect(savedPetFolders().isEmpty)
   }
@@ -210,7 +210,7 @@ struct CustomPetImageStoreTests {
 
   @Test("取り込んだ順に並び、削除すると消える。もうないペットの削除は何もしない")
   func listsAndDeletes() throws {
-    let store = store(StubProcessor())
+    let store = makeStore(StubProcessor())
     let idle = try file("idle.png", Self.pngHeader)
     let first = try store.importPet(images: [.idle: idle])
     let second = try store.importPet(images: [.idle: idle])
@@ -233,7 +233,7 @@ struct CustomPetImageStoreTests {
 
   @Test("保存先がまだなければ一覧は空。待機の画像のないフォルダや知らないフォルダは数えない")
   func ignoresUnknownFolders() throws {
-    let store = store(StubProcessor())
+    let store = makeStore(StubProcessor())
     #expect(store.pets().isEmpty)
     let pets = root.appending(path: "Pets", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(
@@ -355,7 +355,7 @@ struct CustomPetImageStoreTests {
 
   @Test("本物の画像を取り込むと、縮小した PNG が保存される")
   func importsRealImage() throws {
-    let store = store(ImageIOPetImageProcessor())
+    let store = makeStore(ImageIOPetImageProcessor())
     let idle = try file("idle.jpg", try Self.encodedImage(width: 600, height: 300, type: .jpeg))
     let id = try store.importPet(images: [.idle: idle])
     let saved = try #require(store.imageData(for: id, mood: .idle))
