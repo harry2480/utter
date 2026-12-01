@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import UtterCore
 import UtterPersistence
@@ -34,6 +35,25 @@ struct PetScreenState: Equatable, Sendable {
   var kind: PetKind {
     get { PetKind(id: petID) }
     set { petID = newValue.rawValue }
+  }
+
+  /// 選んでいる自作のペット（#323）。組み込みのペットなら nil
+  var custom: CustomPetID? {
+    get { CustomPetID(rawValue: petID) }
+    set { petID = newValue?.rawValue ?? PetKind.cat.rawValue }
+  }
+
+  /// 一覧で選んでいる組み込みのペット。保存してある自作のペットを選んでいるときは nil。
+  /// 知らない識別子（消えた自作のペットなど）は、描くときと同じく既定のねこを選んでいることにする
+  func selectedKind(customPets: [CustomPetID]) -> PetKind? {
+    if let custom, customPets.contains(custom) { return nil }
+    return kind
+  }
+
+  /// 一覧で選んでいる自作のペット
+  func selectedCustom(customPets: [CustomPetID]) -> CustomPetID? {
+    guard let custom, customPets.contains(custom) else { return nil }
+    return custom
   }
 
   /// 「録音中と処理中だけ表示」を選べるか。HUD の横のペットは HUD と一緒に出て消えるため、画面の隅に置くときだけ選べる
@@ -103,21 +123,101 @@ final class PetScreenModel {
   private(set) var state: PetScreenState
   /// 直前の保存に失敗したか。次に保存できたら消える
   private(set) var saveFailed = false
+  /// 保存してある自作のペット（#323）。取り込んだ順
+  private(set) var customPets: [CustomPetID] = []
+  /// 自作のペットの取り込み・削除に失敗した理由（#323）。ファイル名は入れない。次の操作か読み直しで消える
+  private(set) var customPetError: String?
+  /// 取り込んでいる最中か（#323）
+  private(set) var isImporting = false
 
   private let store: AppSettingsStore
+  private let library: (any CustomPetLibrary)?
+  private let imageCache: CustomPetImageCache
   private let onSaved: @MainActor () -> Void
 
-  /// - Parameter onSaved: 保存できたとき（画面の隅のペットの `reloadSettings()`）
-  init(store: AppSettingsStore, onSaved: @escaping @MainActor () -> Void = {}) {
+  /// - Parameters:
+  ///   - library: 自作のペットの保存先（#323）。`nil` なら自作のペットを扱えない（保存先を用意できなかったとき・プレビュー）
+  ///   - imageCache: 削除した自作のペットの画像を捨てる先（#333）
+  ///   - onSaved: 保存できたとき（画面の隅のペットの `reloadSettings()`）
+  init(
+    store: AppSettingsStore, library: (any CustomPetLibrary)? = nil,
+    imageCache: CustomPetImageCache = .standard, onSaved: @escaping @MainActor () -> Void = {}
+  ) {
     self.store = store
+    self.library = library
+    self.imageCache = imageCache
     self.onSaved = onSaved
     state = PetScreenState(settings: store.load())
+    customPets = library?.pets() ?? []
   }
+
+  /// 自作のペットを扱えるか
+  var canUseCustomPets: Bool { library != nil }
 
   /// 保存済みの値を読み直す（画面を開くたび。ほかの画面で変わった値も反映する）。プレビューの状態はそのまま、保存の失敗の表示は消す
   func reload() {
     state = PetScreenState(settings: store.load(), previewMood: state.previewMood)
     saveFailed = false
+    customPets = library?.pets() ?? []
+    customPetError = nil
+  }
+
+  /// 選んだ画像を待機の画像として取り込み、取り込んだペットを選ぶ（#323）。
+  ///
+  /// 縮小などは時間がかかりうるため、画面を止めないよう別のスレッドで行う。取り込んでいる間は次の取り込みを受け付けない
+  func importCustomPet(from url: URL) async {
+    guard let library, !isImporting else { return }
+    isImporting = true
+    customPetError = nil
+    defer { isImporting = false }
+    let result = await Task.detached { () -> Result<CustomPetID, CustomPetImageError> in
+      do {
+        return .success(try library.importPet(images: [.idle: url]))
+      } catch let error as CustomPetImageError {
+        return .failure(error)
+      } catch {
+        return .failure(.saveFailed)
+      }
+    }.value
+    switch result {
+    case .success(let id):
+      customPets = library.pets()
+      selectCustom(id)
+    case .failure(let error):
+      customPetError = error.message
+    }
+  }
+
+  /// 自作のペットを選ぶ（#323）
+  func selectCustom(_ id: CustomPetID) {
+    customPetError = nil
+    update { $0.custom = id }
+  }
+
+  /// 自作のペットを削除する（#323）。選んでいたペットなら、組み込みのねこを選び直す
+  func deleteCustom(_ id: CustomPetID) {
+    guard let library else { return }
+    customPetError = nil
+    do {
+      try library.delete(id)
+    } catch let error as CustomPetImageError {
+      customPetError = error.message
+      return
+    } catch {
+      customPetError = CustomPetImageError.deleteFailed.message
+      return
+    }
+    imageCache.invalidate(id)
+    customPets = library.pets()
+    if PetScreenState(settings: store.load()).custom == id {
+      update { $0.kind = .cat }
+    }
+  }
+
+  /// 自作のペットの一覧に出す名前（取り込んだ順の番号）
+  func customPetName(_ id: CustomPetID) -> String {
+    let number = (customPets.firstIndex(of: id) ?? customPets.count) + 1
+    return "自作 \(number)"
   }
 
   func setEnabled(_ isEnabled: Bool) {
@@ -173,3 +273,12 @@ final class PetScreenModel {
     onSaved()
   }
 }
+
+/// 自作のペットの一覧・取り込み・削除（#323）。本番は `CustomPetImageStore`、テストは Stub
+protocol CustomPetLibrary: Sendable {
+  func pets() -> [CustomPetID]
+  func importPet(images: [PetMood: URL]) throws -> CustomPetID
+  func delete(_ id: CustomPetID) throws
+}
+
+extension CustomPetImageStore: CustomPetLibrary {}

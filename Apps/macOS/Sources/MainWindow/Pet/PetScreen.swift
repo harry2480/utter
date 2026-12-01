@@ -1,11 +1,15 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import UtterCore
 import UtterPersistence
 
 /// 本体ウィンドウの「ペット」画面（PET-01, PET-02, PET-03, #319, #332）。
-/// 表示のオン・オフ、ペットの選択、状態ごとのようす、大きさ、表示する場所と録音中と処理中だけ表示するか
+/// 表示のオン・オフ、ペットの選択（自作のペットの取り込み・削除, #323）、状態ごとのようす、大きさ、表示する場所と録音中と処理中だけ表示するか
 struct PetScreen: View {
   let model: PetScreenModel
+  /// 削除を確かめている自作のペット
+  @State private var pendingDeletion: CustomPetID?
 
   var body: some View {
     let state = model.state
@@ -29,13 +33,48 @@ struct PetScreen: View {
 
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {
         UtterSectionHeader(title: "ペット", subtitle: "表示するペットを選びます")
-        PetChoiceGrid(selection: state.kind) { model.select($0) }
+        PetChoiceGrid(
+          kinds: PetKind.allCases, customPets: model.customPets,
+          selectedKind: state.selectedKind(customPets: model.customPets),
+          selectedCustom: state.selectedCustom(customPets: model.customPets),
+          canCreate: model.canUseCustomPets && !model.isImporting,
+          name: { model.customPetName($0) },
+          selectKind: { model.select($0) },
+          selectCustom: { model.selectCustom($0) },
+          delete: { pendingDeletion = $0 },
+          create: chooseImage)
+        if model.canUseCustomPets {
+          Text("「自分で作る」で選んだ画像は、この Mac の中だけで使い、送信しません。PNG か JPEG（10 MB まで）を選べます")
+            .font(UtterTypography.caption)
+            .foregroundStyle(UtterTheme.windowSecondaryText)
+        }
+        if let error = model.customPetError {
+          Text(error)
+            .font(UtterTypography.caption)
+            .foregroundStyle(UtterTheme.windowWarning)
+            .padding(UtterSpacing.small)
+            .background(
+              UtterTheme.windowWarningFill,
+              in: RoundedRectangle(cornerRadius: UtterCornerRadius.row, style: .continuous))
+        }
+      }
+      .confirmationDialog(
+        pendingDeletion.map { "\(model.customPetName($0))を削除しますか？" } ?? "",
+        isPresented: Binding(
+          get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } }),
+        presenting: pendingDeletion
+      ) { id in
+        Button("削除", role: .destructive) { model.deleteCustom(id) }
+      } message: { _ in
+        Text("取り込んだ画像はこの Mac から消え、元に戻せません。選んでいたときは、ねこに戻ります")
       }
 
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {
         UtterSectionHeader(title: "ようす", subtitle: "状態を切り替えて、表情と動きを確かめられます（設定には保存しません）")
         PetMoodPreview(
-          kind: state.kind, custom: CustomPetID(rawValue: state.petID), size: state.size,
+          kind: state.kind, custom: state.selectedCustom(customPets: model.customPets),
+          name: state.selectedCustom(customPets: model.customPets).map { model.customPetName($0) },
+          size: state.size,
           mood: state.previewMood
         ) {
           model.preview($0)
@@ -93,13 +132,33 @@ struct PetScreen: View {
     }
     .onAppear { model.reload() }
   }
+
+  /// 「自分で作る」。ペットにする画像を選ばせて取り込む。選べるのは利用者が選んだファイルだけ
+  private func chooseImage() {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.png, .jpeg]
+    panel.allowsMultipleSelection = false
+    panel.canChooseDirectories = false
+    panel.message = "ペットにする画像（PNG・JPEG）を選んでください"
+    panel.prompt = "取り込む"
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    Task { await model.importCustomPet(from: url) }
+  }
 }
 
-/// 組み込みのペットの一覧。選んでいるものは枠の色と太さ、チェックの印で分かる（色だけに頼らない）。
+/// ペットの一覧（組み込みのペット・自作のペット・「自分で作る」）。選んでいるものは枠の色と太さ、チェックの印で分かる（色だけに頼らない）。
 /// 一覧のペットは待機中の顔で止めておき、動きは下のプレビューの1匹だけで見せる
 private struct PetChoiceGrid: View {
-  let selection: PetKind
-  let select: (PetKind) -> Void
+  let kinds: [PetKind]
+  let customPets: [CustomPetID]
+  let selectedKind: PetKind?
+  let selectedCustom: CustomPetID?
+  let canCreate: Bool
+  let name: (CustomPetID) -> String
+  let selectKind: (PetKind) -> Void
+  let selectCustom: (CustomPetID) -> Void
+  let delete: (CustomPetID) -> Void
+  let create: () -> Void
 
   var body: some View {
     // ウィンドウが狭いときは折り返し、名前を省略しない
@@ -107,50 +166,94 @@ private struct PetChoiceGrid: View {
       columns: [GridItem(.adaptive(minimum: 120), spacing: UtterSpacing.medium)],
       spacing: UtterSpacing.medium
     ) {
-      ForEach(PetKind.allCases, id: \.self) { kind in
-        let isSelected = kind == selection
-        Button {
-          select(kind)
-        } label: {
-          VStack(spacing: UtterSpacing.small) {
-            PetView(kind: kind, mood: .idle, size: PetSize.medium.points)
-            HStack(spacing: UtterSpacing.extraSmall) {
-              if isSelected {
-                Image(systemName: "checkmark.circle.fill")
-                  .foregroundStyle(UtterTheme.windowAccent)
-              }
-              Text(kind.displayName)
-                .font(UtterTypography.rowTitle)
-                .foregroundStyle(UtterTheme.windowText)
-            }
-          }
-          .padding(UtterSpacing.medium)
-          .frame(maxWidth: .infinity)
-          .background(
-            UtterTheme.windowCard,
-            in: RoundedRectangle(cornerRadius: UtterCornerRadius.card, style: .continuous)
-          )
-          .overlay(
-            RoundedRectangle(cornerRadius: UtterCornerRadius.card, style: .continuous)
-              .strokeBorder(
-                isSelected ? UtterTheme.windowAccent : UtterTheme.windowStroke,
-                lineWidth: isSelected ? 2 : 1)
-          )
-          .contentShape(RoundedRectangle(cornerRadius: UtterCornerRadius.card, style: .continuous))
+      ForEach(kinds, id: \.self) { kind in
+        PetChoiceCard(title: kind.displayName, isSelected: kind == selectedKind) {
+          selectKind(kind)
+        } artwork: {
+          PetView(kind: kind, mood: .idle, size: PetSize.medium.points)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(kind.displayName)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
       }
+      ForEach(customPets, id: \.self) { id in
+        PetChoiceCard(title: name(id), isSelected: id == selectedCustom) {
+          selectCustom(id)
+        } artwork: {
+          PetView(kind: .cat, mood: .idle, size: PetSize.medium.points, custom: id)
+        }
+        // 選ぶボタンの中にボタンを入れず、角に重ねる
+        .overlay(alignment: .topTrailing) {
+          Button {
+            delete(id)
+          } label: {
+            Image(systemName: "trash")
+              .padding(UtterSpacing.small)
+          }
+          .buttonStyle(.borderless)
+          .help("削除")
+          .accessibilityLabel("\(name(id))を削除")
+        }
+        .contextMenu {
+          Button("削除…", role: .destructive) { delete(id) }
+        }
+      }
+      PetChoiceCard(title: "自分で作る…", isSelected: false, action: create) {
+        Image(systemName: "plus.circle")
+          .font(.system(size: PetSize.medium.points * 0.6))
+          .foregroundStyle(UtterTheme.windowAccent)
+          .frame(width: PetSize.medium.points, height: PetSize.medium.points)
+      }
+      .disabled(!canCreate)
     }
+  }
+}
+
+/// 一覧の1枚。押すと選ぶ
+private struct PetChoiceCard<Artwork: View>: View {
+  let title: String
+  let isSelected: Bool
+  let action: () -> Void
+  @ViewBuilder let artwork: () -> Artwork
+
+  var body: some View {
+    Button(action: action) {
+      VStack(spacing: UtterSpacing.small) {
+        artwork()
+        HStack(spacing: UtterSpacing.extraSmall) {
+          if isSelected {
+            Image(systemName: "checkmark.circle.fill")
+              .foregroundStyle(UtterTheme.windowAccent)
+          }
+          Text(title)
+            .font(UtterTypography.rowTitle)
+            .foregroundStyle(UtterTheme.windowText)
+        }
+      }
+      .padding(UtterSpacing.medium)
+      .frame(maxWidth: .infinity)
+      .background(
+        UtterTheme.windowCard,
+        in: RoundedRectangle(cornerRadius: UtterCornerRadius.card, style: .continuous)
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: UtterCornerRadius.card, style: .continuous)
+          .strokeBorder(
+            isSelected ? UtterTheme.windowAccent : UtterTheme.windowStroke,
+            lineWidth: isSelected ? 2 : 1)
+      )
+      .contentShape(RoundedRectangle(cornerRadius: UtterCornerRadius.card, style: .continuous))
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(title)
+    .accessibilityAddTraits(isSelected ? .isSelected : [])
   }
 }
 
 /// 状態ごとのようす。選んでいるペットを選んでいる大きさで出し、状態を切り替える
 private struct PetMoodPreview: View {
   let kind: PetKind
-  /// 自作のペット（#333）。一覧からの選択と名前の表示は #323
+  /// 自作のペット（#333）
   let custom: CustomPetID?
+  /// 自作のペットの名前（#323）。組み込みのペットなら nil
+  let name: String?
   let size: PetSize
   let mood: PetMood
   let preview: (PetMood) -> Void
@@ -163,7 +266,8 @@ private struct PetMoodPreview: View {
           .frame(height: PetSize.large.points * 1.4)
           // PetView は読み上げから外しているため、包んだ要素にラベルを付ける
           .accessibilityElement(children: .ignore)
-          .accessibilityLabel("\(kind.displayName)、\(size.displayName)、\(mood.previewTitle)")
+          .accessibilityLabel(
+            "\(name ?? kind.displayName)、\(size.displayName)、\(mood.previewTitle)")
         Picker("状態", selection: Binding(get: { mood }, set: { preview($0) })) {
           ForEach(PetScreenState.previewMoods, id: \.self) { mood in
             Text(mood.previewTitle).tag(mood)
