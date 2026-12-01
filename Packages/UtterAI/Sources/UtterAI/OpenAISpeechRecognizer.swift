@@ -212,7 +212,7 @@ public struct OpenAISpeechRecognizer: SpeechRecognizer {
     didSend(
       CloudSendReport(
         usage: try? result.get().usage, failure: failure, recordedCost: recordedCost,
-        audioDuration: recorded.duration))
+        audioDuration: recorded.duration, isCallerCancelled: Task.isCancelled))
     if Task.isCancelled {
       return nil
     }

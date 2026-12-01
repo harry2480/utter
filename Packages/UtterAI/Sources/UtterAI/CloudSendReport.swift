@@ -15,15 +15,19 @@ public struct CloudSendReport: Hashable, Sendable {
   public let recordedCost: RecordedEstimatedCost?
   /// 送った音声の長さ（クラウド STT のみ）
   public let audioDuration: Duration?
+  /// 報告した時点で呼び出し元の Task が取り消されていたか。送信部が `.cancelled` を返しても、
+  /// 呼び出し元が取り消していなければ利用者の取消ではない（送信部のキャンセル）
+  public let isCallerCancelled: Bool
 
   public init(
     usage: TokenUsage?, failure: AIProviderError?, recordedCost: RecordedEstimatedCost?,
-    audioDuration: Duration? = nil
+    audioDuration: Duration? = nil, isCallerCancelled: Bool = false
   ) {
     self.usage = usage
     self.failure = failure
     self.recordedCost = recordedCost
     self.audioDuration = audioDuration
+    self.isCallerCancelled = isCallerCancelled
   }
 }
 
@@ -118,11 +122,12 @@ extension UsageEvent {
       outcome: outcome)
   }
 
-  /// 送信の失敗だけから決める結果の区分。応答を受け取れたら成功、呼び出し元・送信部のキャンセルは `cancelled`
+  /// 送信の失敗だけから決める結果の区分。応答を受け取れたら成功。`cancelled` は呼び出し元が取り消したときだけで、
+  /// 呼び出し元が取り消していない送信部のキャンセルは失敗（`providerCancelled`）にする
   public static func sendOutcome(_ report: CloudSendReport) -> Outcome {
     switch report.failure {
     case nil: .succeeded
-    case .cancelled?: .cancelled
+    case .cancelled? where report.isCallerCancelled: .cancelled
     case let failure?: .failed(Failure(failure))
     }
   }

@@ -73,6 +73,9 @@ final class SessionCoordinator {
   @ObservationIgnored private let usage: (any UsageEventRecording)?
   /// 実時刻（統計の記録日時）
   @ObservationIgnored private let date: @Sendable () -> Date
+  /// 進行中のセッションの録音が実際に始まった時刻（統計の録音の時間）。開始の操作からマイクの使用許可・
+  /// クラウド STT の準備を待つ時間を含めない
+  @ObservationIgnored private var recordingStartedAt: ContinuousClock.Instant?
   /// 進行中のセッションの録音を止めた時刻（統計の録音の時間）
   @ObservationIgnored private var recordingStoppedAt: ContinuousClock.Instant?
   @ObservationIgnored private let hud: HUDController
@@ -326,8 +329,10 @@ final class SessionCoordinator {
     let recovery = usesCloud || writesDirectly ? nil : self.recognitionRecovery
 
     let recording: AudioRecording
+    recordingStartedAt = nil
     do {
       recording = try await startRecorder()
+      recordingStartedAt = now()
     } catch {
       guard isActive(session) else { return }
       switch error {
@@ -516,14 +521,15 @@ final class SessionCoordinator {
 
   // MARK: - 統計（AI-08）
 
-  /// 挿入を終えた音声入力の統計。録音の時間は、録音を始めた時刻から止めた時刻まで。
+  /// 挿入を終えた音声入力の統計。録音の時間は、録音が実際に始まった時刻から止めた時刻まで（準備の待ち時間を含めない）。
   /// 整形がクラウドからローカルへ退避したら、その理由を残す（`route` が `nil` なら整形していない）
   private func dictationEvent(
     characterCount: Int, route: SessionRefinementRoute?
   ) -> UsageEvent {
     var recordingSeconds: Double?
-    if let startedAt = machine.activeSession?.startedAt, let recordingStoppedAt {
-      recordingSeconds = max(0, UsageEvent.seconds(startedAt.duration(to: recordingStoppedAt)))
+    if let recordingStartedAt, let recordingStoppedAt {
+      recordingSeconds = max(
+        0, UsageEvent.seconds(recordingStartedAt.duration(to: recordingStoppedAt)))
     }
     let outcome: UsageEvent.Outcome
     if case .cloudFallback(let reason) = route {

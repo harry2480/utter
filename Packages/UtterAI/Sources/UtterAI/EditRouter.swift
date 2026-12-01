@@ -114,7 +114,7 @@ public struct EditRouter: Sendable {
     didSend(
       CloudSendReport(
         usage: try? result.get().usage, failure: RefinementRouter.failure(of: result),
-        recordedCost: recordedCost))
+        recordedCost: recordedCost, isCallerCancelled: Task.isCancelled))
     if Task.isCancelled {
       throw CancellationError()
     }
