@@ -100,22 +100,29 @@ extension SharedResultPreview: CustomStringConvertible, CustomReflectable {
 /// 挿入済みを記録した結果と、期限切れの結果は削除し、共有テキストを残さない。
 /// 利用者が「消す」「入っていた」を選んだ結果も、挿入済みとして記録してから削除し、本体アプリでも使えなくする。
 ///
+/// 挿入を確かめた結果と、利用者が「入っていた」を選んだ結果は、`receipts` を渡したときだけ、そのセッションIDの控えを書く
+/// （本体アプリが「閉じても録音を続ける」の結果を履歴に残すため, iOS-HIST-02）。「消す」では書かない。
+///
 /// 前提: 本体アプリは削除したセッションIDで結果を作り直さない（セッションごとに新しい ID を使う）。
 public actor SharedResultInsertionCoordinator {
   private let store: SharedResultStore
   private let inserter: any SharedResultTextInserter
+  private let receipts: SharedResultInsertionReceiptStore?
   private let now: @Sendable () -> Date
 
   /// 挿入後の記録と、消す・挿入済みにする操作で、比較交換が競合したときに読み直す回数の上限
   static let maxRecordAttempts = 3
 
+  /// - Parameter receipts: 入れた結果の控えの書き込み先（キーボード）。`nil` なら書かない（本体アプリ）
   public init(
     store: SharedResultStore,
     inserter: any SharedResultTextInserter,
+    receipts: SharedResultInsertionReceiptStore? = nil,
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.store = store
     self.inserter = inserter
+    self.receipts = receipts
     self.now = now
   }
 
@@ -211,6 +218,11 @@ public actor SharedResultInsertionCoordinator {
     }
 
     let confirmation = await inserter.insert(claimed.text, isStillTarget: isStillTarget)
+    if confirmation == .confirmed {
+      // 挿入済みを記録して結果を消すより前に控えを書く（本体アプリが、控えのないまま結果が消えたと見ないように）。
+      // 書けなくても挿入は済んでいるため、履歴に残らないだけにする
+      try? await receipts?.record(sessionID)
+    }
     return await record(confirmation, for: claimed)
   }
 
@@ -229,13 +241,18 @@ public actor SharedResultInsertionCoordinator {
   /// 挿入はしない。挿入結果が不明（猶予時間を過ぎた挿入中を含む）でない結果は変えない。
   /// 投げるのは読み書きに失敗した場合だけで、そのときは結果を変えていない。
   public func confirmInserted(sessionID: SessionID) async throws -> SharedResultDismissalOutcome {
-    try await dismiss(sessionID: sessionID) { result, now in
+    let outcome = try await dismiss(sessionID: sessionID) { result, now in
       let insertability = result.insertability(for: sessionID, at: now)
       guard insertability == .needsConfirmation else {
         throw SharedResultError.notInsertable(insertability)
       }
       try result.markConsumed(at: now)
     }
+    if outcome == .dismissed {
+      // 書けなくても挿入済みの記録は済んでいるため、履歴に残らないだけにする
+      try? await receipts?.record(sessionID)
+    }
+    return outcome
   }
 
   /// 結果を `consumed` に変えて比較交換で保存し、削除する。競合したら読み直す

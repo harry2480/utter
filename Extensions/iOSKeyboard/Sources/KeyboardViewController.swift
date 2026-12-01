@@ -276,8 +276,11 @@ final class KeyboardViewController: UIInputViewController {
     else {
       return .unavailable
     }
+    // 入れた結果のセッションIDの控えを書く（本体アプリが「閉じても録音を続ける」の結果を履歴に残すため, iOS-HIST-02）。
+    // 控えはセッションIDだけで、本文は書かない
     let coordinator = SharedResultInsertionCoordinator(
-      store: store, inserter: textInserter)
+      store: store, inserter: textInserter,
+      receipts: SharedResultInsertionReceiptStore(groupIdentifier: appGroupID))
     // 待機セッションの置き場所を開けなければ、従来の経路（本体アプリで録音）だけにする
     let standby = StandbySessionStore(groupIdentifier: appGroupID).map { standbyStore in
       let dictation = KeyboardStandbyDictation(

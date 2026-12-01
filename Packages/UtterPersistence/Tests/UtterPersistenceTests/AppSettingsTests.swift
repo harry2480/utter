@@ -58,6 +58,25 @@ struct AppSettingsTests {
       try roundTrip(AppSettings(usageStatisticsEnabled: false)).usageStatisticsEnabled == false)
   }
 
+  @Test("iOS-HIST-03: 履歴の保存期間は既定で30日で、ない・知らない・読めない保存値も30日で読み、選んだ期間は保存・復元できる")
+  func historyRetentionDefaultsToThirtyDays() throws {
+    #expect(AppSettings().historyRetention == .thirtyDays)
+    #expect(try decode(#"{"version": 2}"#).historyRetention == .thirtyDays)
+    #expect(
+      try decode(#"{"version": 2, "historyRetention": "forever"}"#).historyRetention == .thirtyDays)
+    #expect(try decode(#"{"version": 2, "historyRetention": 7}"#).historyRetention == .thirtyDays)
+    #expect(try decode(#"{"historyEnabled": true}"#).historyRetention == .thirtyDays)
+    for retention in InputHistoryRetention.allCases {
+      #expect(try roundTrip(AppSettings(historyRetention: retention)).historyRetention == retention)
+    }
+    // 保存期間を読めなくても、ほかの項目（履歴の有効・統計）は読める
+    let settings = try decode(
+      #"{"version": 2, "historyEnabled": true, "historyRetention": null, "usageStatisticsEnabled": false}"#
+    )
+    #expect(settings.historyEnabled)
+    #expect(settings.usageStatisticsEnabled == false)
+  }
+
   @Test("REC-05: 最大録音時間の既定値は状態機械の既定値（暫定5分）とそろう")
   func defaultRecordingDurationMatchesSessionConfiguration() {
     #expect(AppSettings().maxRecordingDuration == 300)
@@ -1148,8 +1167,8 @@ struct AppSettingsTests {
         "openAIRefinementModel", "cloudRefinementFallbackEnabled", "appStyleOverrides",
         "siteIdentificationAllowed",
         "siteStyleOverrides", "refinementModel",
-        "priceTable", "monthlyBudget", "consentState", "historyEnabled", "usageStatisticsEnabled",
-        "modelRetentionMode",
+        "priceTable", "monthlyBudget", "consentState", "historyEnabled", "historyRetention",
+        "usageStatisticsEnabled", "modelRetentionMode",
         "performanceRetentionAllowed", "temporaryAudioRetentionHours",
         "disabledStyleGroups", "hudStyle", "petEnabled", "petID", "petSize", "petPlacement",
         "petOnlyWhileActive", "petPosition", "spokenSymbolConversionEnabled",
