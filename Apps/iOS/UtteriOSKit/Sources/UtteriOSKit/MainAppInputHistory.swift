@@ -96,6 +96,8 @@ public final class MainAppInputHistory: InputHistoryRecording {
   private let receipts: SharedResultInsertionReceiptStore?
   private let now: @Sendable () -> Date
   private let missingGracePeriod: TimeInterval
+  /// キーボードに出す最近の履歴の書き出し（iOS-HIST-04）。App Group を使えないときは `nil`
+  private let keyboardHistory: KeyboardRecentHistoryPublisher?
   /// 挿入を待っている結果。キーは元の発話のセッション
   private var pending: [SessionID: Pending] = [:]
   /// 待っている印を書いたが、まだ結果を確保していない録音
@@ -113,6 +115,7 @@ public final class MainAppInputHistory: InputHistoryRecording {
   ///   - sharedResults: 共有結果（挿入を待っている結果が残っているかを見る）。`nil` なら挿入を待つ結果を保存しない
   ///   - receipts: 待っている印と、キーボードが書く入れた結果の控え（App Group）。`nil` なら挿入を待つ結果を保存しない
   ///   - missingGracePeriod: 共有結果が見つからなくなってから、控えが届くのを待つ時間（秒）
+  ///   - keyboardHistory: キーボードに出す最近の履歴の書き出し。履歴の保存・起動時の整理・画面の操作のたびに書き直す
   public init(
     settingsStore: AppSettingsStore,
     loadSettings: @escaping @Sendable () -> AppSettings,
@@ -120,7 +123,8 @@ public final class MainAppInputHistory: InputHistoryRecording {
     sharedResults: SharedResultStore?,
     receipts: SharedResultInsertionReceiptStore?,
     now: @escaping @Sendable () -> Date = { Date() },
-    missingGracePeriod: TimeInterval = 30
+    missingGracePeriod: TimeInterval = 30,
+    keyboardHistory: KeyboardRecentHistoryPublisher? = nil
   ) {
     self.settingsStore = settingsStore
     self.loadSettings = loadSettings
@@ -129,6 +133,7 @@ public final class MainAppInputHistory: InputHistoryRecording {
     self.receipts = receipts
     self.now = now
     self.missingGracePeriod = missingGracePeriod
+    self.keyboardHistory = keyboardHistory
   }
 
   /// 挿入を待っている結果の数（本文は出さない）
@@ -255,6 +260,8 @@ public final class MainAppInputHistory: InputHistoryRecording {
     let database = database
     let removalGate = removalGate
     let now = now
+    // オフでも、残ったファイル（オフにした後に消せなかったもの）を消すため書き直す
+    keyboardHistory?.refresh()
     guard loadSettings().historyEnabled else { return }
     await Task.detached {
       let settings = loadSettings()
@@ -264,6 +271,7 @@ public final class MainAppInputHistory: InputHistoryRecording {
       _ = try? InputHistoryStore(database: database, removalGate: removalGate)
         .removeEntries(createdBefore: cutoff)
     }.value
+    keyboardHistory?.refresh()
   }
 
   /// 履歴の画面の状態。アプリ全体で1つだけ作って使い回す（閉じる前の操作の完了を、開き直した後の操作が待つため）
@@ -274,10 +282,12 @@ public final class MainAppInputHistory: InputHistoryRecording {
     // データベースを開くのを待つ間に、ほかの呼び出しが作っていればそれを使う
     if let model { return model }
     let now = now
+    let keyboardHistory = keyboardHistory
     let model = InputHistoryScreenModel(
       settingsStore: settingsStore,
       historyStore: InputHistoryStore(database: opened, removalGate: removalGate),
-      managesRetention: true, now: { now() })
+      managesRetention: true, now: { now() },
+      onHistoryChanged: { keyboardHistory?.refresh() })
     self.model = model
     return model
   }
@@ -286,6 +296,7 @@ public final class MainAppInputHistory: InputHistoryRecording {
   public func waitForWrites() async {
     await lastReceiptOperation?.value
     await lastWrite?.value
+    await keyboardHistory?.waitForWrites()
   }
 
   /// 保存を受け付けた順に書く。保存の直前と書き込みの中で設定を読み直す
@@ -315,6 +326,7 @@ public final class MainAppInputHistory: InputHistoryRecording {
           at: candidate.securedAt, generation: generation,
           historyEnabled: { loadSettings().historyEnabled })
       }.value
+      self.keyboardHistory?.refresh()
     }
   }
 }

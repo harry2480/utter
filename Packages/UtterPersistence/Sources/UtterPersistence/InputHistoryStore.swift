@@ -143,6 +143,20 @@ public struct InputHistoryStore: Sendable {
     }
   }
 
+  /// 整形できた履歴（`refinementOutcome` が `refined`）だけを新しい順に返す。キーボードに出す最近の履歴（iOS-HIST-04）に使う
+  public func refinedEntries(limit: Int) throws -> [InputHistoryEntry] {
+    try database.writer.read { db in
+      try Row.fetchAll(
+        db,
+        sql: """
+          SELECT sessionID, text, createdAt, rawText, refinementOutcome FROM inputHistory
+          WHERE refinementOutcome = ? ORDER BY createdAt DESC, id DESC LIMIT ?
+          """,
+        arguments: [InputHistoryRefinementOutcome.refined.rawValue, max(0, limit)]
+      ).compactMap(Self.entry(from:))
+    }
+  }
+
   /// LIKE の特殊文字（`%` `_` と、エスケープに使う `\`）を、文字どおりに探す形にする。
   /// 結合文字が続いても（`%` と結合文字で1つの `Character` になっても）見落とさないよう、Unicode スカラーで見る
   static func escapedForLike(_ text: String) -> String {

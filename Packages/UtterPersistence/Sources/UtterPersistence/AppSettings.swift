@@ -154,8 +154,22 @@ public struct AppSettings: Hashable, Sendable {
   /// クラウド送信の同意状態（AC-06, AI-04）。既定はすべて未同意
   public var consentState: ConsentState
 
-  /// 履歴の記録を有効にするか（既定: 無効, 7章）
-  public var historyEnabled: Bool
+  /// 履歴の記録を有効にするか（既定: 無効, 7章）。無効にすると「キーボードに履歴を出す」も一緒に無効にする
+  public var historyEnabled: Bool {
+    didSet {
+      if !historyEnabled { keyboardHistoryEnabled = false }
+    }
+  }
+
+  /// iOS のキーボードに最近の履歴（整形後の文の最新 20 件）を出すか（既定: 出さない, iOS-HIST-04）。
+  /// 履歴が有効なときだけ有効にできる（履歴が無効なら代入しても無効のまま）
+  public var keyboardHistoryEnabled: Bool {
+    get { historyEnabled && keyboardHistoryRequested }
+    set { keyboardHistoryRequested = historyEnabled && newValue }
+  }
+
+  /// 「キーボードに履歴を出す」の保存値。読むときは `keyboardHistoryEnabled`（履歴が有効なときだけ有効）を使う
+  private var keyboardHistoryRequested: Bool
 
   /// 入力履歴の保存期間（iOS-HIST-03）。既定は30日。過ぎた履歴は iOS の本体アプリが自動で消す（macOS は使わない）
   public var historyRetention: InputHistoryRetention
@@ -254,6 +268,7 @@ public struct AppSettings: Hashable, Sendable {
     consentState: ConsentState = ConsentState(),
     historyEnabled: Bool = false,
     historyRetention: InputHistoryRetention = .default,
+    keyboardHistoryEnabled: Bool = false,
     usageStatisticsEnabled: Bool = true,
     modelRetentionMode: ModelRetentionModeSetting = .balanced,
     performanceRetentionAllowed: Bool = false,
@@ -293,6 +308,7 @@ public struct AppSettings: Hashable, Sendable {
     self.consentState = consentState
     self.historyEnabled = historyEnabled
     self.historyRetention = historyRetention
+    self.keyboardHistoryRequested = historyEnabled && keyboardHistoryEnabled
     self.usageStatisticsEnabled = usageStatisticsEnabled
     self.modelRetentionMode = modelRetentionMode
     self.performanceRetentionAllowed = performanceRetentionAllowed
@@ -413,6 +429,7 @@ extension AppSettings: Codable {
     case consentState
     case historyEnabled
     case historyRetention
+    case keyboardHistoryEnabled
     case usageStatisticsEnabled
     case modelRetentionMode
     case performanceRetentionAllowed
@@ -551,6 +568,8 @@ extension AppSettings: Codable {
     usageStatisticsEnabled = value(Bool.self, .usageStatisticsEnabled) ?? usageStatisticsEnabled
     // 読めない・ない・知らない値は30日（既定, iOS-HIST-03）で読む
     historyRetention = value(InputHistoryRetention.self, .historyRetention) ?? historyRetention
+    // 読めない・ない値は出さない（既定, iOS-HIST-04）。履歴が無効なら出さない
+    keyboardHistoryEnabled = value(Bool.self, .keyboardHistoryEnabled) ?? false
   }
 
   /// 読めない・型が合わない値は `nil`
@@ -604,6 +623,7 @@ extension AppSettings: Codable {
     try container.encode(consentState, forKey: .consentState)
     try container.encode(historyEnabled, forKey: .historyEnabled)
     try container.encode(historyRetention, forKey: .historyRetention)
+    try container.encode(keyboardHistoryEnabled, forKey: .keyboardHistoryEnabled)
     try container.encode(usageStatisticsEnabled, forKey: .usageStatisticsEnabled)
     try container.encode(modelRetentionMode, forKey: .modelRetentionMode)
     try container.encode(performanceRetentionAllowed, forKey: .performanceRetentionAllowed)
