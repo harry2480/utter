@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import UtterAI
+import UtterCore
 import UtterPersistence
 import UtterSpeech
 import UtterText
@@ -84,6 +85,10 @@ struct UtterApp: App {
     let cloudRevision = CloudRevision(
       settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, budgetSource: budgetSource,
       usage: usage)
+    // Compose（iOS-11）。整形とは別の同意で送り、同じ API キー・予算の記録先・統計の記録の口を使う
+    let cloudCompose = CloudCompose(
+      settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, budgetSource: budgetSource,
+      usage: usage)
     // 入力履歴。履歴のデータベースは推定費用・統計とは別のファイルで、記録と画面で同じ接続を使う（iOS-HIST-05）。
     // 控え（入れた結果のセッションID）は、キーボードと結果を共有しているときだけ読む
     let historyDatabase = InputHistoryDatabaseOpener(directory: Self.historyDirectory())
@@ -117,7 +122,7 @@ struct UtterApp: App {
           disabledSymbolNames: settings.disabledSpokenSymbols)
       },
       cloudRefinement: cloudRefinement,
-      cloudRevision: cloudRevision,
+      cloudRevision: cloudRevision, cloudCompose: cloudCompose,
       refinementMode: home.style, storage: storage, copier: PasteboardCopier(),
       // 結果に期限を設けない。挿入するか消すまで残す（利用者の判断, iOS-IPC-02 の例外）
       resultConfiguration: .withoutExpiry, usage: usage, history: history)
@@ -137,12 +142,13 @@ struct UtterApp: App {
         removeUsageStatistics: { await usage.removeAll() }))
     _consentSettings = State(
       initialValue: ConsentSettingsModel(
-        controller: ConsentSettingsController(store: settingsStore)))
+        controller: ConsentSettingsController(
+          store: settingsStore, additionalScopes: ConsentScreenState.composeScopes)))
     _claudeAPIKeySettings = State(initialValue: APIKeySettingsModel(store: claudeAPIKeyStore))
     hostAppStatus = HostAppStatusPublisher.resolve(
       appGroupIdentifier: appGroupIdentifier, permissions: SystemHostAppPermissionReader(),
       speechEngine: speechEngine, speechModel: modelAssets,
-      settingsStore: settingsStore)
+      settingsStore: settingsStore, composeAPIKeyStore: claudeAPIKeyStore)
     signals = RecordingSignalObserver(model: model)
     // キーボード拡張からの報告は、共有結果と同じ App Group を開けたときだけ読む（#56）
     let sharesWithKeyboard = storage.sharing == .appGroup

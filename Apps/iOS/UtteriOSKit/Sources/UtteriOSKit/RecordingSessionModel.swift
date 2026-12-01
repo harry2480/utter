@@ -69,6 +69,8 @@ public final class RecordingSessionModel {
   @ObservationIgnored private var capture: Capture?
   /// 進行中のセッションが声で直す結果。音声入力なら `nil`
   @ObservationIgnored private var revisionTarget: SessionID?
+  /// Compose（iOS-11）の録音か。話した内容を何を書くかの指示として扱う
+  @ObservationIgnored private var composing = false
   /// 録音中の途中の文字を Claude で整形して表示に使うか（iOS-04）。整形は表示のためだけで、保存する結果は止めた後の整形で作る
   @ObservationIgnored public var refinesLiveTranscript = false
   /// 録音中に整形した途中の文字。`source` は整形に送った途中の文字
@@ -119,6 +121,7 @@ public final class RecordingSessionModel {
     let spokenSymbols: () -> SpokenSymbolSettings
     let cloudRefinement: CloudRefinement?
     let cloudRevision: CloudRevision?
+    let cloudCompose: CloudCompose?
     let store: SharedResultStore
     let rescue: SharedResultRescueCoordinator
     /// 「この文章を消す」に使う。本体アプリは挿入しない
@@ -144,6 +147,7 @@ public final class RecordingSessionModel {
   ///     既定はすべてオン
   ///   - cloudRefinement: クラウド整形。`nil` ならローカル整形だけを使う
   ///   - cloudRevision: 挿入前の結果を声で直す書き換え（iOS-04）。`nil` なら直せない
+  ///   - cloudCompose: Compose の文章作成（iOS-11）。`nil` なら作れない（指示だけを残す）
   ///   - refinementMode: 最初の整形モード（文体）。既定は Natural。後から `refinementMode` で変えられる
   ///   - storage: 共有結果の保存先
   ///   - copier: 救済画面のコピー先（クリップボード）
@@ -166,6 +170,7 @@ public final class RecordingSessionModel {
     spokenSymbols: @escaping () -> SpokenSymbolSettings = { SpokenSymbolSettings() },
     cloudRefinement: CloudRefinement? = nil,
     cloudRevision: CloudRevision? = nil,
+    cloudCompose: CloudCompose? = nil,
     refinementMode: RefinementMode = .natural,
     storage: SharedResultStorage,
     copier: any SharedResultTextCopier,
@@ -186,7 +191,8 @@ public final class RecordingSessionModel {
       configuration: sessionConfiguration, makeSessionID: makeSessionID)
     dependencies = Dependencies(
       recorder: recorder, recognizer: recognizer, refiner: refiner, spokenSymbols: spokenSymbols,
-      cloudRefinement: cloudRefinement, cloudRevision: cloudRevision, store: storage.store,
+      cloudRefinement: cloudRefinement, cloudRevision: cloudRevision, cloudCompose: cloudCompose,
+      store: storage.store,
       rescue: SharedResultRescueCoordinator(store: storage.store, copier: copier, now: date),
       insertion: SharedResultInsertionCoordinator(
         store: storage.store, inserter: MainAppDoesNotInsert(), now: date),
@@ -241,8 +247,9 @@ public final class RecordingSessionModel {
   ///   その ID で共有結果を保存する（キーボードが結果を見つけるため, iOS-04）
   ///   - revising: 挿入前の結果を声で直すときの対象。話した内容を直し方の指示として扱い、対象を書き換えた結果を
   ///     `sessionID` で保存し、対象は消す（iOS-04）。`nil` なら音声入力
+  /// - Parameter composing: Compose（iOS-11）の録音か。話した内容を何を書くかの指示として扱う
   public func startRecording(
-    sessionID requested: SessionID? = nil, revising: SessionID? = nil
+    sessionID requested: SessionID? = nil, revising: SessionID? = nil, composing: Bool = false
   ) async {
     guard !isPreparing else { return }
     if case .error = stateMachine.phase {
@@ -268,6 +275,7 @@ public final class RecordingSessionModel {
     guard case .started(let token) = start else { return }
     let sessionID = token.sessionID
     revisionTarget = revising
+    self.composing = revising == nil && composing
     liveRefineTask?.cancel()
     liveRefineTask = nil
     liveRefinement = nil
@@ -675,7 +683,7 @@ public final class RecordingSessionModel {
   /// 途中の文字が十分に増え、前の整形から間が空いていれば、途中の文字を Claude で整形する（表示のため, iOS-04）。
   /// 送るかどうか・同意・API キー・予算は止めた後の整形と同じ `CloudRefinement` が確かめる。Claude で整形できなければ表示を変えない
   private func scheduleLiveRefinement(for sessionID: SessionID) {
-    guard refinesLiveTranscript, revisionTarget == nil, liveRefineTask == nil,
+    guard refinesLiveTranscript, revisionTarget == nil, !composing, liveRefineTask == nil,
       let cloud = dependencies.cloudRefinement, capture?.sessionID == sessionID,
       stateMachine.phase == .recording
     else {
@@ -720,6 +728,10 @@ public final class RecordingSessionModel {
     }
     if let target = revisionTarget {
       await reviseAndSave(instruction: text, target: target, token: refining)
+      return
+    }
+    if composing {
+      await composeAndSave(instruction: text, token: refining)
       return
     }
     let mode = sessionRefinementMode ?? refinementMode
@@ -874,6 +886,66 @@ public final class RecordingSessionModel {
     _ = try? await dependencies.insertion.discard(sessionID: target)
     resultContexts[saving.sessionID] = SavedResultContext(
       mode: mode, refinement: ProcessingDestination(refinementFor: mode, route: .cloud))
+    await refreshResults()
+  }
+
+  /// 話した指示に従って Claude で文章を作り、下書きとして保存する（iOS-11）。
+  /// 作れなければ、Local Basic で整えた指示の文字起こしを「指示だけ」として保存し、理由を `refinementNotice` に残す。
+  /// 端末内で代わりに文章を作らない。入力履歴には残さない（話したのは指示で、入れる文章ではないため）
+  private func composeAndSave(instruction: String, token refining: SessionToken) async {
+    let outcome: CloudComposeOutcome
+    if let compose = dependencies.cloudCompose {
+      do {
+        outcome = try await compose.compose(instruction)
+      } catch {
+        if stateMachine.currentToken == refining {
+          apply(.failed, token: refining)
+        }
+        return
+      }
+    } else {
+      outcome = .failed(.configurationUnavailable)
+    }
+    // 作るのを待つ間にキャンセルされたセッションの結果は使わない
+    guard stateMachine.currentToken == refining else { return }
+    let text: String
+    let kind: SharedResultKind
+    switch outcome {
+    case .drafted(let draft):
+      text = draft
+      kind = .draft
+    case .failed(let notice):
+      refinementNotice = notice
+      let request = RefinementRequestPreparer(
+        dictionary: nil, spokenSymbols: dependencies.spokenSymbols()
+      ).prepare(transcript: instruction, mode: .natural)
+      text = dependencies.refiner.refine(request)
+      kind = .instructionOnly
+    }
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      failure = .noSpeech
+      apply(.failed, token: refining)
+      return
+    }
+    apply(.refinementCompleted, token: refining)
+    guard let saving = stateMachine.currentToken else { return }
+    let result = SharedResult(
+      sessionID: saving.sessionID, text: text, createdAt: dependencies.date(),
+      configuration: dependencies.resultConfiguration, kind: kind)
+    do {
+      try await dependencies.store.save(result, expectedRevision: nil)
+    } catch {
+      unsavedText = text
+      failure = .saveFailed
+      apply(.failed, token: saving)
+      return
+    }
+    apply(.insertionCompleted, token: saving)
+    capture = nil
+    resultContexts[saving.sessionID] = SavedResultContext(
+      mode: .natural,
+      refinement: ProcessingDestination(
+        refinementFor: .natural, route: kind == .draft ? .cloud : .localOnly(.cloudNotConfigured)))
     await refreshResults()
   }
 

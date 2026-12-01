@@ -130,6 +130,16 @@ public enum RefinementNotice: Hashable, Sendable {
   }
 
   /// 声で直せなかった理由（`EditRouter` の結果）
+  init(composeFailure reason: ComposeFailureReason) {
+    switch reason {
+    case .consentNotGranted: self = .consentNotGranted
+    case .destinationMismatch: self = .configurationUnavailable
+    case .sensitiveInputSuppressed: self = .sensitiveInput
+    case .providerFailed(let error): self.init(providerError: error)
+    case .emptyInstruction, .validationFailed: self = .unusableResponse
+    }
+  }
+
   init(editFailure reason: EditFailureReason) {
     switch reason {
     case .consentNotGranted: self = .consentNotGranted
