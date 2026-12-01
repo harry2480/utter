@@ -35,7 +35,7 @@ enum MainWindowRoute: String, CaseIterable, Identifiable, Sendable {
 
 /// 本体ウィンドウで選んでいる画面（#306）。
 ///
-/// サイドバーの選択はここだけを読み書きする。メニューから特定の画面を開く（#307）ときも `show(_:)` を使う。
+/// サイドバーの選択はここだけを読み書きする。メニューから特定の画面を開くときも `show(_:)` を使う（「utter を開く」（#307）は選んでいた画面のまま開く）。
 /// `UtterApp` が1つ持ち、メニュー・⌘, からも使う（#325）
 @MainActor
 @Observable

@@ -32,6 +32,7 @@ struct AppMenu: View {
       MenuBarSwitchItems()
       Divider()
       VStack(alignment: .leading, spacing: 2) {
+        OpenMainWindowMenuItem()
         EditModeMenuItems()
         PermissionOnboardingMenuItem()
         SettingsMenuItem()
@@ -39,6 +40,7 @@ struct AppMenu: View {
         InputHistoryMenuItem()
         ConsentSettingsMenuItem()
         SoftwareUpdateMenuItem()
+        GitHubMenuItem()
         QuitMenuItem()
       }
       .buttonStyle(MenuRowButtonStyle())

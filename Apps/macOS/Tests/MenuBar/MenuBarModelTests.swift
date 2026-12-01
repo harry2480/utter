@@ -66,6 +66,25 @@ struct MenuBarModelTests {
     #expect(MenuBarModel.phaseTitle(phase) == expected)
   }
 
+  @Test(
+    "#307: メニューバーのアイコンは録音中だけ塗りつぶしにする",
+    arguments: [
+      (SessionPhase.idle, "mic"),
+      (.recording, "mic.fill"),
+      (.recognizing, "mic"),
+      (.refining, "mic"),
+      (.inserting, "mic"),
+      (.error(.recording), "mic"),
+    ])
+  func menuBarIconName(_ phase: SessionPhase, _ expected: String) {
+    #expect(MenuBarModel.menuBarIconName(phase) == expected)
+  }
+
+  @Test("#307: 「View on GitHub」はリポジトリの URL を開く")
+  func repositoryURL() {
+    #expect(MenuBarModel.repositoryURL?.absoluteString == "https://github.com/harry2480/utter")
+  }
+
   // MARK: 入力モード
 
   @Test("2.2節: 入力モードを Instant と Realtime Preview から選び、設定画面と同じ保存先に保存する")

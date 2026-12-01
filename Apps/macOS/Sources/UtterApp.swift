@@ -46,7 +46,7 @@ struct UtterApp: App {
   @State private var updater = SoftwareUpdater(infoDictionary: Bundle.main.infoDictionary ?? [:])
 
   var body: some Scene {
-    MenuBarExtra("utter", systemImage: "mic") {
+    MenuBarExtra {
       AppMenu()
         .environment(composition)
         // 録音ショートカットの登録（`AppComposition` が持つ）。メニューの表示に使う
@@ -56,6 +56,9 @@ struct UtterApp: App {
         // メニューの「設定…」で本体ウィンドウの「設定」を出す（#325）
         .environment(Self.mainWindowNavigation)
         .environment(settings.navigation)
+    } label: {
+      // 録音中だけアイコンを変える（#307）
+      MenuBarIcon(session: composition.session)
     }
     .menuBarExtraStyle(.window)
     // 機能ごとの画面。1機能1行で、関係する機能の近くに足す
