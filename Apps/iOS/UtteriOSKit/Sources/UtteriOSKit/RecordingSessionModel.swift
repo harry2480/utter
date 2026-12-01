@@ -513,11 +513,13 @@ public final class RecordingSessionModel {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return nil }
     let replacement = SessionID()
+    // 直す前の結果の種類（Compose の下書き・指示だけ）を引き継ぐ。下書きを直しても自動では入れない（iOS-11）
+    let kind = ((try? await dependencies.store.load(sessionID: sessionID)) ?? nil)?.kind ?? .refined
     do {
       try await dependencies.store.save(
         SharedResult(
           sessionID: replacement, text: trimmed, createdAt: dependencies.date(),
-          configuration: dependencies.resultConfiguration),
+          configuration: dependencies.resultConfiguration, kind: kind),
         expectedRevision: nil)
     } catch {
       return nil
@@ -867,9 +869,10 @@ public final class RecordingSessionModel {
     }
     apply(.refinementCompleted, token: refining)
     guard let saving = stateMachine.currentToken else { return }
+    // 直す前の結果の種類（Compose の下書き・指示だけ）を引き継ぐ（iOS-11）
     let result = SharedResult(
       sessionID: saving.sessionID, text: revised, createdAt: dependencies.date(),
-      configuration: dependencies.resultConfiguration)
+      configuration: dependencies.resultConfiguration, kind: original.kind)
     do {
       try await dependencies.store.save(result, expectedRevision: nil)
     } catch {

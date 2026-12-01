@@ -23,6 +23,10 @@ public struct CloudCompose {
   public typealias MakeProvider =
     @Sendable (ClaudeProvider.Configuration, any APIKeyStore) -> any AIComposeProvider
 
+  /// 応答の出力の上限（トークン）。文章の上限（`ComposeValidator.defaultMaximumLength` の 1,000 文字）に余裕を足した値。
+  /// 予算の予約の見込みにも使う。整形の既定（4096）のままだと予約が大きすぎ、捨てる応答にも課金される（#276 の仮置き。実機で見直す）
+  public static let maxOutputTokens = 2_048
+
   private let settingsStore: AppSettingsStore
   private let apiKeyStore: any APIKeyStore
   private let budgetSource: any CloudRefinementBudgetSource
@@ -71,7 +75,9 @@ public struct CloudCompose {
   public func compose(_ instruction: String) async throws(CancellationError) -> CloudComposeOutcome
   {
     let settings = settingsStore.load()
-    guard let configuration = try? ClaudeProvider.Configuration(model: settings.refinementModel)
+    guard
+      let configuration = try? ClaudeProvider.Configuration(
+        model: settings.refinementModel, maxTokens: Self.maxOutputTokens)
     else {
       return .failed(.configurationUnavailable)
     }
@@ -97,7 +103,8 @@ public struct CloudCompose {
       return .failed(.configurationUnavailable)
     }
 
-    // 見込みの入力トークン数は、指示から推定する（出力の上限は整形と同じ max_tokens で見込む）
+    // 見込みの入力トークン数は、指示を整形のプロンプトに入れた長さで推定する。整形のプロンプトは Compose のプロンプトより長いため
+    // 見込みは多め（安全側）になる。Compose のプロンプトを伸ばすときはこの前提を見直す。出力は `maxOutputTokens` で見込む
     let estimate = RefinementRequest(text: instruction, mode: .natural)
     let budget: CloudRefinementBudget?
     let latest: AppSettings
