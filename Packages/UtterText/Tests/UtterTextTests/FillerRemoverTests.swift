@@ -307,6 +307,25 @@ struct FillerRemoverTests {
     #expect(BasicFormatter.normalizingSpacesKeepingBoundaries("a b").collapsedSpaces.isEmpty)
   }
 
+  @Test(
+    "TXT-02: 結合文字が前の文字と結合しても、詰めた空白の位置は詰めた後の文字の添字で返す（#338）",
+    arguments: [
+      // 消した空白の後の濁点が「か」と結合する。その境界は残らず、「い」の前だけが境界になる
+      ("か\t\u{3099} いえーい", "がいえーい。"),
+      // 濁点付きの「か」の後の空白を詰める。「えーと」の前を境界として除く
+      ("か\u{3099} えーと明日", "が明日。"),
+    ])
+  func collapsedSpacesFollowCombiningCharacters(_ input: String, _ expected: String) {
+    #expect(formatter.natural(input) == expected)
+  }
+
+  @Test("TXT-02: 消した空白の後の結合文字が前の文字と結合したら、その位置は境界として返さない（#338）")
+  func collapsedSpaceInsideMergedCharacter() {
+    let normalized = BasicFormatter.normalizingSpacesKeepingBoundaries("か\t\u{3099} いえ")
+    #expect(normalized.text == "がいえ")
+    #expect(normalized.collapsedSpaces == [1])
+  }
+
   @Test("CTX-01: コマンド保護では紛れのない日本語のフィラーを文頭・空白・句読点の後でだけ除き、英語のフィラーと空白は変えない")
   func preservesCommands() {
     let formatter = BasicFormatter(options: .init(addsSentenceEnd: false, preservesCommands: true))

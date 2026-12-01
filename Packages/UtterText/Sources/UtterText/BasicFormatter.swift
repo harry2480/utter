@@ -121,11 +121,15 @@ extension BasicFormatter {
     text: String, collapsed: [Int]
   ) {
     var result: [Character] = []
-    var collapsed: [Int] = []
+    // 消した空白の位置は、まず結果の Unicode スカラーの数で覚える。結合文字が空白を消した後に前の文字と結合すると、
+    // `result` の添字と、詰めた後の文字列の文字の添字がずれるため（#338）
+    var collapsedScalars: [Int] = []
+    var scalarCount = 0
     var index = 0
     while index < line.count {
       guard line[index].isWhitespace else {
         result.append(line[index])
+        scalarCount += line[index].unicodeScalars.count
         index += 1
         continue
       }
@@ -139,13 +143,31 @@ extension BasicFormatter {
         !previous.isJapanesePunctuation, !line[end].isJapanesePunctuation
       {
         result.append(" ")
+        scalarCount += 1
       } else if !result.isEmpty, end < line.count {
         // 行頭・行末でない空白を消した
-        collapsed.append(result.count)
+        collapsedScalars.append(scalarCount)
       }
       index = end
     }
-    return (String(result), collapsed)
+    let text = String(result)
+    return (text, characterIndices(startingAt: collapsedScalars, in: text))
+  }
+
+  /// スカラーの位置を、そこから始まる文字の添字に直す。文字の途中に当たる位置（消した空白の後の結合文字が前の文字と
+  /// 結合した）は、詰めた後には境界が残っていないので含めない（#338）
+  private static func characterIndices(startingAt scalarOffsets: [Int], in text: String) -> [Int] {
+    guard !scalarOffsets.isEmpty else { return [] }
+    let targets = Set(scalarOffsets)
+    var indices: [Int] = []
+    var scalarOffset = 0
+    for (characterIndex, character) in text.enumerated() {
+      if targets.contains(scalarOffset) {
+        indices.append(characterIndex)
+      }
+      scalarOffset += character.unicodeScalars.count
+    }
+    return indices
   }
 
   static func trimmingWhitespace(_ text: String) -> String {
