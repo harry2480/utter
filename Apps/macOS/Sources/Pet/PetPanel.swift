@@ -103,10 +103,12 @@ struct PetCornerView: View {
 
   var body: some View {
     if let display {
-      PetView(kind: display.kind, mood: display.mood, size: display.size.points)
-        .frame(
-          width: display.size.footprint.width, height: display.size.footprint.height,
-          alignment: .bottom)
+      PetView(
+        kind: display.kind, mood: display.mood, size: display.size.points, custom: display.custom
+      )
+      .frame(
+        width: display.size.footprint.width, height: display.size.footprint.height,
+        alignment: .bottom)
     } else {
       Color.clear.frame(width: 1, height: 1)
     }

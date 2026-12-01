@@ -70,6 +70,8 @@ enum LocalBasicFillerEvaluationSet {
     .init(id: "FU15", kind: .unpunctuated, utterance: "え〜と資料を送ります", fillers: ["え〜と"]),
     .init(id: "FU16", kind: .unpunctuated, utterance: "うーーーん難しいですね", fillers: ["うーーーん"]),
     .init(id: "FU17", kind: .unpunctuated, utterance: "えｰと会議は三時です", fillers: ["えｰと"]),
+    // 空白の後のフィラー。空白を詰めると「して」に付いたとみなされて残っていた（#338）
+    .init(id: "FU18", kind: .unpunctuated, utterance: "確認して えーと 送ります", fillers: ["えーと"]),
   ]
 
   static let consecutive: [LocalBasicFillerSample] = [

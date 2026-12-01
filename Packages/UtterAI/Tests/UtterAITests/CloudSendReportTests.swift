@@ -105,7 +105,9 @@ struct CloudSendReportTests {
     }
     // 課金されたかもしれないため、見込み費用で記録した額を報告する
     #expect(
-      sent.report == CloudSendReport(usage: nil, failure: .cancelled, recordedCost: recorded(30)))
+      sent.report
+        == CloudSendReport(
+          usage: nil, failure: .cancelled, recordedCost: recorded(30), isCallerCancelled: true))
   }
 
   @Test("AI-08: Edit の応答を受けたら、トークン数と推定費用を報告する")
@@ -226,10 +228,14 @@ struct CloudSendReportTests {
         == .networkUnavailable)
 
     let ok = CloudSendReport(usage: nil, failure: nil, recordedCost: nil)
-    let cancelled = CloudSendReport(usage: nil, failure: .cancelled, recordedCost: nil)
+    let cancelled = CloudSendReport(
+      usage: nil, failure: .cancelled, recordedCost: nil, isCallerCancelled: true)
+    // 呼び出し元が取り消していない送信部のキャンセル（`URLError(.cancelled)` など）は、利用者の取消にしない
+    let providerCancelled = CloudSendReport(usage: nil, failure: .cancelled, recordedCost: nil)
     let timeout = CloudSendReport(usage: nil, failure: .timeout, recordedCost: nil)
     #expect(UsageEvent.sendOutcome(ok) == .succeeded)
     #expect(UsageEvent.sendOutcome(cancelled) == .cancelled)
+    #expect(UsageEvent.sendOutcome(providerCancelled) == .failed(.providerCancelled))
     #expect(UsageEvent.sendOutcome(timeout) == .failed(.timeout))
   }
 }

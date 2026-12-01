@@ -19,7 +19,7 @@ struct HUDContainerView: View {
       Color.clear.frame(width: 1, height: 1)
     } else if let pet = appearance.pet {
       HStack(alignment: .bottom, spacing: 0) {
-        PetView(kind: pet.kind, mood: PetMood(presentation), size: pet.side)
+        PetView(kind: pet.kind, mood: PetMood(presentation), size: pet.side, custom: pet.custom)
           .frame(
             width: pet.columnWidth - HUDPet.spacing, height: pet.columnHeight, alignment: .bottom
           )
