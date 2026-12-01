@@ -35,6 +35,7 @@ struct MainWindowScene: Scene {
     _pet = State(
       initialValue: PetScreenModel(
         store: AppSettingsStore(defaults: .standard),
+        library: try? CustomPetImageStore.standard(processor: ImageIOPetImageProcessor()),
         onSaved: { [petCorner] in petCorner.reloadSettings() }))
   }
 
