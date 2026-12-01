@@ -248,6 +248,20 @@ extension MenuBarModel {
   /// 推定値であることの注記（AI-05）
   static let costEstimateNote = "トークン使用量と単価表からの推定値です（請求額ではありません）"
 
+  /// メニューバーのアイコン（SF Symbols の名前, #307）。録音中だけ塗りつぶしにする。
+  /// macOS には「待機」の表示がないため、録音中以外（認識中・整形中・失敗など）はふだんのアイコンのまま
+  static func menuBarIconName(_ phase: SessionPhase) -> String {
+    phase == .recording ? "mic.fill" : "mic"
+  }
+
+  /// メニューバーのアイコンの読み上げの値（#307）。見た目と同じく、録音中だけ伝える
+  static func menuBarIconAccessibilityValue(_ phase: SessionPhase) -> String {
+    phase == .recording ? "録音中" : ""
+  }
+
+  /// 「View on GitHub」で開くリポジトリ（#307）。ブラウザで開くだけで、アプリからは通信しない
+  static let repositoryURL = URL(string: "https://github.com/harry2480/utter")
+
   /// セッションの状態
   static func phaseTitle(_ phase: SessionPhase) -> String {
     switch phase {

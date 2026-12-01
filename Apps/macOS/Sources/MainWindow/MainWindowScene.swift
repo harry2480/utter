@@ -4,7 +4,7 @@ import UtterPersistence
 
 /// 本体ウィンドウ（WIN-01, #306）。ホーム・辞書・スタイル・ペット・設定をサイドバーで切り替える。
 ///
-/// 起動時・前回の状態の復元では開かない（メニューバー常駐のアプリのため。開く項目は #307）。
+/// 起動時・前回の状態の復元では開かない（メニューバー常駐のアプリのため。メニューの「utter を開く」で開く, #307）。
 /// 各画面の中身は #313・#314・#316・#319・#324 で作る
 struct MainWindowScene: Scene {
   static let windowID = MainWindowActivation.mainWindowID
