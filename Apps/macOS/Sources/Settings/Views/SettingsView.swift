@@ -29,9 +29,13 @@ struct SettingsView: View {
   let speechModel: SpeechModelSettingsModel?
   /// 選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別の設定」を開くときにも使う（#316）
   let navigation: SettingsNavigation
+  /// 「文体と辞書」タブの「辞書を編集…」。本体ウィンドウの辞書画面に切り替える（#329）
+  let openDictionary: () -> Void
 
-  /// - Parameter models: 設定の状態一式（`UtterApp` が1つ持つ）
-  init(models: SettingsModels) {
+  /// - Parameters:
+  ///   - models: 設定の状態一式（`UtterApp` が1つ持つ）
+  ///   - openDictionary: 本体ウィンドウの辞書画面に切り替える（#329）
+  init(models: SettingsModels, openDictionary: @escaping () -> Void) {
     model = models.model
     apiKeyModel = models.apiKeyModel
     openAIAPIKeyModel = models.openAIAPIKeyModel
@@ -39,6 +43,7 @@ struct SettingsView: View {
     sttEngine = models.sttEngine
     speechModel = models.speechModel
     navigation = models.navigation
+    self.openDictionary = openDictionary
   }
 
   var body: some View {
@@ -110,7 +115,7 @@ struct SettingsView: View {
     case .recording:
       RecordingSettingsTab(model: model)
     case .styleAndDictionary:
-      StyleAndDictionarySettingsTab(model: model)
+      StyleAndDictionarySettingsTab(model: model, openDictionary: openDictionary)
     case .refinement:
       RefinementSettingsTab(
         model: model, chatGPTAccount: chatGPTAccount, apiKey: apiKeyModel,
@@ -509,7 +514,7 @@ private struct EstimatedCostView: View {
 /// 文体（整形モード, TXT-01）と、辞書の編集画面への案内（TXT-03）
 private struct StyleAndDictionarySettingsTab: View {
   @Bindable var model: SettingsModel
-  @Environment(\.openWindow) private var openWindow
+  let openDictionary: () -> Void
 
   var body: some View {
     Form {
@@ -529,7 +534,7 @@ private struct StyleAndDictionarySettingsTab: View {
         disabledSymbols: $model.form.disabledSpokenSymbols)
       Section {
         LabeledContent("ユーザー辞書") {
-          Button("辞書を編集…") { openWindow(id: DictionaryEditorScene.windowID) }
+          Button("辞書を編集…", action: openDictionary)
         }
       } header: {
         Text("辞書")
