@@ -33,7 +33,7 @@ struct LocalBasicFillerEvaluationTests {
     let report = try EvaluationReport(samples: Self.evaluationSamples())
 
     let removals = report.overall.fillerRemovals
-    #expect(removals.total == 46)
+    #expect(removals.total == 47)
     #expect(removals.errors == Self.knownFailures.count)
     #expect(try #require(removals.accuracy) >= 0.95)
     // 誤除去（残すべき語が整形後に減った件数）
@@ -72,7 +72,7 @@ struct LocalBasicFillerEvaluationTests {
     let samples = LocalBasicFillerEvaluationSet.samples.filter { $0.kind == kind }
     let report = try EvaluationReport(samples: Self.evaluationSamples(samples))
     let expected: [LocalBasicFillerSample.Kind: (total: Int, errors: Int)] = [
-      .punctuated: (11, 0), .unpunctuated: (17, 1), .consecutive: (8, 1), .contextual: (10, 0),
+      .punctuated: (11, 0), .unpunctuated: (18, 1), .consecutive: (8, 1), .contextual: (10, 0),
       .keep: (0, 0),
     ]
 

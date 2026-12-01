@@ -259,6 +259,73 @@ struct FillerRemoverTests {
     #expect(formatter.natural(input) == expected)
   }
 
+  @Test(
+    "TXT-02: Natural では、詰めた空白の後の紛れのないフィラーも除く（#338）",
+    arguments: [
+      ("確認して えーと 送ります", "確認して送ります。"),
+      ("確認して　えーと　送ります", "確認して送ります。"),
+      ("確認して\tえっと  送ります", "確認して送ります。"),
+      ("資料を して うーん 送ります", "資料をして送ります。"),
+      // 空白で割れたフィラーは、詰めてから照合する
+      ("えー と、資料を送ります", "資料を送ります。"),
+    ])
+  func removesFillerAfterCollapsedSpace(_ input: String, _ expected: String) {
+    #expect(formatter.natural(input) == expected)
+  }
+
+  @Test(
+    "TXT-02: 詰めた空白の後でも、残す条件（括弧・引用・感嘆・えーん・あーいう）は詰めた後の隣の文字で判定する（#338）",
+    arguments: [
+      ("「 えーと 」", "「えーと」"),
+      ("（ えーと ）", "（えーと）"),
+      ("すごい えー ！", "すごいえー！"),
+      ("そうなの えー 。", "そうなのえー。"),
+      ("それ あー いう感じ", "それあーいう感じ。"),
+      ("これ えー ん", "これえーん。"),
+    ])
+  func keepsFillerLikeWordsAfterCollapsedSpace(_ input: String, _ expected: String) {
+    #expect(formatter.natural(input) == expected)
+  }
+
+  @Test(
+    "TXT-02: 普通の語にもなるものは、詰めた空白の後を境界とみなさない（誤除去を増やさない, #338）",
+    arguments: [
+      ("冷蔵庫に なんか、ある？", "冷蔵庫になんか、ある？"),
+      ("これは その、赤い車です", "これはその、赤い車です。"),
+      ("まあ まあ、いいんじゃない", "まあまあ、いいんじゃない。"),
+    ])
+  func contextualFillersIgnoreCollapsedSpace(_ input: String, _ expected: String) {
+    #expect(formatter.natural(input) == expected)
+  }
+
+  @Test("TXT-02: 詰めた空白の位置は、行をまたいでも結果の文字の添字で返す（#338）")
+  func collapsedSpacePositions() {
+    let normalized = BasicFormatter.normalizingSpacesKeepingBoundaries("あ い\n う え ")
+    #expect(normalized.text == "あい\nうえ")
+    // 「い」（1）と「え」（4）の前。行頭・行末の空白は数えない
+    #expect(normalized.collapsedSpaces == [1, 4])
+    #expect(BasicFormatter.normalizingSpacesKeepingBoundaries("a b").collapsedSpaces.isEmpty)
+  }
+
+  @Test(
+    "TXT-02: 結合文字が前の文字と結合しても、詰めた空白の位置は詰めた後の文字の添字で返す（#338）",
+    arguments: [
+      // 消した空白の後の濁点が「か」と結合する。その境界は残らず、「い」の前だけが境界になる
+      ("か\t\u{3099} いえーい", "がいえーい。"),
+      // 濁点付きの「か」の後の空白を詰める。「えーと」の前を境界として除く
+      ("か\u{3099} えーと明日", "が明日。"),
+    ])
+  func collapsedSpacesFollowCombiningCharacters(_ input: String, _ expected: String) {
+    #expect(formatter.natural(input) == expected)
+  }
+
+  @Test("TXT-02: 消した空白の後の結合文字が前の文字と結合したら、その位置は境界として返さない（#338）")
+  func collapsedSpaceInsideMergedCharacter() {
+    let normalized = BasicFormatter.normalizingSpacesKeepingBoundaries("か\t\u{3099} いえ")
+    #expect(normalized.text == "がいえ")
+    #expect(normalized.collapsedSpaces == [1])
+  }
+
   @Test("CTX-01: コマンド保護では紛れのない日本語のフィラーを文頭・空白・句読点の後でだけ除き、英語のフィラーと空白は変えない")
   func preservesCommands() {
     let formatter = BasicFormatter(options: .init(addsSentenceEnd: false, preservesCommands: true))

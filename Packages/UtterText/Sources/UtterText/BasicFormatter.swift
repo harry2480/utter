@@ -79,8 +79,11 @@ public struct BasicFormatter: Sendable {
     if options.preservesCommands {
       return fillerRemover.removingFillers(fromMasked: text)
     }
-    var result = Self.normalizingSpaces(text)
-    result = fillerRemover.removingFillers(fromMasked: result)
+    // 詰めた空白の位置を、紛れのないフィラーの境界として渡す。空白の後のフィラーを、詰めた後に語に付いたとみなして
+    // 残さないため（#338）。残す条件（括弧・感嘆など）は詰めた後の隣の文字で判定する
+    let normalized = Self.normalizingSpacesKeepingBoundaries(text)
+    var result = fillerRemover.removingFillers(
+      fromMasked: normalized.text, collapsedSpaces: normalized.collapsedSpaces)
     result = Self.correctingPunctuation(result)
     if options.addsSentenceEnd {
       result = Self.addingSentenceEnds(result)
@@ -94,17 +97,39 @@ public struct BasicFormatter: Sendable {
 extension BasicFormatter {
   /// 行ごとに、連続する空白を1つにまとめ、日本語どうしの間と日本語の句読点の前後の空白を除く。
   static func normalizingSpaces(_ text: String) -> String {
-    text.split(separator: "\n", omittingEmptySubsequences: false)
-      .map { normalizingSpaces(inLine: Array($0)) }
-      .joined(separator: "\n")
+    normalizingSpacesKeepingBoundaries(text).text
   }
 
-  private static func normalizingSpaces(inLine line: [Character]) -> String {
+  /// `normalizingSpaces` と同じに詰め、空白を除いた（1つにまとめずに消した）位置も返す。
+  /// 位置は結果の文字の添字で、その文字の前に空白があったことを表す（#338）
+  static func normalizingSpacesKeepingBoundaries(_ text: String) -> (
+    text: String, collapsedSpaces: Set<Int>
+  ) {
+    var lines: [String] = []
+    var collapsed: Set<Int> = []
+    var offset = 0
+    for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+      let normalized = normalizingSpaces(inLine: Array(line))
+      collapsed.formUnion(normalized.collapsed.map { $0 + offset })
+      lines.append(normalized.text)
+      offset += normalized.text.count + 1
+    }
+    return (lines.joined(separator: "\n"), collapsed)
+  }
+
+  private static func normalizingSpaces(inLine line: [Character]) -> (
+    text: String, collapsed: [Int]
+  ) {
     var result: [Character] = []
+    // 消した空白の位置は、まず結果の Unicode スカラーの数で覚える。結合文字が空白を消した後に前の文字と結合すると、
+    // `result` の添字と、詰めた後の文字列の文字の添字がずれるため（#338）
+    var collapsedScalars: [Int] = []
+    var scalarCount = 0
     var index = 0
     while index < line.count {
       guard line[index].isWhitespace else {
         result.append(line[index])
+        scalarCount += line[index].unicodeScalars.count
         index += 1
         continue
       }
@@ -118,10 +143,31 @@ extension BasicFormatter {
         !previous.isJapanesePunctuation, !line[end].isJapanesePunctuation
       {
         result.append(" ")
+        scalarCount += 1
+      } else if !result.isEmpty, end < line.count {
+        // 行頭・行末でない空白を消した
+        collapsedScalars.append(scalarCount)
       }
       index = end
     }
-    return String(result)
+    let text = String(result)
+    return (text, characterIndices(startingAt: collapsedScalars, in: text))
+  }
+
+  /// スカラーの位置を、そこから始まる文字の添字に直す。文字の途中に当たる位置（消した空白の後の結合文字が前の文字と
+  /// 結合した）は、詰めた後には境界が残っていないので含めない（#338）
+  private static func characterIndices(startingAt scalarOffsets: [Int], in text: String) -> [Int] {
+    guard !scalarOffsets.isEmpty else { return [] }
+    let targets = Set(scalarOffsets)
+    var indices: [Int] = []
+    var scalarOffset = 0
+    for (characterIndex, character) in text.enumerated() {
+      if targets.contains(scalarOffset) {
+        indices.append(characterIndex)
+      }
+      scalarOffset += character.unicodeScalars.count
+    }
+    return indices
   }
 
   static func trimmingWhitespace(_ text: String) -> String {
