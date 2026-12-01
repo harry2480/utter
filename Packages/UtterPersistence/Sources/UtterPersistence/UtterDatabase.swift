@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-/// 辞書・使用量・任意の入力履歴を保存する SQLite データベース（3章, TXT-03, AI-05, 7章）。
+/// 辞書・使用量・任意の入力履歴・使用量と費用の統計を保存する SQLite データベース（3章, TXT-03, AI-05, AI-08, 7章）。
 ///
 /// 開くたびにスキーマ移行（マイグレーション）を適用する。テストは `inMemory()` を使う。
 /// 読み書きは同期的にディスクへアクセスするため、メインスレッド以外から呼ぶ。
@@ -66,6 +66,31 @@ public struct UtterDatabase: Sendable {
         table.column("sessionID", .text).notNull().unique()
         table.column("text", .text).notNull()
         table.column("createdAt", .double).notNull().indexed()
+      }
+    }
+    // 使用量と費用の統計（AI-08）。本文・音声・入力先を持たない数だけを残す。
+    // 予算の判定に使う月の合計（monthlyUsage）とは別の表にし、統計を消しても予算の判定を変えない
+    migrator.registerMigration("v3") { db in
+      try db.create(table: "usageEvent") { table in
+        table.autoIncrementedPrimaryKey("id")
+        table.column("occurredAt", .double).notNull()
+        // 記録した時点の端末の暦で区切った月（UsageMonth の通し番号）と日（YYYYMMDD）
+        table.column("monthIndex", .integer).notNull().indexed()
+        table.column("dayIndex", .integer).notNull()
+        table.column("purpose", .text).notNull()
+        table.column("destination", .text)
+        table.column("model", .text)
+        table.column("inputTokens", .integer)
+        table.column("outputTokens", .integer)
+        table.column("audioSeconds", .double)
+        // 金額は Decimal の誤差を避けるため文字列で持つ（monthlyUsage と同じ）
+        table.column("costAmount", .text)
+        table.column("currencyCode", .text)
+        table.column("priceTableUpdatedOn", .integer)
+        table.column("outcome", .text).notNull()
+        table.column("failure", .text)
+        table.column("recordingSeconds", .double)
+        table.column("characterCount", .integer)
       }
     }
     return migrator

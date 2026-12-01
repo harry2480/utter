@@ -56,6 +56,8 @@ public struct RefinementRouter: Sendable {
   ///     同期的に呼ぶため、メインスレッドを待たずに返す（入力先の最新の判定を保持しておき、それを返すなど）
   ///   - willSend: 同意・機密入力・予算の確認と予約を済ませ、プロバイダーを呼ぶ直前に1回だけ呼ぶ（HUD に送信先を出すため, REC-03）。
   ///     Raw・同意なし・機密入力・予算超過・キャンセルで送らないときは呼ばない
+  ///   - didSend: プロバイダーの応答（または失敗）を受けて予算の予約を確定した直後に1回だけ呼ぶ（統計の記録のため, AI-08）。
+  ///     送信後に呼び出し元がキャンセルして結果を返さない場合も呼ぶ。送らなかったときは呼ばない。同期的に呼ぶため、待つ処理をしない
   /// - Returns: 整形結果。予算の台帳に記録した推定費用は `recordedCost` に入る（AI-05）
   /// - Throws: 呼び出し元の Task がキャンセルされた場合。キャンセルされたセッションの結果は使わないため退避しない。
   ///   送信後にキャンセルされた場合も推定費用は台帳に記録し、`BudgetGuard` の `onRecord` に渡す
@@ -64,7 +66,8 @@ public struct RefinementRouter: Sendable {
     consent: @Sendable () -> ConsentState,
     budget: RefinementBudget?,
     sensitivity: @Sendable () -> SensitiveInputDecision,
-    willSend: @Sendable () async -> Void = {}
+    willSend: @Sendable () async -> Void = {},
+    didSend: @Sendable (CloudSendReport) -> Void = { _ in }
   ) async throws(CancellationError) -> RefinementOutcome {
     if Task.isCancelled {
       throw CancellationError()
@@ -125,6 +128,10 @@ public struct RefinementRouter: Sendable {
     if let budget, let reservation {
       recordedCost = await budget.guard.resolve(reservation, with: result.map(\.usage))
     }
+    didSend(
+      CloudSendReport(
+        usage: try? result.get().usage, failure: Self.failure(of: result),
+        recordedCost: recordedCost))
     if Task.isCancelled {
       throw CancellationError()
     }
@@ -148,6 +155,12 @@ public struct RefinementRouter: Sendable {
     case .failure(let error):
       return fallback(request, reason: .providerFailed(error), recordedCost: recordedCost)
     }
+  }
+
+  /// 失敗した送信の失敗の種類。応答を受け取れたら `nil`
+  static func failure(of result: RefinementResult) -> AIProviderError? {
+    guard case .failure(let error) = result else { return nil }
+    return error
   }
 
   /// 予算があれば送信前に見込み費用を予約する（AI-04, AI-05）。`EditRouter` と共用する。

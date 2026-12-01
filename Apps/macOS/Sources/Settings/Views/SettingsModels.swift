@@ -37,7 +37,11 @@ final class SettingsModels {
   ) {
     model = SettingsModel(
       store: AppSettingsStore(defaults: .standard),
-      openUsageStore: { MonthlyUsageStore(database: try await database.database()) })
+      openUsageStore: { MonthlyUsageStore(database: try await database.database()) },
+      // 統計を消しても、予算の判定に使う月の合計（monthlyUsage）は消さない（AI-08）
+      removeUsageStatistics: { [usage = UsageEventRecorder.standard(database: database)] in
+        await usage.removeAll()
+      })
     apiKeyModel = APIKeySettingsModel(store: claudeAPIKeyStore)
     openAIAPIKeyModel = APIKeySettingsModel(store: openAIAPIKeyStore)
     // サインインは利用者の操作でだけ始める。作るだけではネットワークを使わない

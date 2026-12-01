@@ -42,8 +42,49 @@ struct PrivacySettingsTab: View {
         Text(Self.retentionCaption)
           .font(.caption).foregroundStyle(.secondary)
       }
+      Section {
+        Toggle("統計を記録する", isOn: $model.form.usageStatisticsEnabled)
+        LabeledContent("記録した統計") {
+          Button("統計を消す…", role: .destructive) { confirmsStatisticsRemoval = true }
+            .disabled(model.usageStatisticsRemoval == .removing)
+        }
+        if let removalMessage {
+          Text(removalMessage).font(.caption).foregroundStyle(.secondary)
+        }
+      } header: {
+        Text("使用量と費用の統計")
+      } footer: {
+        Text(Self.statisticsCaption)
+          .font(.caption).foregroundStyle(.secondary)
+      }
     }
     .formStyle(.grouped)
+    .confirmationDialog(
+      "使用量と費用の統計を消しますか？", isPresented: $confirmsStatisticsRemoval
+    ) {
+      Button("統計を消す", role: .destructive) {
+        Task { await model.removeAllUsageStatistics() }
+      }
+    } message: {
+      Text("記録した回数・時間・文字数・トークン数・推定費用をすべて消します。元に戻せません。予算の判定に使う今月の推定費用の合計は消えません。")
+    }
+  }
+
+  /// 「統計を消す」の確認を出しているか
+  @State private var confirmsStatisticsRemoval = false
+
+  /// AI-08: 統計に残すもの・残さないもの
+  static let statisticsCaption = [
+    "回数・録音の時間・文字数・トークン数・推定費用だけを、この Mac にだけ残します（13か月より古いものは消します）。",
+    "話した内容・音声・入力先は残さず、外部へも送りません。推定費用は実際の請求額ではありません。",
+  ].joined()
+
+  private var removalMessage: String? {
+    switch model.usageStatisticsRemoval {
+    case .idle, .removing: nil
+    case .removed: "統計を消しました。"
+    case .failed: "統計を消せませんでした。"
+    }
   }
 
   /// CTX-03: 送るもの・送らないもの

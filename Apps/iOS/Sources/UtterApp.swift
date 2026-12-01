@@ -56,20 +56,29 @@ struct UtterApp: App {
       try? settingsStore.save(savedSettings)
     }
     let claudeAPIKeyStore = KeychainAPIKeyStore.claude()
-    let databaseURL = Self.databaseURL()
+    // 予算の記録・推定費用の表示・統計の記録で同じ接続を使う（同じファイルを別の接続で開かない）
+    let database = SharedDatabaseOpener(url: Self.databaseURL())
+    // 使用量と費用の統計（AI-08）。整形・書き換えの送信と、結果を保存した音声入力で同じ口に記録する。
+    // 日・月の区切りは予算と同じ暦（グレゴリオ暦・端末のタイムゾーン）
+    let usage = UsageEventRecorder(
+      isEnabled: { AppSettingsStore(defaults: .standard).load().usageStatisticsEnabled },
+      database: { try database.database() }, calendar: Calendar(identifier: .gregorian))
+    // 13 か月より古い統計を起動時に消す（記録の前にも消す）
+    Task.detached(priority: .utility) { await usage.removeExpired() }
     // 整形と声で直す書き換えで、同じ予算の記録先を使う（推定費用を同じ累計に足す）
     // データベースは最初のクラウド整形のときに、メインスレッドの外で開く
     let budgetSource = UsageStoreBudgetSource(
-      makeStore: { MonthlyUsageStore(database: try UtterDatabase.open(at: databaseURL)) },
+      makeStore: { MonthlyUsageStore(database: try database.database()) },
       pendingReservationURL: URL.applicationSupportDirectory.appending(
         path: "PendingCloudRefinementCost.json"))
     let cloudRefinement = CloudRefinement(
       settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, budgetSource: budgetSource,
       // Claude で整形できなければ、端末内の整形の結果を入れずに失敗として知らせる
-      requiresCloud: true)
+      requiresCloud: true, usage: usage)
     // 挿入前の結果を声で直す（iOS-04）。整形と同じ同意・API キー・予算で送る
     let cloudRevision = CloudRevision(
-      settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, budgetSource: budgetSource)
+      settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, budgetSource: budgetSource,
+      usage: usage)
     // ホームで選んだ文体（整形モード）は同じ保存先に書き、次の録音から使う
     let home = HomeSettingsModel(store: settingsStore, speechEngine: speechEngine)
     // 待機セッションがオーディオセッションを保っている間は、録音がカテゴリを変えず、セッションを手放さない
@@ -90,7 +99,7 @@ struct UtterApp: App {
       cloudRevision: cloudRevision,
       refinementMode: home.style, storage: storage, copier: PasteboardCopier(),
       // 結果に期限を設けない。挿入するか消すまで残す（利用者の判断, iOS-IPC-02 の例外）
-      resultConfiguration: .withoutExpiry)
+      resultConfiguration: .withoutExpiry, usage: usage)
     // 録音中の途中の文字も Claude で整形して見せる（表示のためだけ。送る条件は止めた後の整形と同じ）
     model.refinesLiveTranscript = true
     _model = State(initialValue: model)
@@ -102,7 +111,9 @@ struct UtterApp: App {
       initialValue: RefinementSettingsModel(
         store: settingsStore,
         // 推定費用の表示のときに、メインスレッドの外で開く
-        openUsageStore: { MonthlyUsageStore(database: try UtterDatabase.open(at: databaseURL)) }))
+        openUsageStore: { MonthlyUsageStore(database: try database.database()) },
+        // 統計を消しても、予算の判定に使う月の合計（monthlyUsage）は消さない（AI-08）
+        removeUsageStatistics: { await usage.removeAll() }))
     _consentSettings = State(
       initialValue: ConsentSettingsModel(
         controller: ConsentSettingsController(store: settingsStore)))
@@ -221,7 +232,7 @@ struct UtterApp: App {
     return directory
   }
 
-  /// 辞書・使用量（推定費用の累計）のデータベース。アプリ内にだけ置き、キーボードとは共有しない
+  /// 使用量（推定費用の累計）と使用量と費用の統計のデータベース。アプリ内にだけ置き、キーボードとは共有しない
   private static func databaseURL() -> URL {
     URL.applicationSupportDirectory.appending(path: "utter.sqlite")
   }

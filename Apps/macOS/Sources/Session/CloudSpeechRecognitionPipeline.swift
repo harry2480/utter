@@ -20,6 +20,8 @@ import UtterSpeech
 /// 辞書語・ウィンドウタイトル・入力欄の本文・URL は送らない（CTX-03）。
 /// 推定費用の累計を保存できなかった（`BudgetGuard.hasPersistenceFailure`）後は、アプリを起動し直すまで送らない（安全側）。
 /// 音声・認識テキスト・API キーはログに出さない。
+/// 統計の記録の口（`UsageEventRecording`）を渡すと、送るたびに（キャンセルを含む）送った音声の秒数・トークン数・推定費用・結果の区分を
+/// 記録する（AI-08）。推定費用は予算の台帳に記録した額で、単価表の更新日を残す。
 @MainActor
 final class CloudSpeechRecognitionPipeline: SessionCloudSpeechRecognizing {
   /// 認識器を作る。本番は `OpenAISpeechRecognizer`（実ネットワーク）、テストは Stub の送信部を使う
@@ -34,6 +36,8 @@ final class CloudSpeechRecognitionPipeline: SessionCloudSpeechRecognizing {
     /// その時点の入力先の機密入力の判定。認識器が送信の直前に呼ぶ（7章, AC-12）
     let sensitivity: @Sendable () async -> SensitiveInputDecision
     let budget: SpeechRecognitionBudget
+    /// 送った後に呼ぶ（統計の記録, AI-08）
+    let didSend: @Sendable (CloudSendReport) async -> Void
   }
 
   /// クラウド STT のモデル名（仮置き）。単価表の照合にも使う。設定画面で変えられるようにするかは #60 で決める
@@ -49,6 +53,7 @@ final class CloudSpeechRecognitionPipeline: SessionCloudSpeechRecognizing {
   private let makeRecognizer: MakeRecognizer
   private let now: @Sendable () -> Date
   private let calendar: Calendar
+  private let usage: (any UsageEventRecording)?
   /// 推定費用の累計を保存できなかったか。一度でも失敗したら、以降は送らない
   private var hasUsagePersistenceFailure = false
   /// 直前に作った認識器の予算。次の準備で、推定費用の累計を保存できたかを確かめる
@@ -60,6 +65,7 @@ final class CloudSpeechRecognitionPipeline: SessionCloudSpeechRecognizing {
   ///   - database: 推定費用の累計を保存するデータベース（整形と同じもの）
   ///   - now: 実時刻（費用を計上する月の判定）
   ///   - calendar: 費用を計上する月の判定に使う暦。設定画面の推定費用の表示と同じものを使う
+  ///   - usage: 使用量と費用の統計の記録の口（AI-08）。`nil` なら記録しない
   init(
     settingsStore: AppSettingsStore,
     apiKeyStore: any APIKeyStore,
@@ -67,10 +73,11 @@ final class CloudSpeechRecognitionPipeline: SessionCloudSpeechRecognizing {
     makeRecognizer: @escaping MakeRecognizer = { parts in
       OpenAISpeechRecognizer(
         apiKey: parts.apiKey.value, configuration: parts.configuration, consent: parts.consent,
-        sensitivity: parts.sensitivity, budget: parts.budget)
+        sensitivity: parts.sensitivity, budget: parts.budget, didSend: parts.didSend)
     },
     now: @escaping @Sendable () -> Date = { Date() },
-    calendar: Calendar = .current
+    calendar: Calendar = .current,
+    usage: (any UsageEventRecording)? = nil
   ) {
     self.settingsStore = settingsStore
     self.apiKeyStore = apiKeyStore
@@ -78,6 +85,7 @@ final class CloudSpeechRecognitionPipeline: SessionCloudSpeechRecognizing {
     self.makeRecognizer = makeRecognizer
     self.now = now
     self.calendar = calendar
+    self.usage = usage
   }
 
   var isSelected: Bool {
@@ -122,7 +130,24 @@ final class CloudSpeechRecognitionPipeline: SessionCloudSpeechRecognizing {
       makeRecognizer(
         RecognizerParts(
           apiKey: apiKey, configuration: configuration, consent: consent,
-          sensitivity: sensitivity, budget: budget)))
+          sensitivity: sensitivity, budget: budget,
+          didSend: Self.recordUsage(
+            to: usage, model: configuration.model,
+            priceTable: await budget.guard.estimator.priceTable, now: now))))
+  }
+
+  /// 送った結果を統計に記録する処理（AI-08）。記録の口がなければ何もしない
+  nonisolated private static func recordUsage(
+    to usage: (any UsageEventRecording)?, model: String, priceTable: PriceTable,
+    now: @escaping @Sendable () -> Date
+  ) -> @Sendable (CloudSendReport) async -> Void {
+    { report in
+      guard let usage else { return }
+      await usage.record(
+        .cloudSend(
+          purpose: .cloudSpeechRecognition, destination: .openAIAPIKey, model: model, at: now(),
+          report: report, outcome: UsageEvent.sendOutcome(report), priceTable: priceTable))
+    }
   }
 
   /// 同意の画面（`ConsentSettingsController`）が保存した最新の同意状態

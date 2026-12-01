@@ -10,6 +10,8 @@ import UtteriOSKit
 /// 設定値を書くだけで、クラウドへは送信しない（送信の可否は同意から判定する, AC-06）。
 struct RefinementSettingsView: View {
   @Bindable var model: RefinementSettingsModel
+  /// 「統計を消す」の確認を出しているか
+  @State private var confirmsStatisticsRemoval = false
 
   var body: some View {
     Form {
@@ -26,6 +28,7 @@ struct RefinementSettingsView: View {
       if model.showsBudgetDetails {
         priceTableSection
       }
+      statisticsSection
       Section {
         if model.saveFailed {
           Text("設定を保存できませんでした。もう一度操作してください。").foregroundStyle(.red)
@@ -43,6 +46,16 @@ struct RefinementSettingsView: View {
     }
     .utterListStyle()
     .navigationTitle("整形と予算")
+    .confirmationDialog(
+      "使用量と費用の統計を消しますか？", isPresented: $confirmsStatisticsRemoval,
+      titleVisibility: .visible
+    ) {
+      Button("統計を消す", role: .destructive) {
+        Task { await model.removeAllUsageStatistics() }
+      }
+    } message: {
+      Text("記録した回数・時間・文字数・トークン数・推定費用をすべて消します。元に戻せません。予算の判定に使う今月の推定費用の累計は消えません。")
+    }
     .onAppear {
       model.reload()
       Task { await model.refreshCost() }
@@ -86,6 +99,26 @@ struct RefinementSettingsView: View {
       ForEach(model.form.notices, id: \.self) { notice in
         Text(notice.message).font(.caption).foregroundStyle(.orange)
       }
+    }
+  }
+
+  /// 使用量と費用の統計（AI-08）。記録のオン・オフは「保存」で保存し、消すのは確かめてからすぐ行う
+  private var statisticsSection: some View {
+    Section {
+      Toggle("統計を記録する", isOn: $model.form.usageStatisticsEnabled)
+      Button("統計を消す…", role: .destructive) { confirmsStatisticsRemoval = true }
+        .disabled(model.usageStatisticsRemoval == .removing)
+      switch model.usageStatisticsRemoval {
+      case .removed: Text("統計を消しました。").font(.caption).foregroundStyle(.secondary)
+      case .failed: Text("統計を消せませんでした。").font(.caption).foregroundStyle(.red)
+      case .idle, .removing: EmptyView()
+      }
+    } header: {
+      Text("使用量と費用の統計")
+    } footer: {
+      Text(
+        "回数・録音の時間・文字数・トークン数・推定費用だけを、この端末にだけ残します（13か月より古いものは消します）。話した内容・音声・入力先は残さず、外部へも送りません。推定費用は実際の請求額ではありません。"
+      )
     }
   }
 

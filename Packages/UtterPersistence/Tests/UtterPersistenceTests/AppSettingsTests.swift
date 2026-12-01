@@ -48,6 +48,16 @@ struct AppSettingsTests {
     #expect(AppSettings().historyEnabled == false)
   }
 
+  @Test("AI-08: 使用量と費用の統計は既定で記録し、ない保存値・読めない値も記録するで読み、オフは保存・復元できる")
+  func usageStatisticsDefaultsToEnabled() throws {
+    #expect(AppSettings().usageStatisticsEnabled)
+    #expect(try decode(#"{"version": 2}"#).usageStatisticsEnabled)
+    #expect(try decode(#"{"version": 2, "usageStatisticsEnabled": "no"}"#).usageStatisticsEnabled)
+    #expect(try decode(#"{"historyEnabled": true}"#).usageStatisticsEnabled)
+    #expect(
+      try roundTrip(AppSettings(usageStatisticsEnabled: false)).usageStatisticsEnabled == false)
+  }
+
   @Test("REC-05: 最大録音時間の既定値は状態機械の既定値（暫定5分）とそろう")
   func defaultRecordingDurationMatchesSessionConfiguration() {
     #expect(AppSettings().maxRecordingDuration == 300)
@@ -1138,7 +1148,8 @@ struct AppSettingsTests {
         "openAIRefinementModel", "cloudRefinementFallbackEnabled", "appStyleOverrides",
         "siteIdentificationAllowed",
         "siteStyleOverrides", "refinementModel",
-        "priceTable", "monthlyBudget", "consentState", "historyEnabled", "modelRetentionMode",
+        "priceTable", "monthlyBudget", "consentState", "historyEnabled", "usageStatisticsEnabled",
+        "modelRetentionMode",
         "performanceRetentionAllowed", "temporaryAudioRetentionHours",
         "disabledStyleGroups", "hudStyle", "petEnabled", "petID", "petSize", "petPlacement",
         "petOnlyWhileActive", "petPosition", "spokenSymbolConversionEnabled",

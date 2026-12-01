@@ -102,6 +102,7 @@ public struct OpenAISpeechRecognizer: SpeechRecognizer {
   private let budget: SpeechRecognitionBudget
   private let transport: any HTTPStreamingTransport
   private let makeBoundary: @Sendable () -> String
+  private let didSend: @Sendable (CloudSendReport) async -> Void
 
   /// - Parameters:
   ///   - consent: 最新の同意状態を返す。認識の開始時と、予算の予約の前後（送信の直前）に呼び、音声送信の同意を確認する（AC-06）
@@ -110,6 +111,8 @@ public struct OpenAISpeechRecognizer: SpeechRecognizer {
   ///     録音の開始時の判定は呼び出し側が行う
   ///   - budget: 予算上限の設定（AI-04, AI-05）。トークン課金の API のため、省略できない
   ///   - makeBoundary: multipart の区切り文字列。テストで固定するために注入できる
+  ///   - didSend: 送信の応答（または失敗）を受けて予算の予約を確定した直後に1回だけ呼ぶ（統計の記録のため, AI-08）。
+  ///     送った音声の長さを含む。キャンセルされた場合も呼び、送らなかったときは呼ばない。終わるまで認識の結果を返さない
   public init(
     apiKey: String,
     configuration: Configuration,
@@ -117,7 +120,8 @@ public struct OpenAISpeechRecognizer: SpeechRecognizer {
     sensitivity: @escaping @Sendable () async -> SensitiveInputDecision,
     budget: SpeechRecognitionBudget,
     transport: any HTTPStreamingTransport = URLSessionStreamingTransport(),
-    makeBoundary: @escaping @Sendable () -> String = { "utter-\(UUID().uuidString)" }
+    makeBoundary: @escaping @Sendable () -> String = { "utter-\(UUID().uuidString)" },
+    didSend: @escaping @Sendable (CloudSendReport) async -> Void = { _ in }
   ) {
     self.apiKey = apiKey
     self.configuration = configuration
@@ -126,6 +130,7 @@ public struct OpenAISpeechRecognizer: SpeechRecognizer {
     self.budget = budget
     self.transport = transport
     self.makeBoundary = makeBoundary
+    self.didSend = didSend
   }
 
   public func recognize(
@@ -201,7 +206,13 @@ public struct OpenAISpeechRecognizer: SpeechRecognizer {
     }
 
     let result = await sendWithTimeout(makeURLRequest(wav: wav))
-    await budget.guard.resolve(reservation, with: result.map(\.usage))
+    let recordedCost = await budget.guard.resolve(reservation, with: result.map(\.usage))
+    let failure: AIProviderError?
+    if case .failure(let error) = result { failure = error } else { failure = nil }
+    await didSend(
+      CloudSendReport(
+        usage: try? result.get().usage, failure: failure, recordedCost: recordedCost,
+        audioDuration: recorded.duration))
     if Task.isCancelled {
       return nil
     }

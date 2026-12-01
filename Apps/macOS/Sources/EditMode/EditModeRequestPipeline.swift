@@ -19,6 +19,8 @@ import UtterText
 /// 送るのは選択テキスト・音声指示・辞書語だけで、bundle ID・URL・ウィンドウタイトル・選択範囲の外の本文は送らない（CTX-03）。
 /// 推定費用の累計を保存できなかった（`BudgetGuard.hasPersistenceFailure`）後は、アプリを起動し直すまで送らない（安全側）。
 /// 選択テキスト・音声指示・編集案・API キーはログに出さない。
+/// 統計の記録の口（`UsageEventRecording`）を渡すと、送ろうとした編集（送った後のキャンセルと、予算超過で送らなかったものを含む）の
+/// モデル・トークン数・推定費用・結果の区分を記録する（AI-08）。選択テキスト・指示・編集案は記録しない。
 @MainActor
 final class EditModeRequestPipeline: EditRequestSending {
   /// 送信先のプロバイダーを作る。本番は `ClaudeProvider(apiKeyStore:configuration:)`、テストは Stub の送信部を使う
@@ -32,6 +34,7 @@ final class EditModeRequestPipeline: EditRequestSending {
   private let timeout: Duration
   private let now: @Sendable () -> Date
   private let calendar: Calendar
+  private let usage: (any UsageEventRecording)?
   /// 推定費用の累計を保存できなかったか。一度でも失敗したら、以降は送らない
   private var hasUsagePersistenceFailure = false
 
@@ -42,6 +45,7 @@ final class EditModeRequestPipeline: EditRequestSending {
   ///   - timeout: 応答待ちの上限時間
   ///   - now: 実時刻（費用を計上する月の判定）
   ///   - calendar: 費用を計上する月の判定に使う暦
+  ///   - usage: 使用量と費用の統計の記録の口（AI-08）。`nil` なら記録しない
   init(
     settingsStore: AppSettingsStore,
     apiKeyStore: any APIKeyStore,
@@ -51,7 +55,8 @@ final class EditModeRequestPipeline: EditRequestSending {
     },
     timeout: Duration = RefinementRouter.defaultTimeout,
     now: @escaping @Sendable () -> Date = { Date() },
-    calendar: Calendar = .current
+    calendar: Calendar = .current,
+    usage: (any UsageEventRecording)? = nil
   ) {
     self.settingsStore = settingsStore
     self.apiKeyStore = apiKeyStore
@@ -60,6 +65,7 @@ final class EditModeRequestPipeline: EditRequestSending {
     self.timeout = timeout
     self.now = now
     self.calendar = calendar
+    self.usage = usage
   }
 
   /// ChatGPT への送信は #50 の判定待ちのため、Claude だけ
@@ -118,16 +124,46 @@ final class EditModeRequestPipeline: EditRequestSending {
     let consent = currentConsent()
     let decision = sensitivity()
     let outcome: EditOutcome
+    let sent = CloudSendCapture()
+    let priceTable = await budget.guard.estimator.priceTable
     do throws(CancellationError) {
       outcome = try await router.edit(
-        request, consent: { consent }, budget: budget, sensitivity: { decision })
+        request, consent: { consent }, budget: budget, sensitivity: { decision },
+        didSend: { sent.capture($0) })
     } catch {
       // 送信後にキャンセルされても推定費用は記録されるため、保存の失敗は確かめる
       await noteUsagePersistence(of: budget.guard)
+      await recordUsage(
+        nil, report: sent.report, model: configuration.model, priceTable: priceTable)
       throw error
     }
     await noteUsagePersistence(of: budget.guard)
+    await recordUsage(
+      outcome, report: sent.report, model: configuration.model, priceTable: priceTable)
     return .outcome(outcome)
+  }
+
+  /// 送ろうとした編集を統計に記録する（AI-08）。`outcome` が `nil` なら呼び出し元がキャンセルした。
+  /// 送った後ならキャンセルとして記録し、送る前・送らずに終えた（同意の撤回・機密入力）なら記録しない
+  private func recordUsage(
+    _ outcome: EditOutcome?, report: CloudSendReport?, model: String, priceTable: PriceTable
+  ) async {
+    guard let usage else { return }
+    let result: UsageEvent.Outcome
+    switch outcome?.content {
+    case nil:
+      guard report != nil else { return }
+      result = .cancelled
+    case .proposal?:
+      result = .succeeded
+    case .notEdited(let reason)?:
+      guard let failure = UsageEvent.Failure(reason) else { return }
+      result = .failed(failure)
+    }
+    await usage.record(
+      .cloudSend(
+        purpose: .edit, destination: .claude, model: model, at: now(), report: report,
+        outcome: result, priceTable: priceTable))
   }
 
   /// 今月の予算判定に使う `BudgetGuard` を、保存済みの累計から作る（AI-04, AI-05。整形と同じ）。
