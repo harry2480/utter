@@ -45,6 +45,11 @@ public struct UsageStatisticsReport: Hashable, Sendable {
     public var isUnpriced: Bool {
       costs.isEmpty && unpricedCount > 0
     }
+
+    /// 費用を出せた送信と、単価表がなく出せなかった送信が混ざる区切り（棒の高さに含まれない分がある）
+    public var isPartiallyUnpriced: Bool {
+      !costs.isEmpty && unpricedCount > 0
+    }
   }
 
   /// 内訳の1行（送信先・モデル・用途のどれか1つ）
@@ -292,7 +297,7 @@ extension UsageMonth {
   }
 
   /// 月の日数（グレゴリオ暦）
-  var dayCount: Int {
+  public var dayCount: Int {
     switch month {
     case 2:
       let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0

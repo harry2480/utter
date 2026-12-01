@@ -163,6 +163,34 @@ struct UsageStatisticsReportTests {
     #expect(chatGPT.notApplicableCount == 1)
   }
 
+  @Test("1つの日に単価表のある送信とない送信が混ざると、一部だけ出せなかった日として分かる")
+  func partiallyUnpriced() throws {
+    try send(at: date(2026, 12, 1), cost: cost(1))
+    try send(at: date(2026, 12, 1), cost: nil)
+    let report = try report(.thisMonth, now: date(2026, 12, 1))
+    #expect(report.buckets[0].isPartiallyUnpriced)
+    #expect(!report.buckets[0].isUnpriced)
+    #expect(report.costTotals == ["USD": 1])
+  }
+
+  @Test("同じ件数の内訳は最初に現れた順に並ぶ")
+  func breakdownTies() throws {
+    try send(at: date(2026, 12, 1, hour: 9), model: "b", cost: cost(1))
+    try send(at: date(2026, 12, 1, hour: 10), model: "a", cost: cost(1))
+    let report = try report(.thisMonth, now: date(2026, 12, 1))
+    #expect(report.byModel.map(\.key) == [.model("b"), .model("a")])
+  }
+
+  @Test("今日より後の記録と、期間より前の月の記録は数えない")
+  func excludesOutOfRange() throws {
+    try send(at: date(2026, 12, 3), cost: cost(1))
+    try send(at: date(2025, 12, 31), cost: cost(2))
+    try send(at: date(2026, 12, 2), cost: cost(4))
+    #expect(try report(.thisMonth, now: date(2026, 12, 2)).costTotals == ["USD": 4])
+    // 直近 12 か月は 2026 年 1 月から
+    #expect(try report(.last12Months, now: date(2026, 12, 2)).costTotals == ["USD": 4])
+  }
+
   @Test("失敗と退避は種類ごとに、取消は別に数える")
   func failures() throws {
     try send(at: date(2026, 12, 1), outcome: .failed(.timeout))
@@ -219,6 +247,16 @@ struct UsageStatisticsTextTests {
     let text = UsageStatisticsText.costs(["USD": 1.5, "JPY": 150])
     #expect(text?.contains(" / ") == true)
     #expect(text?.hasPrefix(UsageStatisticsText.currency("JPY", 150)) == true)
+  }
+
+  @Test("最小の桁に満たない額は 0 と見せない")
+  func smallAmounts() {
+    #expect(
+      UsageStatisticsText.currency("USD", 0.0004) == "<" + UsageStatisticsText.currency("USD", 0.01)
+    )
+    #expect(UsageStatisticsText.currency("USD", 0) == UsageStatisticsText.currency("USD", 0.0))
+    #expect(!UsageStatisticsText.currency("JPY", 0.3).hasPrefix("<"))
+    #expect(UsageStatisticsText.currency("JPY", 0.2).hasPrefix("<"))
   }
 
   @Test("時間は時・分・秒で出す")
@@ -284,10 +322,11 @@ struct UsageStatisticsModelTests {
     model.period = .lastMonth
     await model.reload()
     let breakdown = try #require(
-      model.thisMonthBreakdown(currencyCode: "JPY", year: 2026, month: 12))
+      model.thisMonthBreakdown(currencyCode: "JPY", month: 12))
     #expect(breakdown.total == 40)
     #expect(breakdown.dayOfMonth == 5)
-    #expect(model.thisMonthBreakdown(currencyCode: "JPY", year: 2026, month: 11) == nil)
+    #expect(breakdown.daysInMonth == 31)
+    #expect(model.thisMonthBreakdown(currencyCode: "JPY", month: 11) == nil)
   }
 
   @Test("記録しない・読めないときは今月の内訳を持たない")
@@ -295,7 +334,7 @@ struct UsageStatisticsModelTests {
     let notRecording = UsageStatisticsModel { _ in .notRecording }
     await notRecording.reload()
     #expect(notRecording.state == .notRecording)
-    #expect(notRecording.thisMonthBreakdown(currencyCode: "JPY", year: 2026, month: 12) == nil)
+    #expect(notRecording.thisMonthBreakdown(currencyCode: "JPY", month: 12) == nil)
 
     let failing = UsageStatisticsModel { _ in throw CancellationError() }
     await failing.reload()

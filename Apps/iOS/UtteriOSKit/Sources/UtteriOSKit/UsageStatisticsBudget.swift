@@ -7,11 +7,11 @@ extension UsageStatisticsModel {
   public func budgetProgress(cost: RefinementSettingsModel.CostState) -> MonthlyBudgetProgress? {
     guard case .summary(let summary) = cost,
       let breakdown = thisMonthBreakdown(
-        currencyCode: summary.currency.code, year: summary.month.year,
-        month: summary.month.month)
+        currencyCode: summary.currency.code, month: summary.month.month)
     else { return nil }
     return MonthlyBudgetProgress(
-      summary: summary, breakdownTotal: breakdown.total, dayOfMonth: breakdown.dayOfMonth)
+      summary: summary, breakdownTotal: breakdown.total, dayOfMonth: breakdown.dayOfMonth,
+      daysInMonth: breakdown.daysInMonth)
   }
 
   /// 本番の構成。「統計を記録する」は設定画面と同じ保存先（`UserDefaults.standard`）を読むたびに確かめ、

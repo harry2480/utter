@@ -126,11 +126,19 @@ private struct CostChart: View {
 
   var body: some View {
     Chart(Array(report.buckets.enumerated()), id: \.offset) { _, bucket in
-      BarMark(
-        x: .value(report.granularity == .day ? "日" : "月", bucket.shortLabel),
-        y: .value("推定費用", NSDecimalNumber(decimal: bucket.costs[currency] ?? 0).doubleValue)
-      )
-      .foregroundStyle(UtterTheme.accent)
+      let label = report.granularity == .day ? "日" : "月"
+      if bucket.isUnpriced {
+        // 単価表がなく費用を出せない区切りは 0 の棒にせず、印を置く
+        PointMark(x: .value(label, bucket.shortLabel), y: .value("推定費用", 0))
+          .symbol(.cross)
+          .foregroundStyle(.secondary)
+      } else {
+        BarMark(
+          x: .value(label, bucket.shortLabel),
+          y: .value("推定費用", NSDecimalNumber(decimal: bucket.costs[currency] ?? 0).doubleValue)
+        )
+        .foregroundStyle(UtterTheme.accent)
+      }
     }
     .chartXAxis {
       AxisMarks(values: axisLabels) { _ in
@@ -146,11 +154,11 @@ private struct CostChart: View {
       "合計 \(UsageStatisticsText.currency(currency, report.costTotals[currency] ?? 0))")
   }
 
-  /// 横軸の名前は間引く（日ごとは7日おき、月ごとはすべて）
+  /// 横軸の名前は間引く（日ごとは7日おき、月ごとは3か月おき。iOS と同じ）
   private var axisLabels: [String] {
-    let labels = report.buckets.map(\.shortLabel)
-    guard report.granularity == .day else { return labels }
-    return labels.enumerated().filter { $0.offset % 7 == 0 }.map(\.element)
+    let step = report.granularity == .day ? 7 : 3
+    return report.buckets.map(\.shortLabel).enumerated().filter { $0.offset % step == 0 }.map(
+      \.element)
   }
 }
 

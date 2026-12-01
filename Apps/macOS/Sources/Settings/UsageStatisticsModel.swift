@@ -7,11 +7,11 @@ extension UsageStatisticsModel {
   func budgetProgress(summary: EstimatedCostSummary?) -> MonthlyBudgetProgress? {
     guard let summary,
       let breakdown = thisMonthBreakdown(
-        currencyCode: summary.currency.code, year: summary.month.year,
-        month: summary.month.month)
+        currencyCode: summary.currency.code, month: summary.month.month)
     else { return nil }
     return MonthlyBudgetProgress(
-      summary: summary, breakdownTotal: breakdown.total, dayOfMonth: breakdown.dayOfMonth)
+      summary: summary, breakdownTotal: breakdown.total, dayOfMonth: breakdown.dayOfMonth,
+      daysInMonth: breakdown.daysInMonth)
   }
 }
 

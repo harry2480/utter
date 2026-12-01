@@ -94,9 +94,21 @@ public enum UsageStatisticsText {
     return costs.keys.sorted().map { currency($0, costs[$0] ?? 0) }.joined(separator: " / ")
   }
 
-  /// 金額（例：「$1.23」「￥150」）
+  /// 金額（例：「$1.23」「￥150」）。0 でないのに通貨の最小の桁に満たない額は「<$0.01」のように出す（0 と見せない）
   public static func currency(_ code: String, _ amount: Decimal) -> String {
-    amount.formatted(.currency(code: code).locale(locale))
+    let style = Decimal.FormatStyle.Currency(code: code).locale(locale)
+    let formatter = NumberFormatter()
+    formatter.numberStyle = .currency
+    formatter.currencyCode = code
+    formatter.locale = locale
+    let digits = formatter.maximumFractionDigits
+    var unit = Decimal(1)
+    for _ in 0..<digits { unit /= 10 }
+    let magnitude = amount < 0 ? -amount : amount
+    if magnitude > 0, magnitude < unit / 2 {
+      return "<" + unit.formatted(style)
+    }
+    return amount.formatted(style)
   }
 
   /// 3桁ごとに区切った数

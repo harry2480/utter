@@ -49,7 +49,8 @@ public final class UsageStatisticsModel {
         next = .recorded(report)
         if period == .thisMonth {
           thisMonth = report
-        } else if case .recorded(let latest) = try await load(.thisMonth) {
+        } else if case .recorded(let latest)? = try? await load(.thisMonth) {
+          // 今月の分だけ読めなければ、予算の進みを出さないだけにする（選んだ期間の集計は出す）
           thisMonth = latest
         }
       }
@@ -61,16 +62,18 @@ public final class UsageStatisticsModel {
     self.thisMonth = thisMonth
   }
 
-  /// 予算の進み（`MonthlyBudgetProgress`）に渡す、今月の内訳の合計と今日の日。
-  /// 今月の集計がない・今月が `year`/`month` でないときは `nil`
+  /// 予算の進み（`MonthlyBudgetProgress`）に渡す、今月の内訳の合計・今日の日・今月の日数（グレゴリオ暦）。
+  /// 今月の集計がない・今月が `month` 月でないときは `nil`
+  ///
+  /// 年は比べない。予算の月は端末の暦（和暦なら元号の年）で、統計の日はグレゴリオ暦で数えるため、年の数が違いうる
   ///
   /// - Parameter currencyCode: 予算の通貨。ほかの通貨の推定費用は足さない
   public func thisMonthBreakdown(
-    currencyCode: String, year: Int, month: Int
-  ) -> (total: Decimal, dayOfMonth: Int)? {
+    currencyCode: String, month: Int
+  ) -> (total: Decimal, dayOfMonth: Int, daysInMonth: Int)? {
     guard let thisMonth, case .day(let today)? = thisMonth.buckets.last?.key,
-      today.year == year, today.month == month
+      today.month == month, let usageMonth = try? UsageMonth(year: today.year, month: today.month)
     else { return nil }
-    return (thisMonth.costTotals[currencyCode] ?? 0, today.day)
+    return (thisMonth.costTotals[currencyCode] ?? 0, today.day, usageMonth.dayCount)
   }
 }

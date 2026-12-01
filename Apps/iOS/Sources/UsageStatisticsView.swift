@@ -202,10 +202,18 @@ private struct CostChart: View {
 
   var body: some View {
     Chart(Array(report.buckets.enumerated()), id: \.offset) { _, bucket in
-      BarMark(
-        x: .value(report.granularity == .day ? "日" : "月", bucket.shortLabel),
-        y: .value("推定費用", NSDecimalNumber(decimal: bucket.costs[currency] ?? 0).doubleValue)
-      )
+      let label = report.granularity == .day ? "日" : "月"
+      if bucket.isUnpriced {
+        // 単価表がなく費用を出せない区切りは 0 の棒にせず、印を置く
+        PointMark(x: .value(label, bucket.shortLabel), y: .value("推定費用", 0))
+          .symbol(.cross)
+          .foregroundStyle(.secondary)
+      } else {
+        BarMark(
+          x: .value(label, bucket.shortLabel),
+          y: .value("推定費用", NSDecimalNumber(decimal: bucket.costs[currency] ?? 0).doubleValue)
+        )
+      }
     }
     .chartXAxis {
       AxisMarks(values: axisLabels) { _ in
