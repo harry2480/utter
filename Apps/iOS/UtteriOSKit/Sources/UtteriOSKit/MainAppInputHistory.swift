@@ -136,6 +136,11 @@ public final class MainAppInputHistory: InputHistoryRecording {
     self.keyboardHistory = keyboardHistory
   }
 
+  /// キーボードに出す最近の履歴を書き直す。前面に戻ったときに呼ぶ（前の書き出しに失敗していても、ここで直す）
+  public func refreshKeyboardHistory() {
+    keyboardHistory?.refresh()
+  }
+
   /// キーボードに最近の履歴を出せるビルド（App Group を使える）か
   public var offersKeyboardHistory: Bool { keyboardHistory != nil }
 
@@ -263,9 +268,11 @@ public final class MainAppInputHistory: InputHistoryRecording {
     let database = database
     let removalGate = removalGate
     let now = now
-    // オフでも、残ったファイル（オフにした後に消せなかったもの）を消すため書き直す
-    keyboardHistory?.refresh()
-    guard loadSettings().historyEnabled else { return }
+    guard loadSettings().historyEnabled else {
+      // オフでも、残ったファイル（オフにした後に消せなかったもの）を消すため書き直す
+      keyboardHistory?.refresh()
+      return
+    }
     await Task.detached {
       let settings = loadSettings()
       guard settings.historyEnabled, let cutoff = settings.historyRetention.cutoff(at: now()),

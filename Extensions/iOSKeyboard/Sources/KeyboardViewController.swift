@@ -66,8 +66,10 @@ final class KeyboardViewController: UIInputViewController {
   }
   /// 履歴を1回だけ入れる（連打で二重に入れない）
   private lazy var recentHistoryPicker = KeyboardRecentHistoryPicker(inserter: textInserter)
-  /// 最後に読んだ最近の履歴。制限のある入力欄・フルアクセスがないときは読まない
+  /// 最後に読んだ最近の履歴。制限のある入力欄・フルアクセスがないときは読まない。閉じたら手放す
   private var recentHistory: KeyboardRecentHistory?
+  /// 古い履歴の読み込みの結果で上書きしないための番号（共有結果の読み込みとは別に数える）
+  private var recentHistoryGeneration = 0
   /// 履歴の一覧を出しているか
   private var showsRecentHistory = false
   /// 履歴の入口（音声入力の面の下の行、地球儀の右）
@@ -264,6 +266,10 @@ final class KeyboardViewController: UIInputViewController {
     displayGeneration += 1
     textInserter.forgetLastInsertion()
     standby?.invalidatePendingInsertion()
+    // 閉じている間は履歴の本文を持たない
+    recentHistory = nil
+    recentHistoryGeneration += 1
+    showsRecentHistory = false
     stopNetworkMonitor()
     stopClock()
     stopStandbyLoop()
@@ -328,7 +334,7 @@ final class KeyboardViewController: UIInputViewController {
     let generation = loadGeneration
     let restrictions = currentInputField().restrictions
     loadedRestrictions = restrictions
-    reloadRecentHistory(restrictions: restrictions, generation: generation)
+    reloadRecentHistory(restrictions: restrictions)
     guard restrictions.isEmpty else {
       // 制限のある入力欄では `KeyboardAvailability` が共有コンテナの状態を使わない
       snapshot = SharedSnapshot(container: .unavailable, preview: .cleared)
@@ -363,18 +369,19 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   /// 最近の履歴を読み直す。制限のある入力欄・フルアクセスがないときは読まない（入口を出さない）
-  private func reloadRecentHistory(
-    restrictions: Set<KeyboardFieldRestriction>, generation: Int
-  ) {
+  private func reloadRecentHistory(restrictions: Set<KeyboardFieldRestriction>) {
+    // 前に読んだ一覧（本体アプリで消した件を含みうる）を、読み直す間も出さない
+    recentHistory = nil
+    recentHistoryGeneration += 1
+    let generation = recentHistoryGeneration
     guard restrictions.isEmpty, hasFullAccess, let store = recentHistoryStore else {
-      recentHistory = nil
       showsRecentHistory = false
       return
     }
     Task {
       // 読めない・壊れているときは入口を出さない
       let loaded = try? await store.load()
-      guard generation == loadGeneration else { return }
+      guard generation == recentHistoryGeneration else { return }
       recentHistory = loaded
       render()
     }
@@ -434,18 +441,21 @@ final class KeyboardViewController: UIInputViewController {
   /// 選んだ履歴を1回だけ入れる。入ったか確かめられなくても、自動ではやり直さない（iOS-IPC-03）
   private func insertRecentHistory(_ entry: KeyboardRecentHistory.Entry) {
     // 入れる直前に、その時点の入力欄で判定し直す（制限のある入力欄には入れない, iOS-09）
-    guard !isBusy, !recentHistoryPicker.isInserting, currentInputField().restrictions.isEmpty
-    else {
+    guard !isBusy, currentInputField().restrictions.isEmpty else {
       render()
       return
     }
+    // タップを受けた処理の中で受け付けの印を立てる（続けて押されても二重に入れない）
+    if let refused = recentHistoryPicker.accept(entry, at: Date()) {
+      if let message = KeyboardMessages.recentHistoryOutcome(refused) { statusMessage = message }
+      render()
+      return
+    }
+    // 入れている間は一覧のボタンを押せなくする
+    render()
     let display = displayGeneration
     Task {
-      // 入れている間は一覧のボタンを押せなくする
-      render()
-      let outcome = await recentHistoryPicker.insert(entry, at: Date()) {
-        self.displayGeneration == display
-      }
+      let outcome = await recentHistoryPicker.insert(entry) { self.displayGeneration == display }
       guard displayGeneration == display else { return }
       if let message = KeyboardMessages.recentHistoryOutcome(outcome) {
         statusMessage = message

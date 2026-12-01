@@ -122,6 +122,8 @@ struct RecordingView: View {
         Task { await model.prepareResults() }
         // 設定アプリで権限を変えて戻ったときを含め、前面に来るたびに書き直す（iAC-07）
         Task { await hostAppStatus?.publish() }
+        // キーボードに出す最近の履歴も書き直す（前の書き出しに失敗していても直す, iOS-HIST-04）
+        history.refreshKeyboardHistory()
       }
     }
     .onChange(of: speechModel?.availability) {

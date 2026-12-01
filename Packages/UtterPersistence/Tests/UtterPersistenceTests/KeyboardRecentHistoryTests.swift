@@ -30,6 +30,19 @@ struct KeyboardRecentHistoryTests {
     #expect(entries.allSatisfy { !$0.text.hasPrefix("raw-") && $0.text.hasPrefix("文") })
   }
 
+  @Test("期限は本体で消す境目と同じ数え方")
+  func expiryMatchesCutoff() {
+    let created = now.addingTimeInterval(-3 * day)
+    for retention in InputHistoryRetention.allCases {
+      guard let expiry = retention.expiry(of: created), let cutoff = retention.cutoff(at: expiry)
+      else {
+        #expect(retention == .unlimited)
+        continue
+      }
+      #expect(cutoff == created)
+    }
+  }
+
   @Test("期限は保存期間から決め、すでに過ぎた件は書かない。無期限なら期限なし")
   func expiry() {
     let history = [entry("新しい", ago: day), entry("古い", ago: 8 * day)]
@@ -97,6 +110,13 @@ struct KeyboardRecentHistoryStoreTests {
     #expect(try await store.load()?.entries.map(\.text) == ["一"])
     try await store.replace([entry("二")], expectedRevision: 1)
     #expect(try await store.load()?.revision == 2)
+  }
+
+  @Test("一度も書いていなければ、消すときにディレクトリもロックのファイルも作らない")
+  func deleteWithoutFileCreatesNothing() async throws {
+    let store = KeyboardRecentHistoryStore(directory: directory)
+    try await store.delete()
+    #expect(!FileManager.default.fileExists(atPath: directory.path))
   }
 
   @Test("壊れたファイルは読めない（キーボードは入口を出さない）")
@@ -175,39 +195,42 @@ struct KeyboardRecentHistoryPickerTests {
       ).isEmpty)
   }
 
-  @Test("選んだ件を1回だけ入れ、入れている間の選択は受けない")
-  func insertsOnce() async {
-    let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
-    let inserter = CountingInserter(gate: {
-      for await _ in stream { return }
-    })
+  @Test("受け付けた件を入れ終えるまでは、次の選択を同期的に断る（挿入が中断しなくても二重に入れない）")
+  func acceptsOnce() async {
+    let inserter = CountingInserter()
     let picker = KeyboardRecentHistoryPicker(inserter: inserter)
     let target = entry("一")
-    let first = Task { await picker.insert(target, at: now) { true } }
-    while inserter.insertedTexts.isEmpty { await Task.yield() }
+    #expect(picker.accept(target, at: now) == nil)
     #expect(picker.isInserting)
-    #expect(await picker.insert(target, at: now) { true } == .skipped)
-    continuation.yield()
-    #expect(await first.value == .inserted)
+    // 続けて押された（最初の挿入がまだ始まっていない）
+    #expect(picker.accept(target, at: now) == .busy)
+    #expect(await picker.insert(target) { true } == .inserted)
     #expect(inserter.insertedTexts == ["一"])
     #expect(!picker.isInserting)
+    #expect(picker.accept(target, at: now) == nil)
   }
 
   @Test("入ったかを確かめられなければ、確かめられないと返し、やり直さない")
   func unconfirmed() async {
     let inserter = CountingInserter(confirmation: .unknown)
     let picker = KeyboardRecentHistoryPicker(inserter: inserter)
-    #expect(await picker.insert(entry("一"), at: now) { true } == .unconfirmed)
+    let target = entry("一")
+    #expect(picker.accept(target, at: now) == nil)
+    #expect(await picker.insert(target) { true } == .unconfirmed)
     #expect(inserter.insertedTexts == ["一"])
   }
 
-  @Test("選んだ時点で期限を過ぎていれば入れない。表示が変わっていれば入れない")
+  @Test("選んだ時点で期限を過ぎていれば受け付けない。表示が変わっていれば入れない")
   func skipsExpiredOrStale() async {
     let inserter = CountingInserter()
     let picker = KeyboardRecentHistoryPicker(inserter: inserter)
-    #expect(await picker.insert(entry("切れ", expiresAt: now), at: now) { true } == .skipped)
-    #expect(await picker.insert(entry("一"), at: now) { false } == .unconfirmed)
+    #expect(picker.accept(entry("切れ", expiresAt: now), at: now) == .expired)
+    #expect(!picker.isInserting)
+    let target = entry("一")
+    #expect(picker.accept(target, at: now) == nil)
+    #expect(await picker.insert(target) { false } == .unconfirmed)
     #expect(inserter.insertedTexts.isEmpty)
+    #expect(!picker.isInserting)
   }
 }
 
@@ -236,6 +259,27 @@ struct KeyboardHistorySettingTests {
     #expect(!settings.keyboardHistoryEnabled)
     settings.historyEnabled = true
     #expect(!settings.keyboardHistoryEnabled)
+  }
+
+  @Test("保存値が履歴オフ・キーボードオンでも、読むとオフ。保存値がなければオフ")
+  func decodesConsistently() throws {
+    let base = try JSONEncoder().encode(AppSettings())
+    var object = try #require(JSONSerialization.jsonObject(with: base) as? [String: Any])
+    object["historyEnabled"] = false
+    object["keyboardHistoryEnabled"] = true
+    var decoded = try JSONDecoder().decode(
+      AppSettings.self, from: JSONSerialization.data(withJSONObject: object))
+    #expect(!decoded.keyboardHistoryEnabled)
+    object["historyEnabled"] = true
+    object.removeValue(forKey: "keyboardHistoryEnabled")
+    decoded = try JSONDecoder().decode(
+      AppSettings.self, from: JSONSerialization.data(withJSONObject: object))
+    #expect(decoded.historyEnabled)
+    #expect(!decoded.keyboardHistoryEnabled)
+    object["keyboardHistoryEnabled"] = true
+    decoded = try JSONDecoder().decode(
+      AppSettings.self, from: JSONSerialization.data(withJSONObject: object))
+    #expect(decoded.keyboardHistoryEnabled)
   }
 
   @Test("保存して読み直しても同じ。保存値がなければオフ")

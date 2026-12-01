@@ -325,6 +325,13 @@ public enum InputHistoryRetention: String, Codable, Hashable, Sendable, CaseIter
   /// `now` の時点で、これより前に保存した履歴を消す境目。無期限なら `nil`。
   /// 暦の日ではなく経過時間（日数 × 24時間）で数え、時刻の切り替え・タイムゾーンに左右されない
   public func cutoff(at now: Date) -> Date? {
-    days.map { now.addingTimeInterval(-TimeInterval($0) * 24 * 60 * 60) }
+    days.map { now.addingTimeInterval(-TimeInterval($0) * Self.secondsPerDay) }
   }
+
+  /// `createdAt` に保存した履歴が期間を過ぎる時刻。無期限なら `nil`。`cutoff(at:)` と同じ数え方
+  public func expiry(of createdAt: Date) -> Date? {
+    days.map { createdAt.addingTimeInterval(TimeInterval($0) * Self.secondsPerDay) }
+  }
+
+  private static let secondsPerDay: TimeInterval = 24 * 60 * 60
 }

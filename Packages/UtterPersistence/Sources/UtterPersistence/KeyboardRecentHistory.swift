@@ -61,9 +61,7 @@ public struct KeyboardRecentHistory: Codable, Hashable, Sendable {
       .map { entry in
         Entry(
           sessionID: entry.sessionID, createdAt: entry.createdAt,
-          expiresAt: retention.days.map {
-            entry.createdAt.addingTimeInterval(TimeInterval($0) * 24 * 60 * 60)
-          },
+          expiresAt: retention.expiry(of: entry.createdAt),
           text: entry.text)
       }
       .filter { $0.isAvailable(at: now) }
@@ -174,8 +172,9 @@ public actor KeyboardRecentHistoryStore {
     throw lastError
   }
 
-  /// ファイルを消す（「キーボードに履歴を出す」・履歴をオフにした）
+  /// ファイルを消す（「キーボードに履歴を出す」・履歴をオフにした）。一度も書いていなければ何もしない（ロックのファイルも作らない）
   public func delete() throws {
+    guard FileManager.default.fileExists(atPath: directory.path) else { return }
     try withFileLock {
       do {
         try FileManager.default.removeItem(at: fileURL)

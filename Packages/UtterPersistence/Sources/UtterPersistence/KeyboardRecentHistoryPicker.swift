@@ -16,8 +16,10 @@ public final class KeyboardRecentHistoryPicker {
     case inserted
     /// 入れたが、入ったかを確かめられない（やり直さない）
     case unconfirmed
-    /// 入れなかった（入れている途中・期限切れ・入力欄に制限がある・一覧にない）
-    case skipped
+    /// 選んだ時点で期限を過ぎていたため入れなかった
+    case expired
+    /// 入れている途中のため受け付けなかった（連打）
+    case busy
   }
 
   private let inserter: any SharedResultTextInserter
@@ -46,17 +48,24 @@ public final class KeyboardRecentHistoryPicker {
     return history?.availableEntries(at: now) ?? []
   }
 
-  /// 選んだ件を入れる。入れている途中・期限切れなら入れない
+  /// 選んだ件を受け付ける。受け付けたら `nil` を返し、入れ終えるまで次の選択を受けない。
   ///
-  /// - Parameters:
-  ///   - now: 選んだ時刻。期限を確かめ直す
-  ///   - isStillTarget: 入れる直前に、選んだときの表示が続いているか（閉じて表示し直していないか）
+  /// タップを受けた処理の中で同期的に呼ぶ（挿入を待たずに印を立てるため、続けて押されても二重に入れない）。
+  /// 受け付けたら、必ず `insert(_:isStillTarget:)` を呼ぶ
+  public func accept(_ entry: KeyboardRecentHistory.Entry, at now: Date) -> Outcome? {
+    guard !isInserting else { return .busy }
+    guard entry.isAvailable(at: now) else { return .expired }
+    isInserting = true
+    return nil
+  }
+
+  /// `accept` で受け付けた件を入れる。入れ終えたら次の選択を受け付ける
+  ///
+  /// - Parameter isStillTarget: 入れる直前に、選んだときの表示が続いているか（閉じて表示し直していないか）
   public func insert(
-    _ entry: KeyboardRecentHistory.Entry, at now: Date,
+    _ entry: KeyboardRecentHistory.Entry,
     isStillTarget: @escaping SharedResultInsertionTargetCheck
   ) async -> Outcome {
-    guard !isInserting, entry.isAvailable(at: now) else { return .skipped }
-    isInserting = true
     defer { isInserting = false }
     switch await inserter.insert(entry.text, isStillTarget: isStillTarget) {
     case .confirmed: return .inserted

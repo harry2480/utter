@@ -116,6 +116,17 @@ struct KeyboardRecentHistoryPublisherTests {
     #expect(try await store.load()?.entries.first?.expiresAt == nil)
   }
 
+  @Test("オンで書き直した直後にオフにすると、最後はファイルがない（受け付けた順に書く）")
+  func lastRefreshWins() async throws {
+    try setSettings(history: true, keyboard: true)
+    let history = makeHistory()
+    history.resultSecured(candidate("一つ目"), waitsForInsertion: false)
+    try setSettings(history: true, keyboard: false)
+    history.refreshKeyboardHistory()
+    await history.waitForWrites()
+    #expect(try await store.load() == nil)
+  }
+
   @Test("起動時の整理でも書き直す")
   func rewritesOnLaunch() async throws {
     try setSettings(history: true, keyboard: true)

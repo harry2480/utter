@@ -254,7 +254,8 @@ enum KeyboardMessages {
     switch outcome {
     case .inserted: "履歴を入れました。"
     case .unconfirmed: "入ったか確かめられませんでした。入力欄を確かめてください。"
-    case .skipped: nil
+    case .expired: "保存期間を過ぎたため、入れませんでした。"
+    case .busy: nil
     }
   }
 }
