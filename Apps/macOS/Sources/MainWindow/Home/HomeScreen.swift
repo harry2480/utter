@@ -13,6 +13,10 @@ struct HomeScreen: View {
   var body: some View {
     content
       .task { await model.reload() }
+      // 開いたまま日付が変わったら、今日と30日の並びを読み直す
+      .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+        Task { await model.reload() }
+      }
   }
 
   @ViewBuilder private var content: some View {
@@ -91,7 +95,7 @@ private struct HomeUsageChart: View {
     .chartXAxis {
       AxisMarks(values: .stride(by: .day, count: 7)) { _ in
         AxisGridLine()
-        AxisValueLabel(format: .dateTime.month(.defaultDigits).day(), centered: true)
+        AxisValueLabel(format: .dateTime.month(.defaultDigits).day())
       }
     }
     .frame(height: 180)

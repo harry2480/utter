@@ -67,15 +67,6 @@ struct HomeScreenStateTests {
     #expect(UsageDate(lastDay, in: calendar) == UsageDate(year: 2026, month: 12, day: 2))
   }
 
-  @Test("端末の暦が和暦でも、グラフの棒は西暦のその日に置く")
-  func barsWithJapaneseCalendar() throws {
-    var japanese = Calendar(identifier: .japanese)
-    japanese.timeZone = calendar.timeZone
-    let overview = HomeUsageOverview(summary: try summary(), calendar: japanese)
-    let lastDay = try #require(overview.bars.last?.day)
-    #expect(UsageDate(lastDay, in: calendar) == UsageDate(year: 2026, month: 12, day: 2))
-  }
-
   @Test("グラフの代替テキストは期間と合計を読む")
   func chartAccessibility() throws {
     let overview = HomeUsageOverview(
@@ -107,6 +98,25 @@ struct HomeScreenStateTests {
 
     await model.reload()
     #expect(model.state == .failed)
+  }
+
+  @Test("読み込みを重ねたとき、後から始めた読み込みの結果を出す（先の読み込みが遅れて終わっても上書きしない）")
+  func laterReloadWins() async throws {
+    let gate = Gate()
+    let first = try summary(counts: [1])
+    let calls = Results([.success(.recorded(first)), .success(.notRecording)])
+    let model = HomeScreenModel(calendar: calendar) {
+      let result = try calls.next()
+      if case .recorded = result { await gate.wait() }
+      return result
+    }
+    let slow = Task { await model.reload() }
+    await gate.waitUntilWaiting()
+    await model.reload()
+    #expect(model.state == .notRecording)
+    gate.open()
+    await slow.value
+    #expect(model.state == .notRecording)
   }
 
   @Test("記録しない設定に変えて読み直すと、記録なしの状態になる")
@@ -158,5 +168,30 @@ private final class Results {
 
   func next() throws -> HomeUsageStatus {
     try results.removeFirst().get()
+  }
+}
+
+/// 1回目の読み込みを止めておく
+@MainActor
+private final class Gate {
+  private var waiter: CheckedContinuation<Void, Never>?
+  private var waitingObservers: [CheckedContinuation<Void, Never>] = []
+
+  func wait() async {
+    await withCheckedContinuation { continuation in
+      waiter = continuation
+      waitingObservers.forEach { $0.resume() }
+      waitingObservers = []
+    }
+  }
+
+  func waitUntilWaiting() async {
+    if waiter != nil { return }
+    await withCheckedContinuation { waitingObservers.append($0) }
+  }
+
+  func open() {
+    waiter?.resume()
+    waiter = nil
   }
 }

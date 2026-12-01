@@ -25,8 +25,13 @@ struct UtterApp: App {
   private static let database = AppDatabaseProvider()
   /// 使用量と費用の統計の記録の口（AI-08）。送信・音声入力の記録と「統計を消す」で同じ待ち行列を使い、順序を入れ替えない
   private static let usage = UsageEventRecorder.standard(database: database, calendar: calendar)
-  /// 統計の日の区切りに使う暦。記録（`usage`）とホームの集計（#313）で同じ値を使う
-  private static let calendar = Calendar.current
+  /// 統計の日の区切りに使う暦。記録（`usage`）とホームの集計（#313）で同じ値を使う。
+  /// 保存する日（`UsageDate`）は元号を持たないため、端末の暦の設定（和暦など）によらずグレゴリオ暦にし、タイムゾーンは端末に合わせる
+  private static let calendar: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .current
+    return calendar
+  }()
   /// 設定画面で選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別の設定」を開くときに使う（#316）
   private static let settingsNavigation = SettingsNavigation()
   /// 本体ウィンドウで選んでいる画面。メニューの「設定…」と ⌘, で「設定」を出すときにも使う（#325）

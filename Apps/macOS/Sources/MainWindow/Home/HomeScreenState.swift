@@ -51,13 +51,10 @@ struct HomeUsageOverview: Equatable, Sendable {
     todayCharacterCount = summary.todayCharacterCount
     streakDays = summary.streakDays
     totalCharacterCount = summary.totalCharacterCount
-    // `UsageDate` は西暦の年を持つため、端末の暦（和暦など）ではなくグレゴリオ暦で日時にする。タイムゾーンは渡した暦に揃える
-    var gregorian = Calendar(identifier: .gregorian)
-    gregorian.timeZone = calendar.timeZone
     bars = summary.days.compactMap { day in
       let components = DateComponents(
         year: day.date.year, month: day.date.month, day: day.date.day, hour: 12)
-      guard let date = gregorian.date(from: components) else { return nil }
+      guard let date = calendar.date(from: components) else { return nil }
       return Bar(date: day.date, day: date, characterCount: day.characterCount)
     }
   }
