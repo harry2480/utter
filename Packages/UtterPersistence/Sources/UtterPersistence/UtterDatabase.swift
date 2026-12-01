@@ -4,6 +4,7 @@ import GRDB
 /// 辞書・使用量・任意の入力履歴・使用量と費用の統計を保存する SQLite データベース（3章, TXT-03, AI-05, AI-08, 7章）。
 ///
 /// 開くたびにスキーマ移行（マイグレーション）を適用する。テストは `inMemory()` を使う。
+/// iOS の入力履歴（iOS-HIST-05）は、同じスキーマを別のファイルとして開き、`inputHistory` 表だけを使う。
 /// 読み書きは同期的にディスクへアクセスするため、メインスレッド以外から呼ぶ。
 public struct UtterDatabase: Sendable {
   let writer: any DatabaseWriter
@@ -91,6 +92,14 @@ public struct UtterDatabase: Sendable {
         table.column("failure", .text)
         table.column("recordingSeconds", .double)
         table.column("characterCount", .integer)
+      }
+    }
+    // iOS の入力履歴（iOS-HIST-02）。整形前の文（認識したままの文）と整形の結果の区分を足す。
+    // どちらも NULL 可で、macOS の既存の行と macOS が書く行は NULL のまま（今までどおり読める）
+    migrator.registerMigration("v4") { db in
+      try db.alter(table: "inputHistory") { table in
+        table.add(column: "rawText", .text)
+        table.add(column: "refinementOutcome", .text)
       }
     }
     return migrator

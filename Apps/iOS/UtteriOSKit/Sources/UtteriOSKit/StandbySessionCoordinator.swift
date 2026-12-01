@@ -61,6 +61,14 @@ public protocol StandbyCapturing: AnyObject {
   func finishCapture(_ sessionID: SessionID) async -> StandbyFailure?
   /// 録音を止めて捨てる。認識の結果も保存しない（iOS-06）
   func abandonCapture(_ sessionID: SessionID)
+  /// このセッションの結果を入力履歴へ保存するのを、キーボードが挿入するか「入っていた」を選ぶまで待たせる
+  /// （「閉じても録音を続ける」でキーボードが離れた録音, iAC-21）。`finishCapture` の前に呼ぶ
+  func holdHistoryUntilInserted(_ sessionID: SessionID)
+}
+
+extension StandbyCapturing {
+  /// 入力履歴を扱わない録音では何もしない
+  public func holdHistoryUntilInserted(_ sessionID: SessionID) {}
 }
 
 /// 本体アプリの待機セッション（iOS-04〜06, iAC-03・11）。
@@ -278,6 +286,11 @@ public final class StandbySessionCoordinator {
         capture.beginCapture(sessionID, purpose: purpose)
       case .finishCapture(let sessionID):
         audio.setInputMuted(true)
+        // キーボードが一度離れた録音は、移った先が制限のある入力欄だった可能性があるため、
+        // 挿入か「入っていた」の後にだけ履歴に残す（iOS-HIST-02, iAC-21）
+        if machine.currentSessionWasDetached {
+          capture.holdHistoryUntilInserted(sessionID)
+        }
         // 認識・整形に時間がかかるため、先に処理中であることを知らせる
         await writeHostState()
         let reason = await capture.finishCapture(sessionID)

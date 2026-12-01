@@ -30,7 +30,7 @@ struct InputHistoryWindow: View {
         // データベースを開く間にウインドウを閉じたら、閉じた画面に本文を読み込まない
         guard !Task.isCancelled else { return }
         self.model = model
-        await model.load()
+        await model.open()
       } catch {
         openFailed = true
       }

@@ -25,6 +25,8 @@ struct RecordingView: View {
   let setup: SetupChecklistModel
   /// 個人署名の期限。読めなければ `nil`（警告を出さない）
   let signingExpiry: SigningExpiry?
+  /// 入力履歴（iOS-HIST-03）。結果の欄（救済画面, iOS-07）と設定から開く
+  let history: MainAppInputHistory
   @Environment(\.scenePhase) private var scenePhase
   @State private var isShowingSettings = false
   @State private var isShowingSetup = false
@@ -103,7 +105,7 @@ struct RecordingView: View {
       SettingsView(
         refinementSettings: refinementSettings, consentSettings: consentSettings,
         claudeAPIKeySettings: claudeAPIKeySettings,
-        speechEngine: speechEngine, speechModel: speechModel)
+        speechEngine: speechEngine, speechModel: speechModel, history: history)
     }
     .task {
       // 初めて使うときは、セットアップ画面を出す（#200）
@@ -286,6 +288,12 @@ struct RecordingView: View {
         if model.rescueList.items.isEmpty {
           Text("保存した結果はありません。")
             .foregroundStyle(Color.utterSecondary)
+        }
+        // 挿入した・消した結果も、履歴をオンにしていればここから見返せる（iOS-HIST-03）
+        NavigationLink {
+          InputHistoryView(history: history)
+        } label: {
+          Label("入力履歴を見る", systemImage: "clock.arrow.circlepath")
         }
       }
       .font(.system(size: 15))

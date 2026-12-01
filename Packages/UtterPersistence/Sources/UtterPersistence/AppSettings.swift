@@ -30,7 +30,8 @@ public struct AppSettings: Hashable, Sendable {
   ///   ない保存値は、全体はオン・オフにした記号はなしで読む。
   ///   HUD の見た目（#311）も同じ理由で版 2 に足した。ない・知らない保存値はコンパクトで読む。
   ///   無効にしたアプリ別スタイルの区分（#315）も同じ理由で版 2 に足した。ない保存値は空（すべて有効）で読む。
-  ///   使用量と費用の統計を記録するか（AI-08, #296）も同じ理由で版 2 に足した。ない保存値はオン（記録する）で読む
+  ///   使用量と費用の統計を記録するか（AI-08, #296）も同じ理由で版 2 に足した。ない保存値はオン（記録する）で読む。
+  ///   入力履歴の保存期間（iOS-HIST-03, #293）も同じ理由で版 2 に足した。ない・知らない保存値は30日で読む
   public static let currentVersion = 2
 
   /// 最大録音時間の既定値（秒）。REC-05（暫定5分）
@@ -156,6 +157,9 @@ public struct AppSettings: Hashable, Sendable {
   /// 履歴の記録を有効にするか（既定: 無効, 7章）
   public var historyEnabled: Bool
 
+  /// 入力履歴の保存期間（iOS-HIST-03）。既定は30日。過ぎた履歴は iOS の本体アプリが自動で消す（macOS は使わない）
+  public var historyRetention: InputHistoryRetention
+
   /// 使用量と費用の統計を記録するか（AI-08）。既定は記録する。本文を含まない数だけを端末の中に残し、外部へは送らない。
   /// オフの間は新しく記録しない（残っている統計は「統計を消す」で消す）
   public var usageStatisticsEnabled: Bool
@@ -249,6 +253,7 @@ public struct AppSettings: Hashable, Sendable {
     monthlyBudget: MonthlyBudgetSetting? = nil,
     consentState: ConsentState = ConsentState(),
     historyEnabled: Bool = false,
+    historyRetention: InputHistoryRetention = .default,
     usageStatisticsEnabled: Bool = true,
     modelRetentionMode: ModelRetentionModeSetting = .balanced,
     performanceRetentionAllowed: Bool = false,
@@ -287,6 +292,7 @@ public struct AppSettings: Hashable, Sendable {
     self.monthlyBudget = monthlyBudget
     self.consentState = consentState
     self.historyEnabled = historyEnabled
+    self.historyRetention = historyRetention
     self.usageStatisticsEnabled = usageStatisticsEnabled
     self.modelRetentionMode = modelRetentionMode
     self.performanceRetentionAllowed = performanceRetentionAllowed
@@ -406,6 +412,7 @@ extension AppSettings: Codable {
     case monthlyBudget
     case consentState
     case historyEnabled
+    case historyRetention
     case usageStatisticsEnabled
     case modelRetentionMode
     case performanceRetentionAllowed
@@ -542,6 +549,8 @@ extension AppSettings: Codable {
     disabledSpokenSymbols = Self.normalizedIdentifiers((symbolNames ?? []).compactMap(\.value))
     // 読めない・ない値はオン（記録する, AI-08 の既定）で読む
     usageStatisticsEnabled = value(Bool.self, .usageStatisticsEnabled) ?? usageStatisticsEnabled
+    // 読めない・ない・知らない値は30日（既定, iOS-HIST-03）で読む
+    historyRetention = value(InputHistoryRetention.self, .historyRetention) ?? historyRetention
   }
 
   /// 読めない・型が合わない値は `nil`
@@ -594,6 +603,7 @@ extension AppSettings: Codable {
     try container.encodeIfPresent(monthlyBudget, forKey: .monthlyBudget)
     try container.encode(consentState, forKey: .consentState)
     try container.encode(historyEnabled, forKey: .historyEnabled)
+    try container.encode(historyRetention, forKey: .historyRetention)
     try container.encode(usageStatisticsEnabled, forKey: .usageStatisticsEnabled)
     try container.encode(modelRetentionMode, forKey: .modelRetentionMode)
     try container.encode(performanceRetentionAllowed, forKey: .performanceRetentionAllowed)
