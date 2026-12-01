@@ -8,7 +8,7 @@ struct PetCornerSettings: Equatable {
   let kind: PetKind
   let size: PetSize
   /// 自作のペット（#333）。組み込みのペットなら nil
-  var custom: CustomPetID?
+  let custom: CustomPetID?
   /// 録音から入力完了・失敗の表示までの間だけ出すか
   let onlyWhileActive: Bool
   /// 利用者が動かした位置（#331）。`nil` なら主画面の右下
@@ -46,7 +46,7 @@ struct PetCornerDisplay: Equatable {
   let size: PetSize
   let mood: PetMood
   /// 自作のペット（#333）
-  var custom: CustomPetID?
+  let custom: CustomPetID?
 
   init(kind: PetKind, size: PetSize, mood: PetMood, custom: CustomPetID? = nil) {
     self.kind = kind

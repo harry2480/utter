@@ -34,7 +34,10 @@ struct PetScreen: View {
 
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {
         UtterSectionHeader(title: "ようす", subtitle: "状態を切り替えて、表情と動きを確かめられます（設定には保存しません）")
-        PetMoodPreview(kind: state.kind, size: state.size, mood: state.previewMood) {
+        PetMoodPreview(
+          kind: state.kind, custom: CustomPetID(rawValue: state.petID), size: state.size,
+          mood: state.previewMood
+        ) {
           model.preview($0)
         }
       }
@@ -146,6 +149,8 @@ private struct PetChoiceGrid: View {
 /// 状態ごとのようす。選んでいるペットを選んでいる大きさで出し、状態を切り替える
 private struct PetMoodPreview: View {
   let kind: PetKind
+  /// 自作のペット（#333）。一覧からの選択と名前の表示は #323
+  let custom: CustomPetID?
   let size: PetSize
   let mood: PetMood
   let preview: (PetMood) -> Void
@@ -154,7 +159,7 @@ private struct PetMoodPreview: View {
     UtterCard {
       VStack(spacing: UtterSpacing.large) {
         // 大きさを変えても下の切り替えが動かないよう、大の大きさの場所を取る
-        PetView(kind: kind, mood: mood, size: size.points)
+        PetView(kind: kind, mood: mood, size: size.points, custom: custom)
           .frame(height: PetSize.large.points * 1.4)
           // PetView は読み上げから外しているため、包んだ要素にラベルを付ける
           .accessibilityElement(children: .ignore)

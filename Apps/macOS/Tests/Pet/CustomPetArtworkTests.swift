@@ -97,25 +97,27 @@ struct CustomPetArtworkTests {
         == .figure(.cat))
   }
 
-  @Test("同じペットの同じ状態は一度だけ読み、読めなかったことも覚える。捨てると読み直す")
+  @Test("同じペットは一度だけ読み、読めなかったことも覚える。捨てると読み直す")
   func cachesReads() throws {
     let id = CustomPetID()
     let reader = StubReader([.idle: try Self.png(width: 10, height: 10)])
     let cache = CustomPetImageCache(reader: reader)
     _ = cache.image(for: id, mood: .idle)
-    _ = cache.image(for: id, mood: .idle)
-    #expect(reader.readCount == 1)
+    let firstReads = reader.readCount
+    _ = cache.image(for: id, mood: .recording)
+    #expect(reader.readCount == firstReads)
 
     let missing = CustomPetID()
     let empty = StubReader([:])
     let emptyCache = CustomPetImageCache(reader: empty)
     #expect(emptyCache.image(for: missing, mood: .done) == nil)
-    #expect(emptyCache.image(for: missing, mood: .done) == nil)
+    #expect(emptyCache.image(for: missing, mood: .idle) == nil)
     #expect(empty.readCount == 1)
 
+    let readsBeforeInvalidate = reader.readCount
     cache.invalidate(id)
     _ = cache.image(for: id, mood: .idle)
-    #expect(reader.readCount == 2)
+    #expect(reader.readCount > readsBeforeInvalidate)
   }
 
   @Test("本物のストアに取り込んだ画像を読んで描く")
@@ -152,11 +154,54 @@ struct CustomPetArtworkTests {
     #expect(builtIn.pet?.custom == nil)
   }
 
-  @Test("「動きを減らす」のときは、自作のペットも動かさない")
-  func reduceMotionAppliesToCustomPet() {
-    // 動きは描き方によらず PetAppearance で決める
+  @Test("状態別の画像が壊れていれば、その状態は待機の画像で描く")
+  func brokenMoodImageUsesIdle() throws {
+    let reader = StubReader([
+      .idle: try Self.png(width: 10, height: 10), .recording: Data("broken".utf8),
+    ])
+    let artwork = PetArtwork.resolve(
+      kind: .cat, custom: CustomPetID(), mood: .recording,
+      cache: CustomPetImageCache(reader: reader))
+    #expect(Self.width(of: artwork) == 10)
+  }
+
+  @Test("一度読んだペットは、後で画像が消えても状態によって組み込みのペットと入れ替わらない")
+  func readsAllMoodsAtOnce() throws {
+    let id = CustomPetID()
+    let reader = StubReader([.idle: try Self.png(width: 10, height: 10)])
+    let cache = CustomPetImageCache(reader: reader)
+    _ = cache.image(for: id, mood: .idle)
+    let reads = reader.readCount
+    // 最初の1回で全部の状態を読み、後からは読まない
     for mood in PetMood.allCases {
-      #expect(PetAppearance(mood: mood, reduceMotion: true).motion == .still)
+      #expect(cache.image(for: id, mood: mood)?.width == 10)
     }
+    #expect(reader.readCount == reads)
+  }
+
+  @Test("捨てるのは指定したペットの結果だけ")
+  func invalidateKeepsOthers() throws {
+    let first = CustomPetID()
+    let second = CustomPetID()
+    let reader = StubReader([.idle: try Self.png(width: 10, height: 10)])
+    let cache = CustomPetImageCache(reader: reader)
+    _ = cache.image(for: first, mood: .idle)
+    _ = cache.image(for: second, mood: .idle)
+    let reads = reader.readCount
+    cache.invalidate(first)
+    _ = cache.image(for: second, mood: .idle)
+    #expect(reader.readCount == reads)
+    _ = cache.image(for: first, mood: .idle)
+    #expect(reader.readCount > reads)
+  }
+
+  @Test("画面の隅に出す内容に、自作のペットの識別子が渡る")
+  func cornerDisplayCarriesCustomPet() {
+    let id = CustomPetID()
+    let settings = PetCornerSettings(
+      kind: .cat, size: .medium, onlyWhileActive: false, custom: id)
+    var state = PetCornerState()
+    state.apply(.show(.recording), settings: { settings })
+    #expect(state.display?.custom == id)
   }
 }

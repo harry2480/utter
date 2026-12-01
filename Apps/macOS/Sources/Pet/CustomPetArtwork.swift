@@ -13,45 +13,50 @@ protocol CustomPetImageReading: Sendable {
 
 extension CustomPetImageStore: CustomPetImageReading {}
 
-/// 自作のペットの画像を、状態ごとに一度だけ読んで持っておく（#333）。
+/// 自作のペットの画像を、ペットごとに一度だけ読んで持っておく（#333）。
 ///
-/// ペットは状態が変わるたびに描き直すため、そのたびにファイルを読まないようにする。読めなかったことも覚えておき、
-/// 組み込みのペットで描く。ファイル名・パスはログにもエラーにも出さない
+/// ペットは状態が変わるたびに描き直すため、そのたびにファイルを読まないようにする。
+/// 全部の状態を一度に読むため、同じペットが状態によって自作の画像と組み込みのペットに入れ替わることはない。
+/// 状態別の画像がない・読めない状態は待機の画像、待機の画像が読めなければそのペットはまるごと組み込みのペットで描く。
+/// 読めなかったことも覚える（取り込み直すと識別子が変わるので、古い結果は使われない）。ファイル名・パスはログにもエラーにも出さない
 final class CustomPetImageCache: Sendable {
-  private struct Key: Hashable {
-    let id: CustomPetID
-    let mood: PetMood
-  }
-
   private let reader: (any CustomPetImageReading)?
-  /// 読んだ結果。読めなかったときは `.some(nil)`
-  private let images = Mutex<[Key: CGImage?]>([:])
+  /// 読んだ結果。待機の画像が読めなかったペットは `.some(nil)`
+  private let pets = Mutex<[CustomPetID: [PetMood: CGImage]?]>([:])
 
   /// - Parameter reader: 画像の読み先。`nil` なら自作のペットはいつも組み込みのペットで描く（保存先を用意できなかったとき）
   init(reader: (any CustomPetImageReading)?) {
     self.reader = reader
   }
 
-  /// アプリの保存先（`~/Library/Application Support/utter/Pets`）から読む
+  /// アプリの保存先（`~/Library/Application Support/utter/Pets`）から読む。削除（#323）では `invalidate(_:)` を呼ぶ
   static let standard = CustomPetImageCache(
     reader: try? CustomPetImageStore.standard(processor: ImageIOPetImageProcessor()))
 
   /// その状態の画像。読めなければ nil
   func image(for id: CustomPetID, mood: PetMood) -> CGImage? {
-    let key = Key(id: id, mood: mood)
-    if let cached = images.withLock({ $0[key] }) {
-      return cached
+    if let cached = pets.withLock({ $0[id] }) {
+      return cached?[mood]
     }
-    let image = reader?.imageData(for: id, mood: mood).flatMap(Self.decode)
-    images.withLock { $0[key] = image }
-    return image
+    let images = load(id)
+    pets.withLock { $0[id] = images }
+    return images?[mood]
   }
 
-  /// 削除したペットなどの読んだ結果を捨てる（#323）
+  /// 削除したペットの読んだ結果を捨てる（#323 の削除から呼ぶ）。ほかのペットの結果は残す
   func invalidate(_ id: CustomPetID) {
-    images.withLock { cache in
-      cache = cache.filter { $0.key.id != id }
+    _ = pets.withLock { $0.removeValue(forKey: id) }
+  }
+
+  /// 全部の状態の画像を読む。待機の画像が読めなければ nil
+  private func load(_ id: CustomPetID) -> [PetMood: CGImage]? {
+    guard let reader, let idle = reader.imageData(for: id, mood: .idle).flatMap(Self.decode)
+    else { return nil }
+    var images: [PetMood: CGImage] = [.idle: idle]
+    for mood in PetMood.allCases where mood != .idle {
+      images[mood] = reader.imageData(for: id, mood: mood).flatMap(Self.decode) ?? idle
     }
+    return images
   }
 
   private static func decode(_ data: Data) -> CGImage? {

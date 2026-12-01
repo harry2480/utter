@@ -31,7 +31,7 @@ struct HUDPet: Equatable {
   let kind: PetKind
   let size: PetSize
   /// 自作のペット（#333）。組み込みのペットなら nil
-  var custom: CustomPetID?
+  let custom: CustomPetID?
 
   init(kind: PetKind, size: PetSize, custom: CustomPetID? = nil) {
     self.kind = kind
