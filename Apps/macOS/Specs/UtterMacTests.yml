@@ -48,6 +48,9 @@ targets:
       - path: Sources/Pet/PetFigures.swift
       # 画面の隅のペットを出す条件と置く位置（パネルは含めない, #321）
       - path: Sources/Pet/PetCorner.swift
+      # 自作のペットの画像の検証・縮小・保存（一時ディレクトリで確かめる, #322）
+      - path: Sources/Pet/CustomPetImageStore.swift
+      - path: Sources/Pet/ImageIOPetImageProcessor.swift
       - path: Sources/Design/UtterTheme.swift
       # 本体ウィンドウの色と余白・角丸のトークン（コントラスト比を確かめる, #305）
       - path: Sources/Design/UtterPalette.swift
