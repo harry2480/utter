@@ -119,6 +119,10 @@ public final class RecordingSessionModel {
     let refiner: any LocalRefiner
     /// 記号の名前を記号にする変換の設定（TXT-05, #289）。整形のたびに読む
     let spokenSymbols: () -> SpokenSymbolSettings
+    /// 辞書（TXT-03, #298）。整形のたびにメインスレッドの外で読む。読めなければ `nil`
+    let dictionary: @Sendable () async -> UserDictionary?
+    /// 整形のカスタム指示（#298）。整形のたびに読む
+    let customInstruction: () -> String?
     let cloudRefinement: CloudRefinement?
     let cloudRevision: CloudRevision?
     let cloudCompose: CloudCompose?
@@ -145,6 +149,8 @@ public final class RecordingSessionModel {
   ///   - refiner: ローカル整形。既定は Local Basic（AI-03）。クラウド整形の退避先にも使う
   ///   - spokenSymbols: 記号の名前を記号にする変換の設定（TXT-05, #289）。整形のたびに呼び、保存した設定の変更を次の整形から使う。
   ///     既定はすべてオン
+  ///   - dictionary: 辞書（TXT-03, #298）。整形のたびにメインスレッドの外で読む。既定は辞書なし
+  ///   - customInstruction: 整形のカスタム指示（#298）。整形のたびに読む。既定はなし
   ///   - cloudRefinement: クラウド整形。`nil` ならローカル整形だけを使う
   ///   - cloudRevision: 挿入前の結果を声で直す書き換え（iOS-04）。`nil` なら直せない
   ///   - cloudCompose: Compose の文章作成（iOS-11）。`nil` なら作れない（指示だけを残す）
@@ -168,6 +174,8 @@ public final class RecordingSessionModel {
     recognizer: any SpeechRecognizer,
     refiner: any LocalRefiner = LocalBasicRefiner(),
     spokenSymbols: @escaping () -> SpokenSymbolSettings = { SpokenSymbolSettings() },
+    dictionary: @escaping @Sendable () async -> UserDictionary? = { nil },
+    customInstruction: @escaping () -> String? = { nil },
     cloudRefinement: CloudRefinement? = nil,
     cloudRevision: CloudRevision? = nil,
     cloudCompose: CloudCompose? = nil,
@@ -191,6 +199,7 @@ public final class RecordingSessionModel {
       configuration: sessionConfiguration, makeSessionID: makeSessionID)
     dependencies = Dependencies(
       recorder: recorder, recognizer: recognizer, refiner: refiner, spokenSymbols: spokenSymbols,
+      dictionary: dictionary, customInstruction: customInstruction,
       cloudRefinement: cloudRefinement, cloudRevision: cloudRevision, cloudCompose: cloudCompose,
       store: storage.store,
       rescue: SharedResultRescueCoordinator(store: storage.store, copier: copier, now: date),
@@ -737,9 +746,13 @@ public final class RecordingSessionModel {
       return
     }
     let mode = sessionRefinementMode ?? refinementMode
-    // iOS には辞書がないため、記号の名前の変換（TXT-05。整形と予算の画面の設定, #289）だけを行う。Raw では変えない
+    // 辞書の置換・辞書語（TXT-03, #298）、記号の名前の変換（TXT-05, #289）、カスタム指示（#298）を添える。Raw では変えない
+    let dictionary = mode == .raw ? nil : await dependencies.dictionary()
+    // 辞書を読む間に取り消されたセッションの結果は使わない
+    guard stateMachine.currentToken == refining else { return }
     let request = RefinementRequestPreparer(
-      dictionary: nil, spokenSymbols: dependencies.spokenSymbols()
+      dictionary: dictionary, spokenSymbols: dependencies.spokenSymbols(),
+      customInstruction: dependencies.customInstruction()
     ).prepare(transcript: text, mode: mode)
     let refined: String
     let route: SessionRefinementRoute
