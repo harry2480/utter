@@ -167,6 +167,15 @@ struct InputHistoryScreenModelRetentionTests {
     #expect(model.entries.map(\.text) == ["今日"])
     #expect(model.failure == nil)
     #expect(try historyStore.entries().count == 2)
+
+    // 検索・個別削除の後の読み直しでも、期間を過ぎた本文は出さない
+    await model.search("")
+    #expect(model.entries.map(\.text) == ["今日"])
+    await model.search("40日")
+    #expect(model.entries.isEmpty)
+    await model.search("")
+    await model.remove(session: SessionID())
+    #expect(model.entries.map(\.text) == ["今日"])
   }
 
   @Test("iOS-HIST-03: 一覧を読み込めなければ「読み込めなかった」にし、古い一覧を残さない")

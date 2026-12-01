@@ -85,9 +85,8 @@ public final class InputHistoryScreenModel {
       if settings.historyEnabled {
         // 読み込みに失敗しても、有効の画面（再読み込みの操作）を出す
         self.show(.enabled, generation: generation)
-        let cutoff = await self.removeExpiredEntries(settings.historyRetention)
-        try await self.reloadEntries(
-          generation: generation, failure: .historyNotLoaded, hidingBefore: cutoff)
+        await self.removeExpiredEntries(settings.historyRetention)
+        try await self.reloadEntries(generation: generation, failure: .historyNotLoaded)
       } else {
         self.show(.disabled, generation: generation)
         // 無効化の際に削除できず残った履歴を削除する
@@ -138,9 +137,8 @@ public final class InputHistoryScreenModel {
       }
       if self.isCurrent(generation) { self.retention = retention }
       guard settings.historyEnabled else { return }
-      let cutoff = await self.removeExpiredEntries(retention)
-      try await self.reloadEntries(
-        generation: generation, failure: .historyNotLoaded, hidingBefore: cutoff)
+      await self.removeExpiredEntries(retention)
+      try await self.reloadEntries(generation: generation, failure: .historyNotLoaded)
     }
   }
 
@@ -220,12 +218,13 @@ public final class InputHistoryScreenModel {
     }
   }
 
-  /// 一覧を読み直す。`cutoff` を渡すと、それより前の履歴（期間で消せなかったもの）を一覧に出さない
+  /// 一覧を読み直す。保存期間を扱うときは、期間を過ぎた履歴（消せずに残ったもの）を、どの読み直しでも一覧に出さない
   private func reloadEntries(
-    generation: Int, failure: InputHistoryScreenFailure, hidingBefore cutoff: Date? = nil
+    generation: Int, failure: InputHistoryScreenFailure
   ) async throws(InputHistoryScreenFailure) {
     let entries: [InputHistoryEntry]
     let query = query
+    let cutoff = managesRetention ? settingsStore.load().historyRetention.cutoff(at: now()) : nil
     do {
       entries = try await Self.run(historyStore, failure: failure) {
         try $0.entries(matching: query)
@@ -240,15 +239,14 @@ public final class InputHistoryScreenModel {
     self.entries = cutoff.map { cutoff in entries.filter { $0.createdAt >= cutoff } } ?? entries
   }
 
-  /// 保存期間を過ぎた履歴を消し、消す境目を返す。保存期間を扱わないとき・無期限のときは何もせず `nil` を返す。
+  /// 保存期間を過ぎた履歴を消す。保存期間を扱わないとき・無期限のときは何もしない。
   ///
-  /// 消せなくても（端末のロック中など）投げない。一覧の読み込みは続け、境目より前の履歴は一覧に出さない（次の機会に消す）
-  private func removeExpiredEntries(_ retention: InputHistoryRetention) async -> Date? {
-    guard managesRetention, let cutoff = retention.cutoff(at: now()) else { return nil }
+  /// 消せなくても（端末のロック中など）投げない。一覧の読み込みは続け、期間を過ぎた履歴は一覧に出さない（次の機会に消す）
+  private func removeExpiredEntries(_ retention: InputHistoryRetention) async {
+    guard managesRetention, let cutoff = retention.cutoff(at: now()) else { return }
     _ = try? await Self.run(historyStore, failure: .historyNotRemoved) {
       try $0.removeEntries(createdBefore: cutoff)
     }
-    return cutoff
   }
 
   private func removeAllEntries() async throws(InputHistoryScreenFailure) {

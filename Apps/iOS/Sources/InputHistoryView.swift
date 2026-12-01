@@ -183,12 +183,20 @@ private struct InputHistoryRow: View {
   let entry: InputHistoryEntry
   let copy: (String) -> Void
 
+  private var outcomeLabel: String {
+    switch entry.refinementOutcome {
+    case .notRefined: "整形できなかった"
+    case .raw: "Raw（整形なし）"
+    case .refined, nil: "整形した"
+    }
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack {
         Text(entry.createdAt, format: .dateTime.year().month().day().hour().minute())
         Spacer()
-        Text(entry.refinementOutcome == .notRefined ? "整形できなかった" : "整形した")
+        Text(outcomeLabel)
       }
       .font(.system(size: 12))
       .foregroundStyle(Color.utterSecondary)
@@ -203,7 +211,7 @@ private struct InputHistoryRow: View {
           .lineLimit(4)
       }
       HStack {
-        Button(entry.refinementOutcome == .notRefined ? "認識した文をコピー" : "整形後をコピー") {
+        Button(entry.refinementOutcome == .refined ? "整形後をコピー" : "文をコピー") {
           copy(entry.text)
         }
         if let raw = entry.rawText {

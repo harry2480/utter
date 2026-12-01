@@ -790,7 +790,8 @@ public final class RecordingSessionModel {
     // 結果を確保した時点で履歴へ渡す（終わったセッションの印は `apply` の中で外れるため、先に読む）
     dependencies.history?.resultSecured(
       InputHistoryCandidate(
-        sessionID: saving.sessionID, text: refined, rawText: text, refinementOutcome: .refined,
+        sessionID: saving.sessionID, text: refined, rawText: text,
+        refinementOutcome: mode == .raw ? .raw : .refined,
         securedAt: dependencies.date()),
       waitsForInsertion: historyWaitsForInsertion.contains(saving.sessionID))
     apply(.insertionCompleted, token: saving)

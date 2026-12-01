@@ -87,7 +87,8 @@ struct InputHistoryRecordAndSearchTests {
     let entered = DispatchSemaphore(value: 0)
     let release = DispatchSemaphore(value: 0)
     let writer = database.writer
-    let blocking = Task.detached {
+    // 塞ぐ書き込みと保存は専用のスレッドで動かす（スレッドプールを塞ぐと、コアの少ない機械で詰まる）
+    let blocking = Self.onThread {
       try writer.write { _ in
         entered.signal()
         release.wait()
@@ -95,16 +96,16 @@ struct InputHistoryRecordAndSearchTests {
     }
     await Self.wait(for: entered)
     // 書き込みを塞いでいる間に保存を始め、その後に全削除を受け付ける（世代を進める）
-    let saving = Task.detached { [createdAt] in
+    let saving = Self.onThread { [createdAt] in
       try store.record(
         "書き込み待ちの文", rawText: nil, refinementOutcome: .refined, session: SessionID(),
         at: createdAt, generation: generation, historyEnabled: { true })
     }
     store.removalGate.advance()
     release.signal()
-    try await blocking.value
+    try await blocking.result()
 
-    #expect(try await saving.value == .removedAll)
+    #expect(try await saving.result() == .removedAll)
     #expect(try store.entries().isEmpty)
   }
 
@@ -115,7 +116,8 @@ struct InputHistoryRecordAndSearchTests {
     let entered = DispatchSemaphore(value: 0)
     let release = DispatchSemaphore(value: 0)
     let writer = database.writer
-    let blocking = Task.detached {
+    // 塞ぐ書き込みと保存は専用のスレッドで動かす（スレッドプールを塞ぐと、コアの少ない機械で詰まる）
+    let blocking = Self.onThread {
       try writer.write { _ in
         entered.signal()
         release.wait()
@@ -123,16 +125,16 @@ struct InputHistoryRecordAndSearchTests {
     }
     await Self.wait(for: entered)
     let generation = store.removalGate.current
-    let saving = Task.detached { [createdAt] in
+    let saving = Self.onThread { [createdAt] in
       try store.record(
         "書き込み待ちの文", rawText: "生の文", refinementOutcome: .refined, session: SessionID(),
         at: createdAt, generation: generation, historyEnabled: { enabled.value })
     }
     enabled.value = false
     release.signal()
-    try await blocking.value
+    try await blocking.result()
 
-    #expect(try await saving.value == .disabled)
+    #expect(try await saving.result() == .disabled)
     #expect(try store.entries().isEmpty)
   }
 
@@ -172,6 +174,17 @@ struct InputHistoryRecordAndSearchTests {
   func escapedForLike() {
     #expect(InputHistoryStore.escapedForLike("a%b_c\\d") == "a\\%b\\_c\\\\d")
     #expect(InputHistoryStore.escapedForLike("会議") == "会議")
+    // 結合文字が続いて1つの Character になっても、特殊文字の前に \ を置く
+    #expect(
+      InputHistoryStore.escapedForLike("%\u{0301}_\u{0301}").unicodeScalars.map(\.value)
+        == [0x5C, 0x25, 0x301, 0x5C, 0x5F, 0x301])
+  }
+
+  @Test("iOS-HIST-03: 結合文字が続く % も文字どおりに探し、ほかの履歴に当てはまらない")
+  func escapesWildcardFollowedByCombiningMark() throws {
+    try save("a\u{0301} を足す", raw: "あ")
+
+    #expect(try store.entries(matching: "%\u{0301}").isEmpty)
   }
 
   // MARK: 保存期間
@@ -269,6 +282,41 @@ struct InputHistoryRecordAndSearchTests {
         continuation.resume()
       }
     }
+  }
+
+  /// 処理を専用のスレッドで始め、結果を後で受け取る（待つ処理でスレッドプールを塞がない）
+  private static func onThread<Value: Sendable>(
+    _ body: @escaping @Sendable () throws -> Value
+  ) -> ThreadResult<Value> {
+    let result = ThreadResult<Value>()
+    Thread.detachNewThread {
+      result.finish(Result { try body() })
+    }
+    return result
+  }
+}
+
+/// 専用のスレッドで動かした処理の結果
+private final class ThreadResult<Value: Sendable>: Sendable {
+  private let done = DispatchSemaphore(value: 0)
+  private let storage = Mutex<Result<Value, any Error>?>(nil)
+
+  func finish(_ result: Result<Value, any Error>) {
+    storage.withLock { $0 = result }
+    done.signal()
+  }
+
+  /// 終わるまで専用のスレッドで待ち、結果を返す
+  func result() async throws -> Value {
+    let done = done
+    await withCheckedContinuation { continuation in
+      Thread.detachNewThread {
+        done.wait()
+        continuation.resume()
+      }
+    }
+    let finished = try #require(storage.withLock { $0 })
+    return try finished.get()
   }
 }
 

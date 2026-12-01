@@ -143,16 +143,17 @@ public struct InputHistoryStore: Sendable {
     }
   }
 
-  /// LIKE の特殊文字（`%` `_` と、エスケープに使う `\`）を、文字どおりに探す形にする
+  /// LIKE の特殊文字（`%` `_` と、エスケープに使う `\`）を、文字どおりに探す形にする。
+  /// 結合文字が続いても（`%` と結合文字で1つの `Character` になっても）見落とさないよう、Unicode スカラーで見る
   static func escapedForLike(_ text: String) -> String {
-    var escaped = ""
-    for character in text {
-      if character == "\\" || character == "%" || character == "_" {
+    var escaped = String.UnicodeScalarView()
+    for scalar in text.unicodeScalars {
+      if scalar == "\\" || scalar == "%" || scalar == "_" {
         escaped.append("\\")
       }
-      escaped.append(character)
+      escaped.append(scalar)
     }
-    return escaped
+    return String(escaped)
   }
 
   private static func entry(from row: Row) -> InputHistoryEntry? {
@@ -227,6 +228,8 @@ public enum InputHistoryRefinementOutcome: String, Hashable, Sendable, CaseItera
   case refined
   /// 整形できなかった。認識したままの文だけを残す
   case notRefined
+  /// Raw モードで、文体の整形をせずに入れた。入れた文だけを残す
+  case raw
 }
 
 /// 保存した入力履歴。

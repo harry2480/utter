@@ -424,6 +424,26 @@ struct MainAppInputHistoryTests {
     #expect(entry.refinementOutcome == .refined)
   }
 
+  @Test("iOS-HIST-02: Raw モードの録音は「整形した」ではなく Raw として、入れた文だけを残す")
+  func rawModeRecordingIsSavedAsRaw() async throws {
+    try setHistory(enabled: true)
+    let history = makeHistory()
+    let model = makeRecordingModel(
+      history: history, recognizer: StubSpeechRecognizer(steps: [.confirmed(spoken)]))
+    model.refinementMode = .raw
+
+    await model.toggleRecording()
+    recorder.emit(seconds: 1)
+    await model.toggleRecording()
+    #expect(await waitUntil { model.phase == .idle })
+    await history.waitForWrites()
+
+    let entry = try #require(try entries().first)
+    #expect(entry.refinementOutcome == .raw)
+    #expect(entry.rawText == nil)
+    #expect(entry.text == LocalBasicRefiner().refine(RefinementRequest(text: spoken, mode: .raw)))
+  }
+
   @Test("iOS-HIST-02: 取り消した録音は保存しない")
   func cancelledRecordingIsNotSaved() async throws {
     try setHistory(enabled: true)
