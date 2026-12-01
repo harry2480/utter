@@ -358,6 +358,26 @@ struct DictationUsageStatisticsTests {
     #expect(!events.description.contains("会議"))
   }
 
+  @Test("AI-08: 録音の時間は録音が実際に始まってから数え、マイクの使用許可などの待ち時間を含めない")
+  func recordingSecondsExcludeStartWait() async throws {
+    let microphone = GatedMicrophoneAccess()
+    let recorder = StubAudioRecorder(microphone: microphone)
+    let session = makeCoordinator(recorder: recorder)
+
+    session.toggle()
+    #expect(await eventually { microphone.isAsking })
+    // 使用許可を待つ間の10秒は数えない
+    clock.advance(by: .seconds(10))
+    microphone.answer(true)
+    #expect(await feedUntilReceived(recorder, retention: retention))
+    clock.advance(by: .seconds(2))
+    session.toggle()
+    #expect(await eventually { session.phase == .idle })
+    #expect(await eventually { retention.events.contains(where: Self.isEnd) })
+
+    #expect(usage.events.map(\.recordingSeconds) == [2])
+  }
+
   @Test("AI-08: 挿入できずにプレビューへ退避した音声入力は記録しない")
   func doesNotRecordPreviewFallback() async throws {
     inserter.outcome = .preview(.plan(.targetChanged))

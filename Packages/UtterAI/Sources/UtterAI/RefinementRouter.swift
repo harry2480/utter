@@ -131,7 +131,7 @@ public struct RefinementRouter: Sendable {
     didSend(
       CloudSendReport(
         usage: try? result.get().usage, failure: Self.failure(of: result),
-        recordedCost: recordedCost))
+        recordedCost: recordedCost, isCallerCancelled: Task.isCancelled))
     if Task.isCancelled {
       throw CancellationError()
     }
