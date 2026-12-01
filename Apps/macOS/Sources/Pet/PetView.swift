@@ -3,7 +3,9 @@ import UtterCore
 
 /// 状態に合わせて顔つきと動きが変わる小さなペット（PET-01, PET-04, #318）。
 ///
-/// 画像ファイルを使わず、ベクターで描く。装飾なので VoiceOver では読み上げない（状態の文言は HUD が持つ）。
+/// 組み込みのペットは画像ファイルを使わず、ベクターで描く。自作のペット（#333）は取り込んだ画像を描き、
+/// 状態別の画像がなければ待機の画像、画像が読めなければ組み込みのペット（`kind`）で描く。動きはどちらも同じ。
+/// 装飾なので VoiceOver では読み上げない（状態の文言は HUD が持つ）。
 /// 「視差効果を減らす」のときは動かさず、顔つきだけを変える。動きは状態が変わった時刻から始めるため、
 /// どの動きも元の姿勢から始まる。動いている間は `size` の枠から `PetMotion.maximumOverflow` の分だけ
 /// はみ出すため、置く側（#320・#321）で余白を取る。
@@ -12,13 +14,19 @@ struct PetView: View {
   let mood: PetMood
   /// ペットの一辺（pt）
   var size: Double = PetSize.medium.points
+  /// 自作のペット（#333）。組み込みのペットなら nil
+  var custom: CustomPetID?
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.customPetImages) private var customPetImages
   /// 動きの起点（どの状態になった時刻か）。描画している状態と違えば、状態が変わったばかりとして起点から描く
   @State private var motionStart: (mood: PetMood, date: Date)?
 
   var body: some View {
     let appearance = PetAppearance(mood: mood, reduceMotion: reduceMotion)
+    // 画像は状態が変わったときだけ選び直す（毎フレームは選ばない）
+    let artwork = PetArtwork.resolve(
+      kind: kind, custom: custom, mood: mood, cache: customPetImages)
     // 毎フレーム変わるのは姿勢だけなので、描画（PetFigureView）は顔つきが変わるときだけやり直す
     TimelineView(
       .animation(minimumInterval: 1 / 60, paused: appearance.motion == .still)
@@ -27,7 +35,7 @@ struct PetView: View {
         motionStart.flatMap { $0.mood == mood ? timeline.date.timeIntervalSince($0.date) : nil }
         ?? 0
       let pose = appearance.motion.pose(at: elapsed)
-      PetFigureView(kind: kind, expression: appearance.expression)
+      PetArtworkView(artwork: artwork, expression: appearance.expression)
         .scaleEffect(x: 1, y: pose.squash, anchor: .bottom)
         .rotationEffect(.degrees(pose.rotationDegrees), anchor: .bottom)
         .offset(x: pose.offsetX * size, y: pose.offsetY * size)
@@ -36,6 +44,25 @@ struct PetView: View {
     .onAppear { motionStart = (mood, .now) }
     .onChange(of: mood) { motionStart = (mood, .now) }
     .accessibilityHidden(true)
+  }
+}
+
+/// ペットの絵。組み込みのペットは顔つきで描き分け、自作のペットは画像を枠に収めて下にそろえる（縦横比は変えない）
+private struct PetArtworkView: View {
+  let artwork: PetArtwork
+  let expression: PetExpression
+
+  var body: some View {
+    switch artwork {
+    case .figure(let kind):
+      PetFigureView(kind: kind, expression: expression)
+    case .image(let image):
+      Image(decorative: image, scale: 1)
+        .resizable()
+        .interpolation(.high)
+        .scaledToFit()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    }
   }
 }
 
