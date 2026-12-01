@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import UtterAI
 import UtterCore
@@ -45,6 +46,8 @@ import UtterText
 ///   表示名を挿入完了として渡す（表示名が分からない・プレビューへ退避したときは渡さない, REC-03）
 /// - 計測器（`PerfIntervalMeasuring`）を渡すと、6章の区間（録音開始遅延・停止→挿入とその内訳）を名前だけの Signpost で記録する（#52）。
 ///   終点に達しないままセッションが終わったら、その時点で区間を閉じる。開始・終了の位置は docs/Phase0検証-性能目標.md
+/// - 統計の記録の口（`UsageEventRecording`）を渡すと、入力先へ挿入を終えた音声入力ごとに録音の時間・入れた文字数・ローカルへの退避かを
+///   記録する（AI-08）。本文・入力先は記録しない。失敗・キャンセルしたセッションと、プレビューへ退避した回は記録しない
 @MainActor
 @Observable
 final class SessionCoordinator {
@@ -67,6 +70,14 @@ final class SessionCoordinator {
   @ObservationIgnored private let makeSessionID: @Sendable () -> SessionID
   @ObservationIgnored private let inserter: any SessionTextInserting
   @ObservationIgnored private let history: (any SessionHistoryRecording)?
+  @ObservationIgnored private let usage: (any UsageEventRecording)?
+  /// 実時刻（統計の記録日時）
+  @ObservationIgnored private let date: @Sendable () -> Date
+  /// 進行中のセッションの録音が実際に始まった時刻（統計の録音の時間）。開始の操作からマイクの使用許可・
+  /// クラウド STT の準備を待つ時間を含めない
+  @ObservationIgnored private var recordingStartedAt: ContinuousClock.Instant?
+  /// 進行中のセッションの録音を止めた時刻（統計の録音の時間）
+  @ObservationIgnored private var recordingStoppedAt: ContinuousClock.Instant?
   @ObservationIgnored private let hud: HUDController
   @ObservationIgnored private let deadlineScheduler: any SessionDeadlineScheduling
   @ObservationIgnored private let interruptionPolicy: RecordingInterruptionPolicy
@@ -105,6 +116,8 @@ final class SessionCoordinator {
   ///   - measurer: 性能計測の区間の記録（6章, #52）。`nil` なら計測しない
   ///   - appDisplayName: 前面アプリの bundle ID から表示名を引く（HUD のチップと挿入完了に出す）。分からなければ `nil`
   ///   - now: 現在時刻。テストでは手動で進める時刻を渡す
+  ///   - usage: 使用量と費用の統計の記録の口（AI-08）。`nil` なら記録しない
+  ///   - date: 実時刻（統計の記録日時）
   init(
     configuration: SessionConfiguration = SessionConfiguration(),
     recorder: any AudioRecorder,
@@ -125,7 +138,9 @@ final class SessionCoordinator {
     measurer: (any PerfIntervalMeasuring)? = nil,
     makeSessionID: @escaping @Sendable () -> SessionID = { SessionID() },
     appDisplayName: @escaping @MainActor (String?) -> String? = { _ in nil },
-    now: @escaping @MainActor () -> ContinuousClock.Instant = { ContinuousClock.now }
+    now: @escaping @MainActor () -> ContinuousClock.Instant = { ContinuousClock.now },
+    usage: (any UsageEventRecording)? = nil,
+    date: @escaping @Sendable () -> Date = { Date() }
   ) {
     machine = SessionStateMachine(configuration: configuration, makeSessionID: makeSessionID)
     self.recorder = recorder
@@ -137,6 +152,8 @@ final class SessionCoordinator {
     self.makeSessionID = makeSessionID
     self.inserter = inserter
     self.history = history
+    self.usage = usage
+    self.date = date
     self.hud = hud
     self.deadlineScheduler = deadlineScheduler
     self.interruptionPolicy = interruptionPolicy
@@ -312,8 +329,10 @@ final class SessionCoordinator {
     let recovery = usesCloud || writesDirectly ? nil : self.recognitionRecovery
 
     let recording: AudioRecording
+    recordingStartedAt = nil
     do {
       recording = try await startRecorder()
+      recordingStartedAt = now()
     } catch {
       guard isActive(session) else { return }
       switch error {
@@ -480,16 +499,47 @@ final class SessionCoordinator {
       hud.recordInsertion(
         HUDInsertion(appName: appName, isConfirmed: Self.isConfirmed(result)), for: session)
     }
+    let inserted: Bool
+    if case .finished = report.outcome { inserted = true } else { inserted = false }
+    // 待機に戻る前に（次のセッションが始まる前に）録音の時間を決める。
+    // 統計は入力先へ挿入した回だけ記録する（プレビューへの退避は記録しない, AI-08）
+    let dictation =
+      inserted ? dictationEvent(characterCount: refined.text.count, route: refined.route) : nil
     guard apply(.insertionCompleted, session: session) else { return }
     // 待機に戻ったため、以降に次のセッションが始まりうる。次のセッションのタスクを消さないよう先に外す
     runTask = nil
+    // 記録の口は待たずに受け取る（停止→挿入の時間に乗せない）
+    if let dictation { usage?.record(dictation) }
     // 入力先へ挿入したときだけ履歴に保存する（プレビューへの退避・空の本文は保存しない）
-    if case .finished = report.outcome {
+    if inserted {
       await history?.record(refined.text, session: session, sensitivity: sensitivity)
     }
     // 録音のチャンクをすべて差し込み口に渡し終えてから終わりを伝える
     await forwarding.task.value
     endRetention(session, completed: true)
+  }
+
+  // MARK: - 統計（AI-08）
+
+  /// 挿入を終えた音声入力の統計。録音の時間は、録音が実際に始まった時刻から止めた時刻まで（準備の待ち時間を含めない）。
+  /// 整形がクラウドからローカルへ退避したら、その理由を残す（`route` が `nil` なら整形していない）
+  private func dictationEvent(
+    characterCount: Int, route: SessionRefinementRoute?
+  ) -> UsageEvent {
+    var recordingSeconds: Double?
+    if let recordingStartedAt, let recordingStoppedAt {
+      recordingSeconds = max(
+        0, UsageEvent.seconds(recordingStartedAt.duration(to: recordingStoppedAt)))
+    }
+    let outcome: UsageEvent.Outcome
+    if case .cloudFallback(let reason) = route {
+      outcome = .fellBack(UsageEvent.Failure(reason))
+    } else {
+      outcome = .succeeded
+    }
+    return UsageEvent(
+      occurredAt: date(), purpose: .dictation, outcome: outcome,
+      recordingSeconds: recordingSeconds, characterCount: characterCount)
   }
 
   // MARK: - Realtime Direct
@@ -554,10 +604,14 @@ final class SessionCoordinator {
     if finished, !text.isEmpty, let appName {
       hud.recordInsertion(HUDInsertion(appName: appName, isConfirmed: true), for: session)
     }
+    // 途中でやめた場合は、書き込み側が全体をプレビューに出している（プレビューへの退避は統計に記録しない, AI-08）
+    let dictation = finished ? dictationEvent(characterCount: text.count, route: nil) : nil
     guard apply(.insertionCompleted, session: session) else { return }
     // 待機に戻ったため、以降に次のセッションが始まりうる。次のセッションのタスクを消さないよう先に外す
     runTask = nil
     canUndoRealtimeDirect = finished
+    // 記録の口は待たずに受け取る
+    if let dictation { usage?.record(dictation) }
     if finished, !text.isEmpty {
       let inserter = inserter
       await history?.record(
@@ -852,13 +906,16 @@ final class SessionCoordinator {
   private func trackPerfIntervals(from previous: SessionPhase) {
     switch (previous, phase) {
     case (.recording, .recognizing):
+      recordingStoppedAt = now()
       perf.begin(.sttFinalize)
       if measuresStopToInsert {
         perf.begin(refiner.selectsCloudRefinement ? .stopToInsertAI : .stopToInsertLocal)
       }
     case (_, .idle), (_, .error):
       perf.endAll()
-    case (_, .recording), (_, .recognizing), (_, .refining), (_, .inserting):
+    case (_, .recording):
+      recordingStoppedAt = nil
+    case (_, .recognizing), (_, .refining), (_, .inserting):
       break
     }
   }

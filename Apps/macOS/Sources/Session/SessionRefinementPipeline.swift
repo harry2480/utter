@@ -23,6 +23,9 @@ import UtterText
 /// 推定費用の累計を保存できなかった（`BudgetGuard.hasPersistenceFailure`）後は、累計が実際より少ない可能性があるため、
 /// アプリを起動し直すまでクラウドへ送らない（安全側）。
 /// 計測器（`PerfIntervalMeasuring`）を渡すと、送信先の `refine` を `LLMComplete` の区間として計測する（6章, #52）。
+/// 統計の記録の口（`UsageEventRecording`）を渡すと、クラウドへ送ろうとした整形（送った後のキャンセルと、予算超過で送らなかったものを含む）の
+/// 送信先・モデル・トークン数・推定費用・結果の区分を記録する（AI-08）。推定費用は予算の台帳に記録した額で、単価表の更新日を残す。
+/// Sign in with ChatGPT はトークン課金ではないため推定費用を記録しない。本文は記録しない。
 ///
 /// クラウド AI の送信先に Sign in with ChatGPT（#50）を選んだときは、Claude の代わりに次がそろったときだけ
 /// `ChatGPTPlanProvider` へ1回だけ送る（1・5 は Claude と同じ）。予算は使わない（利用者の ChatGPT プランの利用枠, AI-05）。
@@ -73,6 +76,7 @@ final class SessionRefinementPipeline: SessionRefining {
   private let now: @Sendable () -> Date
   private let calendar: Calendar
   private let measurer: (any PerfIntervalMeasuring)?
+  private let usage: (any UsageEventRecording)?
   /// 推定費用の累計を保存できなかったか。一度でも失敗したら、以降はクラウドへ送らない
   private var hasUsagePersistenceFailure = false
 
@@ -88,6 +92,7 @@ final class SessionRefinementPipeline: SessionRefining {
   ///   - now: 実時刻（費用を計上する月の判定）
   ///   - calendar: 費用を計上する月の判定に使う暦。設定画面の推定費用の表示と同じものを使う
   ///   - measurer: 性能計測の区間の記録（#52）。`nil` なら計測しない
+  ///   - usage: 使用量と費用の統計の記録の口（AI-08）。`nil` なら記録しない
   init(
     settingsStore: AppSettingsStore,
     apiKeyStore: any APIKeyStore,
@@ -108,7 +113,8 @@ final class SessionRefinementPipeline: SessionRefining {
     timeout: Duration = RefinementRouter.defaultTimeout,
     now: @escaping @Sendable () -> Date = { Date() },
     calendar: Calendar = .current,
-    measurer: (any PerfIntervalMeasuring)? = nil
+    measurer: (any PerfIntervalMeasuring)? = nil,
+    usage: (any UsageEventRecording)? = nil
   ) {
     self.settingsStore = settingsStore
     self.apiKeyStore = apiKeyStore
@@ -124,6 +130,7 @@ final class SessionRefinementPipeline: SessionRefining {
     self.now = now
     self.calendar = calendar
     self.measurer = measurer
+    self.usage = usage
   }
 
   var selectsCloudRefinement: Bool {
@@ -249,6 +256,10 @@ final class SessionRefinementPipeline: SessionRefining {
       if Task.isCancelled { throw CancellationError() }
       return local(.budgetUnavailable)
     }
+    // 統計の推定費用に使う単価表（予算の判定と同じもの）は、送る直前の読み直しより前に読んでおく
+    let statistics = UsageTarget(
+      destination: .claude, model: configuration.model,
+      priceTable: await budget.guard.estimator.priceTable)
 
     // 予算の確認を待つ間の変更も反映するよう、送る直前に最新の設定・同意・入力先を読み直す
     let latest = settingsStore.load()
@@ -261,17 +272,20 @@ final class SessionRefinementPipeline: SessionRefining {
     // 変化はここでの読み直しと判定までしか反映しない
     let decision = Self.decide(sensitivity(), settings: latest)
     let outcome: RefinementOutcome
+    let sent = CloudSendCapture()
     do throws(CancellationError) {
       // 送信先は、Router が予算の予約まで済ませてプロバイダーを呼ぶ直前に知らせる
       outcome = try await router.refine(
         request, consent: { consent }, budget: budget, sensitivity: { decision },
-        willSend: { await willSend(.claude) })
+        willSend: { await willSend(.claude) }, didSend: { sent.capture($0) })
     } catch {
       // 送信後にキャンセルされても推定費用は記録されるため、保存の失敗は確かめる
       await noteUsagePersistence(of: budget.guard)
+      recordUsage(nil, report: sent.report, target: statistics)
       throw error
     }
     await noteUsagePersistence(of: budget.guard)
+    recordUsage(outcome, report: sent.report, target: statistics)
     return Self.result(of: outcome)
   }
 
@@ -313,10 +327,21 @@ final class SessionRefinementPipeline: SessionRefining {
     }
     let consent = currentConsent()
     let decision = Self.decide(sensitivity(), settings: latest)
-    // トークン課金ではないため予算は渡さない（`ChatGPTPlanProvider.isTokenBilled == false`）
-    let outcome = try await router.refine(
-      request, consent: { consent }, budget: nil, sensitivity: { decision },
-      willSend: { await willSend(.chatGPT) })
+    let sent = CloudSendCapture()
+    // トークン課金ではないため、推定費用は記録しない（回数と、応答にあればトークン数だけ, AI-08）
+    let statistics = UsageTarget(
+      destination: .chatGPTSignIn, model: configuration.model, priceTable: nil)
+    let outcome: RefinementOutcome
+    do throws(CancellationError) {
+      // トークン課金ではないため予算は渡さない（`ChatGPTPlanProvider.isTokenBilled == false`）
+      outcome = try await router.refine(
+        request, consent: { consent }, budget: nil, sensitivity: { decision },
+        willSend: { await willSend(.chatGPT) }, didSend: { sent.capture($0) })
+    } catch {
+      recordUsage(nil, report: sent.report, target: statistics)
+      throw error
+    }
+    recordUsage(outcome, report: sent.report, target: statistics)
     return Self.result(of: outcome)
   }
 
@@ -365,6 +390,10 @@ final class SessionRefinementPipeline: SessionRefining {
       if Task.isCancelled { throw CancellationError() }
       return local(.budgetUnavailable)
     }
+    // 統計の推定費用に使う単価表（予算の判定と同じもの）は、送る直前の読み直しより前に読んでおく
+    let statistics = UsageTarget(
+      destination: .openAIAPIKey, model: configuration.model,
+      priceTable: await budget.guard.estimator.priceTable)
 
     // 予算の確認を待つ間の変更も反映するよう、送る直前に最新の設定・同意・入力先を読み直す
     let latest = settingsStore.load()
@@ -377,18 +406,55 @@ final class SessionRefinementPipeline: SessionRefining {
     // 変化はここでの読み直しと判定までしか反映しない（Claude と同じ）
     let decision = Self.decide(sensitivity(), settings: latest)
     let outcome: RefinementOutcome
+    let sent = CloudSendCapture()
     do throws(CancellationError) {
       // 送信先は、Router が予算の予約まで済ませてプロバイダーを呼ぶ直前に知らせる
       outcome = try await router.refine(
         request, consent: { consent }, budget: budget, sensitivity: { decision },
-        willSend: { await willSend(.chatGPT) })
+        willSend: { await willSend(.chatGPT) }, didSend: { sent.capture($0) })
     } catch {
       // 送信後にキャンセルされても推定費用は記録されるため、保存の失敗は確かめる
       await noteUsagePersistence(of: budget.guard)
+      recordUsage(nil, report: sent.report, target: statistics)
       throw error
     }
     await noteUsagePersistence(of: budget.guard)
+    recordUsage(outcome, report: sent.report, target: statistics)
     return Self.result(of: outcome)
+  }
+
+  /// 統計に記録する送信先・モデルと、推定費用の計算に使う単価表（トークン課金でなければ `nil`）
+  private struct UsageTarget {
+    let destination: UsageEvent.Destination
+    let model: String
+    let priceTable: PriceTable?
+  }
+
+  /// クラウドへ送ろうとした整形を統計に記録する（AI-08）。
+  ///
+  /// `outcome` が `nil` なら呼び出し元がキャンセルした。送った後（`report` がある）ならキャンセルとして記録し、送る前なら記録しない。
+  /// 送らずに退避した（同意の撤回・機密入力）ときは記録しない。予算超過で送らなかったときは、トークン数・推定費用なしで退避として記録する
+  private func recordUsage(
+    _ outcome: RefinementOutcome?, report: CloudSendReport?, target: UsageTarget
+  ) {
+    guard let usage else { return }
+    let result: UsageEvent.Outcome
+    switch outcome?.source {
+    case nil:
+      guard report != nil else { return }
+      result = .cancelled
+    case .cloud?:
+      result = .succeeded
+    case .raw?:
+      return
+    case .localFallback(let reason)?:
+      guard let failure = UsageEvent.Failure(reason) else { return }
+      result = .fellBack(failure)
+    }
+    usage.record(
+      .cloudSend(
+        purpose: .refinement, destination: target.destination, model: target.model, at: now(),
+        report: report, outcome: result, priceTable: target.priceTable))
   }
 
   /// 送る直前の最新の設定でも `provider` へ送ってよいか。クラウド AI と最初に選んだ送信先が選ばれたままで、

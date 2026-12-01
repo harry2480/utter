@@ -44,8 +44,21 @@ public final class RefinementSettingsModel {
   public private(set) var saveFailed = false
   public private(set) var cost: CostState = .loading
 
+  /// 「統計を消す」の状態（AI-08）
+  public enum UsageStatisticsRemoval: Hashable, Sendable {
+    case idle
+    case removing
+    case removed
+    /// データベースを開けない・消せない
+    case failed
+  }
+
+  public private(set) var usageStatisticsRemoval: UsageStatisticsRemoval = .idle
+
   @ObservationIgnored private let store: AppSettingsStore
   @ObservationIgnored private let openUsageStore: @Sendable () throws -> MonthlyUsageStore
+  /// 統計をすべて消す。消せたら `true`。予算の判定に使う月の合計は消さない
+  @ObservationIgnored private let removeUsageStatistics: @Sendable () async -> Bool
   /// 一度開いた保存先を使い回す（読み直すたびにデータベースを開き直さない）
   @ObservationIgnored private var usageStore: MonthlyUsageStore?
   @ObservationIgnored private let now: @Sendable () -> Date
@@ -58,16 +71,19 @@ public final class RefinementSettingsModel {
   /// - Parameters:
   ///   - store: 設定の保存先。クラウド整形・同意の画面と同じものを渡す
   ///   - openUsageStore: 推定費用の累計の保存先を開く。最初に推定費用を読むときに、メインスレッドの外で呼ぶ
+  ///   - removeUsageStatistics: 使用量と費用の統計をすべて消す（AI-08）。消せたら `true`
   ///   - now: 実時刻（推定費用を表示する月の判定）
   ///   - calendar: 月の判定に使う暦。予算の判定（`UsageStoreBudgetSource`）と同じものを渡す
   public init(
     store: AppSettingsStore,
     openUsageStore: @escaping @Sendable () throws -> MonthlyUsageStore,
+    removeUsageStatistics: @escaping @Sendable () async -> Bool = { false },
     now: @escaping @Sendable () -> Date = { Date() },
     calendar: Calendar = Calendar(identifier: .gregorian)
   ) {
     self.store = store
     self.openUsageStore = openUsageStore
+    self.removeUsageStatistics = removeUsageStatistics
     self.now = now
     self.calendar = calendar
     let settings = store.load()
@@ -81,6 +97,8 @@ public final class RefinementSettingsModel {
     form = RefinementSettingsForm(settings: saved)
     issues = []
     saveFailed = false
+    // 前に開いたときの「統計を消す」の結果は出し直さない（消している途中ならそのまま）
+    if usageStatisticsRemoval != .removing { usageStatisticsRemoval = .idle }
   }
 
   /// 編集中の値を捨て、保存済みの値に戻す
@@ -118,6 +136,15 @@ public final class RefinementSettingsModel {
     return true
   }
 
+  /// 使用量と費用の統計をすべて消す（AI-08）。画面で確かめてから呼ぶ。
+  ///
+  /// 予算の判定に使う今月の推定費用の累計（`monthlyUsage`）は消さないため、推定費用の表示と予算の判定は変わらない
+  public func removeAllUsageStatistics() async {
+    guard usageStatisticsRemoval != .removing else { return }
+    usageStatisticsRemoval = .removing
+    usageStatisticsRemoval = await removeUsageStatistics() ? .removed : .failed
+  }
+
   /// 指定した行の問題
   public func issues(forRow id: Int) -> [RefinementSettingsIssue] {
     issues.filter { $0.rowID == id }
@@ -128,7 +155,7 @@ public final class RefinementSettingsModel {
     issues.filter { candidates.contains($0) }
   }
 
-  /// 通貨・単価表・今月の推定費用を出すか。これらは月次予算を使うときだけ要る（予算なしでは上限なしで送り、推定費用を記録しない, AI-04）。
+  /// 通貨・単価表・今月の推定費用を出すか。これらは月次予算を使うときだけ要る（予算なしでは上限なしで送り、今月の累計に足さない, AI-04）。
   /// 予算をオフにしても入力済みの値は消さない。保存で通貨・単価表に問題が見つかったときは、直せるよう隠さない
   public var showsBudgetDetails: Bool {
     form.budgetEnabled

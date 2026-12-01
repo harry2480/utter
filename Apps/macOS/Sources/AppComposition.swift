@@ -61,9 +61,11 @@ final class AppComposition {
   ///     整形の送信先に OpenAI API キー方式（#58）を選んだときの整形が使う
   ///   - chatGPTAccount: Sign in with ChatGPT のアカウント（設定画面と同じもの, #50）。整形の送信先に選んだときだけ使う
   ///   - database: 辞書・推定費用の累計・入力履歴のデータベース（入力履歴の画面と同じもの）
+  ///   - usage: 使用量と費用の統計の記録の口（AI-08。設定画面の「統計を消す」と同じもの）
   init(
     claudeAPIKeyStore: any APIKeyStore, openAIAPIKeyStore: any APIKeyStore,
-    chatGPTAccount: ChatGPTAccountSession, database: AppDatabaseProvider
+    chatGPTAccount: ChatGPTAccountSession, database: AppDatabaseProvider,
+    usage: UsageEventRecorder
   ) {
     let settingsStore = AppSettingsStore(defaults: .standard)
     // HUD と画面の隅のペット（#321）に同じ表示内容を伝える
@@ -99,6 +101,9 @@ final class AppComposition {
       try await database.database()
     }
     let initialSettings = settingsStore.load()
+    // 使用量と費用の統計（AI-08）。整形・クラウド STT・Edit の送信と音声入力の終わりで同じ口に記録する
+    // 13 か月より古い統計を起動時に消す（記録の前にも消す）。待ち行列に積むだけで待たない
+    usage.removeExpired()
     // 保持期限は起動時の設定の値を使う（起動時の整理で期限を過ぎたものを削除する, 7章）
     let audioStore = TemporaryAudioStoreQueue.applicationStore(
       retentionHours: initialSettings.temporaryAudioRetentionHours)
@@ -114,7 +119,8 @@ final class AppComposition {
       recognizer: recognizer,
       refiner: SessionRefinementPipeline(
         settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, database: openDatabase,
-        chatGPTAccount: chatGPTAccount, openAIAPIKeyStore: openAIAPIKeyStore, measurer: measurer),
+        chatGPTAccount: chatGPTAccount, openAIAPIKeyStore: openAIAPIKeyStore, measurer: measurer,
+        usage: usage),
       inputMode: sessionSettings.inputMode,
       inserter: SystemSessionInserter(executor: insertion.executor, inspector: insertion.inspector),
       history: InputHistoryRecorder.standard(database: openDatabase),
@@ -123,12 +129,14 @@ final class AppComposition {
       audioRetention: audioQueue.map(TemporaryAudioRetention.init),
       recognitionRecovery: recognizer.map(STTWorkerRecognitionRecovery.init),
       cloudRecognition: CloudSpeechRecognitionPipeline(
-        settingsStore: settingsStore, apiKeyStore: openAIAPIKeyStore, database: openDatabase),
+        settingsStore: settingsStore, apiKeyStore: openAIAPIKeyStore, database: openDatabase,
+        usage: usage),
       realtimeDirect: RealtimeDirectWriter.system(
         target: target, preview: preview, sensitivePolicy: Self.savedSensitivePolicy),
       sensitivePolicy: Self.savedSensitivePolicy,
       measurer: measurer,
-      appDisplayName: Self.appDisplayName)
+      appDisplayName: Self.appDisplayName,
+      usage: usage)
     self.hud = hud
     self.petCorner = petCorner
     self.session = session
@@ -185,7 +193,7 @@ final class AppComposition {
     let editMode = Self.makeEditMode(
       session: session, recorder: recorder, recognizer: recognizer,
       settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, database: openDatabase,
-      preview: preview)
+      usage: usage, preview: preview)
     self.editMode = editMode
     let editModeShortcut = EditModeShortcut(
       registrar: registrar, systemShortcuts: SystemShortcuts.loadEnabledBindings,
@@ -208,7 +216,7 @@ final class AppComposition {
     recognizer: (any SpeechRecognizer)?, settingsStore: AppSettingsStore,
     apiKeyStore: any APIKeyStore,
     database: @escaping @MainActor () async throws -> UtterDatabase,
-    preview: InsertionPreviewPanel
+    usage: any UsageEventRecording, preview: InsertionPreviewPanel
   ) -> EditModeController {
     let target = AccessibilityInsertionTarget()
     let panel = EditModePanel(fallback: preview)
@@ -219,7 +227,8 @@ final class AppComposition {
       presenter: panel,
       clock: ContinuousInsertionClock(),
       sender: EditModeRequestPipeline(
-        settingsStore: settingsStore, apiKeyStore: apiKeyStore, database: database),
+        settingsStore: settingsStore, apiKeyStore: apiKeyStore, database: database,
+        usage: usage),
       sensitivePolicy: savedSensitivePolicy)
     let controller = EditModeController(
       coordinator: coordinator, recorder: recorder, recognizer: recognizer, gate: session,

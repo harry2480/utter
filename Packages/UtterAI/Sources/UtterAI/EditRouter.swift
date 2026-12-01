@@ -46,12 +46,15 @@ public struct EditRouter: Sendable {
   ///     プロバイダーを呼ぶ直前に呼ぶ。予約を待つ間に機密入力へ変わった場合は、送信せずに予約を取り消す。
   ///     確認を省略できないよう既定値は持たせない。同期的に呼ぶため、メインスレッドを待たずに返す
   ///     （入力先の最新の判定を保持しておき、それを返すなど）
+  ///   - didSend: プロバイダーの応答（または失敗）を受けて予算の予約を確定した直後に1回だけ呼ぶ（統計の記録のため, AI-08）。
+  ///     扱いは `RefinementRouter.refine` と同じで、送信後にキャンセルされた場合も呼び、送らなかったときは呼ばない
   /// - Throws: 呼び出し元の Task がキャンセルされた場合
   public func edit(
     _ request: EditRequest,
     consent: @Sendable () -> ConsentState,
     budget: RefinementBudget?,
-    sensitivity: @Sendable () -> SensitiveInputDecision
+    sensitivity: @Sendable () -> SensitiveInputDecision,
+    didSend: @Sendable (CloudSendReport) -> Void = { _ in }
   ) async throws(CancellationError) -> EditOutcome {
     if Task.isCancelled {
       throw CancellationError()
@@ -104,9 +107,14 @@ public struct EditRouter: Sendable {
         return .failure(error)
       }
     }
+    var recordedCost: RecordedEstimatedCost?
     if let budget, let reservation {
-      await budget.guard.resolve(reservation, with: result.map(\.usage))
+      recordedCost = await budget.guard.resolve(reservation, with: result.map(\.usage))
     }
+    didSend(
+      CloudSendReport(
+        usage: try? result.get().usage, failure: RefinementRouter.failure(of: result),
+        recordedCost: recordedCost, isCallerCancelled: Task.isCancelled))
     if Task.isCancelled {
       throw CancellationError()
     }

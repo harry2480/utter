@@ -29,8 +29,21 @@ final class SettingsModel {
   private(set) var saveFailed = false
   private(set) var cost: CostState = .loading
 
+  /// 「統計を消す」の状態（AI-08）
+  enum UsageStatisticsRemoval: Equatable {
+    case idle
+    case removing
+    case removed
+    /// データベースを開けない・消せない
+    case failed
+  }
+
+  private(set) var usageStatisticsRemoval: UsageStatisticsRemoval = .idle
+
   private let store: AppSettingsStore
   private let openUsageStore: @Sendable () async throws -> MonthlyUsageStore
+  /// 統計をすべて消す。消せたら `true`。予算の判定に使う月の合計は消さない
+  private let removeUsageStatistics: @Sendable () async -> Bool
   /// 一度開いた保存先を使い回す（読み直すたびにデータベースを開き直さない）
   private var usageStore: MonthlyUsageStore?
   private let now: @Sendable () -> Date
@@ -45,11 +58,13 @@ final class SettingsModel {
   init(
     store: AppSettingsStore,
     openUsageStore: @escaping @Sendable () async throws -> MonthlyUsageStore,
+    removeUsageStatistics: @escaping @Sendable () async -> Bool = { false },
     now: @escaping @Sendable () -> Date = { Date() },
     calendar: Calendar = .current
   ) {
     self.store = store
     self.openUsageStore = openUsageStore
+    self.removeUsageStatistics = removeUsageStatistics
     self.now = now
     self.calendar = calendar
     let settings = store.load()
@@ -63,6 +78,8 @@ final class SettingsModel {
     form = SettingsForm(settings: saved)
     issues = []
     saveFailed = false
+    // 前に開いたときの「統計を消す」の結果は出し直さない（消している途中ならそのまま）
+    if usageStatisticsRemoval != .removing { usageStatisticsRemoval = .idle }
   }
 
   /// 設定を出している画面の数。#324 で設定のウィンドウと本体ウィンドウの2つに出していた名残で、今は本体ウィンドウの「設定」だけ（#325）
@@ -160,6 +177,15 @@ final class SettingsModel {
     issues = []
     saveFailed = false
     return true
+  }
+
+  /// 使用量と費用の統計をすべて消す（AI-08）。画面で確かめてから呼ぶ。
+  ///
+  /// 予算の判定に使う今月の推定費用の累計（`monthlyUsage`）は消さないため、推定費用の表示と予算の判定は変わらない
+  func removeAllUsageStatistics() async {
+    guard usageStatisticsRemoval != .removing else { return }
+    usageStatisticsRemoval = .removing
+    usageStatisticsRemoval = await removeUsageStatistics() ? .removed : .failed
   }
 
   /// 指定した行の問題

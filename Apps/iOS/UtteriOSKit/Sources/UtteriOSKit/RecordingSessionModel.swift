@@ -126,6 +126,8 @@ public final class RecordingSessionModel {
     let now: @Sendable () -> ContinuousClock.Instant
     let sleep: @Sendable (Duration) async throws -> Void
     let date: @Sendable () -> Date
+    /// 使用量と費用の統計の記録の口（AI-08）
+    let usage: (any UsageEventRecording)?
   }
 
   /// - Parameters:
@@ -147,6 +149,9 @@ public final class RecordingSessionModel {
   ///   - now: 単調増加の現在時刻（最大録音時間の判定）
   ///   - sleep: 最大録音時間まで待つ実装
   ///   - date: 実時刻（共有結果の作成時刻・期限の判定）
+  ///   - usage: 使用量と費用の統計の記録の口（AI-08）。結果を保存した音声入力ごとに、録音の時間と保存した文字数を記録する。
+  ///     声で直す書き換え（iOS-04）は `CloudRevision` が Edit として記録するため、ここでは記録しない（二重に数えない）。
+  ///     本文は記録しない。`nil` なら記録しない
   public init(
     recorder: any AudioRecorder,
     recognizer: any SpeechRecognizer,
@@ -164,7 +169,8 @@ public final class RecordingSessionModel {
     makeSessionID: @escaping @Sendable () -> SessionID = { SessionID() },
     now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
     sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-    date: @escaping @Sendable () -> Date = { Date() }
+    date: @escaping @Sendable () -> Date = { Date() },
+    usage: (any UsageEventRecording)? = nil
   ) {
     sharing = storage.sharing
     self.refinementMode = refinementMode
@@ -177,7 +183,7 @@ public final class RecordingSessionModel {
       insertion: SharedResultInsertionCoordinator(
         store: storage.store, inserter: MainAppDoesNotInsert(), now: date),
       copier: copier, policy: policy, audioBuffer: audioBuffer,
-      resultConfiguration: resultConfiguration, now: now, sleep: sleep, date: date)
+      resultConfiguration: resultConfiguration, now: now, sleep: sleep, date: date, usage: usage)
   }
 
   /// 録音中か（画面の自動ロックを止めるかの判断に使う）
@@ -749,12 +755,24 @@ public final class RecordingSessionModel {
       apply(.failed, token: saving)
       return
     }
+    let dictation = dictationEvent(characterCount: refined.count)
     apply(.insertionCompleted, token: saving)
     capture = nil
+    // 記録の口は待たずに受け取る
+    dependencies.usage?.record(dictation)
     // 一覧の読み直しより前に持つ（読み直しで一覧にない結果の値を捨てるため）
     resultContexts[saving.sessionID] = SavedResultContext(
       mode: mode, refinement: ProcessingDestination(refinementFor: mode, route: route))
     await refreshResults()
+  }
+
+  /// 結果を保存した音声入力の統計（AI-08）。録音の時間は受け入れた音声の長さ。
+  /// iOS は Claude で整形できなければ保存しない（端末内の整形に退避しない）ため、保存できたものは成功として記録する
+  private func dictationEvent(characterCount: Int) -> UsageEvent {
+    UsageEvent(
+      occurredAt: dependencies.date(), purpose: .dictation, outcome: .succeeded,
+      recordingSeconds: capture.map { UsageEvent.seconds(capturedDuration($0.audio)) },
+      characterCount: characterCount)
   }
 
   /// 挿入前の結果（`target`）を、認識した直し方の指示で書き換えて保存し、直す前の結果は消す（iOS-04）。

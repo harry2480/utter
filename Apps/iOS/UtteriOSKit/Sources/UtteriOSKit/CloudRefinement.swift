@@ -16,6 +16,11 @@ import UtterPersistence
 /// すべてそろえば `RefinementRouter` 経由で Claude へ1回だけ送信し、失敗・検証失敗・上限時間の超過は
 /// ローカル整形の結果に退避する（4.1節）。処理系の選択と同意は送信の直前にもう一度読み、変更をすぐに反映する。
 /// `AppSettingsStore` が `Sendable` でないため、`@MainActor` から使う。
+///
+/// 統計の記録の口（`UsageEventRecording`）を渡すと、送ろうとした整形（送った後のキャンセルと、予算超過で送らなかったものを含む）の
+/// モデル・トークン数・推定費用・結果の区分を記録する（AI-08）。推定費用は、月次予算があれば予算の台帳に記録した額、
+/// 月次予算が未設定でも単価表があれば応答のトークン数から計算した額（AI-04。統計にだけ残し、予算の累計には足さない）。
+/// 単価表がなければトークン数だけを残す。本文は記録しない。
 @MainActor
 public struct CloudRefinement {
   /// 送信先のプロバイダーを作る。本番は `ClaudeProvider(apiKeyStore:configuration:)`、テストは Stub を返す
@@ -29,6 +34,7 @@ public struct CloudRefinement {
   private let timeout: Duration
   private let date: @Sendable () -> Date
   private let sensitivity: @Sendable () -> SensitiveInputDecision
+  private let usage: (any UsageEventRecording)?
   /// 整形を Claude に限るか（iOS-10）。限るなら、Claude で整形できなかった録音は端末内の整形の結果を入れず、失敗として知らせる
   /// （判定は `RecordingSessionModel` が行う）
   public let requiresCloud: Bool
@@ -43,6 +49,7 @@ public struct CloudRefinement {
   ///   - sensitivity: 送信前に確かめる機密入力の判定（7章, AC-12）。本番は `ownAppSensitivity()`（自アプリの画面で録音・整形するため、
   ///     入力欄・セキュア入力は `off`、アプリは自アプリの bundle ID で判定する）
   ///   - requiresCloud: 整形を Claude に限るか。既定は限らない（Claude で整形できなければ端末内の整形に退避する, 4.1節）
+  ///   - usage: 使用量と費用の統計の記録の口（AI-08）。`nil` なら記録しない
   public init(
     settingsStore: AppSettingsStore,
     apiKeyStore: any APIKeyStore,
@@ -55,7 +62,8 @@ public struct CloudRefinement {
     sensitivity: @escaping @Sendable () -> SensitiveInputDecision =
       CloudRefinement
       .ownAppSensitivity(),
-    requiresCloud: Bool = false
+    requiresCloud: Bool = false,
+    usage: (any UsageEventRecording)? = nil
   ) {
     self.settingsStore = settingsStore
     self.apiKeyStore = apiKeyStore
@@ -65,6 +73,7 @@ public struct CloudRefinement {
     self.date = date
     self.sensitivity = sensitivity
     self.requiresCloud = requiresCloud
+    self.usage = usage
   }
 
   /// iOS 本体アプリの機密入力の判定（7章, AC-12）。
@@ -149,15 +158,29 @@ public struct CloudRefinement {
     // 同意の画面で撤回しても、送る直前の確認に反映される（#303）
     let consent = Self.latestConsent(settingsStore.consentMirror)
     let outcome: RefinementOutcome
+    let sent = CloudSendCapture()
+    // 統計の推定費用の単価表（AI-08）。予算があれば予算の台帳に記録する額と同じ単価表（更新日もそろえる）、
+    // 予算がなければ送る直前の設定の単価表で計算する
+    let priceTable: PriceTable?
+    if let budget {
+      priceTable = await budget.budget.guard.estimator.priceTable
+    } else {
+      priceTable = UsageStoreBudgetSource.priceTable(from: latest.priceTable)
+    }
     do throws(CancellationError) {
       outcome = try await router.refine(
-        request, consent: consent, budget: budget?.budget, sensitivity: sensitivity)
+        request, consent: consent, budget: budget?.budget, sensitivity: sensitivity,
+        didSend: { sent.capture($0) })
     } catch {
       // 送信後にキャンセルされても課金されている可能性があるため、推定費用は記録する
       await budget?.finish()
+      recordUsage(
+        nil, report: sent.report, model: configuration.model, priceTable: priceTable)
       throw error
     }
     await budget?.finish()
+    recordUsage(
+      outcome, report: sent.report, model: configuration.model, priceTable: priceTable)
 
     switch outcome.source {
     case .cloud:
@@ -169,6 +192,35 @@ public struct CloudRefinement {
     case .localFallback(let reason):
       return SessionRefinementResult(text: outcome.text, route: .cloudFallback(reason))
     }
+  }
+}
+
+extension CloudRefinement {
+  /// 送ろうとした整形を統計に記録する（AI-08）。`outcome` が `nil` なら呼び出し元がキャンセルした。
+  /// 送った後ならキャンセルとして記録し、送る前・送らずに退避した（同意の撤回・機密入力）なら記録しない。
+  /// Claude に限るとき（`requiresCloud`）は端末内の整形の結果を使わないため、退避ではなく失敗として記録する
+  private func recordUsage(
+    _ outcome: RefinementOutcome?, report: CloudSendReport?, model: String,
+    priceTable: PriceTable?
+  ) {
+    guard let usage else { return }
+    let result: UsageEvent.Outcome
+    switch outcome?.source {
+    case nil:
+      guard report != nil else { return }
+      result = .cancelled
+    case .cloud?:
+      result = .succeeded
+    case .raw?:
+      return
+    case .localFallback(let reason)?:
+      guard let failure = UsageEvent.Failure(reason) else { return }
+      result = requiresCloud ? .failed(failure) : .fellBack(failure)
+    }
+    usage.record(
+      .cloudSend(
+        purpose: .refinement, destination: .claude, model: model, at: date(), report: report,
+        outcome: result, priceTable: priceTable))
   }
 }
 

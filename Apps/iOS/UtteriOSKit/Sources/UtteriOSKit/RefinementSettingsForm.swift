@@ -75,6 +75,11 @@ public struct RefinementSettingsForm: Hashable, Sendable {
   public var priceUpdatedOn: CalendarDay?
   public var priceRows: [PriceRow]
 
+  // MARK: 使用量と費用の統計（AI-08）
+
+  /// 統計を記録するか。オフにしても残っている統計は消さない（「統計を消す」で消す）
+  public var usageStatisticsEnabled: Bool
+
   /// 行の識別子の採番。行を削除しても取り違えないよう、値ではなく識別子で行を指す
   private var nextRowID = 0
 
@@ -84,6 +89,7 @@ public struct RefinementSettingsForm: Hashable, Sendable {
     refinementModel = settings.refinementModel
     spokenSymbolConversionEnabled = settings.spokenSymbolConversionEnabled
     disabledSpokenSymbols = Set(settings.disabledSpokenSymbols)
+    usageStatisticsEnabled = settings.usageStatisticsEnabled
     budgetEnabled = settings.monthlyBudget != nil
     budgetLimit = settings.monthlyBudget.map { Self.text(amount: $0.limitAmount) } ?? ""
     // 単価表と予算の通貨は同じ欄で編集する。保存値で異なっていれば単価表の通貨を採る（保存すると両方そろう）
@@ -155,6 +161,7 @@ public struct RefinementSettingsForm: Hashable, Sendable {
     }
     settings.spokenSymbolConversionEnabled = spokenSymbolConversionEnabled
     settings.disabledSpokenSymbols = Array(disabledSpokenSymbols)
+    settings.usageStatisticsEnabled = usageStatisticsEnabled
     applyCost(to: &settings, issues: &issues)
 
     guard issues.isEmpty else {
@@ -298,7 +305,8 @@ public enum RefinementSettingsIssue: Hashable, Sendable {
 
 /// 保存はできるが利用者に知らせる事柄
 public enum RefinementSettingsNotice: Hashable, Sendable {
-  /// Claude を選んでいるが、月次予算が未設定（AI-04）。上限なしで送信し、推定費用は記録しない
+  /// Claude を選んでいるが、月次予算が未設定（AI-04）。上限なしで送信する。推定費用は予算の累計に足さない
+  /// （単価表があれば、統計にだけ推定費用を残す, AI-08）
   case budgetNotSet
   /// 月次予算はあるが、単価表の更新日が未設定（AI-05）。費用を推定できない
   case priceUpdatedOnNotSet
@@ -308,7 +316,7 @@ public enum RefinementSettingsNotice: Hashable, Sendable {
   public var message: String {
     switch self {
     case .budgetNotSet:
-      "月次予算が未設定のため、上限なしで Claude へ送信します。推定費用は記録しません。"
+      "月次予算が未設定のため、上限なしで Claude へ送信します。今月の推定費用の累計には足しません。"
     case .priceUpdatedOnNotSet:
       "単価表の更新日が未設定のため、費用を推定できません。推定できない間は Claude へ送信しません。"
     case .refinementModelNotInPriceTable:

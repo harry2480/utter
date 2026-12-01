@@ -29,7 +29,8 @@ public struct AppSettings: Hashable, Sendable {
   ///   記号の名前を記号にする変換のオン・オフとオフにした記号（TXT-05, #289）も同じ理由で版 2 に足した。
   ///   ない保存値は、全体はオン・オフにした記号はなしで読む。
   ///   HUD の見た目（#311）も同じ理由で版 2 に足した。ない・知らない保存値はコンパクトで読む。
-  ///   無効にしたアプリ別スタイルの区分（#315）も同じ理由で版 2 に足した。ない保存値は空（すべて有効）で読む
+  ///   無効にしたアプリ別スタイルの区分（#315）も同じ理由で版 2 に足した。ない保存値は空（すべて有効）で読む。
+  ///   使用量と費用の統計を記録するか（AI-08, #296）も同じ理由で版 2 に足した。ない保存値はオン（記録する）で読む
   public static let currentVersion = 2
 
   /// 最大録音時間の既定値（秒）。REC-05（暫定5分）
@@ -155,6 +156,10 @@ public struct AppSettings: Hashable, Sendable {
   /// 履歴の記録を有効にするか（既定: 無効, 7章）
   public var historyEnabled: Bool
 
+  /// 使用量と費用の統計を記録するか（AI-08）。既定は記録する。本文を含まない数だけを端末の中に残し、外部へは送らない。
+  /// オフの間は新しく記録しない（残っている統計は「統計を消す」で消す）
+  public var usageStatisticsEnabled: Bool
+
   /// STT モデルの保持モード（6章）。既定はバランスモード（標準）
   public var modelRetentionMode: ModelRetentionModeSetting
 
@@ -244,6 +249,7 @@ public struct AppSettings: Hashable, Sendable {
     monthlyBudget: MonthlyBudgetSetting? = nil,
     consentState: ConsentState = ConsentState(),
     historyEnabled: Bool = false,
+    usageStatisticsEnabled: Bool = true,
     modelRetentionMode: ModelRetentionModeSetting = .balanced,
     performanceRetentionAllowed: Bool = false,
     temporaryAudioRetentionHours: Int = AppSettings.defaultTemporaryAudioRetentionHours,
@@ -281,6 +287,7 @@ public struct AppSettings: Hashable, Sendable {
     self.monthlyBudget = monthlyBudget
     self.consentState = consentState
     self.historyEnabled = historyEnabled
+    self.usageStatisticsEnabled = usageStatisticsEnabled
     self.modelRetentionMode = modelRetentionMode
     self.performanceRetentionAllowed = performanceRetentionAllowed
     self.temporaryAudioRetentionHours = Self.normalizedRetentionHours(temporaryAudioRetentionHours)
@@ -399,6 +406,7 @@ extension AppSettings: Codable {
     case monthlyBudget
     case consentState
     case historyEnabled
+    case usageStatisticsEnabled
     case modelRetentionMode
     case performanceRetentionAllowed
     case temporaryAudioRetentionHours
@@ -532,6 +540,8 @@ extension AppSettings: Codable {
     let symbolNames =
       (try? container.decodeIfPresent([Lossy<String>].self, forKey: .disabledSpokenSymbols)) ?? nil
     disabledSpokenSymbols = Self.normalizedIdentifiers((symbolNames ?? []).compactMap(\.value))
+    // 読めない・ない値はオン（記録する, AI-08 の既定）で読む
+    usageStatisticsEnabled = value(Bool.self, .usageStatisticsEnabled) ?? usageStatisticsEnabled
   }
 
   /// 読めない・型が合わない値は `nil`
@@ -584,6 +594,7 @@ extension AppSettings: Codable {
     try container.encodeIfPresent(monthlyBudget, forKey: .monthlyBudget)
     try container.encode(consentState, forKey: .consentState)
     try container.encode(historyEnabled, forKey: .historyEnabled)
+    try container.encode(usageStatisticsEnabled, forKey: .usageStatisticsEnabled)
     try container.encode(modelRetentionMode, forKey: .modelRetentionMode)
     try container.encode(performanceRetentionAllowed, forKey: .performanceRetentionAllowed)
     try container.encode(temporaryAudioRetentionHours, forKey: .temporaryAudioRetentionHours)

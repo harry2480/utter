@@ -112,6 +112,8 @@ struct SettingsForm: Hashable, Sendable {
 
   /// 異常終了で残った一時音声の保持期限（時間）
   var temporaryAudioRetentionHours: Int
+  /// 使用量と費用の統計を記録するか（AI-08）
+  var usageStatisticsEnabled: Bool
 
   /// 読み込んだときの最大録音時間（秒）と、その表示。表示を変えずに保存したときは、分への丸めで値を変えない
   private let loadedMaxRecordingSeconds: Double
@@ -147,6 +149,7 @@ struct SettingsForm: Hashable, Sendable {
     spokenSymbolConversionEnabled = settings.spokenSymbolConversionEnabled
     disabledSpokenSymbols = Set(settings.disabledSpokenSymbols)
     temporaryAudioRetentionHours = settings.temporaryAudioRetentionHours
+    usageStatisticsEnabled = settings.usageStatisticsEnabled
 
     budgetEnabled = settings.monthlyBudget != nil
     budgetLimit = settings.monthlyBudget.map { Self.text(amount: $0.limitAmount) } ?? ""
@@ -310,6 +313,8 @@ struct SettingsForm: Hashable, Sendable {
     }
     // 範囲外の値は保存用の型が既定値に戻す。画面の選択肢は範囲の中だけ
     settings.temporaryAudioRetentionHours = temporaryAudioRetentionHours
+    // オフにしても残っている統計は消さない（「統計を消す」で消す, AI-08）
+    settings.usageStatisticsEnabled = usageStatisticsEnabled
 
     settings.refinementEngine = provider.engine
     // Local Basic を選んだときは送信先を変えない（次にクラウド AI を選んだときに前の送信先を使わないよう、

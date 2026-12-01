@@ -1,5 +1,7 @@
+import Foundation
 import Testing
 import UtterCore
+import UtterPersistence
 import UtterSpeech
 import UtterText
 
@@ -78,7 +80,8 @@ struct SessionRealtimeDirectTests {
     writer: RealtimeDirectWriter?,
     inputMode: SessionInputMode = .realtimeDirect,
     history: (any SessionHistoryRecording)? = nil,
-    cloudRecognition: (any SessionCloudSpeechRecognizing)? = nil
+    cloudRecognition: (any SessionCloudSpeechRecognizing)? = nil,
+    usage: (any UsageEventRecording)? = nil
   ) -> SessionCoordinator {
     let clock = clock
     return SessionCoordinator(
@@ -92,7 +95,9 @@ struct SessionRealtimeDirectTests {
       deadlineScheduler: StubScheduler(),
       cloudRecognition: cloudRecognition,
       realtimeDirect: writer,
-      now: { clock.now })
+      now: { clock.now },
+      usage: usage,
+      date: { Date(timeIntervalSince1970: 1_800_000_000) })
   }
 
   /// 録音を始め、認識が始まるのを待つ
@@ -311,6 +316,53 @@ struct SessionRealtimeDirectTests {
     #expect(showedNotice("入力欄の変更などを検知したため、Realtime Direct の入力を途中でやめました"))
     // 範囲を確かめられないため、取り消しは出さない
     #expect(!session.canUndoRealtimeDirect)
+  }
+
+  // MARK: - 統計（AI-08）
+
+  @Test("AI-08: 全体を書き込んで終えた音声入力を記録し、次のセッションを始めても取り消しの状態と cancel を損なわない")
+  func recordsDictationAfterWritingDirectly() async {
+    let usage = StubUsageEventRecorder()
+    let session = coordinator(writer: writer(), usage: usage)
+    await start(session)
+    recognizer.send(.confirmed("こんにちは。"), to: 0)
+    clock.advance(by: .seconds(2))
+    session.toggle()
+    recognizer.send(.completed("こんにちは。"), to: 0)
+    #expect(await eventually { session.phase == .idle })
+
+    #expect(
+      usage.events == [
+        UsageEvent(
+          occurredAt: Date(timeIntervalSince1970: 1_800_000_000), purpose: .dictation,
+          outcome: .succeeded, recordingSeconds: 2, characterCount: 6)
+      ])
+    #expect(session.canUndoRealtimeDirect)
+
+    // 記録の後に次のセッションを始めても、そのセッションのキャンセルが効く
+    await start(session, run: 1)
+    #expect(!session.canUndoRealtimeDirect)
+    session.cancel()
+    #expect(session.phase == .idle)
+    #expect(usage.events.count == 1)
+  }
+
+  @Test("AI-08: 書き込んだ後にやめてプレビューに出したときは、音声入力を記録しない")
+  func doesNotRecordStoppedDirectWriting() async {
+    let usage = StubUsageEventRecorder()
+    let session = coordinator(writer: writer(), usage: usage)
+    await start(session)
+    recognizer.send(.confirmed("こんにちは。"), to: 0)
+    #expect(await eventually { field.value == "メモ: こんにちは。" })
+    field.value = "追記" + field.value
+    field.selection = FieldSnapshot.Selection(location: 12, length: 0)
+    recognizer.send(.confirmed("今日は"), to: 0)
+    session.toggle()
+    recognizer.send(.completed("こんにちは。今日は"), to: 0)
+    #expect(await eventually { session.phase == .idle })
+
+    #expect(log.previews.count == 1)
+    #expect(usage.events.isEmpty)
   }
 
   @Test("AC-15, #188: クラウド STT では確定済みチャンクが届かないため使わず、停止後に一括挿入して HUD で知らせる")

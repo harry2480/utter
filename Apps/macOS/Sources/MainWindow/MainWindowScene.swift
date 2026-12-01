@@ -185,7 +185,9 @@ struct OpenSettingsButton: View {
     settings: SettingsModels(
       claudeAPIKeyStore: StubAPIKeyStore(), openAIAPIKeyStore: StubAPIKeyStore(),
       chatGPTAccount: ChatGPTAccountSession(store: StubChatGPTAccountStore()),
-      database: AppDatabaseProvider(), sttEngine: nil, navigation: SettingsNavigation()),
+      database: AppDatabaseProvider(),
+      usage: UsageEventRecorder(isEnabled: { false }, database: { throw CancellationError() }),
+      sttEngine: nil, navigation: SettingsNavigation()),
     dictionary: DictionaryEditorModel { throw CancellationError() }
   )
   .frame(width: 820, height: 560)
