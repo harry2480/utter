@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import UtterAI
 import UtterCore
@@ -136,6 +137,52 @@ struct EditModeCoordinatorTests {
       await coordinator.submit(instruction: "会議を打ち合わせにして")
         == .notEdited(.sensitiveInputSuppressed))
     #expect(await provider.editCallCount == 0)
+  }
+
+  @Test("AC-06, #347: ルーターが予約を待つ間に同意を撤回したら、予約を待った後の確認で気づき、送らずに予約を取り消す")
+  func revokedWhileReservingCancelsReservation() async throws {
+    let yen = try CostCurrency(code: "JPY")
+    let month = try YearMonth(year: 2026, month: 10)
+    let budgetGuard = BudgetGuard(
+      budget: try MonthlyBudget(limitAmount: 100, currency: yen),
+      estimator: CostEstimator(
+        priceTable: try PriceTable(
+          currency: yen, updatedOn: try CivilDate(year: 2026, month: 10, day: 1),
+          prices: [
+            try ModelPrice(
+              model: "m", inputPerMillionTokens: 1_000_000, outputPerMillionTokens: 1_000_000)
+          ])),
+      ledger: MonthlyUsageLedger(currency: yen))
+    let budget = RefinementBudget(
+      guard: budgetGuard, model: "m", expectedUsage: TokenUsage(inputTokens: 30, outputTokens: 0),
+      month: month)
+    // 送信の前の確認（コーディネーター）と予約の前の確認（ルーター）では同意があり、予約を待った後の確認から撤回済みにする
+    let granted = consent
+    let calls = Mutex(0)
+    let coordinator = EditModeCoordinator(
+      inspector: inspector, field: editField, permissions: permissions, presenter: presenter,
+      clock: clock, router: try EditRouter(provider: provider),
+      consent: {
+        let count = calls.withLock { count in
+          count += 1
+          return count
+        }
+        return count <= 2 ? granted : ConsentState()
+      },
+      budget: { budget })
+    #expect(coordinator.begin() == nil)
+
+    let result = await coordinator.submit(instruction: "会議を打ち合わせにして")
+
+    #expect(result == .notEdited(.consentNotGranted))
+    #expect(calls.withLock { $0 } == 3)
+    #expect(await provider.editCallCount == 0)
+    #expect(presenter.notices == [.notEdited(.consentNotGranted)])
+    #expect(field.value == Self.value)
+    // 予約が取り消されていれば、使った額は増えず、上限いっぱい（100 円）をもう一度予約できる
+    #expect(await budgetGuard.ledger.spent(in: month) == 0)
+    _ = try await budgetGuard.reserve(
+      model: "m", expectedUsage: TokenUsage(inputTokens: 100, outputTokens: 0), in: month)
   }
 
   @Test("AC-14: 選択テキストと音声指示だけを送り、差分プレビューを表示する")

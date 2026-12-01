@@ -121,15 +121,17 @@ final class EditModeRequestPipeline: EditRequestSending {
     // 統計の推定費用に使う単価表（予算の判定と同じもの）は、送る直前の読み直しより前に読んでおく
     let priceTable = await budget.guard.estimator.priceTable
 
-    // 予算の確認を待つ間の撤回・入力先の変化も反映するよう、送る直前に最新の同意と入力先を読み直す。
-    // `EditRouter` は同期的に同意と判定を求めるため、ここで読み直した値を渡す
-    let consent = currentConsent()
+    // 予算の確認を待つ間の撤回・入力先の変化も反映するよう、送る直前に保存先を読み直して同意の写しを最新にし、
+    // 入力先を判定し直す。同意は写しを読むクロージャで渡し、`EditRouter` が予約を待つ間に同意の画面で撤回しても、
+    // 予約を待った後の確認に反映する（#347）。入力先はメインスレッドでしか読めないため、ここで判定した値を渡す
+    _ = settingsStore.load()
+    let consent = settingsStore.consentMirror.latestConsent()
     let decision = sensitivity()
     let outcome: EditOutcome
     let sent = CloudSendCapture()
     do throws(CancellationError) {
       outcome = try await router.edit(
-        request, consent: { consent }, budget: budget, sensitivity: { decision },
+        request, consent: consent, budget: budget, sensitivity: { decision },
         didSend: { sent.capture($0) })
     } catch {
       // 送信後にキャンセルされても推定費用は記録されるため、保存の失敗は確かめる

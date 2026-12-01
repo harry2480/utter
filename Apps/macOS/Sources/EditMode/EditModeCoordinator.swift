@@ -128,7 +128,7 @@ final class EditModeCoordinator {
   /// `EditRouter` へ直接送る。テストと、設定を読まない組み立てに使う
   ///
   /// - Parameters:
-  ///   - consent: 送信の直前に呼び、最新の同意状態を返す
+  ///   - consent: 最新の同意状態を返す。送信の前と、`EditRouter` が予約を待った後の確認で呼ぶ（#347）
   ///   - budget: 予算上限の設定（AI-04, AI-05）。未設定なら `nil`
   ///   - dictionaryTerms: 表記を保つ辞書語
   convenience init(
@@ -138,7 +138,7 @@ final class EditModeCoordinator {
     presenter: any EditModePresenting,
     clock: any InsertionClock,
     router: EditRouter,
-    consent: @escaping @MainActor () -> ConsentState,
+    consent: @escaping @Sendable () -> ConsentState,
     budget: @escaping @MainActor () -> RefinementBudget? = { nil },
     dictionaryTerms: @escaping @MainActor () -> [String] = { [] },
     sensitivePolicy: SensitiveInputPolicy = SensitiveInputPolicy(),
@@ -459,16 +459,17 @@ final class EditModeCoordinator {
 /// `EditRouter` へ直接送る送信部。同意・予算・辞書語は渡されたクロージャから読む。
 ///
 /// 設定・API キーを読まないため、本番の結線（`EditModeRequestPipeline`）ではなく、テストと実機確認の組み立てに使う。
+/// 同意のクロージャはそのまま `EditRouter` に渡し、予約を待った後の確認でも呼ばせる（#347）
 @MainActor
 final class RouterEditSender: EditRequestSending {
   private let router: EditRouter
-  private let consent: @MainActor () -> ConsentState
+  private let consent: @Sendable () -> ConsentState
   private let budget: @MainActor () -> RefinementBudget?
   private let terms: @MainActor () -> [String]
 
   init(
     router: EditRouter,
-    consent: @escaping @MainActor () -> ConsentState,
+    consent: @escaping @Sendable () -> ConsentState,
     budget: @escaping @MainActor () -> RefinementBudget? = { nil },
     dictionaryTerms: @escaping @MainActor () -> [String] = { [] }
   ) {
@@ -492,12 +493,12 @@ final class RouterEditSender: EditRequestSending {
     _ request: EditRequest,
     sensitivity: @escaping @MainActor () -> SensitiveInputDecision
   ) async throws(CancellationError) -> EditSendResult {
-    // `EditRouter` は同期的に同意と判定を求めるため、送る直前にここで読んだ値を渡す。Router は予約を待った後にも求めるが、
-    // 同意と入力先はメインスレッドでしか読めないため、予約の間（BudgetGuard への1回の切り替え）の変化はここまでしか反映しない
-    let consentState = consent()
+    // 同意はクロージャのまま渡し、Router が予約を待った後の確認にも撤回を反映する（#347）。
+    // 入力先はメインスレッドでしか読めないため、送る直前にここで判定した値を渡す。予約の間（BudgetGuard への
+    // 1回の切り替え）の入力先の変化は、ここでの判定までしか反映しない
     let decision = sensitivity()
     let outcome = try await router.edit(
-      request, consent: { consentState }, budget: budget(), sensitivity: { decision })
+      request, consent: consent, budget: budget(), sensitivity: { decision })
     return .outcome(outcome)
   }
 }
