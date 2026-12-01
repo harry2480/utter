@@ -180,7 +180,7 @@ private final class Gate {
   func wait() async {
     await withCheckedContinuation { continuation in
       waiter = continuation
-      waitingObservers.forEach { $0.resume() }
+      for observer in waitingObservers { observer.resume() }
       waitingObservers = []
     }
   }
