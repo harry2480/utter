@@ -60,6 +60,23 @@ final class KeyboardViewController: UIInputViewController {
   private lazy var setupReportStore = configuration.appGroupID.flatMap {
     KeyboardSetupReportStore(groupIdentifier: $0)
   }
+  /// キーボードに出す最近の履歴（iOS-HIST-04）。読むだけで、書き換え・削除しない。App Group を設定したビルドだけ
+  private lazy var recentHistoryStore = configuration.appGroupID.flatMap {
+    KeyboardRecentHistoryStore(groupIdentifier: $0)
+  }
+  /// 履歴を1回だけ入れる（連打で二重に入れない）
+  private lazy var recentHistoryPicker = KeyboardRecentHistoryPicker(inserter: textInserter)
+  /// 最後に読んだ最近の履歴。制限のある入力欄・フルアクセスがないときは読まない
+  private var recentHistory: KeyboardRecentHistory?
+  /// 履歴の一覧を出しているか
+  private var showsRecentHistory = false
+  /// 履歴の入口（音声入力の面の下の行、地球儀の右）
+  private let recentHistoryButton = KeyboardViewController.makeRoundButton(
+    symbol: "clock.arrow.circlepath", accessibilityLabel: "最近の履歴", filled: false)
+  /// 履歴の一覧
+  private let recentHistorySection = UIStackView()
+  /// 最後に描いた一覧（出している件と押せるか）。変わったときだけボタンを作り直す（押している途中のボタンを消さない）
+  private var renderedRecentHistory: (ids: [SessionID], enabled: Bool)?
   /// 待機の開始の要求の書き込み先（#267）と、録音中の音量の読み込み元。App Group を設定したビルドだけ
   private lazy var standbyStartStore = configuration.appGroupID.flatMap {
     StandbySessionStore(groupIdentifier: $0)
@@ -225,6 +242,7 @@ final class KeyboardViewController: UIInputViewController {
     hostAppOpenFailed = false
     isOpeningHostAppToStartStandby = false
     showsFullAccessSteps = false
+    showsRecentHistory = false
     // 表示のたびに、話せる入力欄なら音声入力の面から、制限のある入力欄ならキーボードの面から始める（iOS-09）
     pane = currentInputField().restrictions.isEmpty ? .voice : .keys
     applyPane(animated: false)
@@ -310,6 +328,7 @@ final class KeyboardViewController: UIInputViewController {
     let generation = loadGeneration
     let restrictions = currentInputField().restrictions
     loadedRestrictions = restrictions
+    reloadRecentHistory(restrictions: restrictions, generation: generation)
     guard restrictions.isEmpty else {
       // 制限のある入力欄では `KeyboardAvailability` が共有コンテナの状態を使わない
       snapshot = SharedSnapshot(container: .unavailable, preview: .cleared)
@@ -340,6 +359,99 @@ final class KeyboardViewController: UIInputViewController {
         snapshot = loaded
         render()
       }
+    }
+  }
+
+  /// 最近の履歴を読み直す。制限のある入力欄・フルアクセスがないときは読まない（入口を出さない）
+  private func reloadRecentHistory(
+    restrictions: Set<KeyboardFieldRestriction>, generation: Int
+  ) {
+    guard restrictions.isEmpty, hasFullAccess, let store = recentHistoryStore else {
+      recentHistory = nil
+      showsRecentHistory = false
+      return
+    }
+    Task {
+      // 読めない・壊れているときは入口を出さない
+      let loaded = try? await store.load()
+      guard generation == loadGeneration else { return }
+      recentHistory = loaded
+      render()
+    }
+  }
+
+  /// 表示している時点で、履歴の入口を出すか
+  private func offersRecentHistory() -> Bool {
+    KeyboardRecentHistoryPicker.showsEntry(
+      history: recentHistory, hasFullAccess: hasFullAccess,
+      restrictions: currentInputField().restrictions, at: Date())
+  }
+
+  /// 履歴の一覧を描き直す。本文は画面に出すだけで、ログ・保存には出さない
+  private func renderRecentHistory() {
+    let entries =
+      showsRecentHistory
+      ? KeyboardRecentHistoryPicker.entries(
+        history: recentHistory, hasFullAccess: hasFullAccess,
+        restrictions: currentInputField().restrictions, at: Date()) : []
+    let enabled = !isBusy && !recentHistoryPicker.isInserting
+    let current = showsRecentHistory ? (ids: entries.map(\.sessionID), enabled: enabled) : nil
+    guard
+      current?.ids != renderedRecentHistory?.ids
+        || current?.enabled != renderedRecentHistory?.enabled
+        || (current == nil) != (renderedRecentHistory == nil)
+    else { return }
+    renderedRecentHistory = current
+    for view in recentHistorySection.arrangedSubviews {
+      recentHistorySection.removeArrangedSubview(view)
+      view.removeFromSuperview()
+    }
+    guard showsRecentHistory else { return }
+    let title = Self.makeLabel()
+    title.font = .systemFont(ofSize: 13)
+    title.textColor = UtterPalette.secondaryText
+    title.text = KeyboardMessages.recentHistoryTitle
+    recentHistorySection.addArrangedSubview(title)
+    for entry in entries {
+      let button = Self.makeActionButton(title: entry.text, style: .outline)
+      button.configuration?.titleLineBreakMode = .byTruncatingTail
+      button.titleLabel?.numberOfLines = 2
+      button.contentHorizontalAlignment = .leading
+      button.isEnabled = enabled
+      button.addAction(
+        UIAction { [weak self] _ in self?.insertRecentHistory(entry) }, for: .touchUpInside)
+      recentHistorySection.addArrangedSubview(button)
+    }
+    let close = Self.makeActionButton(title: "閉じる", style: .outline)
+    close.addAction(
+      UIAction { [weak self] _ in
+        self?.showsRecentHistory = false
+        self?.render()
+      }, for: .touchUpInside)
+    recentHistorySection.addArrangedSubview(close)
+  }
+
+  /// 選んだ履歴を1回だけ入れる。入ったか確かめられなくても、自動ではやり直さない（iOS-IPC-03）
+  private func insertRecentHistory(_ entry: KeyboardRecentHistory.Entry) {
+    // 入れる直前に、その時点の入力欄で判定し直す（制限のある入力欄には入れない, iOS-09）
+    guard !isBusy, !recentHistoryPicker.isInserting, currentInputField().restrictions.isEmpty
+    else {
+      render()
+      return
+    }
+    let display = displayGeneration
+    Task {
+      // 入れている間は一覧のボタンを押せなくする
+      render()
+      let outcome = await recentHistoryPicker.insert(entry, at: Date()) {
+        self.displayGeneration == display
+      }
+      guard displayGeneration == display else { return }
+      if let message = KeyboardMessages.recentHistoryOutcome(outcome) {
+        statusMessage = message
+        showsRecentHistory = false
+      }
+      render()
     }
   }
 
@@ -856,13 +968,21 @@ final class KeyboardViewController: UIInputViewController {
     } else {
       previewLoadFailed = false
     }
+    // 履歴の入口は、録音していない・結果の操作を出していないときだけ（iOS-HIST-04）
+    let offersHistory = offersRecentHistory() && !paneLocked && standby?.isBusy != true
+    if !offersHistory { showsRecentHistory = false }
+    recentHistoryButton.isHidden = !offersHistory
+    recentHistoryButton.isEnabled = !isBusy
+    recentHistorySection.isHidden = !showsRecentHistory
+    renderRecentHistory()
     sharedResultSection.isHidden =
-      !showsSharedResult || (offersMic && !hasResultToHandle && !previewLoadFailed)
+      showsRecentHistory || !showsSharedResult
+      || (offersMic && !hasResultToHandle && !previewLoadFailed)
     // 待機していなくて、マイクから本体アプリを開けない（URL を設定していない・開けなかった）ときだけ、手動で切り替える案内を出す
     let needsManualGuide =
       standbyState == .unavailable && (configuration.hostAppURLScheme == nil || hostAppOpenFailed)
     // 挿入前の結果を出している間はマイクの行を隠し、結果の操作だけを出す（入れるか消すと戻る）
-    renderMicRow(standbyState, visible: offersMic && !hasResultToHandle)
+    renderMicRow(standbyState, visible: offersMic && !hasResultToHandle && !showsRecentHistory)
     // 待機セッションでは状態を読み直し続けるため「更新」は要らない。読み込みに失敗したときは、案内どおり読み直せるよう出す
     reloadButton.isHidden = offersMic && !previewLoadFailed
     secondaryButtons.isHidden = reloadButton.isHidden
@@ -879,7 +999,8 @@ final class KeyboardViewController: UIInputViewController {
     statusLabel.isHidden = message.isEmpty
 
     hostAppSection.isHidden =
-      !availability.actions.contains(.openHostApp) || (offersMic && !needsManualGuide)
+      showsRecentHistory || !availability.actions.contains(.openHostApp)
+      || (offersMic && !needsManualGuide)
     let guide =
       showsSharedResult
       ? KeyboardMessages.hostAppGuide : KeyboardMessages.hostAppGuideWithoutSharing
@@ -1020,8 +1141,12 @@ final class KeyboardViewController: UIInputViewController {
     micRow.addArrangedSubview(micTextStack)
     micRow.addArrangedSubview(micButtonArea)
 
+    recentHistorySection.axis = .vertical
+    recentHistorySection.spacing = 4
+    recentHistorySection.isHidden = true
     let panel = UIStackView(arrangedSubviews: [
-      noticesLabel, fullAccessSection, micRow, statusLabel, sharedResultSection, hostAppSection,
+      noticesLabel, fullAccessSection, micRow, statusLabel, recentHistorySection,
+      sharedResultSection, hostAppSection,
     ])
     panel.axis = .vertical
     panel.spacing = 10
@@ -1154,15 +1279,26 @@ final class KeyboardViewController: UIInputViewController {
     bandCaptionLabel.textAlignment = .center
     bandCaptionLabel.setContentHuggingPriority(
       UILayoutPriority(UILayoutPriority.defaultLow.rawValue - 1), for: .horizontal)
-    for view in [voiceGlobeButton, bandCaptionLabel, spacer, voiceNewlineButton] {
+    for view in [
+      voiceGlobeButton, recentHistoryButton, bandCaptionLabel, spacer, voiceNewlineButton,
+    ] {
       voiceKeysRow.addArrangedSubview(view)
     }
+    recentHistoryButton.isHidden = true
+    recentHistoryButton.addAction(
+      UIAction { [weak self] _ in
+        guard let self else { return }
+        showsRecentHistory.toggle()
+        render()
+      }, for: .touchUpInside)
     // 隠すキー（録音中の改行、地球儀）が幅0とぶつからないよう、大きさの制約は必須にしない
     let sizes = [
       voiceGlobeButton.widthAnchor.constraint(equalToConstant: 46),
       voiceGlobeButton.heightAnchor.constraint(equalToConstant: 46),
       voiceNewlineButton.widthAnchor.constraint(equalToConstant: 46),
       voiceNewlineButton.heightAnchor.constraint(equalToConstant: 46),
+      recentHistoryButton.widthAnchor.constraint(equalToConstant: 46),
+      recentHistoryButton.heightAnchor.constraint(equalToConstant: 46),
     ]
     for constraint in sizes { constraint.priority = .almostRequired }
     NSLayoutConstraint.activate(sizes + [voiceKeysRow.heightAnchor.constraint(equalToConstant: 50)])

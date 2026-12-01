@@ -16,7 +16,7 @@ struct InputHistoryView: View {
   var body: some View {
     Group {
       if let model {
-        InputHistoryContent(model: model)
+        InputHistoryContent(model: model, offersKeyboardHistory: history.offersKeyboardHistory)
       } else if openFailed {
         ContentUnavailableView(
           "履歴を開けませんでした", systemImage: "exclamationmark.triangle",
@@ -54,6 +54,8 @@ struct InputHistoryView: View {
 /// オン・オフに応じた画面
 private struct InputHistoryContent: View {
   let model: InputHistoryScreenModel
+  /// キーボードと結果を共有しているビルド（App Group を設定した）か。「キーボードに履歴を出す」はそのときだけ出す
+  let offersKeyboardHistory: Bool
   @State private var query = ""
   @State private var confirmsDisable = false
   @State private var confirmsRemoveAll = false
@@ -128,6 +130,16 @@ private struct InputHistoryContent: View {
         }
       }
       .disabled(model.retention == nil || model.isBusy)
+      if offersKeyboardHistory {
+        // 履歴がオンのときだけ選べる。履歴をオフにすると一緒にオフになる（iOS-HIST-04）
+        Toggle(
+          "キーボードに履歴を出す",
+          isOn: Binding(
+            get: { model.keyboardHistoryEnabled ?? false },
+            set: { enabled in Task { await model.setKeyboardHistoryEnabled(enabled) } })
+        )
+        .disabled(model.phase != .enabled || model.keyboardHistoryEnabled == nil || model.isBusy)
+      }
       Button("履歴をすべて削除…", role: .destructive) { confirmsRemoveAll = true }
         .disabled(model.phase != .enabled || model.isBusy)
     } footer: {
@@ -138,6 +150,9 @@ private struct InputHistoryContent: View {
         「閉じても録音を続ける」で続けた録音は、キーボードから入れるか「入っていた」を選んだときだけ残します。
         保存期間を過ぎた履歴は自動で消します。オフにすると、残した履歴はすべて消します。
         """
+          + (offersKeyboardHistory
+            ? "\n「キーボードに履歴を出す」をオンにすると、整形後の文の最新20件だけを、キーボードと共有する場所に置きます"
+              + "（認識したままの文と、整形できなかった履歴は置きません）。キーボードの「履歴」から選んで入れられます。" : "")
       )
     }
   }

@@ -136,6 +136,9 @@ public final class MainAppInputHistory: InputHistoryRecording {
     self.keyboardHistory = keyboardHistory
   }
 
+  /// キーボードに最近の履歴を出せるビルド（App Group を使える）か
+  public var offersKeyboardHistory: Bool { keyboardHistory != nil }
+
   /// 挿入を待っている結果の数（本文は出さない）
   public var pendingCount: Int { pending.count }
 
