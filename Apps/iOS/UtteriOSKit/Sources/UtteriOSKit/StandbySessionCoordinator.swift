@@ -92,6 +92,8 @@ public final class StandbySessionCoordinator {
   public private(set) var failure: StandbyFailure?
   /// 録音中で、キーボードが離れている（閉じても録音を続ける設定のとき, #267）
   public private(set) var isRecordingDetached = false
+  /// Compose（iOS-11）で始めたセッション。結果は下書きで、設定が自動挿入でも確かめてから入れる
+  private var composeSessions: Set<SessionID> = []
   /// 割り込みの後などに待機のオーディオを取り戻せず、待機を終えた（#248）。次に待機を始めるまで残す
   public private(set) var endedByAudioLoss = false
 
@@ -283,6 +285,7 @@ public final class StandbySessionCoordinator {
         failure = nil
         // 合図を受けてからミュートを外す（待機中はマイクの使用表示を出さない, iOS-04）
         audio.setInputMuted(false)
+        if purpose == .compose { composeSessions.insert(sessionID) }
         capture.beginCapture(sessionID, purpose: purpose)
       case .finishCapture(let sessionID):
         audio.setInputMuted(true)
@@ -313,9 +316,12 @@ public final class StandbySessionCoordinator {
   /// 順序が入れ替わって古い状態（`standby`）が最後に残りうるため（#247 のレビュー）。
   /// 書けなくても（端末のロック中など）待機は続ける。キーボードは更新が途絶えたことで気づく
   private func writeHostState() async {
-    // キーボードが一度離れたセッションの結果は、設定が自動挿入でも確かめてから入れる（iOS-06, #267）
-    let mode = machine.currentSessionWasDetached ? .preview : insertionMode()
-    let state = machine.hostState(at: date()).with(insertionMode: mode)
+    // キーボードが一度離れたセッションの結果は、設定が自動挿入でも確かめてから入れる（iOS-06, #267）。
+    // Compose の下書き・指示だけの結果も確かめてから入れる（iOS-11。キーボード側の判定と二重にする）
+    let current = machine.hostState(at: date())
+    let isCompose = current.sessionID.map { composeSessions.contains($0) } ?? false
+    let mode = machine.currentSessionWasDetached || isCompose ? .preview : insertionMode()
+    let state = current.with(insertionMode: mode)
     hostPhase = state.phase
     isRecordingDetached = state.isDetached
     let previous = writing

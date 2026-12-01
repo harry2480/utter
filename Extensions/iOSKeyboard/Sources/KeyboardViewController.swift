@@ -47,8 +47,8 @@ final class KeyboardViewController: UIInputViewController {
     var container: SharedContainerState
     var sessionID: SessionID?
     var preview: PreviewState
-    /// 結果の種類（Compose の下書き・指示だけ, iOS-11）
-    var kind: SharedResultKind = .refined
+    /// 結果の種類（Compose の下書き・指示だけ, iOS-11）。読めなかった・結果がないときは `nil`（直す操作を出さない）
+    var kind: SharedResultKind?
   }
 
   private let configuration = KeyboardConfiguration()
@@ -367,11 +367,15 @@ final class KeyboardViewController: UIInputViewController {
     // 本体アプリの状態は読めなければ使わない（案内を出さないだけで、共有結果の表示は続ける）
     let host = try? await hostAppStatus.load()
     let preview: PreviewState
-    var kind = SharedResultKind.refined
+    var kind: SharedResultKind?
     if let sessionID {
-      preview =
-        (try? await coordinator.preview(sessionID: sessionID)).map(PreviewState.loaded) ?? .failed
-      kind = ((try? await coordinator.kind(sessionID: sessionID)) ?? nil) ?? .refined
+      // プレビューと種類は同じ1回の読み込みから得る（間に置き換わっても食い違わない）
+      if let loaded = try? await coordinator.previewWithKind(sessionID: sessionID) {
+        preview = .loaded(loaded.preview)
+        kind = loaded.kind
+      } else {
+        preview = .failed
+      }
     } else {
       preview = .loaded(.notFound)
     }
@@ -443,6 +447,7 @@ final class KeyboardViewController: UIInputViewController {
         loadGeneration += 1
         snapshot.sessionID = nil
         snapshot.preview = .cleared
+        snapshot.kind = nil
         render()
         // 入れて直す: 入れた文章をその場で直せるよう、次のキーボードに切り替える
         if switchesKeyboardAfterInsert, action == .insert {
@@ -465,6 +470,11 @@ final class KeyboardViewController: UIInputViewController {
     let display = displayGeneration
     Task {
       guard let sessionID = await store.consumeEditedInsertRequest(at: Date()) else { return }
+      // Compose の下書き・指示だけの結果は、直した後も自動では入れず、確かめる画面に出す（iOS-11）
+      guard (try? await coordinator.previewWithKind(sessionID: sessionID))?.kind == .refined else {
+        reload()
+        return
+      }
       // 閉じた・入れてはいけない入力欄なら入れず、確かめる画面に出す
       // 要求を受け取るまでの間に録音を始めていた（開始の合図を書いている間を含む）ら、録音中に入れず確かめる画面に出す
       guard displayGeneration == display, !isBusy, standby?.isBusy != true,
@@ -495,6 +505,7 @@ final class KeyboardViewController: UIInputViewController {
         // 入れた直後は「取り消す」で消せる
         snapshot.sessionID = nil
         snapshot.preview = .cleared
+        snapshot.kind = nil
         render()
       } else {
         reload()
@@ -647,6 +658,7 @@ final class KeyboardViewController: UIInputViewController {
       loadGeneration += 1
       snapshot.sessionID = nil
       snapshot.preview = .cleared
+      snapshot.kind = nil
     case .resultReady, .insertionUnknown, .failed(.insertFailed):
       // 結果のプレビューと明示的な操作の画面に出す
       statusMessage = nil
@@ -690,19 +702,21 @@ final class KeyboardViewController: UIInputViewController {
     render()
   }
 
-  /// マイクのボタン。待機していれば録音を始め・止め、待機していなければ本体アプリを開く
   /// 鉛筆ボタン（Compose, iOS-11）。待機していなければマイクと同じく本体アプリを開いて待機を始める。
   /// 本体アプリの状態で使えないと分かっていれば録音を始めず、理由と設定への案内を出す。録音中なら止める
   private func tapCompose() {
     guard let standby else { return }
+    // 押した時点の入力欄で判定し直す（制限のある入力欄では録音しない, iOS-09）
+    guard currentInputField().restrictions.isEmpty else {
+      render()
+      return
+    }
     switch standby.state {
     case .unavailable:
       tapMic()
       return
-    case .starting, .recording:
-      Task { await standby.toggle() }
-      return
-    case .processing:
+    case .starting, .recording, .processing:
+      // 録音中・処理中は鉛筆ボタンを出さない。止めるのは録音中のカードのボタン
       return
     default:
       break
@@ -722,6 +736,7 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
+  /// マイクのボタン。待機していれば録音を始め・止め、待機していなければ本体アプリを開く
   private func tapMic() {
     // 制限のある入力欄では録音しない（iOS-09）。押した時点でも確かめる
     guard currentInputField().restrictions.isEmpty else {
@@ -850,9 +865,9 @@ final class KeyboardViewController: UIInputViewController {
     // Compose の下書き・指示だけの結果は、種類を示してから入れてもらう（iOS-11）
     if case .loaded(.insertable) = snapshot.preview, panel?.isExpired != true {
       switch snapshot.kind {
-      case .draft: previewMessage = KeyboardMessages.composeDraftPreview
-      case .instructionOnly: previewMessage = KeyboardMessages.composeInstructionOnly
-      case .refined: break
+      case .draft?: previewMessage = KeyboardMessages.composeDraftPreview
+      case .instructionOnly?: previewMessage = KeyboardMessages.composeInstructionOnly
+      case .refined?, nil: break
       }
     }
     previewMessageLabel.text = previewMessage
@@ -860,7 +875,7 @@ final class KeyboardViewController: UIInputViewController {
     Self.applyStyle(
       insertButton,
       title: snapshot.kind == .instructionOnly
-        ? "指示をそのまま入れる" : snapshot.kind == .draft ? "挿入" : "カーソルの位置に入れる",
+        ? "指示をそのまま入れる" : snapshot.kind == .refined ? "カーソルの位置に入れる" : "挿入",
       style: .accent, symbol: nil)
     let remaining = panel?.remainingMinutes.map(KeyboardMessages.remaining(minutes:))
     remainingLabel.text = remaining
@@ -881,6 +896,7 @@ final class KeyboardViewController: UIInputViewController {
     if case .loaded(.insertable) = snapshot.preview, actions.contains(.insert),
       standby?.isBusy != true, snapshot.kind == .refined
     {
+      // 種類が分からない結果（読めなかった）は、下書きかもしれないため直す操作を出さない
       showsFix = true
     }
     // 声で直すのは、本体アプリが待機していて録音を始められるときだけ
