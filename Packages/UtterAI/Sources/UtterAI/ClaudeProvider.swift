@@ -15,7 +15,7 @@ import UtterCore
 /// - プロンプトは `RefinementPromptBuilder` で組み立て、発話はデータとして渡す（TXT-04, CTX-03）
 /// - Edit（AC-14）のプロンプトは `EditPromptBuilder` で組み立て、選択テキストはデータとして渡す。
 ///   選択テキストの送信の同意は呼び出し側（`EditRouter`）で確認する
-public struct ClaudeProvider: AIProvider, AIEditProvider {
+public struct ClaudeProvider: AIProvider, AIEditProvider, AIComposeProvider {
   public static let defaultEndpoint = URL(string: "https://api.anthropic.com/v1/messages")!
   static let apiVersion = "2023-06-01"
 
@@ -63,6 +63,7 @@ public struct ClaudeProvider: AIProvider, AIEditProvider {
   private let transport: any HTTPTransport
   private let promptBuilder: RefinementPromptBuilder
   private let editPromptBuilder: EditPromptBuilder
+  private let composePromptBuilder = ComposePromptBuilder()
 
   public init(
     apiKey: String,
@@ -115,6 +116,13 @@ public struct ClaudeProvider: AIProvider, AIEditProvider {
 
   public func edit(_ request: EditRequest) async throws(AIProviderError) -> RefinementResponse {
     try await send(editPromptBuilder.build(request))
+  }
+
+  /// Compose（iOS-11）の文章を作る。プロンプトは `ComposePromptBuilder`
+  public func compose(_ request: ComposeRequest) async throws(AIProviderError)
+    -> RefinementResponse
+  {
+    try await send(composePromptBuilder.build(request))
   }
 
   /// プロンプトを Messages API へ1回だけ送り、応答を解釈する。

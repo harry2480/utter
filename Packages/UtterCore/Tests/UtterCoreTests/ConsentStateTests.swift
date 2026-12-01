@@ -39,10 +39,10 @@ struct ConsentStateTests {
   @Test("AC-06: 同意対象は送信先・送信内容ごとに区別される")
   func scopesAreDistinct() {
     // ケースの追加漏れを検知する: (Claude, ChatGPT) × (整形, Edit) + STT = 5、それにフォールバックを加えて 6。
-    #expect(Set(CloudTransmission.allCases).count == 5)
-    #expect(Set(ConsentScope.allCases).count == 6)
-    #expect(ConsentScope.allCases.count == 6)
-    #expect(Self.allStatusCombinations.count == 729)
+    #expect(Set(CloudTransmission.allCases).count == 7)
+    #expect(Set(ConsentScope.allCases).count == 8)
+    #expect(ConsentScope.allCases.count == 8)
+    #expect(Self.allStatusCombinations.count == 6561)
   }
 
   @Test("AC-06: 既定は未同意", arguments: ConsentScope.allCases)
