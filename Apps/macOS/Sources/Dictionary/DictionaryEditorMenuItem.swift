@@ -1,6 +1,7 @@
 import SwiftUI
 import UtterPersistence
 
+/// `standard` は `AppDatabaseProvider` に依存するため、テストターゲットに入る `DictionaryEditorModel.swift` ではなくここに置く
 extension DictionaryEditorModel {
   /// アプリで使う辞書の編集の状態。`UtterApp` が1つ持ち、本体ウィンドウの辞書画面（#314）に出す
   /// - Parameter database: アプリで1つだけ開くデータベース（入力履歴・推定費用の累計と共有する）

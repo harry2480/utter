@@ -47,7 +47,7 @@ struct DictionaryScreen: View {
     }
     .disabled(model.isBusy)
     .task { await model.load() }
-    // 読み直しなどで編集中の行が消えたり、編集中の置換ルールが変わったりしたら、編集をやめる
+    // 編集中の行を削除したときなど、編集中の行が消えたり、編集中の置換ルールが変わったりしたら、編集をやめる
     .onChange(of: model.editor) { _, editor in
       guard let editor else { return }
       form.reconcile(terms: editor.termSpellings, rules: editor.ruleSnapshots)
@@ -108,7 +108,7 @@ private struct DictionaryTermsCard: View {
   }
 
   /// 追加するか、編集中の行を更新する。位置はモデルを呼ぶ直前に、保存中でない辞書から引き直す。
-  /// 保存中なら入力を残したまま何もしない。編集中の行がもうなければ（読み直しなどで消えたら）編集をやめる
+  /// 保存中なら入力を残したまま何もしない。編集中の行がもうなければ（削除したときなど）編集をやめる
   private func submit() {
     Task {
       guard !model.isBusy, let editor = model.editor else { return }
@@ -205,7 +205,7 @@ private struct DictionaryRulesCard: View {
   }
 
   /// 追加するか、編集中の行を更新する。位置はモデルを呼ぶ直前に、保存中でない辞書から引き直す。
-  /// 保存中なら入力を残したまま何もしない。編集中のルールがもうないか中身が変わっていれば（読み直しなどで消えたり変わったりしたら）編集をやめる
+  /// 保存中なら入力を残したまま何もしない。編集中のルールがもうないか中身が変わっていれば（削除したときなど）編集をやめる
   private func submit() {
     Task {
       guard !model.isBusy, let editor = model.editor else { return }

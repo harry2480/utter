@@ -54,7 +54,7 @@ struct DictionaryScreenFormTests {
     #expect(form.ignoresCaseInput == false)
   }
 
-  @Test("編集中の行の位置は、送る時点の辞書で引き直す（もう一方の画面で前の行が消えても、同じ行を指す）")
+  @Test("編集中の行の位置は、送る時点の辞書で引き直す（前の行が消えても、同じ行を指す）")
   func editingIndexFollowsCurrentDictionary() {
     var form = DictionaryScreenForm()
     form.editTerm(spelling: "C")
@@ -76,7 +76,7 @@ struct DictionaryScreenFormTests {
     #expect(form.editingRuleIndex(in: [rule("あ")]) == nil)
   }
 
-  @Test("もう一方の画面で編集中の置換ルールの中身が変わったら、位置はない（古い入力で上書きしない）")
+  @Test("編集中の置換ルールの中身が変わったら、位置はない（古い入力で上書きしない）")
   func editingRuleIndexIsNilWhenRuleChanged() {
     var form = DictionaryScreenForm()
     form.editRule(pattern: "し", replacement: "A", ignoresCase: false)
@@ -84,7 +84,7 @@ struct DictionaryScreenFormTests {
     #expect(form.editingRuleIndex(in: [rule("し", "A", ignoresCase: true)]) == nil)
   }
 
-  @Test("もう一方の画面で編集中の置換ルールが更新されたら、入力欄を空にして追加に戻る")
+  @Test("編集中の置換ルールが更新されたら、入力欄を空にして追加に戻る")
   func reconcileResetsWhenEditingRuleChanged() {
     var form = DictionaryScreenForm()
     form.editRule(pattern: "し", replacement: "A", ignoresCase: false)
