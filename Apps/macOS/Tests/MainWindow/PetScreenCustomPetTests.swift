@@ -16,9 +16,20 @@ struct PetScreenCustomPetTests {
       var failsImportWithOtherError = false
       var deleteError: CustomPetImageError?
       var deletesBeforeFailing = false
+      var blocksImport = false
     }
 
     private let state = Mutex(State())
+    /// `blockImports()` の後の取り込みは、`releaseImport()` まで止まる
+    private let importGate = DispatchSemaphore(value: 0)
+
+    func blockImports() {
+      state.withLock { $0.blocksImport = true }
+    }
+
+    func releaseImport() {
+      importGate.signal()
+    }
 
     init(pets: [CustomPetID] = []) {
       state.withLock { $0.pets = pets }
@@ -48,8 +59,12 @@ struct PetScreenCustomPetTests {
     func pets() -> [CustomPetID] { state.withLock { $0.pets } }
 
     func importPet(images: [PetMood: URL]) throws -> CustomPetID {
-      try state.withLock { state in
+      let blocks = state.withLock { state in
         state.importedURLs.append(images)
+        return state.blocksImport
+      }
+      if blocks { importGate.wait() }
+      return try state.withLock { state in
         if let error = state.importError { throw error }
         if state.failsImportWithOtherError { throw CocoaError(.fileWriteUnknown) }
         let id = CustomPetID()
@@ -313,5 +328,25 @@ struct PetScreenCustomPetTests {
     await model.importCustomPet(from: image)
     #expect(model.customPetError == CustomPetImageError.unsupportedFormat.message)
     #expect(model.customPetErrorCount == first + 1)
+  }
+
+  @Test("取り込みの間に選び直したら、同じペットに戻しても、取り込んだペットで上書きしない")
+  func reselectingDuringImportKeepsSelection() async throws {
+    let library = StubLibrary()
+    library.blockImports()
+    let model = PetScreenModel(
+      store: store, library: library, imageCache: CustomPetImageCache(reader: nil))
+    let importing = Task { await model.importCustomPet(from: image) }
+    // 取り込みが始まるまで待つ
+    while library.importedURLs.isEmpty {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    model.select(.dog)
+    model.select(.cat)
+    library.releaseImport()
+    await importing.value
+
+    #expect(model.customPets.count == 1)
+    #expect(store.load().petID == PetKind.cat.rawValue)
   }
 }

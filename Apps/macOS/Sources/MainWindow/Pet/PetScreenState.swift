@@ -137,6 +137,8 @@ final class PetScreenModel {
   }
   /// 失敗を出した回数。同じ文言の失敗が続いても、画面が読み上げ直せるようにする
   private(set) var customPetErrorCount = 0
+  /// 利用者がペットを選んだ回数。取り込みの間に選んだかを、選んだ値ではなく操作で見分ける
+  private var selectionCount = 0
   /// 取り込んでいる最中か（#323）
   private(set) var isImporting = false
 
@@ -181,6 +183,9 @@ final class PetScreenModel {
     customPetError = nil
     defer { isImporting = false }
     // 取り込んでいる間に利用者がほかのペットを選んだら、取り込んだペットで上書きしない
+    // 取り込んでいる間に選び直したら（同じペットに戻した場合も）、取り込んだペットで上書きしない。
+    // ほかの画面で変わった場合に備えて、保存済みの値も比べる
+    let selectionCountAtStart = selectionCount
     let selectionAtStart = store.load().petID
     let result = await Task.detached { () -> Result<CustomPetID, CustomPetImageError> in
       do {
@@ -194,7 +199,7 @@ final class PetScreenModel {
     switch result {
     case .success(let id):
       customPets = library.pets()
-      if store.load().petID == selectionAtStart {
+      if selectionCount == selectionCountAtStart, store.load().petID == selectionAtStart {
         selectCustom(id)
       }
     case .failure(let error):
@@ -204,6 +209,7 @@ final class PetScreenModel {
 
   /// 自作のペットを選ぶ（#323）
   func selectCustom(_ id: CustomPetID) {
+    selectionCount += 1
     customPetError = nil
     update { $0.selectCustom(id) }
   }
@@ -248,6 +254,7 @@ final class PetScreenModel {
   }
 
   func select(_ kind: PetKind) {
+    selectionCount += 1
     customPetError = nil
     update { $0.kind = kind }
   }
