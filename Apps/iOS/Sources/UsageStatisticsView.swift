@@ -13,6 +13,8 @@ struct UsageStatisticsView: View {
   @Bindable var statistics: UsageStatisticsModel
   /// 今月の推定費用と、「統計を記録する」の設定がある画面（整形と予算）
   let refinementSettings: RefinementSettingsModel
+  /// 円での表示（#298）。表示のための換算で、予算の判定と記録はドルのまま。オフ・レート未設定なら `nil`
+  @State private var yen: YenDisplay?
 
   var body: some View {
     List {
@@ -45,7 +47,8 @@ struct UsageStatisticsView: View {
       }
     }
     .utterListStyle()
-    .navigationTitle("使用量と費用")
+    .navigationTitle("使用量")
+    .onAppear { yen = YenDisplay(settings: AppSettingsStore(defaults: .standard).load()) }
     .task(id: statistics.period) {
       // 統計と同じ時点の使用額で予算の進みを出すため、推定費用も読み直す
       async let cost: Void = refinementSettings.refreshCost()
@@ -60,9 +63,9 @@ struct UsageStatisticsView: View {
     Section("今月の予算") {
       if let progress = statistics.budgetProgress(cost: refinementSettings.cost) {
         let code = progress.currency.code
-        LabeledContent("使用額（推定）", value: UsageStatisticsText.currency(code, progress.spent))
-        LabeledContent("月次予算", value: UsageStatisticsText.currency(code, progress.limitAmount))
-        LabeledContent("残り（推定）", value: UsageStatisticsText.currency(code, progress.remaining))
+        LabeledContent("使用額（推定）", value: amount(code, progress.spent))
+        LabeledContent("月次予算", value: amount(code, progress.limitAmount))
+        LabeledContent("残り（推定）", value: amount(code, progress.remaining))
         if let unattributed = progress.unattributed {
           LabeledContent("内訳に含まれない分", value: UsageStatisticsText.currency(code, unattributed))
           Text("予算の判定に使う今月の合計のうち、統計の内訳に入っていない分です（統計を消した・記録しない間に送ったなど）。")
@@ -190,9 +193,19 @@ struct UsageStatisticsView: View {
     }
   }
 
+  /// 金額。円での表示がオンで、ドルのときは円を並べる（例：「$0.42（約 ¥63）」）
+  private func amount(_ code: String, _ value: Decimal) -> String {
+    let text = UsageStatisticsText.currency(code, value)
+    guard let yenText = yen?.text(for: value, currencyCode: code) else { return text }
+    return "\(text)（\(yenText)）"
+  }
+
   private func notesSection(_ report: UsageStatisticsReport) -> some View {
     Section {
       Text("推定費用は、記録した時点の単価表とトークン数から計算した推定値です。プロバイダーの請求額ではありません。通貨が違う金額は足し合わせません。")
+      if let yen {
+        Text("円は表示のための換算です（\(yen.rateText)）。予算の判定と記録はドルで行います。")
+      }
       if !report.priceTableDates.isEmpty {
         Text("計算に使った単価表の更新日：\(report.priceTableDates.map(\.displayText).joined(separator: "、"))")
       }
