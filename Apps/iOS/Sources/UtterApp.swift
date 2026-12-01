@@ -44,6 +44,8 @@ struct UtterApp: App {
   private let standby: StandbyDriver?
   /// 入力履歴（iOS-HIST-01〜03・05）。記録と画面で同じものを使う
   private let history: MainAppInputHistory
+  /// 設定の「使用量と費用」の統計（AI-08, #297）
+  private let usageStatistics: UsageStatisticsModel
 
   init() {
     let speechEngine = Self.speechEngine()
@@ -65,10 +67,13 @@ struct UtterApp: App {
     // 予算の記録・推定費用の表示・統計の記録で同じ接続を使う（同じファイルを別の接続で開かない）
     let database = SharedDatabaseOpener(url: Self.databaseURL())
     // 使用量と費用の統計（AI-08）。整形・書き換えの送信と、結果を保存した音声入力で同じ口に記録する。
-    // 日・月の区切りは予算と同じ暦（グレゴリオ暦・端末のタイムゾーン）
+    // 日・月の区切りは予算と同じ暦（グレゴリオ暦・端末のタイムゾーン）。統計の画面の集計にも同じ暦を使う
+    let statisticsCalendar = Calendar(identifier: .gregorian)
     let usage = UsageEventRecorder(
       isEnabled: { AppSettingsStore(defaults: .standard).load().usageStatisticsEnabled },
-      database: { try database.database() }, calendar: Calendar(identifier: .gregorian))
+      database: { try database.database() }, calendar: statisticsCalendar)
+    usageStatistics = UsageStatisticsModel.standard(
+      database: { try database.database() }, calendar: statisticsCalendar)
     // 13 か月より古い統計を起動時に消す（記録の前にも消す）
     usage.removeExpired()
     // 整形と声で直す書き換えで、同じ予算の記録先を使う（推定費用を同じ累計に足す）
@@ -174,7 +179,7 @@ struct UtterApp: App {
         consentSettings: consentSettings,
         claudeAPIKeySettings: claudeAPIKeySettings, speechEngine: speechEngine,
         speechModel: speechModel, hostAppStatus: hostAppStatus, standby: standby, setup: setup,
-        signingExpiry: signingExpiry, history: history
+        signingExpiry: signingExpiry, history: history, usageStatistics: usageStatistics
       )
       .onOpenURL { url in openedByURL(url) }
       .sheet(item: $editingResult) { editing in

@@ -1,0 +1,247 @@
+import Charts
+import SwiftUI
+import UtterAI
+import UtterCore
+import UtterPersistence
+import UtteriOSKit
+
+/// 設定の「使用量と費用」（AI-08, AC-22, AI-05, #297）。
+///
+/// 選んだ期間（今月・先月・直近12か月）の推定費用の推移・内訳・回数と量・失敗と退避の回数と、今月の予算の進みを出す。
+/// 推定費用は記録した時点の単価表で計算した推定値で、請求額ではない。読むだけで、記録・送信はしない
+struct UsageStatisticsView: View {
+  @Bindable var statistics: UsageStatisticsModel
+  /// 今月の推定費用と、「統計を記録する」の設定がある画面（整形と予算）
+  let refinementSettings: RefinementSettingsModel
+
+  var body: some View {
+    List {
+      Section {
+        Picker("期間", selection: $statistics.period) {
+          ForEach(UsageStatisticsPeriod.allCases, id: \.self) { Text($0.displayName).tag($0) }
+        }
+        .pickerStyle(.segmented)
+      }
+      switch statistics.state {
+      case .loading:
+        ProgressView()
+      case .notRecording:
+        Section {
+          Text("統計を記録しない設定のため、使用量と費用の統計はありません。「整形と予算」で「統計を記録する」をオンにすると、その後の利用から記録します。")
+            .foregroundStyle(.secondary)
+          NavigationLink("整形と予算を開く") {
+            RefinementSettingsView(model: refinementSettings)
+          }
+        }
+      case .failed:
+        Text("統計を読み込めませんでした。").foregroundStyle(.red)
+      case .recorded(let report):
+        budgetSection
+        trendSection(report)
+        breakdownSection(report)
+        countsSection(report)
+        failuresSection(report)
+        notesSection(report)
+      }
+    }
+    .utterListStyle()
+    .navigationTitle("使用量と費用")
+    .task(id: statistics.period) {
+      // 統計と同じ時点の使用額で予算の進みを出すため、推定費用も読み直す
+      async let cost: Void = refinementSettings.refreshCost()
+      await statistics.reload()
+      await cost
+    }
+  }
+
+  // MARK: - 今月の予算
+
+  @ViewBuilder private var budgetSection: some View {
+    Section("今月の予算") {
+      if let progress = statistics.budgetProgress(cost: refinementSettings.cost) {
+        let code = progress.currency.code
+        LabeledContent("使用額（推定）", value: UsageStatisticsText.currency(code, progress.spent))
+        LabeledContent("月次予算", value: UsageStatisticsText.currency(code, progress.limitAmount))
+        LabeledContent("残り（推定）", value: UsageStatisticsText.currency(code, progress.remaining))
+        if let unattributed = progress.unattributed {
+          LabeledContent("内訳に含まれない分", value: UsageStatisticsText.currency(code, unattributed))
+          Text("予算の判定に使う今月の合計のうち、統計の内訳に入っていない分です（統計を消した・記録しない間に送ったなど）。")
+            .font(.footnote).foregroundStyle(.secondary)
+        }
+        LabeledContent(
+          "月末の見込み（目安）",
+          value: progress.projectedMonthEnd.map { UsageStatisticsText.currency(code, $0) }
+            ?? "3日目から出します")
+      } else {
+        Text(budgetMessage).foregroundStyle(.secondary)
+      }
+    }
+  }
+
+  private var budgetMessage: String {
+    switch refinementSettings.cost {
+    case .loading: "読み込んでいます。"
+    case .unreadable: "推定費用の記録を読み込めませんでした。"
+    case .summary: "今月の統計を読めないため、予算の進みを出せません。"
+    case .unavailable: "月次予算と単価表を「整形と予算」で設定すると、今月の予算の進みを出します。"
+    }
+  }
+
+  // MARK: - 推定費用の推移
+
+  private func trendSection(_ report: UsageStatisticsReport) -> some View {
+    Section("推定費用の推移") {
+      if report.currencies.isEmpty {
+        Text(report.unpricedCount > 0 ? "単価表がないため、この期間の推定費用を出せません。" : "この期間の推定費用はありません。")
+          .foregroundStyle(.secondary)
+      }
+      ForEach(report.currencies, id: \.self) { code in
+        VStack(alignment: .leading) {
+          if report.hasMultipleCurrencies {
+            Text(code).font(.headline)
+          }
+          CostChart(report: report, currency: code)
+        }
+      }
+      let unit = report.granularity == .day ? "日" : "月"
+      let unpriced = report.buckets.filter(\.isUnpriced).map(\.shortLabel)
+      if !report.currencies.isEmpty, !unpriced.isEmpty {
+        Text("単価表がなく費用を出せない\(unit)（×の印）：\(unpriced.joined(separator: "、"))")
+          .font(.footnote).foregroundStyle(.secondary)
+      }
+      let partial = report.buckets.filter(\.isPartiallyUnpriced).map(\.shortLabel)
+      if !partial.isEmpty {
+        Text("単価表がなく費用に含まれない送信がある\(unit)：\(partial.joined(separator: "、"))")
+          .font(.footnote).foregroundStyle(.secondary)
+      }
+    }
+  }
+
+  // MARK: - 内訳
+
+  @ViewBuilder private func breakdownSection(_ report: UsageStatisticsReport) -> some View {
+    if report.cloudSendCount == 0 {
+      Section("推定費用の内訳") {
+        Text("この期間のクラウドへの送信はありません。").foregroundStyle(.secondary)
+      }
+    } else {
+      breakdownGroup("送信先ごとの推定費用", lines: report.byDestination)
+      breakdownGroup("モデルごとの推定費用", lines: report.byModel)
+      breakdownGroup("用途ごとの推定費用", lines: report.byPurpose)
+    }
+  }
+
+  private func breakdownGroup(_ title: String, lines: [UsageStatisticsReport.Line]) -> some View {
+    Section(title) {
+      ForEach(lines, id: \.key) { line in
+        LabeledContent(line.displayName) {
+          VStack(alignment: .trailing, spacing: 2) {
+            Text(Self.costText(line))
+            Text("\(UsageStatisticsText.number(line.count)) 回").font(.caption)
+          }
+        }
+      }
+    }
+  }
+
+  /// 金額。Sign in with ChatGPT は「対象外」、単価表がない分はその件数を添える
+  private static func costText(_ line: UsageStatisticsReport.Line) -> String {
+    var parts: [String] = []
+    if let costs = UsageStatisticsText.costs(line.costs) { parts.append(costs) }
+    if line.notApplicableCount > 0 { parts.append("対象外") }
+    if line.unpricedCount > 0 {
+      parts.append("単価表がない \(UsageStatisticsText.number(line.unpricedCount)) 回")
+    }
+    return parts.isEmpty ? "—" : parts.joined(separator: "、")
+  }
+
+  // MARK: - 回数と量・失敗と退避・注意書き
+
+  private func countsSection(_ report: UsageStatisticsReport) -> some View {
+    Section("回数と量") {
+      LabeledContent("音声入力", value: "\(UsageStatisticsText.number(report.dictationCount)) 回")
+      LabeledContent("クラウドへの送信", value: "\(UsageStatisticsText.number(report.cloudSendCount)) 回")
+      LabeledContent("録音の合計時間", value: UsageStatisticsText.duration(report.recordingSeconds))
+      LabeledContent("入れた文字数", value: "\(UsageStatisticsText.number(report.characterCount)) 文字")
+      LabeledContent("入力トークン", value: UsageStatisticsText.number(report.inputTokens))
+      LabeledContent("出力トークン", value: UsageStatisticsText.number(report.outputTokens))
+      if report.audioSeconds > 0 {
+        LabeledContent("クラウド音声認識へ送った音声", value: UsageStatisticsText.duration(report.audioSeconds))
+      }
+    }
+  }
+
+  private func failuresSection(_ report: UsageStatisticsReport) -> some View {
+    Section("失敗と退避") {
+      if report.failures.isEmpty, report.fallbacks.isEmpty, report.cancelledCount == 0 {
+        Text("この期間の失敗と退避はありません。").foregroundStyle(.secondary)
+      }
+      ForEach(report.failures, id: \.self) { item in
+        LabeledContent(
+          "失敗：\(item.displayName)", value: "\(UsageStatisticsText.number(item.count)) 回")
+      }
+      ForEach(report.fallbacks, id: \.self) { item in
+        LabeledContent(
+          "ローカルへの退避：\(item.displayName)", value: "\(UsageStatisticsText.number(item.count)) 回")
+      }
+      if report.cancelledCount > 0 {
+        LabeledContent("送った後の取消", value: "\(UsageStatisticsText.number(report.cancelledCount)) 回")
+      }
+    }
+  }
+
+  private func notesSection(_ report: UsageStatisticsReport) -> some View {
+    Section {
+      Text("推定費用は、記録した時点の単価表とトークン数から計算した推定値です。プロバイダーの請求額ではありません。通貨が違う金額は足し合わせません。")
+      if !report.priceTableDates.isEmpty {
+        Text("計算に使った単価表の更新日：\(report.priceTableDates.map(\.displayText).joined(separator: "、"))")
+      }
+      Text("Sign in with ChatGPT はトークン課金ではないため、推定費用は対象外です。")
+      Text("統計はこの iPhone の中だけに記録し、外部へ送りません。")
+    }
+    .font(.footnote)
+    .foregroundStyle(.secondary)
+  }
+}
+
+/// 推定費用の棒グラフ（1つの通貨）。VoiceOver では1つの要素として期間と合計を読む
+private struct CostChart: View {
+  let report: UsageStatisticsReport
+  let currency: String
+
+  var body: some View {
+    Chart(Array(report.buckets.enumerated()), id: \.offset) { _, bucket in
+      let label = report.granularity == .day ? "日" : "月"
+      if bucket.isUnpriced {
+        // 単価表がなく費用を出せない区切りは 0 の棒にせず、印を置く
+        PointMark(x: .value(label, bucket.shortLabel), y: .value("推定費用", 0))
+          .symbol(.cross)
+          .foregroundStyle(.secondary)
+      } else {
+        BarMark(
+          x: .value(label, bucket.shortLabel),
+          y: .value("推定費用", NSDecimalNumber(decimal: bucket.costs[currency] ?? 0).doubleValue)
+        )
+      }
+    }
+    .chartXAxis {
+      AxisMarks(values: axisLabels) { _ in
+        AxisValueLabel()
+      }
+    }
+    .frame(height: 160)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(
+      "\(report.period.displayName)の推定費用の棒グラフ（\(currency)）、\(report.buckets.first?.shortLabel ?? "")〜\(report.buckets.last?.shortLabel ?? "")"
+    )
+    .accessibilityValue(
+      "合計 \(UsageStatisticsText.currency(currency, report.costTotals[currency] ?? 0))")
+  }
+
+  /// 横軸の名前は間引く（日ごとは7日おき、月ごとは3か月おき）
+  private var axisLabels: [String] {
+    let step = report.granularity == .day ? 7 : 3
+    return report.buckets.map(\.shortLabel).enumerated().filter { $0.offset % step == 0 }.map(
+      \.element)
+  }
+}

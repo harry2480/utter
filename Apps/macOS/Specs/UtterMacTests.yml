@@ -66,6 +66,10 @@ targets:
       - path: Sources/MainWindow/Style/StyleScreenState.swift
       # 辞書画面の入力欄と編集中の行（#314）
       - path: Sources/MainWindow/Dictionary/DictionaryScreenState.swift
+      # 「使用量」タブの状態（#297）
+      - path: Sources/Settings/UsageStatisticsModel.swift
+      # ホーム画面の状態と読み込み（#313）
+      - path: Sources/MainWindow/Home/HomeScreenState.swift
       # 録音の割り込みの値（録音エンジンのアダプターは含めない）
       - path: Sources/Audio/MacRecordingInterruptions.swift
     dependencies:
