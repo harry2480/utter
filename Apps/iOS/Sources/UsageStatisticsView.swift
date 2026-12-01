@@ -46,8 +46,12 @@ struct UsageStatisticsView: View {
     }
     .utterListStyle()
     .navigationTitle("使用量と費用")
-    .task(id: statistics.period) { await statistics.reload() }
-    .task { await refinementSettings.refreshCost() }
+    .task(id: statistics.period) {
+      // 統計と同じ時点の使用額で予算の進みを出すため、推定費用も読み直す
+      async let cost: Void = refinementSettings.refreshCost()
+      await statistics.reload()
+      await cost
+    }
   }
 
   // MARK: - 今月の予算
@@ -61,7 +65,7 @@ struct UsageStatisticsView: View {
         LabeledContent("残り（推定）", value: UsageStatisticsText.currency(code, progress.remaining))
         if let unattributed = progress.unattributed {
           LabeledContent("内訳に含まれない分", value: UsageStatisticsText.currency(code, unattributed))
-          Text("予算の判定に使う今月の合計と、統計の内訳の合計の差です（統計を消した・記録しない間に送ったなど）。")
+          Text("予算の判定に使う今月の合計のうち、統計の内訳に入っていない分です（統計を消した・記録しない間に送ったなど）。")
             .font(.footnote).foregroundStyle(.secondary)
         }
         LabeledContent(
@@ -78,7 +82,8 @@ struct UsageStatisticsView: View {
     switch refinementSettings.cost {
     case .loading: "読み込んでいます。"
     case .unreadable: "推定費用の記録を読み込めませんでした。"
-    case .summary, .unavailable: "月次予算と単価表を「整形と予算」で設定すると、今月の予算の進みを出します。"
+    case .summary: "今月の統計を読めないため、予算の進みを出せません。"
+    case .unavailable: "月次予算と単価表を「整形と予算」で設定すると、今月の予算の進みを出します。"
     }
   }
 
@@ -98,12 +103,16 @@ struct UsageStatisticsView: View {
           CostChart(report: report, currency: code)
         }
       }
-      let unpriced = report.buckets.filter(\.isUnpriced)
+      let unit = report.granularity == .day ? "日" : "月"
+      let unpriced = report.buckets.filter(\.isUnpriced).map(\.shortLabel)
       if !report.currencies.isEmpty, !unpriced.isEmpty {
-        Text(
-          "単価表がなく費用を出せない\(report.granularity == .day ? "日" : "月")：\(unpriced.map(\.shortLabel).joined(separator: "、"))"
-        )
-        .font(.footnote).foregroundStyle(.secondary)
+        Text("単価表がなく費用を出せない\(unit)（×の印）：\(unpriced.joined(separator: "、"))")
+          .font(.footnote).foregroundStyle(.secondary)
+      }
+      let partial = report.buckets.filter(\.isPartiallyUnpriced).map(\.shortLabel)
+      if !partial.isEmpty {
+        Text("単価表がなく費用に含まれない送信がある\(unit)：\(partial.joined(separator: "、"))")
+          .font(.footnote).foregroundStyle(.secondary)
       }
     }
   }

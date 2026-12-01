@@ -255,7 +255,8 @@ struct UsageStatisticsTextTests {
       UsageStatisticsText.currency("USD", 0.0004) == "<" + UsageStatisticsText.currency("USD", 0.01)
     )
     #expect(UsageStatisticsText.currency("USD", 0) == UsageStatisticsText.currency("USD", 0.0))
-    #expect(!UsageStatisticsText.currency("JPY", 0.3).hasPrefix("<"))
+    // 円は1円が最小の桁で、その半分に満たない額だけ「<」にする
+    #expect(!UsageStatisticsText.currency("JPY", 0.6).hasPrefix("<"))
     #expect(UsageStatisticsText.currency("JPY", 0.2).hasPrefix("<"))
   }
 

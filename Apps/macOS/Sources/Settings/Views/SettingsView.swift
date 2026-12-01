@@ -131,7 +131,8 @@ struct SettingsView: View {
       speechRecognitionTab
     case .usage:
       UsageStatisticsSettingsTab(
-        statistics: usageStatistics, cost: model.cost, openPrivacy: { navigation.show(.privacy) })
+        statistics: usageStatistics, cost: model.cost, openPrivacy: { navigation.show(.privacy) },
+        refreshCost: { await model.refreshCost() })
     }
   }
 
