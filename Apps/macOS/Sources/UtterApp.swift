@@ -3,7 +3,7 @@ import UtterAI
 
 /// macOS アプリの起動部（Composition Root）。
 ///
-/// メニューバーに常駐し、Dock には出さない（Info.plist の `LSUIElement`）。
+/// メニューバーに常駐し、Dock には出さない（Info.plist の `LSUIElement`）。本体ウィンドウを開いている間だけ出す（#326）。
 /// 部品の組み立ては `AppComposition`、セッションの進行は `SessionCoordinator` が持つ。
 /// 整形（`SessionRefinementPipeline`）は API キーの画面と同じ `claudeAPIKeyStore`、入力履歴の画面と同じ `database` を使う（AC-12）。
 /// クラウド STT（`CloudSpeechRecognitionPipeline`, #188）と、整形の OpenAI API キー方式（#58）は、
@@ -26,6 +26,8 @@ struct UtterApp: App {
   private static let settingsNavigation = SettingsNavigation()
   /// 本体ウィンドウで選んでいる画面。メニューの「設定…」と ⌘, で「設定」を出すときにも使う（#325）
   private static let mainWindowNavigation = MainWindowNavigation()
+  /// 本体ウィンドウを開いている間だけ Dock と ⌘Tab に出す（#326）
+  private static let mainWindowActivation = MainWindowActivation()
 
   @State private var composition = AppComposition(
     claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
@@ -58,7 +60,8 @@ struct UtterApp: App {
     .menuBarExtraStyle(.window)
     // 機能ごとの画面。1機能1行で、関係する機能の近くに足す
     MainWindowScene(
-      navigation: Self.mainWindowNavigation, petCorner: composition.petCorner, settings: settings,
+      navigation: Self.mainWindowNavigation, activation: Self.mainWindowActivation,
+      petCorner: composition.petCorner, settings: settings,
       dictionary: dictionary)
     DictionaryEditorScene(model: dictionary)
     InputHistoryScene(database: Self.database)
