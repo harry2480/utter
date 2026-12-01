@@ -69,6 +69,9 @@ public enum StandbyPurpose: Hashable, Sendable, Codable {
   /// 挿入前の結果を声で直す。話した内容は直し方の指示として扱い、`target` の結果の本文を書き換えた結果を書く
   /// （TXT-04 の例外。書き換え方の指示としてだけ扱い、回答・実行はしない）
   case revision(target: SessionID)
+  /// Compose（iOS-11）。話した内容は何を書くかの指示として扱い、クラウド AI で作った文章を下書きとして書く
+  /// （TXT-04 の例外。文章を作る指示としてだけ扱う）
+  case compose
 }
 
 /// 本体アプリの待機セッションの状態。キーボードは、待機中か・結果ができたかをこれで判断する。

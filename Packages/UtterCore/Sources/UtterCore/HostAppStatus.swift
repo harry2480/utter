@@ -13,17 +13,21 @@ public struct HostAppStatus: Hashable, Sendable, Codable {
   public var speechModel: SpeechModelAvailability
   /// 整形にクラウド AI を使う設定か
   public var usesCloudRefinement: Bool
+  /// Compose（iOS-11）を使えるかと、使えない理由の区分。秘密情報は持たない。古い保存値・Compose のない本体アプリでは `nil`
+  public var compose: ComposeAvailability?
 
   public init(
     observedAt: Date,
     deniedPermissions: Set<HostAppPermission>,
     speechModel: SpeechModelAvailability,
-    usesCloudRefinement: Bool
+    usesCloudRefinement: Bool,
+    compose: ComposeAvailability? = nil
   ) {
     self.observedAt = observedAt
     self.deniedPermissions = deniedPermissions
     self.speechModel = speechModel
     self.usesCloudRefinement = usesCloudRefinement
+    self.compose = compose
   }
 
   /// `now` の時点で、観測から `maximumAge` 以内か。観測時刻が `now` より後（時刻の巻き戻り）なら判定できないため古いとみなす
@@ -49,4 +53,13 @@ public enum SpeechModelAvailability: Hashable, Sendable, Codable {
   /// 取得するモデルがない（STT エンジンが未設定、またはこの端末・言語では使えない）。
   /// 本体アプリで取得しても解決しないため、モデルの案内を出さない
   case notApplicable
+}
+
+/// Compose（iOS-11）を使えるか。使えないときは理由の区分だけを持つ（キーボードの案内に使う）
+public enum ComposeAvailability: String, Hashable, Sendable, Codable {
+  case available
+  /// Compose の送信に同意していない
+  case consentNotGranted
+  /// Claude API キーを設定していない
+  case apiKeyNotSet
 }

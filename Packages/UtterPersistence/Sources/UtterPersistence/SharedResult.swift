@@ -16,6 +16,8 @@ public struct SharedResult: Hashable, Sendable, Codable {
   public private(set) var status: SharedResultStatus
   /// 挿入する本文
   public let text: String
+  /// 結果の種類（整形結果・Compose の下書き・指示だけ, iOS-11）。種類のない古い保存値は整形結果として読む
+  public let kind: SharedResultKind
   /// 状態が変わるたびに増える。保存層の比較交換に使う
   public private(set) var revision: UInt64
   public let configuration: SharedResultConfiguration
@@ -36,7 +38,8 @@ public struct SharedResult: Hashable, Sendable, Codable {
     status: SharedResultStatus,
     text: String,
     revision: UInt64,
-    configuration: SharedResultConfiguration = SharedResultConfiguration()
+    configuration: SharedResultConfiguration = SharedResultConfiguration(),
+    kind: SharedResultKind = .refined
   ) throws(SharedResultError) {
     guard expiresAt > createdAt else {
       throw .inconsistentStoredValue
@@ -46,6 +49,7 @@ public struct SharedResult: Hashable, Sendable, Codable {
     self.expiresAt = expiresAt
     self.status = status
     self.text = text
+    self.kind = kind
     self.revision = revision
     self.configuration = configuration
   }
@@ -55,13 +59,15 @@ public struct SharedResult: Hashable, Sendable, Codable {
     sessionID: SessionID,
     text: String,
     createdAt: Date,
-    configuration: SharedResultConfiguration = SharedResultConfiguration()
+    configuration: SharedResultConfiguration = SharedResultConfiguration(),
+    kind: SharedResultKind = .refined
   ) {
     self.sessionID = sessionID
     self.createdAt = createdAt
     self.expiresAt = createdAt.addingTimeInterval(Self.timeInterval(configuration.timeToLive))
     self.status = .ready
     self.text = text
+    self.kind = kind
     self.revision = 0
     self.configuration = configuration
   }
@@ -184,7 +190,7 @@ public struct SharedResult: Hashable, Sendable, Codable {
 // 本文をログに出さないよう、文字列表現とリフレクションには状態と文字数だけを出す。
 extension SharedResult: CustomStringConvertible, CustomReflectable {
   public var description: String {
-    "SharedResult(status: \(status), revision: \(revision), length: \(text.count))"
+    "SharedResult(status: \(status), kind: \(kind.rawValue), revision: \(revision), length: \(text.count))"
   }
 
   public var customMirror: Mirror {
@@ -192,9 +198,50 @@ extension SharedResult: CustomStringConvertible, CustomReflectable {
       self,
       children: [
         "sessionID": sessionID, "createdAt": createdAt, "expiresAt": expiresAt, "status": status,
-        "revision": revision, "length": text.count,
+        "revision": revision, "length": text.count, "kind": kind,
       ])
   }
+}
+
+extension SharedResult {
+  private enum CodingKeys: String, CodingKey {
+    case sessionID, createdAt, expiresAt, status, text, kind, revision, configuration
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    sessionID = try container.decode(SessionID.self, forKey: .sessionID)
+    createdAt = try container.decode(Date.self, forKey: .createdAt)
+    expiresAt = try container.decode(Date.self, forKey: .expiresAt)
+    status = try container.decode(SharedResultStatus.self, forKey: .status)
+    text = try container.decode(String.self, forKey: .text)
+    // 種類のない古い保存値（#276 より前）は整形結果として読む
+    kind = try container.decodeIfPresent(SharedResultKind.self, forKey: .kind) ?? .refined
+    revision = try container.decode(UInt64.self, forKey: .revision)
+    configuration = try container.decode(SharedResultConfiguration.self, forKey: .configuration)
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(sessionID, forKey: .sessionID)
+    try container.encode(createdAt, forKey: .createdAt)
+    try container.encode(expiresAt, forKey: .expiresAt)
+    try container.encode(status, forKey: .status)
+    try container.encode(text, forKey: .text)
+    try container.encode(kind, forKey: .kind)
+    try container.encode(revision, forKey: .revision)
+    try container.encode(configuration, forKey: .configuration)
+  }
+}
+
+/// 共有結果の種類（iOS-11, #276）。キーボードは種類によって自動で入れるか・出し方を決める
+public enum SharedResultKind: String, Hashable, Sendable, Codable {
+  /// 音声入力の整形結果（声で直した結果を含む）
+  case refined
+  /// Compose で作った文章の下書き。挿入のしかたが自動でも自動では入れない
+  case draft
+  /// Compose で文章を作れなかったときの、Local Basic で整えた指示の文字起こし。利用者が選んだときだけ入れる
+  case instructionOnly
 }
 
 /// 共有結果の状態（iOS-IPC-01, iOS-IPC-03）。
