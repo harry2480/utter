@@ -168,6 +168,15 @@ public struct AppSettings: Hashable, Sendable {
     set { keyboardHistoryRequested = historyEnabled && newValue }
   }
 
+  /// 整形のカスタム指示（書式・トーン・句読点の好み, #298）。空なら使わない。iOS のスタイルの画面で書き、Claude への整形に添える
+  public var customInstruction: String
+
+  /// 推定費用を円でも並べて出すか（#298）。表示のための換算で、予算の判定と記録は元の通貨のまま（AI-04・AI-05 の表示の例外）
+  public var yenDisplayEnabled: Bool
+
+  /// 円での表示に使う 1 ドルあたりの円（利用者が入力する。自動では取りに行かない）。未設定なら `nil`
+  public var yenPerDollar: Decimal?
+
   /// 「キーボードに履歴を出す」の保存値。読むときは `keyboardHistoryEnabled`（履歴が有効なときだけ有効）を使う
   private var keyboardHistoryRequested: Bool
 
@@ -269,6 +278,9 @@ public struct AppSettings: Hashable, Sendable {
     historyEnabled: Bool = false,
     historyRetention: InputHistoryRetention = .default,
     keyboardHistoryEnabled: Bool = false,
+    customInstruction: String = "",
+    yenDisplayEnabled: Bool = false,
+    yenPerDollar: Decimal? = nil,
     usageStatisticsEnabled: Bool = true,
     modelRetentionMode: ModelRetentionModeSetting = .balanced,
     performanceRetentionAllowed: Bool = false,
@@ -309,6 +321,9 @@ public struct AppSettings: Hashable, Sendable {
     self.historyEnabled = historyEnabled
     self.historyRetention = historyRetention
     self.keyboardHistoryRequested = historyEnabled && keyboardHistoryEnabled
+    self.customInstruction = customInstruction
+    self.yenDisplayEnabled = yenDisplayEnabled
+    self.yenPerDollar = Self.normalizedRate(yenPerDollar)
     self.usageStatisticsEnabled = usageStatisticsEnabled
     self.modelRetentionMode = modelRetentionMode
     self.performanceRetentionAllowed = performanceRetentionAllowed
@@ -430,6 +445,9 @@ extension AppSettings: Codable {
     case historyEnabled
     case historyRetention
     case keyboardHistoryEnabled
+    case customInstruction
+    case yenDisplayEnabled
+    case yenPerDollar
     case usageStatisticsEnabled
     case modelRetentionMode
     case performanceRetentionAllowed
@@ -570,6 +588,19 @@ extension AppSettings: Codable {
     historyRetention = value(InputHistoryRetention.self, .historyRetention) ?? historyRetention
     // 読めない・ない値は出さない（既定, iOS-HIST-04）。履歴が無効なら出さない
     keyboardHistoryEnabled = value(Bool.self, .keyboardHistoryEnabled) ?? false
+    // 読めない・ない値は空・表示しない・未設定（#298）
+    customInstruction = value(String.self, .customInstruction) ?? ""
+    yenDisplayEnabled = value(Bool.self, .yenDisplayEnabled) ?? false
+    yenPerDollar = Self.normalizedRate(
+      value(String.self, .yenPerDollar).flatMap {
+        Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX"))
+      })
+  }
+
+  /// 正の有限の値だけを使う
+  static func normalizedRate(_ rate: Decimal?) -> Decimal? {
+    guard let rate, rate > 0, !rate.isNaN else { return nil }
+    return rate
   }
 
   /// 読めない・型が合わない値は `nil`
@@ -624,6 +655,14 @@ extension AppSettings: Codable {
     try container.encode(historyEnabled, forKey: .historyEnabled)
     try container.encode(historyRetention, forKey: .historyRetention)
     try container.encode(keyboardHistoryEnabled, forKey: .keyboardHistoryEnabled)
+    try container.encode(customInstruction, forKey: .customInstruction)
+    try container.encode(yenDisplayEnabled, forKey: .yenDisplayEnabled)
+    // 丸めを避けるため、文字列で保存する
+    try container.encode(
+      yenPerDollar.map {
+        NSDecimalNumber(decimal: $0).description(withLocale: Locale(identifier: "en_US_POSIX"))
+      },
+      forKey: .yenPerDollar)
     try container.encode(usageStatisticsEnabled, forKey: .usageStatisticsEnabled)
     try container.encode(modelRetentionMode, forKey: .modelRetentionMode)
     try container.encode(performanceRetentionAllowed, forKey: .performanceRetentionAllowed)

@@ -1168,7 +1168,7 @@ struct AppSettingsTests {
         "siteIdentificationAllowed",
         "siteStyleOverrides", "refinementModel",
         "priceTable", "monthlyBudget", "consentState", "historyEnabled", "historyRetention",
-        "keyboardHistoryEnabled",
+        "keyboardHistoryEnabled", "customInstruction", "yenDisplayEnabled", "yenPerDollar",
         "usageStatisticsEnabled", "modelRetentionMode",
         "performanceRetentionAllowed", "temporaryAudioRetentionHours",
         "disabledStyleGroups", "hudStyle", "petEnabled", "petID", "petSize", "petPlacement",

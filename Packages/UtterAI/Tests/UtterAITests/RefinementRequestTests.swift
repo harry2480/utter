@@ -4,13 +4,14 @@ import UtterCore
 @testable import UtterAI
 
 struct RefinementRequestTests {
-  @Test("CTX-03: 入力は STT テキスト・整形モード・スタイル区分・辞書語と本文の中の保護する語だけを持つ")
+  @Test("CTX-03: 入力は STT テキスト・整形モード・スタイル区分・辞書語・カスタム指示と本文の中の保護する語だけを持つ")
   func holdsOnlyAllowedContext() {
     // customMirror は手書きのため、実際の格納項目はサイズで検査する。
     // 文字列や配列などの追加は検出できるが、隙間に収まる小さな型は検出できない。
     #expect(
       MemoryLayout<RefinementRequest>.size
-        == MemoryLayout<(String, RefinementMode, RefinementStyle, [String], [String])>.size)
+        == MemoryLayout<(String, RefinementMode, RefinementStyle, [String], [String], String?)>.size
+    )
   }
 
   @Test("CTX-03: リフレクションに出す項目は許可された文脈だけ")
@@ -19,7 +20,10 @@ struct RefinementRequestTests {
       text: "本文", mode: .structured, style: .technical, dictionaryTerms: ["SwiftUI"])
 
     let labels = Mirror(reflecting: request).children.compactMap(\.label)
-    #expect(labels == ["mode", "style", "length", "dictionaryTerms", "protectedTerms"])
+    #expect(
+      labels == [
+        "mode", "style", "length", "dictionaryTerms", "protectedTerms", "customInstructionLength",
+      ])
   }
 
   @Test("CTX-03: スタイル区分の既定は standard、辞書語の既定は空")
@@ -82,5 +86,40 @@ struct RefinementRequestTests {
         .timeout, .authenticationExpired, .quotaExceeded, .budgetExceeded, .networkUnavailable,
         .invalidResponse, .cancelled,
       ])
+  }
+
+  @Test("#298: カスタム指示は前後の空白を除き、空なら持たず、上限の文字数で切る")
+  func customInstructionIsNormalized() {
+    #expect(
+      RefinementRequest(text: "本文", mode: .natural, customInstruction: "  \n").customInstruction
+        == nil)
+    #expect(
+      RefinementRequest(text: "本文", mode: .natural, customInstruction: " 句点を付ける ")
+        .customInstruction == "句点を付ける")
+    let long = String(repeating: "あ", count: RefinementRequest.maximumCustomInstructionLength + 10)
+    #expect(
+      RefinementRequest(text: "本文", mode: .natural, customInstruction: long).customInstruction?
+        .count == RefinementRequest.maximumCustomInstructionLength)
+    #expect(
+      !String(describing: RefinementRequest(text: "本文", mode: .natural, customInstruction: "秘密の指示"))
+        .contains("秘密"))
+  }
+
+  @Test("#298: カスタム指示は区切りの中に入れ、整形の規則より優先しないと伝える。なければ入れない")
+  func customInstructionInPrompt() throws {
+    let builder = RefinementPromptBuilder(makeNonce: { "n0nce" })
+    let prompt = try #require(
+      builder.build(RefinementRequest(text: "本文", mode: .natural, customInstruction: "句点を付ける")))
+    #expect(prompt.user.contains("<preferences-n0nce>\n句点を付ける\n</preferences-n0nce>"))
+    #expect(prompt.system.contains("反しない範囲でだけ従う"))
+    let plain = try #require(builder.build(RefinementRequest(text: "本文", mode: .natural)))
+    #expect(!plain.user.contains("preferences"))
+  }
+
+  @Test("#298: 準備した入力にカスタム指示を添える。Raw では添えない")
+  func preparerAddsCustomInstruction() {
+    let preparer = RefinementRequestPreparer(dictionary: nil, customInstruction: "句点を付ける")
+    #expect(preparer.prepare(transcript: "本文", mode: .natural).customInstruction == "句点を付ける")
+    #expect(preparer.prepare(transcript: "本文", mode: .raw).customInstruction == nil)
   }
 }

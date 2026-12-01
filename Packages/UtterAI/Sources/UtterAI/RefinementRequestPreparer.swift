@@ -12,17 +12,21 @@ public struct RefinementRequestPreparer: Sendable {
   public let styleResolver: AppStyleResolver
   /// 記号の名前を記号にする変換の設定（TXT-05。既定はすべてオン）
   public let spokenSymbols: SpokenSymbolSettings
+  /// 利用者が設定に書いたカスタム指示（#298）。Raw では使わない
+  public let customInstruction: String?
   /// 定義順に重複を除いた辞書語
   private let dictionaryTerms: [String]
 
   public init(
     dictionary: UserDictionary?,
     styleResolver: AppStyleResolver = AppStyleResolver(),
-    spokenSymbols: SpokenSymbolSettings = SpokenSymbolSettings()
+    spokenSymbols: SpokenSymbolSettings = SpokenSymbolSettings(),
+    customInstruction: String? = nil
   ) {
     self.dictionary = dictionary
     self.styleResolver = styleResolver
     self.spokenSymbols = spokenSymbols
+    self.customInstruction = customInstruction
     var seen: Set<String> = []
     dictionaryTerms = (dictionary?.terms ?? []).map(\.spelling).filter { seen.insert($0).inserted }
   }
@@ -69,6 +73,7 @@ public struct RefinementRequestPreparer: Sendable {
       mode: mode,
       style: style,
       dictionaryTerms: dictionaryTerms,
-      protectedTerms: converted.protectedTerms)
+      protectedTerms: converted.protectedTerms,
+      customInstruction: customInstruction)
   }
 }
