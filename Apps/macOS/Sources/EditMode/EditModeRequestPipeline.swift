@@ -118,6 +118,8 @@ final class EditModeRequestPipeline: EditRequestSending {
       if Task.isCancelled { throw CancellationError() }
       return .unavailable(.budgetUnavailable)
     }
+    // 統計の推定費用に使う単価表（予算の判定と同じもの）は、送る直前の読み直しより前に読んでおく
+    let priceTable = await budget.guard.estimator.priceTable
 
     // 予算の確認を待つ間の撤回・入力先の変化も反映するよう、送る直前に最新の同意と入力先を読み直す。
     // `EditRouter` は同期的に同意と判定を求めるため、ここで読み直した値を渡す
@@ -125,7 +127,6 @@ final class EditModeRequestPipeline: EditRequestSending {
     let decision = sensitivity()
     let outcome: EditOutcome
     let sent = CloudSendCapture()
-    let priceTable = await budget.guard.estimator.priceTable
     do throws(CancellationError) {
       outcome = try await router.edit(
         request, consent: { consent }, budget: budget, sensitivity: { decision },
@@ -133,12 +134,12 @@ final class EditModeRequestPipeline: EditRequestSending {
     } catch {
       // 送信後にキャンセルされても推定費用は記録されるため、保存の失敗は確かめる
       await noteUsagePersistence(of: budget.guard)
-      await recordUsage(
+      recordUsage(
         nil, report: sent.report, model: configuration.model, priceTable: priceTable)
       throw error
     }
     await noteUsagePersistence(of: budget.guard)
-    await recordUsage(
+    recordUsage(
       outcome, report: sent.report, model: configuration.model, priceTable: priceTable)
     return .outcome(outcome)
   }
@@ -147,7 +148,7 @@ final class EditModeRequestPipeline: EditRequestSending {
   /// 送った後ならキャンセルとして記録し、送る前・送らずに終えた（同意の撤回・機密入力）なら記録しない
   private func recordUsage(
     _ outcome: EditOutcome?, report: CloudSendReport?, model: String, priceTable: PriceTable
-  ) async {
+  ) {
     guard let usage else { return }
     let result: UsageEvent.Outcome
     switch outcome?.content {
@@ -160,7 +161,7 @@ final class EditModeRequestPipeline: EditRequestSending {
       guard let failure = UsageEvent.Failure(reason) else { return }
       result = .failed(failure)
     }
-    await usage.record(
+    usage.record(
       .cloudSend(
         purpose: .edit, destination: .claude, model: model, at: now(), report: report,
         outcome: result, priceTable: priceTable))

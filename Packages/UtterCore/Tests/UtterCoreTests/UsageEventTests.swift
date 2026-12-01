@@ -66,12 +66,4 @@ struct UsageEventTests {
     #expect(UsageDate(date, in: tokyo) == UsageDate(year: 2026, month: 12, day: 1))
     #expect(UsageDate(date, in: utc) == UsageDate(year: 2026, month: 11, day: 30))
   }
-
-  @Test("AI-08: テスト用の記録の口は受け取った順に残す")
-  func stubRecorderKeepsEvents() async {
-    let stub = StubUsageEventRecorder()
-    await stub.record(makeEvent(model: "a"))
-    await stub.record(makeEvent(model: "b"))
-    #expect(await stub.events.map(\.model) == ["a", "b"])
-  }
 }

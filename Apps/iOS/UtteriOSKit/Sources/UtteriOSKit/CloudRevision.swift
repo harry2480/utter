@@ -115,7 +115,14 @@ public struct CloudRevision {
     let consent = CloudRefinement.latestConsent(settingsStore.consentMirror)
     let outcome: EditOutcome
     let sent = CloudSendCapture()
-    let priceTable = UsageStoreBudgetSource.priceTable(from: latest.priceTable)
+    // 統計の推定費用の単価表（AI-08）。予算があれば予算の台帳に記録する額と同じ単価表（更新日もそろえる）、
+    // 予算がなければ送る直前の設定の単価表で計算する
+    let priceTable: PriceTable?
+    if let budget {
+      priceTable = await budget.budget.guard.estimator.priceTable
+    } else {
+      priceTable = UsageStoreBudgetSource.priceTable(from: latest.priceTable)
+    }
     do throws(CancellationError) {
       outcome = try await router.edit(
         EditRequest(transmission, instruction: instruction), consent: consent,
@@ -123,12 +130,12 @@ public struct CloudRevision {
     } catch {
       // 送信後にキャンセルされても課金されている可能性があるため、推定費用は記録する
       await budget?.finish()
-      await recordUsage(
+      recordUsage(
         nil, report: sent.report, model: configuration.model, priceTable: priceTable)
       throw error
     }
     await budget?.finish()
-    await recordUsage(
+    recordUsage(
       outcome, report: sent.report, model: configuration.model, priceTable: priceTable)
 
     switch outcome.content {
@@ -143,7 +150,7 @@ extension CloudRevision {
   /// 送った後ならキャンセルとして記録し、送る前・送らずに終えた（同意の撤回・機密入力）なら記録しない
   private func recordUsage(
     _ outcome: EditOutcome?, report: CloudSendReport?, model: String, priceTable: PriceTable?
-  ) async {
+  ) {
     guard let usage else { return }
     let result: UsageEvent.Outcome
     switch outcome?.content {
@@ -156,7 +163,7 @@ extension CloudRevision {
       guard let failure = UsageEvent.Failure(reason) else { return }
       result = .failed(failure)
     }
-    await usage.record(
+    usage.record(
       .cloudSend(
         purpose: .edit, destination: .claude, model: model, at: date(), report: report,
         outcome: result, priceTable: priceTable))

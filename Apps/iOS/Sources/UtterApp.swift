@@ -64,7 +64,7 @@ struct UtterApp: App {
       isEnabled: { AppSettingsStore(defaults: .standard).load().usageStatisticsEnabled },
       database: { try database.database() }, calendar: Calendar(identifier: .gregorian))
     // 13 か月より古い統計を起動時に消す（記録の前にも消す）
-    Task.detached(priority: .utility) { await usage.removeExpired() }
+    usage.removeExpired()
     // 整形と声で直す書き換えで、同じ予算の記録先を使う（推定費用を同じ累計に足す）
     // データベースは最初のクラウド整形のときに、メインスレッドの外で開く
     let budgetSource = UsageStoreBudgetSource(

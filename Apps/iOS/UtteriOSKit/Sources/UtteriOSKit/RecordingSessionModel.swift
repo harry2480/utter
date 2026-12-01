@@ -150,6 +150,7 @@ public final class RecordingSessionModel {
   ///   - sleep: 最大録音時間まで待つ実装
   ///   - date: 実時刻（共有結果の作成時刻・期限の判定）
   ///   - usage: 使用量と費用の統計の記録の口（AI-08）。結果を保存した音声入力ごとに、録音の時間と保存した文字数を記録する。
+  ///     声で直す書き換え（iOS-04）は `CloudRevision` が Edit として記録するため、ここでは記録しない（二重に数えない）。
   ///     本文は記録しない。`nil` なら記録しない
   public init(
     recorder: any AudioRecorder,
@@ -757,11 +758,12 @@ public final class RecordingSessionModel {
     let dictation = dictationEvent(characterCount: refined.count)
     apply(.insertionCompleted, token: saving)
     capture = nil
+    // 記録の口は待たずに受け取る
+    dependencies.usage?.record(dictation)
     // 一覧の読み直しより前に持つ（読み直しで一覧にない結果の値を捨てるため）
     resultContexts[saving.sessionID] = SavedResultContext(
       mode: mode, refinement: ProcessingDestination(refinementFor: mode, route: route))
     await refreshResults()
-    await dependencies.usage?.record(dictation)
   }
 
   /// 結果を保存した音声入力の統計（AI-08）。録音の時間は受け入れた音声の長さ。
@@ -826,7 +828,6 @@ public final class RecordingSessionModel {
       apply(.failed, token: saving)
       return
     }
-    let dictation = dictationEvent(characterCount: revised.count)
     apply(.insertionCompleted, token: saving)
     capture = nil
     // 直した結果だけを挿入候補にする。消せなくても、直した結果のほうが新しいためキーボードはそちらを出す
@@ -834,7 +835,6 @@ public final class RecordingSessionModel {
     resultContexts[saving.sessionID] = SavedResultContext(
       mode: mode, refinement: ProcessingDestination(refinementFor: mode, route: .cloud))
     await refreshResults()
-    await dependencies.usage?.record(dictation)
   }
 
   private func apply(_ kind: SessionEvent.Kind, token: SessionToken) {

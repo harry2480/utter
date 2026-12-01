@@ -37,7 +37,7 @@ final class CloudSpeechRecognitionPipeline: SessionCloudSpeechRecognizing {
     let sensitivity: @Sendable () async -> SensitiveInputDecision
     let budget: SpeechRecognitionBudget
     /// 送った後に呼ぶ（統計の記録, AI-08）
-    let didSend: @Sendable (CloudSendReport) async -> Void
+    let didSend: @Sendable (CloudSendReport) -> Void
   }
 
   /// クラウド STT のモデル名（仮置き）。単価表の照合にも使う。設定画面で変えられるようにするかは #60 で決める
@@ -140,10 +140,11 @@ final class CloudSpeechRecognitionPipeline: SessionCloudSpeechRecognizing {
   nonisolated private static func recordUsage(
     to usage: (any UsageEventRecording)?, model: String, priceTable: PriceTable,
     now: @escaping @Sendable () -> Date
-  ) -> @Sendable (CloudSendReport) async -> Void {
+  ) -> @Sendable (CloudSendReport) -> Void {
     { report in
       guard let usage else { return }
-      await usage.record(
+      // 待たずに受け取る（認識の結果を待たせない）
+      usage.record(
         .cloudSend(
           purpose: .cloudSpeechRecognition, destination: .openAIAPIKey, model: model, at: now(),
           report: report, outcome: UsageEvent.sendOutcome(report), priceTable: priceTable))

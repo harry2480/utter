@@ -97,6 +97,8 @@ public final class RefinementSettingsModel {
     form = RefinementSettingsForm(settings: saved)
     issues = []
     saveFailed = false
+    // 前に開いたときの「統計を消す」の結果は出し直さない（消している途中ならそのまま）
+    if usageStatisticsRemoval != .removing { usageStatisticsRemoval = .idle }
   }
 
   /// 編集中の値を捨て、保存済みの値に戻す

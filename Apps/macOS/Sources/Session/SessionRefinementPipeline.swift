@@ -256,6 +256,10 @@ final class SessionRefinementPipeline: SessionRefining {
       if Task.isCancelled { throw CancellationError() }
       return local(.budgetUnavailable)
     }
+    // 統計の推定費用に使う単価表（予算の判定と同じもの）は、送る直前の読み直しより前に読んでおく
+    let statistics = UsageTarget(
+      destination: .claude, model: configuration.model,
+      priceTable: await budget.guard.estimator.priceTable)
 
     // 予算の確認を待つ間の変更も反映するよう、送る直前に最新の設定・同意・入力先を読み直す
     let latest = settingsStore.load()
@@ -269,9 +273,6 @@ final class SessionRefinementPipeline: SessionRefining {
     let decision = Self.decide(sensitivity(), settings: latest)
     let outcome: RefinementOutcome
     let sent = CloudSendCapture()
-    let statistics = UsageTarget(
-      destination: .claude, model: configuration.model,
-      priceTable: await budget.guard.estimator.priceTable)
     do throws(CancellationError) {
       // 送信先は、Router が予算の予約まで済ませてプロバイダーを呼ぶ直前に知らせる
       outcome = try await router.refine(
@@ -280,11 +281,11 @@ final class SessionRefinementPipeline: SessionRefining {
     } catch {
       // 送信後にキャンセルされても推定費用は記録されるため、保存の失敗は確かめる
       await noteUsagePersistence(of: budget.guard)
-      await recordUsage(nil, report: sent.report, target: statistics)
+      recordUsage(nil, report: sent.report, target: statistics)
       throw error
     }
     await noteUsagePersistence(of: budget.guard)
-    await recordUsage(outcome, report: sent.report, target: statistics)
+    recordUsage(outcome, report: sent.report, target: statistics)
     return Self.result(of: outcome)
   }
 
@@ -337,10 +338,10 @@ final class SessionRefinementPipeline: SessionRefining {
         request, consent: { consent }, budget: nil, sensitivity: { decision },
         willSend: { await willSend(.chatGPT) }, didSend: { sent.capture($0) })
     } catch {
-      await recordUsage(nil, report: sent.report, target: statistics)
+      recordUsage(nil, report: sent.report, target: statistics)
       throw error
     }
-    await recordUsage(outcome, report: sent.report, target: statistics)
+    recordUsage(outcome, report: sent.report, target: statistics)
     return Self.result(of: outcome)
   }
 
@@ -389,6 +390,10 @@ final class SessionRefinementPipeline: SessionRefining {
       if Task.isCancelled { throw CancellationError() }
       return local(.budgetUnavailable)
     }
+    // 統計の推定費用に使う単価表（予算の判定と同じもの）は、送る直前の読み直しより前に読んでおく
+    let statistics = UsageTarget(
+      destination: .openAIAPIKey, model: configuration.model,
+      priceTable: await budget.guard.estimator.priceTable)
 
     // 予算の確認を待つ間の変更も反映するよう、送る直前に最新の設定・同意・入力先を読み直す
     let latest = settingsStore.load()
@@ -402,9 +407,6 @@ final class SessionRefinementPipeline: SessionRefining {
     let decision = Self.decide(sensitivity(), settings: latest)
     let outcome: RefinementOutcome
     let sent = CloudSendCapture()
-    let statistics = UsageTarget(
-      destination: .openAIAPIKey, model: configuration.model,
-      priceTable: await budget.guard.estimator.priceTable)
     do throws(CancellationError) {
       // 送信先は、Router が予算の予約まで済ませてプロバイダーを呼ぶ直前に知らせる
       outcome = try await router.refine(
@@ -413,11 +415,11 @@ final class SessionRefinementPipeline: SessionRefining {
     } catch {
       // 送信後にキャンセルされても推定費用は記録されるため、保存の失敗は確かめる
       await noteUsagePersistence(of: budget.guard)
-      await recordUsage(nil, report: sent.report, target: statistics)
+      recordUsage(nil, report: sent.report, target: statistics)
       throw error
     }
     await noteUsagePersistence(of: budget.guard)
-    await recordUsage(outcome, report: sent.report, target: statistics)
+    recordUsage(outcome, report: sent.report, target: statistics)
     return Self.result(of: outcome)
   }
 
@@ -434,7 +436,7 @@ final class SessionRefinementPipeline: SessionRefining {
   /// 送らずに退避した（同意の撤回・機密入力）ときは記録しない。予算超過で送らなかったときは、トークン数・推定費用なしで退避として記録する
   private func recordUsage(
     _ outcome: RefinementOutcome?, report: CloudSendReport?, target: UsageTarget
-  ) async {
+  ) {
     guard let usage else { return }
     let result: UsageEvent.Outcome
     switch outcome?.source {
@@ -449,7 +451,7 @@ final class SessionRefinementPipeline: SessionRefining {
       guard let failure = UsageEvent.Failure(reason) else { return }
       result = .fellBack(failure)
     }
-    await usage.record(
+    usage.record(
       .cloudSend(
         purpose: .refinement, destination: target.destination, model: target.model, at: now(),
         report: report, outcome: result, priceTable: target.priceTable))

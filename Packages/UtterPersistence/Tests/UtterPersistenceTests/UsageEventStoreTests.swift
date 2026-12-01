@@ -232,13 +232,46 @@ struct UsageEventRecorderTests {
     let enabled = Mutex(false)
     let recorder = makeRecorder(isEnabled: { enabled.withLock { $0 } })
 
-    await recorder.record(event(UsageTestClock.date(2026, 12, 1)))
+    recorder.record(event(UsageTestClock.date(2026, 12, 1)))
+    await recorder.flush()
     #expect(try records().isEmpty)
 
     enabled.withLock { $0 = true }
     let recorded = event(UsageTestClock.date(2026, 12, 2))
-    await recorder.record(recorded)
+    recorder.record(recorded)
+    await recorder.flush()
     #expect(try records() == [recorded])
+  }
+
+  @Test("AI-08, AC-22: データベースを開くのを待つ間に「記録しない」へ変えたら記録しない")
+  func doesNotRecordWhenDisabledWhileOpening() async throws {
+    let enabled = Mutex(true)
+    let database = database
+    let recorder = UsageEventRecorder(
+      isEnabled: { enabled.withLock { $0 } },
+      database: {
+        // 開くのを待つ間に設定を変える
+        enabled.withLock { $0 = false }
+        return database
+      }, calendar: calendar, now: { UsageTestClock.date(2026, 12, 15) })
+
+    recorder.record(event(UsageTestClock.date(2026, 12, 1)))
+    await recorder.flush()
+
+    #expect(try records().isEmpty)
+  }
+
+  @Test("AI-08: 受け取った順に書き、呼び出し側を待たせない")
+  func recordsInOrder() async throws {
+    let recorder = makeRecorder(isEnabled: { true })
+    let events = (1...5).map { event(UsageTestClock.date(2026, 12, $0)) }
+
+    for event in events {
+      recorder.record(event)
+    }
+    await recorder.flush()
+
+    #expect(try records() == events)
   }
 
   @Test("AI-08: 記録の前に 13 か月より古い記録を消す")
@@ -250,7 +283,8 @@ struct UsageEventRecorderTests {
     let recorder = makeRecorder(isEnabled: { true })
 
     let recorded = event(UsageTestClock.date(2026, 12, 15))
-    await recorder.record(recorded)
+    recorder.record(recorded)
+    await recorder.flush()
 
     #expect(try records() == [kept, recorded])
   }
@@ -262,7 +296,9 @@ struct UsageEventRecorderTests {
     let kept = event(UsageTestClock.date(2026, 6, 1))
     try store.record(kept, calendar: calendar)
 
-    await makeRecorder(isEnabled: { false }).removeExpired()
+    let recorder = makeRecorder(isEnabled: { false })
+    recorder.removeExpired()
+    await recorder.flush()
 
     #expect(try records() == [kept])
   }
@@ -273,8 +309,9 @@ struct UsageEventRecorderTests {
     let december = try UsageMonth(year: 2026, month: 12)
     try usage.record(3, currencyCode: "JPY", in: december)
     let recorder = makeRecorder(isEnabled: { true })
-    await recorder.record(event(UsageTestClock.date(2026, 12, 1)))
+    recorder.record(event(UsageTestClock.date(2026, 12, 1)))
 
+    // 先に受け取った記録を書いてから消す
     #expect(await recorder.removeAll())
 
     #expect(try records().isEmpty)
@@ -287,8 +324,8 @@ struct UsageEventRecorderTests {
     let recorder = UsageEventRecorder(
       isEnabled: { true }, database: { throw Unavailable() }, calendar: calendar)
 
-    await recorder.record(event(UsageTestClock.date(2026, 12, 1)))
-    await recorder.removeExpired()
+    recorder.record(event(UsageTestClock.date(2026, 12, 1)))
+    recorder.removeExpired()
     #expect(await recorder.removeAll() == false)
   }
 }

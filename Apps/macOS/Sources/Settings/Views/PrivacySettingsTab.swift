@@ -48,8 +48,10 @@ struct PrivacySettingsTab: View {
           Button("統計を消す…", role: .destructive) { confirmsStatisticsRemoval = true }
             .disabled(model.usageStatisticsRemoval == .removing)
         }
-        if let removalMessage {
-          Text(removalMessage).font(.caption).foregroundStyle(.secondary)
+        switch model.usageStatisticsRemoval {
+        case .removed: Text("統計を消しました。").font(.caption).foregroundStyle(.secondary)
+        case .failed: Text("統計を消せませんでした。").font(.caption).foregroundStyle(.red)
+        case .idle, .removing: EmptyView()
         }
       } header: {
         Text("使用量と費用の統計")
@@ -78,14 +80,6 @@ struct PrivacySettingsTab: View {
     "回数・録音の時間・文字数・トークン数・推定費用だけを、この Mac にだけ残します（13か月より古いものは消します）。",
     "話した内容・音声・入力先は残さず、外部へも送りません。推定費用は実際の請求額ではありません。",
   ].joined()
-
-  private var removalMessage: String? {
-    switch model.usageStatisticsRemoval {
-    case .idle, .removing: nil
-    case .removed: "統計を消しました。"
-    case .failed: "統計を消せませんでした。"
-    }
-  }
 
   /// CTX-03: 送るもの・送らないもの
   static let contextCaption = [

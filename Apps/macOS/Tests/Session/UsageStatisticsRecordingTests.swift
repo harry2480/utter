@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import UtterAI
 import UtterCore
@@ -72,7 +73,7 @@ struct UsageStatisticsRecordingTests {
     let transport = CountingTransport()
     _ = try await refine(refinementPipeline(RefinementSettings.ready(), transport: transport))
 
-    let events = await usage.events
+    let events = usage.events
     // 120 トークン × 1 USD + 15 トークン × 5 USD（100万トークンあたり）
     #expect(
       events == [
@@ -96,7 +97,7 @@ struct UsageStatisticsRecordingTests {
     _ = try await refine(
       refinementPipeline(RefinementSettings.ready(), transport: CountingTransport(.status(401))))
 
-    let events = await usage.events
+    let events = usage.events
     #expect(events.map(\.outcome) == [.fellBack(.authenticationExpired)])
     #expect(events.first?.estimatedCost == nil)
   }
@@ -109,7 +110,7 @@ struct UsageStatisticsRecordingTests {
         RefinementSettings.ready(budgetLimit: Decimal(string: "0.000001")!), transport: transport))
 
     #expect(transport.count == 0)
-    let events = await usage.events
+    let events = usage.events
     #expect(events.map(\.outcome) == [.fellBack(.budgetExceeded)])
     #expect(events.first?.inputTokens == nil)
     #expect(events.first?.estimatedCost == nil)
@@ -121,7 +122,7 @@ struct UsageStatisticsRecordingTests {
     settings.consentState = ConsentState()
     _ = try await refine(refinementPipeline(settings, transport: CountingTransport()))
 
-    #expect(await usage.events.isEmpty)
+    #expect(usage.events.isEmpty)
   }
 
   @Test("AI-05, AI-08: Sign in with ChatGPT は推定費用を記録せず、回数を記録する")
@@ -136,7 +137,7 @@ struct UsageStatisticsRecordingTests {
       refinementPipeline(settings, transport: CountingTransport(), chatGPT: chatGPT))
 
     #expect(chatGPT.count == 1)
-    let events = await usage.events
+    let events = usage.events
     #expect(events.count == 1)
     #expect(events.first?.destination == .chatGPTSignIn)
     #expect(events.first?.model == "test-model")
@@ -174,7 +175,7 @@ struct UsageStatisticsRecordingTests {
     continuation.finish()
     for await _ in recognizer.recognize(audio, session: SessionID()) {}
 
-    let events = await usage.events
+    let events = usage.events
     // 12 トークン × 1 USD + 5 トークン × 5 USD（100万トークンあたり）
     #expect(
       events == [
@@ -216,12 +217,87 @@ struct UsageStatisticsRecordingTests {
       return
     }
     #expect(outcome.proposedText != nil)
-    let events = await usage.events
+    let events = usage.events
     #expect(events.map(\.purpose) == [.edit])
     #expect(events.first?.outcome == .succeeded)
     #expect(events.first?.inputTokens == 120)
     #expect(events.first?.estimatedCost?.amount == Decimal(string: "0.000195"))
     Self.expectNoText(events)
+  }
+
+  // MARK: 送った後のキャンセル
+
+  @Test("AI-08: 整形を送った後にキャンセルしたら、結果を返さずにキャンセルとして記録する", .timeLimit(.minutes(1)))
+  func recordsCancelledRefinement() async throws {
+    let transport = HangingTransport()
+    try store.save(RefinementSettings.ready())
+    let database = database
+    let hanging = SessionRefinementPipeline(
+      settingsStore: store, apiKeyStore: RefinementSettings.apiKeyStore(), database: { database },
+      makeProvider: { configuration, keys in
+        ClaudeProvider(apiKeyStore: keys, configuration: configuration, transport: transport)
+      },
+      now: { RefinementSettings.now }, calendar: RefinementSettings.calendar, usage: usage)
+    let task = Task {
+      try await hanging.refine(
+        Self.transcript, frontmostApp: "com.example.secretapp", sensitivity: { Self.safeInput })
+    }
+    #expect(await eventually { transport.count == 1 })
+
+    task.cancel()
+
+    await #expect(throws: CancellationError.self) {
+      try await task.value
+    }
+    let events = usage.events
+    #expect(events.map(\.purpose) == [.refinement])
+    #expect(events.first?.outcome == .cancelled)
+    // 課金されたかもしれないため、予算に記録した見込みの推定費用を残す
+    #expect((events.first?.estimatedCost?.amount ?? 0) > 0)
+  }
+
+  @Test("AI-08: Edit を送った後にキャンセルしたら、結果を返さずにキャンセルとして記録する", .timeLimit(.minutes(1)))
+  func recordsCancelledEdit() async throws {
+    try store.save(RefinementSettings.readyForEdit())
+    let transport = HangingTransport()
+    let database = database
+    let pipeline = EditModeRequestPipeline(
+      settingsStore: store, apiKeyStore: RefinementSettings.apiKeyStore(), database: { database },
+      makeProvider: { configuration, keys in
+        ClaudeProvider(apiKeyStore: keys, configuration: configuration, transport: transport)
+      },
+      now: { RefinementSettings.now }, calendar: RefinementSettings.calendar, usage: usage)
+    let editSession = try EditSession(selection: "明日の会議は9時からです。")
+    var consent = ConsentState()
+    consent.grant(.transmission(.editSelection(.claude)))
+    let request = EditRequest(
+      try editSession.cloudTransmission(to: .claude, consent: consent), instruction: "10時に直して")
+    let task = Task {
+      try await pipeline.send(request, sensitivity: { Self.allowed })
+    }
+    #expect(await eventually { transport.count == 1 })
+
+    task.cancel()
+
+    await #expect(throws: CancellationError.self) {
+      try await task.value
+    }
+    #expect(usage.events.map(\.purpose) == [.edit])
+    #expect(usage.events.first?.outcome == .cancelled)
+  }
+}
+
+/// 送られたリクエストを数え、キャンセルされるまで応答しない送信部。実ネットワークには出ない
+final class HangingTransport: HTTPTransport {
+  private let sent = Mutex(0)
+
+  /// 送られたリクエストの数
+  var count: Int { sent.withLock { $0 } }
+
+  func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    sent.withLock { $0 += 1 }
+    try await Task.sleep(for: .seconds(3600))
+    throw CancellationError()
   }
 }
 
@@ -241,13 +317,14 @@ struct DictationUsageStatisticsTests {
       presenter: StubHUDPresenter(), scheduler: StubScheduler(), now: { clock.now })
   }
 
-  @Test("AI-08: 挿入を終えた音声入力ごとに、録音の時間と入れた文字数を本文なしで記録する")
-  func recordsDictation() async throws {
-    let recorder = StubAudioRecorder()
+  private func makeCoordinator(
+    recorder: StubAudioRecorder,
+    steps: [StubSpeechRecognizer.Step] = [.confirmed("明日の会議")]
+  ) -> SessionCoordinator {
     let clock = clock
-    let session = SessionCoordinator(
+    return SessionCoordinator(
       recorder: recorder,
-      recognizer: StubSpeechRecognizer(steps: [.confirmed("明日の会議")]),
+      recognizer: StubSpeechRecognizer(steps: steps),
       refiner: StubSessionRefiner(),
       inserter: inserter,
       hud: hud,
@@ -256,6 +333,12 @@ struct DictationUsageStatisticsTests {
       now: { clock.now },
       usage: usage,
       date: { Self.wallClock })
+  }
+
+  @Test("AI-08: 挿入を終えた音声入力ごとに、録音の時間と入れた文字数を本文なしで記録する")
+  func recordsDictation() async throws {
+    let recorder = StubAudioRecorder()
+    let session = makeCoordinator(recorder: recorder)
 
     session.toggle()
     #expect(await feedUntilReceived(recorder, retention: retention))
@@ -264,7 +347,7 @@ struct DictationUsageStatisticsTests {
     #expect(await eventually { session.phase == .idle })
     #expect(await eventually { retention.events.contains(where: Self.isEnd) })
 
-    let events = await usage.events
+    let events = usage.events
     #expect(
       events == [
         UsageEvent(
@@ -273,6 +356,51 @@ struct DictationUsageStatisticsTests {
       ])
     #expect(inserter.inserted.map(\.text) == ["明日の会議"])
     #expect(!events.description.contains("会議"))
+  }
+
+  @Test("AI-08: 挿入できずにプレビューへ退避した音声入力は記録しない")
+  func doesNotRecordPreviewFallback() async throws {
+    inserter.outcome = .preview(.plan(.targetChanged))
+    let recorder = StubAudioRecorder()
+    let session = makeCoordinator(recorder: recorder)
+
+    session.toggle()
+    #expect(await feedUntilReceived(recorder, retention: retention))
+    session.toggle()
+    #expect(await eventually { session.phase == .idle })
+    #expect(await eventually { retention.events.contains(where: Self.isEnd) })
+
+    #expect(usage.events.isEmpty)
+  }
+
+  @Test("AI-08: 認識に失敗した音声入力は記録しない")
+  func doesNotRecordFailedDictation() async throws {
+    let recorder = StubAudioRecorder()
+    let session = makeCoordinator(recorder: recorder, steps: [.fail(.engineFailed)])
+
+    // 認識が失敗すると、録音を止めて失敗の表示へ進む
+    session.toggle()
+    #expect(await eventually { Self.isError(session.phase) })
+
+    #expect(usage.events.isEmpty)
+  }
+
+  @Test("AI-08: キャンセルした音声入力は記録しない")
+  func doesNotRecordCancelledDictation() async throws {
+    let recorder = StubAudioRecorder()
+    let session = makeCoordinator(recorder: recorder)
+
+    session.toggle()
+    #expect(await feedUntilReceived(recorder, retention: retention))
+    session.cancel()
+    #expect(session.phase == .idle)
+    #expect(await eventually { retention.events.contains(where: Self.isEnd) })
+
+    #expect(usage.events.isEmpty)
+  }
+
+  private static func isError(_ phase: SessionPhase) -> Bool {
+    if case .error = phase { true } else { false }
   }
 
   private static func isEnd(_ event: StubAudioRetention.Event) -> Bool {
@@ -307,6 +435,9 @@ struct UsageStatisticsSettingsTests {
     #expect(model.usageStatisticsRemoval == .removed)
     #expect(try statistics.records(from: october, through: october).isEmpty)
     #expect(try monthly.spent(in: october, currencyCode: "USD") == 2)
+    // 画面を開き直したら、前の結果を出し直さない
+    model.reload()
+    #expect(model.usageStatisticsRemoval == .idle)
   }
 
   @Test("AI-08: 「統計を記録する」は既定でオンで、オフを保存できる")

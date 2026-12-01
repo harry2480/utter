@@ -78,7 +78,7 @@ struct UsageStatisticsTests {
       request, localRefiner: LocalBasicRefiner())
 
     #expect(result.route == .cloud)
-    let events = await usage.events
+    let events = usage.events
     // 1000 × 3 + 200 × 15（100万トークンあたり USD）
     #expect(
       events == [
@@ -101,7 +101,7 @@ struct UsageStatisticsTests {
     _ = try await cloud(provider: provider, budget: unlimited()).refine(
       request, localRefiner: LocalBasicRefiner())
 
-    let events = await usage.events
+    let events = usage.events
     #expect(events.count == 1)
     #expect(events.first?.inputTokens == 10)
     #expect(events.first?.outputTokens == 4)
@@ -119,7 +119,7 @@ struct UsageStatisticsTests {
     _ = try await cloud(provider: provider, budget: budget).refine(
       request, localRefiner: LocalBasicRefiner())
 
-    #expect(await usage.events.first?.estimatedCost?.amount == Decimal(string: "0.003"))
+    #expect(usage.events.first?.estimatedCost?.amount == Decimal(string: "0.003"))
   }
 
   @Test("iOS-10, AI-08: Claude に限るときは、送って失敗した整形を退避ではなく失敗として記録する")
@@ -132,7 +132,7 @@ struct UsageStatisticsTests {
       request, localRefiner: LocalBasicRefiner())
 
     #expect(
-      await usage.events.map(\.outcome) == [
+      usage.events.map(\.outcome) == [
         .failed(.networkUnavailable), .fellBack(.networkUnavailable),
       ])
   }
@@ -146,7 +146,7 @@ struct UsageStatisticsTests {
     _ = try await cloud(provider: provider, budget: unlimited()).refine(
       request, localRefiner: LocalBasicRefiner())
 
-    #expect(await usage.events.isEmpty)
+    #expect(usage.events.isEmpty)
   }
 
   // MARK: 書き換え
@@ -164,7 +164,7 @@ struct UsageStatisticsTests {
     let outcome = try await revision.revise(cloudText, instruction: "11時にして")
 
     #expect(outcome == .revised("明日の会議は11時からです。"))
-    let events = await usage.events
+    let events = usage.events
     #expect(events.map(\.purpose) == [.edit])
     #expect(events.first?.inputTokens == 7)
     #expect(events.first?.outcome == .succeeded)
@@ -193,8 +193,8 @@ struct UsageStatisticsTests {
 
     #expect(await waitUntil { model.phase == .idle })
     let usage = usage
-    #expect(await waitUntilAsync { await usage.events.count == 2 })
-    let events = await usage.events
+    #expect(await waitUntilAsync { usage.events.count == 2 })
+    let events = usage.events
     #expect(events.map(\.purpose) == [.refinement, .dictation])
     #expect(
       events.last
@@ -202,6 +202,41 @@ struct UsageStatisticsTests {
           occurredAt: date, purpose: .dictation, outcome: .succeeded, recordingSeconds: 1.5,
           characterCount: cloudText.count))
     Self.expectNoText(events)
+  }
+}
+
+extension UsageStatisticsTests {
+  @Test("AI-08: 声で直す書き換えは Edit としてだけ記録し、音声入力としては数えない（二重に数えない）")
+  func revisionIsNotCountedAsDictation() async throws {
+    let store = SharedResultStore(directory: directory.url)
+    let original = SessionID()
+    try await store.save(
+      SharedResult(
+        sessionID: original, text: cloudText, createdAt: date,
+        configuration: SharedResultConfiguration()),
+      expectedRevision: nil)
+    let provider = StubAIProvider(behavior: .respond("明日の打ち合わせは10時からです。"))
+    let date = date
+    let model = RecordingSessionModel(
+      recorder: recorder,
+      recognizer: StubSpeechRecognizer(steps: [.confirmed("会議を打ち合わせに変えて")]),
+      cloudRefinement: cloud(provider: provider, budget: unlimited(), requiresCloud: true),
+      cloudRevision: CloudRevision(
+        settingsStore: settingsStore, apiKeyStore: keyStore, budgetSource: unlimited(),
+        makeProvider: { _, _ in provider }, date: { date }, sensitivity: { .allowedInput },
+        usage: usage),
+      storage: SharedResultStorage(store: store, sharing: .appGroup),
+      copier: RecordingCopier(),
+      sleep: { _ in try await Task.sleep(for: .seconds(3600)) },
+      date: { date }, usage: usage)
+
+    await model.startRecording(sessionID: SessionID(), revising: original)
+    recorder.emit(seconds: 1)
+    model.stopRecording()
+
+    #expect(await waitUntil { model.phase == .idle })
+    #expect(model.failure == nil)
+    #expect(usage.events.map(\.purpose) == [.edit])
   }
 }
 
@@ -262,6 +297,9 @@ struct UsageStatisticsSettingsTests {
     await model.removeAllUsageStatistics()
 
     #expect(model.usageStatisticsRemoval == .failed)
+    // 画面を開き直したら、前の結果を出し直さない
+    model.reload()
+    #expect(model.usageStatisticsRemoval == .idle)
   }
 }
 

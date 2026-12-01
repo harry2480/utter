@@ -198,8 +198,10 @@ public struct UsageDate: Hashable, Comparable, Sendable, CustomStringConvertible
 
 /// 使用量と費用の統計の記録の口（AI-08）。
 ///
-/// アプリの各所（整形・クラウド STT・Edit・Compose の送信の後と、音声入力の終わり）から呼ぶ。実装は「統計を記録する」の設定を確かめ、
-/// 記録しない間は何もしない。記録に失敗してもセッションには影響させない（エラーを返さない）。外部へは送らない。
+/// アプリの各所（整形・クラウド STT・Edit・Compose の送信の後と、音声入力の終わり）から呼ぶ。
+/// 呼び出し側を待たせない（停止→挿入の時間に乗せない）よう同期で受け取り、実装は内部の待ち行列で順に書く。
+/// 実装は「統計を記録する」の設定を確かめ、記録しない間は何もしない。記録に失敗してもセッションには影響させない（エラーを返さない）。
+/// 外部へは送らない。
 public protocol UsageEventRecording: Sendable {
-  func record(_ event: UsageEvent) async
+  func record(_ event: UsageEvent)
 }

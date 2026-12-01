@@ -1,5 +1,6 @@
 import SwiftUI
 import UtterAI
+import UtterPersistence
 
 /// macOS アプリの起動部（Composition Root）。
 ///
@@ -22,6 +23,8 @@ struct UtterApp: App {
     store: KeychainChatGPTAccountStore.standard())
   /// アプリが使う SQLite データベース。辞書・使用量・入力履歴で1つを共有する
   private static let database = AppDatabaseProvider()
+  /// 使用量と費用の統計の記録の口（AI-08）。送信・音声入力の記録と「統計を消す」で同じ待ち行列を使い、順序を入れ替えない
+  private static let usage = UsageEventRecorder.standard(database: database)
   /// 設定画面で選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別の設定」を開くときに使う（#316）
   private static let settingsNavigation = SettingsNavigation()
   /// 本体ウィンドウで選んでいる画面。メニューの「設定…」と ⌘, で「設定」を出すときにも使う（#325）
@@ -31,14 +34,14 @@ struct UtterApp: App {
 
   @State private var composition = AppComposition(
     claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
-    chatGPTAccount: Self.chatGPTAccount, database: Self.database)
+    chatGPTAccount: Self.chatGPTAccount, database: Self.database, usage: Self.usage)
   /// メニューの状態と切り替え（#197）。設定画面と同じ保存先・データベースを使う
   @State private var menuBar = MenuBarModel.standard(database: Self.database)
   /// 設定画面の状態一式。本体ウィンドウの「設定」（#324）に出す。
   /// STT エンジンは `composition.sttEngine` と同じ `AppComposition.selectedEngine()` で決める（ビルド設定から決まり、起動中は変わらない）
   @State private var settings = SettingsModels(
     claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
-    chatGPTAccount: Self.chatGPTAccount, database: Self.database,
+    chatGPTAccount: Self.chatGPTAccount, database: Self.database, usage: Self.usage,
     sttEngine: AppComposition.selectedEngine(), navigation: Self.settingsNavigation)
   /// 辞書の編集の状態。本体ウィンドウの辞書画面（#314）に出す
   @State private var dictionary = DictionaryEditorModel.standard(database: Self.database)

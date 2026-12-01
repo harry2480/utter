@@ -78,6 +78,8 @@ final class SettingsModel {
     form = SettingsForm(settings: saved)
     issues = []
     saveFailed = false
+    // 前に開いたときの「統計を消す」の結果は出し直さない（消している途中ならそのまま）
+    if usageStatisticsRemoval != .removing { usageStatisticsRemoval = .idle }
   }
 
   /// 設定を出している画面の数。#324 で設定のウィンドウと本体ウィンドウの2つに出していた名残で、今は本体ウィンドウの「設定」だけ（#325）

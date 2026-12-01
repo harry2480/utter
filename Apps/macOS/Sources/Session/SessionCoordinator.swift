@@ -46,8 +46,8 @@ import UtterText
 ///   表示名を挿入完了として渡す（表示名が分からない・プレビューへ退避したときは渡さない, REC-03）
 /// - 計測器（`PerfIntervalMeasuring`）を渡すと、6章の区間（録音開始遅延・停止→挿入とその内訳）を名前だけの Signpost で記録する（#52）。
 ///   終点に達しないままセッションが終わったら、その時点で区間を閉じる。開始・終了の位置は docs/Phase0検証-性能目標.md
-/// - 統計の記録の口（`UsageEventRecording`）を渡すと、挿入を終えた音声入力ごとに録音の時間・入れた文字数・ローカルへの退避かを
-///   記録する（AI-08）。本文・入力先は記録しない。失敗・キャンセルしたセッションは記録しない
+/// - 統計の記録の口（`UsageEventRecording`）を渡すと、入力先へ挿入を終えた音声入力ごとに録音の時間・入れた文字数・ローカルへの退避かを
+///   記録する（AI-08）。本文・入力先は記録しない。失敗・キャンセルしたセッションと、プレビューへ退避した回は記録しない
 @MainActor
 @Observable
 final class SessionCoordinator {
@@ -496,17 +496,19 @@ final class SessionCoordinator {
     }
     let inserted: Bool
     if case .finished = report.outcome { inserted = true } else { inserted = false }
-    // 待機に戻る前に（次のセッションが始まる前に）録音の時間を決める
-    let dictation = dictationEvent(
-      characterCount: inserted ? refined.text.count : 0, route: refined.route)
+    // 待機に戻る前に（次のセッションが始まる前に）録音の時間を決める。
+    // 統計は入力先へ挿入した回だけ記録する（プレビューへの退避は記録しない, AI-08）
+    let dictation =
+      inserted ? dictationEvent(characterCount: refined.text.count, route: refined.route) : nil
     guard apply(.insertionCompleted, session: session) else { return }
     // 待機に戻ったため、以降に次のセッションが始まりうる。次のセッションのタスクを消さないよう先に外す
     runTask = nil
+    // 記録の口は待たずに受け取る（停止→挿入の時間に乗せない）
+    if let dictation { usage?.record(dictation) }
     // 入力先へ挿入したときだけ履歴に保存する（プレビューへの退避・空の本文は保存しない）
     if inserted {
       await history?.record(refined.text, session: session, sensitivity: sensitivity)
     }
-    await usage?.record(dictation)
     // 録音のチャンクをすべて差し込み口に渡し終えてから終わりを伝える
     await forwarding.task.value
     endRetention(session, completed: true)
@@ -596,13 +598,14 @@ final class SessionCoordinator {
     if finished, !text.isEmpty, let appName {
       hud.recordInsertion(HUDInsertion(appName: appName, isConfirmed: true), for: session)
     }
-    // 途中でやめた場合は、書き込み側が全体をプレビューに出している。書き込んだ文字数は数えない
-    let dictation = dictationEvent(characterCount: finished ? text.count : 0, route: nil)
+    // 途中でやめた場合は、書き込み側が全体をプレビューに出している（プレビューへの退避は統計に記録しない, AI-08）
+    let dictation = finished ? dictationEvent(characterCount: text.count, route: nil) : nil
     guard apply(.insertionCompleted, session: session) else { return }
-    await usage?.record(dictation)
     // 待機に戻ったため、以降に次のセッションが始まりうる。次のセッションのタスクを消さないよう先に外す
     runTask = nil
     canUndoRealtimeDirect = finished
+    // 記録の口は待たずに受け取る
+    if let dictation { usage?.record(dictation) }
     if finished, !text.isEmpty {
       let inserter = inserter
       await history?.record(
