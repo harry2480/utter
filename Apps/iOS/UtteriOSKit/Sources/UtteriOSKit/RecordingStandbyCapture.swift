@@ -139,6 +139,11 @@ public final class RecordingStandbyCapture: StandbyCapturing {
     }
   }
 
+  /// 結果を入力履歴へ保存するのを、キーボードが挿入するか「入っていた」を選ぶまで待たせる（iAC-21）
+  public func holdHistoryUntilInserted(_ sessionID: SessionID) {
+    model.holdHistoryUntilInserted(sessionID)
+  }
+
   /// 録音を止めて捨てる。認識の結果も保存しない（iOS-06）。
   ///
   /// そのセッションをもう録音している、または開始の途中なら、戻る前に止める（呼んだ側が続けて待機のオーディオを

@@ -2,7 +2,7 @@ import SwiftUI
 import UtterAI
 import UtteriOSKit
 
-/// 設定の入口（iOS-10）。音声認識・整形と予算・クラウド送信の同意・Claude API キーの画面へ移る。
+/// 設定の入口（iOS-10）。音声認識・整形と予算・クラウド送信の同意・Claude API キー・入力履歴の画面へ移る。
 struct SettingsView: View {
   let refinementSettings: RefinementSettingsModel
   let consentSettings: ConsentSettingsModel
@@ -10,6 +10,8 @@ struct SettingsView: View {
   let speechEngine: SpeechEngineSelection
   /// 取得できるモデルがあるエンジンのときだけ
   let speechModel: SpeechModelSettingsModel?
+  /// 入力履歴（iOS-HIST-01・03）
+  let history: MainAppInputHistory
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -34,6 +36,13 @@ struct SettingsView: View {
           Text(
             "整形は Claude だけで行います。Claude への送信に同意し、API キーを保存すると使えます。月次予算は任意で、設定したときは単価表も必要になり、上限を超えないときだけ送ります。Claude で整形できないときは、入力せずに理由を知らせます。"
           )
+        }
+        Section {
+          NavigationLink("入力履歴") {
+            InputHistoryView(history: history)
+          }
+        } footer: {
+          Text("履歴のオン・オフ（既定はオフ）・保存期間・全削除と、残した履歴の検索・コピー・削除ができます。")
         }
       }
       .utterListStyle()

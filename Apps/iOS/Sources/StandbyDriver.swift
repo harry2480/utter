@@ -20,6 +20,8 @@ final class StandbyDriver {
   @ObservationIgnored private let preferences: StandbyPreferences
   @ObservationIgnored private let groupIdentifier: String
   @ObservationIgnored private let store: StandbySessionStore
+  /// 入力履歴。待機中の読み直しのたびに、挿入を待っている結果を片付ける（iAC-21）
+  @ObservationIgnored private let history: MainAppInputHistory?
   @ObservationIgnored private var pollTask: Task<Void, Never>?
   @ObservationIgnored private var commandObservation: StandbyDarwinObservation?
   @ObservationIgnored private var interruptionObserver: (any NSObjectProtocol)?
@@ -34,13 +36,15 @@ final class StandbyDriver {
 
   init(
     coordinator: StandbySessionCoordinator, audio: StandbyAudioSessionAdapter,
-    preferences: StandbyPreferences, groupIdentifier: String, store: StandbySessionStore
+    preferences: StandbyPreferences, groupIdentifier: String, store: StandbySessionStore,
+    history: MainAppInputHistory? = nil
   ) {
     self.coordinator = coordinator
     self.audio = audio
     self.preferences = preferences
     self.groupIdentifier = groupIdentifier
     self.store = store
+    self.history = history
   }
 
   var isStandingBy: Bool { coordinator.isStandingBy }
@@ -148,6 +152,10 @@ final class StandbyDriver {
 
   private func poll() async {
     await coordinator.poll()
+    // キーボードが入れた・「入っていた」を選んだ結果を、待っていた履歴に保存する。待っていなければ控えを読まない
+    if let history, history.pendingCount > 0 {
+      await history.settle()
+    }
     stopObservingIfEnded()
   }
 

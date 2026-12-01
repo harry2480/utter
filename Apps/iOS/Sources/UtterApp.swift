@@ -19,6 +19,9 @@ import UtteriOSKit
 ///   App Group に書く（#56）
 /// - セットアップ画面（#200）は、App Group を設定したときだけキーボード拡張からの報告を読む。個人署名の期限は
 ///   `embedded.mobileprovision` から読み、読めなければ出さない
+/// - 入力履歴（iOS-HIST-01〜03・05）は既定でオフ。オンにしたときだけ、Application Support の専用のデータベースのファイル
+///   （推定費用・統計のデータベースとは別。App Group には置かない）に保存する。「閉じても録音を続ける」の結果は、
+///   キーボードが App Group に書く「入れた結果のセッションIDの控え」を読んでから保存する
 @main
 struct UtterApp: App {
   @State private var model: RecordingSessionModel
@@ -38,6 +41,8 @@ struct UtterApp: App {
   private let signals: RecordingSignalObserver
   /// 待機セッション。App Group を設定したときだけ（キーボードとやりとりする場所が要る, #56）
   private let standby: StandbyDriver?
+  /// 入力履歴（iOS-HIST-01〜03・05）。記録と画面で同じものを使う
+  private let history: MainAppInputHistory
 
   init() {
     let speechEngine = Self.speechEngine()
@@ -79,6 +84,22 @@ struct UtterApp: App {
     let cloudRevision = CloudRevision(
       settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, budgetSource: budgetSource,
       usage: usage)
+    // 入力履歴。履歴のデータベースは推定費用・統計とは別のファイルで、記録と画面で同じ接続を使う（iOS-HIST-05）。
+    // 控え（入れた結果のセッションID）は、キーボードと結果を共有しているときだけ読む
+    let historyDatabase = InputHistoryDatabaseOpener(directory: Self.historyDirectory())
+    let appGroupForHistory =
+      storage.sharing == .appGroup
+      ? appGroupIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" : ""
+    let history = MainAppInputHistory(
+      settingsStore: settingsStore,
+      // 書き込みの中で最新の設定を読む（UserDefaults の読み取りはスレッドを問わない）
+      loadSettings: { AppSettingsStore(defaults: .standard).load() },
+      database: { try historyDatabase.database() }, sharedResults: storage.store,
+      receipts: appGroupForHistory.isEmpty
+        ? nil : SharedResultInsertionReceiptStore(groupIdentifier: appGroupForHistory))
+    self.history = history
+    // 起動時に保存期間を過ぎた履歴を消す（オフならデータベースを開かない）
+    Task { await history.removeExpired() }
     // ホームで選んだ文体（整形モード）は同じ保存先に書き、次の録音から使う
     let home = HomeSettingsModel(store: settingsStore, speechEngine: speechEngine)
     // 待機セッションがオーディオセッションを保っている間は、録音がカテゴリを変えず、セッションを手放さない
@@ -99,7 +120,7 @@ struct UtterApp: App {
       cloudRevision: cloudRevision,
       refinementMode: home.style, storage: storage, copier: PasteboardCopier(),
       // 結果に期限を設けない。挿入するか消すまで残す（利用者の判断, iOS-IPC-02 の例外）
-      resultConfiguration: .withoutExpiry, usage: usage)
+      resultConfiguration: .withoutExpiry, usage: usage, history: history)
     // 録音中の途中の文字も Claude で整形して見せる（表示のためだけ。送る条件は止めた後の整形と同じ）
     model.refinesLiveTranscript = true
     _model = State(initialValue: model)
@@ -131,7 +152,8 @@ struct UtterApp: App {
     editedInsertStore =
       sharesWithKeyboard ? StandbySessionStore(groupIdentifier: appGroupID) : nil
     standby = Self.makeStandby(
-      model: model, audio: standbyAudio, appGroupID: sharesWithKeyboard ? appGroupID : nil)
+      model: model, audio: standbyAudio, appGroupID: sharesWithKeyboard ? appGroupID : nil,
+      history: history)
     _setup = State(
       initialValue: SetupChecklistModel(
         store: SetupMarksStore(defaults: .standard), reportReader: setupReportStore,
@@ -146,7 +168,7 @@ struct UtterApp: App {
         consentSettings: consentSettings,
         claudeAPIKeySettings: claudeAPIKeySettings, speechEngine: speechEngine,
         speechModel: speechModel, hostAppStatus: hostAppStatus, standby: standby, setup: setup,
-        signingExpiry: signingExpiry
+        signingExpiry: signingExpiry, history: history
       )
       .onOpenURL { url in openedByURL(url) }
       .sheet(item: $editingResult) { editing in
@@ -192,7 +214,8 @@ struct UtterApp: App {
 
   /// 待機セッションを組み立てる。App Group を使えないときは `nil`
   private static func makeStandby(
-    model: RecordingSessionModel, audio: StandbyAudioSessionAdapter, appGroupID: String?
+    model: RecordingSessionModel, audio: StandbyAudioSessionAdapter, appGroupID: String?,
+    history: MainAppInputHistory
   ) -> StandbyDriver? {
     guard let appGroupID, !appGroupID.isEmpty,
       let store = StandbySessionStore(groupIdentifier: appGroupID)
@@ -207,7 +230,7 @@ struct UtterApp: App {
       insertionMode: { preferences.insertionMode })
     return StandbyDriver(
       coordinator: coordinator, audio: audio, preferences: preferences, groupIdentifier: appGroupID,
-      store: store)
+      store: store, history: history)
   }
 
   /// アプリに埋め込まれたプロビジョニングプロファイルから個人署名の期限を読む（12.6節）。
@@ -230,6 +253,12 @@ struct UtterApp: App {
     values.isExcludedFromBackup = true
     try? directory.setResourceValues(values)
     return directory
+  }
+
+  /// 入力履歴のデータベースを置くディレクトリ（iOS-HIST-05）。アプリ内にだけ置き、キーボードとは共有しない。
+  /// バックアップから外し、最初のロック解除までの保護をかけるのは `InputHistoryDatabaseOpener`
+  private static func historyDirectory() -> URL {
+    URL.applicationSupportDirectory.appending(path: "InputHistory", directoryHint: .isDirectory)
   }
 
   /// 使用量（推定費用の累計）と使用量と費用の統計のデータベース。アプリ内にだけ置き、キーボードとは共有しない

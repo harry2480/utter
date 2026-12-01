@@ -15,7 +15,9 @@ import UtterText
 /// - 割り込みは `handle(_:)` で受け、`RecordingInterruptionPolicy` に従って止める。止めたときも取得済みの音声は処理する
 /// - 時刻・待ち時間・セッションIDは注入でき、テストでは実時間を待たない
 /// - 画面に出す録音の進み（経過時間・音量の波形・途中の文字）と、保存した結果の文体・整形先を持つ（#201）。
-///   音量は値だけを持ち、音声は持たない。途中の文字と結果の本文は画面に出すだけで、記録しない
+///   音量は値だけを持ち、音声は持たない。途中の文字と結果の本文は画面に出すだけで、ログには記録しない
+/// - 入力履歴（iOS-HIST-02）は、結果を確保した時点（共有結果に保存した・整形できず認識したままの文を画面に残した）に
+///   `InputHistoryRecording` へ渡す。取り消した・捨てた録音、声で直す・手で直す書き換えは渡さない
 @MainActor
 @Observable
 public final class RecordingSessionModel {
@@ -91,6 +93,8 @@ public final class RecordingSessionModel {
   @ObservationIgnored private var cancelledWhilePreparing = false
   /// 一覧の読み直しの世代。後から始めた読み直しの結果だけを反映する
   @ObservationIgnored private var refreshGeneration = 0
+  /// 入力履歴への保存を、挿入か「入っていた」まで待つセッション（「閉じても録音を続ける」で離れた録音, iAC-21）
+  @ObservationIgnored private var historyWaitsForInsertion: Set<SessionID> = []
   @ObservationIgnored private let dependencies: Dependencies
 
   private typealias OutcomeWaiter = CheckedContinuation<SessionOutcome, Never>
@@ -128,6 +132,8 @@ public final class RecordingSessionModel {
     let date: @Sendable () -> Date
     /// 使用量と費用の統計の記録の口（AI-08）
     let usage: (any UsageEventRecording)?
+    /// 入力履歴の記録の口（iOS-HIST-02）
+    let history: (any InputHistoryRecording)?
   }
 
   /// - Parameters:
@@ -152,6 +158,7 @@ public final class RecordingSessionModel {
   ///   - usage: 使用量と費用の統計の記録の口（AI-08）。結果を保存した音声入力ごとに、録音の時間と保存した文字数を記録する。
   ///     声で直す書き換え（iOS-04）は `CloudRevision` が Edit として記録するため、ここでは記録しない（二重に数えない）。
   ///     本文は記録しない。`nil` なら記録しない
+  ///   - history: 入力履歴の記録の口（iOS-HIST-02）。結果を確保したときに、整形後の文と認識したままの文を渡す。`nil` なら渡さない
   public init(
     recorder: any AudioRecorder,
     recognizer: any SpeechRecognizer,
@@ -170,7 +177,8 @@ public final class RecordingSessionModel {
     now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
     sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
     date: @escaping @Sendable () -> Date = { Date() },
-    usage: (any UsageEventRecording)? = nil
+    usage: (any UsageEventRecording)? = nil,
+    history: (any InputHistoryRecording)? = nil
   ) {
     sharing = storage.sharing
     self.refinementMode = refinementMode
@@ -183,7 +191,8 @@ public final class RecordingSessionModel {
       insertion: SharedResultInsertionCoordinator(
         store: storage.store, inserter: MainAppDoesNotInsert(), now: date),
       copier: copier, policy: policy, audioBuffer: audioBuffer,
-      resultConfiguration: resultConfiguration, now: now, sleep: sleep, date: date, usage: usage)
+      resultConfiguration: resultConfiguration, now: now, sleep: sleep, date: date, usage: usage,
+      history: history)
   }
 
   /// 録音中か（画面の自動ロックを止めるかの判断に使う）
@@ -333,6 +342,15 @@ public final class RecordingSessionModel {
     }
   }
 
+  /// このセッションの結果を入力履歴へ保存するのを、キーボードが挿入するか「入っていた」を選ぶまで待たせる（iAC-21）。
+  ///
+  /// 「閉じても録音を続ける」でキーボードが離れた待機セッションの録音に、止める前に呼ぶ。
+  /// 整形できず共有結果に保存しなかった結果は、挿入できないため履歴に残さない
+  public func holdHistoryUntilInserted(_ sessionID: SessionID) {
+    historyWaitsForInsertion.insert(sessionID)
+    dependencies.history?.prepareToWaitForInsertion(sessionID)
+  }
+
   /// 録音〜整形中のセッションを破棄する（REC-01）。保存中は取り消せないため何もしない。
   public func cancel() {
     // 準備中は状態機械がまだ録音していないため、準備が済んでも録音を始めないよう覚えておく
@@ -388,6 +406,8 @@ public final class RecordingSessionModel {
   /// 起動時・前面に戻ったときに呼ぶ。期限切れ・挿入済みの結果を削除し、中断された挿入を復旧してから一覧を読み直す
   /// （iOS-IPC-05, iOS-IPC-06）。
   public func prepareResults() async {
+    // 挿入を待っていた履歴を、整理で共有結果が消える前に片付ける（控えのない挿入済みは少し待ってから捨てる）
+    await dependencies.history?.settle()
     _ = try? await dependencies.store.cleanUp(at: dependencies.date())
     await refreshResults()
   }
@@ -494,6 +514,8 @@ public final class RecordingSessionModel {
     } catch {
       return nil
     }
+    // 挿入を待っている履歴は、直した結果の挿入を元の発話の挿入として受け付ける
+    dependencies.history?.resultReplaced(sessionID, by: replacement)
     let original = await retireOriginal(sessionID)
     resultContexts[replacement] = resultContexts.removeValue(forKey: sessionID)
     await refreshResults()
@@ -726,6 +748,15 @@ public final class RecordingSessionModel {
         unsavedText = text
         failure = .refinementFailed(
           RefinementNotice(route: result.route) ?? .configurationUnavailable)
+        // 認識したままの文をこの画面に残したため、履歴にも認識したままの文だけを残す（iOS-HIST-02）。
+        // 挿入を待つ録音は、挿入できる結果がないため残さない
+        if !historyWaitsForInsertion.contains(refining.sessionID) {
+          dependencies.history?.resultSecured(
+            InputHistoryCandidate(
+              sessionID: refining.sessionID, text: text, rawText: nil,
+              refinementOutcome: .notRefined, securedAt: dependencies.date()),
+            waitsForInsertion: false)
+        }
         apply(.failed, token: refining)
         return
       }
@@ -756,6 +787,13 @@ public final class RecordingSessionModel {
       return
     }
     let dictation = dictationEvent(characterCount: refined.count)
+    // 結果を確保した時点で履歴へ渡す（終わったセッションの印は `apply` の中で外れるため、先に読む）
+    dependencies.history?.resultSecured(
+      InputHistoryCandidate(
+        sessionID: saving.sessionID, text: refined, rawText: text,
+        refinementOutcome: mode == .raw ? .raw : .refined,
+        securedAt: dependencies.date()),
+      waitsForInsertion: historyWaitsForInsertion.contains(saving.sessionID))
     apply(.insertionCompleted, token: saving)
     capture = nil
     // 記録の口は待たずに受け取る
@@ -828,6 +866,8 @@ public final class RecordingSessionModel {
       apply(.failed, token: saving)
       return
     }
+    // 挿入を待っている履歴は、直した結果の挿入を元の発話の挿入として受け付ける（直した結果は新しい履歴にしない）
+    dependencies.history?.resultReplaced(target, by: saving.sessionID)
     apply(.insertionCompleted, token: saving)
     capture = nil
     // 直した結果だけを挿入候補にする。消せなくても、直した結果のほうが新しいためキーボードはそちらを出す
@@ -853,6 +893,10 @@ public final class RecordingSessionModel {
 
   /// セッションの終わりを、待っているものに知らせる
   private func finish(_ sessionID: SessionID, _ outcome: SessionOutcome) {
+    if historyWaitsForInsertion.remove(sessionID) != nil {
+      // 挿入を待つ結果にならなかった（失敗・取り消し・声で直した）なら、待っている印を消す
+      dependencies.history?.stopWaitingForInsertion(sessionID)
+    }
     lastOutcome = (sessionID, outcome)
     for waiter in outcomeWaiters.removeValue(forKey: sessionID) ?? [] {
       waiter.resume(returning: outcome)
