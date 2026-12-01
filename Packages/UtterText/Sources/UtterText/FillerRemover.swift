@@ -67,7 +67,10 @@ public struct FillerRemover: Sendable {
   }
 
   /// 保護対象を目印に置き換え済みのテキストからフィラーを除く（`BasicFormatter` が使う）。
-  func removingFillers(fromMasked text: String) -> String {
+  ///
+  /// - Parameter collapsedSpaces: 呼び出し側が空白を詰めた位置（その文字の前に空白があった, #338）。
+  ///   紛れのないフィラーに限り、空白の後と同じく文頭とみなす。普通の語にもなるものと英語のフィラーには使わない
+  func removingFillers(fromMasked text: String, collapsedSpaces: Set<Int> = []) -> String {
     let characters = Array(text)
     var result: [Character] = []
     var index = 0
@@ -78,7 +81,8 @@ public struct FillerRemover: Sendable {
       let context = Context(
         previous: result.last,
         beforePrevious: result.count >= 2 ? result[result.count - 2] : nil,
-        atBoundary: afterRemoval || Self.isBoundary(after: result.last))
+        atBoundary: afterRemoval || Self.isBoundary(after: result.last),
+        afterCollapsedSpace: collapsedSpaces.contains(index))
       if let end = fillerEnd(
         in: characters, at: index, context: context, lookahead: &lookahead)
       {
@@ -156,6 +160,8 @@ extension FillerRemover {
     let beforePrevious: Character?
     /// 文頭・空白・句読点の後、または除いたフィラーの直後か
     let atBoundary: Bool
+    /// 呼び出し側が詰めた空白の後か（紛れのないフィラーだけが境界とみなす, #338）
+    var afterCollapsedSpace = false
   }
 
   /// フィラーの直前とみなす位置か（文頭・空白・文末記号・読点・閉じ括弧の後）。開き括弧・引用符は含めない
@@ -182,7 +188,8 @@ extension FillerRemover {
   private func unambiguousFillerEnd(
     in characters: [Character], at index: Int, context: Context
   ) -> Int? {
-    guard context.atBoundary || removesMidSentence else { return nil }
+    let atBoundary = context.atBoundary || context.afterCollapsedSpace
+    guard atBoundary || removesMidSentence else { return nil }
     var match: (filler: [Character], end: Int)?
     for filler in Self.unambiguousFillers {
       if let end = Self.matchEnd(of: filler, in: characters, at: index) {
@@ -208,7 +215,7 @@ extension FillerRemover {
       return nil
     }
     if isShort, next == "ん" { return nil }
-    if context.atBoundary {
+    if atBoundary {
       if isShort, filler[0] == "あ", next?.isHiragana == true { return nil }
       return end
     }
