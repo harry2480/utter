@@ -24,7 +24,15 @@ struct UtterApp: App {
   /// アプリが使う SQLite データベース。辞書・使用量・入力履歴で1つを共有する
   private static let database = AppDatabaseProvider()
   /// 使用量と費用の統計の記録の口（AI-08）。送信・音声入力の記録と「統計を消す」で同じ待ち行列を使い、順序を入れ替えない
-  private static let usage = UsageEventRecorder.standard(database: database)
+  private static let usage = UsageEventRecorder.standard(database: database, calendar: calendar)
+  /// 統計の日の区切りに使う暦。記録（`usage`）とホームの集計（#313）で同じ値を使う。
+  /// 保存する日（`UsageDate`）は元号を持たないため、端末の暦の設定（和暦など）によらずグレゴリオ暦にし、タイムゾーンは端末に合わせる
+  /// （`autoupdatingCurrent`。起動中にタイムゾーンを変えても、次の記録・集計から変えた後の日付で区切る）
+  private static let calendar: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .autoupdatingCurrent
+    return calendar
+  }()
   /// 設定画面で選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別の設定」を開くときに使う（#316）
   private static let settingsNavigation = SettingsNavigation()
   /// 本体ウィンドウで選んでいる画面。メニューの「設定…」と ⌘, で「設定」を出すときにも使う（#325）
@@ -49,6 +57,9 @@ struct UtterApp: App {
     sttEngine: AppComposition.selectedEngine(), navigation: Self.settingsNavigation)
   /// 辞書の編集の状態。本体ウィンドウの辞書画面（#314）に出す
   @State private var dictionary = DictionaryEditorModel.standard(database: Self.database)
+  /// ホームの文字数の読み込み。本体ウィンドウのホーム（#313）に出す
+  @State private var home = HomeScreenModel.standard(
+    database: Self.database, calendar: Self.calendar)
   /// 自動更新。appcast URL と公開鍵がビルド設定で与えられていなければ Sparkle を起動しない（既定無効）。
   @State private var updater = SoftwareUpdater(infoDictionary: Bundle.main.infoDictionary ?? [:])
 
@@ -72,7 +83,7 @@ struct UtterApp: App {
     MainWindowScene(
       navigation: Self.mainWindowNavigation, activation: Self.mainWindowActivation,
       petCorner: composition.petCorner, settings: settings,
-      dictionary: dictionary)
+      dictionary: dictionary, home: home)
     InputHistoryScene(database: Self.database)
     PermissionOnboardingScene(sttEngine: composition.sttEngine, shortcuts: composition.shortcuts)
     ConsentSettingsScene(store: Self.settingsStore)

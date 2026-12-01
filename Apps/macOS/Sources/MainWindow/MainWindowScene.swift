@@ -5,7 +5,7 @@ import UtterPersistence
 /// 本体ウィンドウ（WIN-01, #306）。ホーム・辞書・スタイル・ペット・設定をサイドバーで切り替える。
 ///
 /// 起動時・前回の状態の復元では開かない（メニューバー常駐のアプリのため。メニューの「utter を開く」で開く, #307）。
-/// 各画面の中身は #313・#314・#316・#319・#324 で作る
+/// 各画面の中身は #313（ホーム）・#314（辞書）・#316（スタイル）・#319（ペット）・#324（設定）
 struct MainWindowScene: Scene {
   static let windowID = MainWindowActivation.mainWindowID
 
@@ -16,6 +16,7 @@ struct MainWindowScene: Scene {
   @State private var style: StyleScreenModel
   private let settings: SettingsModels
   private let dictionary: DictionaryEditorModel
+  private let home: HomeScreenModel
 
   /// - Parameters:
   ///   - petCorner: 画面の隅のペット。ペット画面で設定を変えたら読み直させる（#319）
@@ -23,10 +24,13 @@ struct MainWindowScene: Scene {
   ///   - activation: 本体ウィンドウを開いている間だけ Dock と ⌘Tab に出す（#326）
   ///   - settings: 設定画面の状態一式。「設定」に出す（#324）。スタイル画面から「アプリ別の設定」を開くときにもタブを使う（#316）
   ///   - dictionary: 辞書の編集の状態（#314）
+  ///   - home: ホームの文字数の読み込み（#313）
   init(
     navigation: MainWindowNavigation, activation: MainWindowActivation,
-    petCorner: PetCornerPresenter, settings: SettingsModels, dictionary: DictionaryEditorModel
+    petCorner: PetCornerPresenter, settings: SettingsModels, dictionary: DictionaryEditorModel,
+    home: HomeScreenModel
   ) {
+    self.home = home
     self.navigation = navigation
     self.activation = activation
     self.dictionary = dictionary
@@ -42,7 +46,8 @@ struct MainWindowScene: Scene {
   var body: some Scene {
     Window("utter", id: Self.windowID) {
       MainWindowView(
-        navigation: navigation, pet: pet, style: style, settings: settings, dictionary: dictionary
+        navigation: navigation, pet: pet, style: style, settings: settings, dictionary: dictionary,
+        home: home
       )
       // ウィンドウを閉じると中身が消えるので、開閉をここで知らせる（最小化では消えない）
       .onAppear { activation.windowOpened(Self.windowID) }
@@ -67,6 +72,7 @@ struct MainWindowView: View {
   let style: StyleScreenModel
   let settings: SettingsModels
   let dictionary: DictionaryEditorModel
+  let home: HomeScreenModel
 
   var body: some View {
     // 最小の幅は、ペット画面の状態の切り替え（6つ）が省略されずに収まる幅（#319）
@@ -75,7 +81,8 @@ struct MainWindowView: View {
         .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
     } detail: {
       MainWindowDetail(
-        navigation: navigation, pet: pet, style: style, settings: settings, dictionary: dictionary)
+        navigation: navigation, pet: pet, style: style, settings: settings, dictionary: dictionary,
+        home: home)
     }
     .frame(minWidth: 720, minHeight: 420)
     .utterWindowRoot()
@@ -104,13 +111,14 @@ private struct MainWindowSidebar: View {
   }
 }
 
-/// 選んでいる画面。中身のまだない画面は見出しだけ（画面ごとの Issue で作る）
+/// 選んでいる画面
 private struct MainWindowDetail: View {
   let navigation: MainWindowNavigation
   let pet: PetScreenModel
   let style: StyleScreenModel
   let settings: SettingsModels
   let dictionary: DictionaryEditorModel
+  let home: HomeScreenModel
 
   private var route: MainWindowRoute { navigation.selection }
 
@@ -123,7 +131,8 @@ private struct MainWindowDetail: View {
       default:
         ScrollView {
           VStack(alignment: .leading, spacing: UtterSpacing.large) {
-            Text(route.title)
+            // ホームは画面の名前の代わりに挨拶を見出しにする（#313）
+            Text(route == .home ? HomeScreenState.greeting : route.title)
               .font(UtterTypography.pageTitle)
               .foregroundStyle(UtterTheme.windowText)
               .accessibilityAddTraits(.isHeader)
@@ -150,8 +159,13 @@ private struct MainWindowDetail: View {
         openAppSettings: { navigation.showSettings(.apps, in: settings.navigation) })
     case .dictionary:
       DictionaryScreen(model: dictionary)
-    case .home, .settings:
-      UtterSectionHeader(title: "準備中", subtitle: "この画面の中身は今後追加します")
+    case .home:
+      HomeScreen(
+        model: home,
+        openPrivacySettings: { navigation.showSettings(.privacy, in: settings.navigation) })
+    case .settings:
+      // 外側をスクロールにしないため `body` で出す。ここには来ない
+      EmptyView()
     }
   }
 }
@@ -188,7 +202,8 @@ struct OpenSettingsButton: View {
       database: AppDatabaseProvider(),
       usage: UsageEventRecorder(isEnabled: { false }, database: { throw CancellationError() }),
       sttEngine: nil, navigation: SettingsNavigation()),
-    dictionary: DictionaryEditorModel { throw CancellationError() }
+    dictionary: DictionaryEditorModel { throw CancellationError() },
+    home: HomeScreenModel(calendar: .current) { .notRecording }
   )
   .frame(width: 820, height: 560)
 }
