@@ -106,7 +106,15 @@ struct UtterApp: App {
       loadSettings: { AppSettingsStore(defaults: .standard).load() },
       database: { try historyDatabase.database() }, sharedResults: storage.store,
       receipts: appGroupForHistory.isEmpty
-        ? nil : SharedResultInsertionReceiptStore(groupIdentifier: appGroupForHistory))
+        ? nil : SharedResultInsertionReceiptStore(groupIdentifier: appGroupForHistory),
+      // キーボードに出す最近の履歴（iOS-HIST-04）。キーボードと結果を共有しているときだけ書く
+      keyboardHistory: appGroupForHistory.isEmpty
+        ? nil
+        : KeyboardRecentHistoryStore(groupIdentifier: appGroupForHistory).map { store in
+          KeyboardRecentHistoryPublisher(
+            loadSettings: { AppSettingsStore(defaults: .standard).load() },
+            database: { try historyDatabase.database() }, store: store)
+        })
     self.history = history
     // 起動時に保存期間を過ぎた履歴を消す（オフならデータベースを開かない）
     Task { await history.removeExpired() }
