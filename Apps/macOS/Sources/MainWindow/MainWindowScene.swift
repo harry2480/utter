@@ -22,7 +22,7 @@ struct MainWindowScene: Scene {
   ///   - navigation: 選んでいる画面。メニューの「設定…」と ⌘, でも使う（#325）
   ///   - activation: 本体ウィンドウを開いている間だけ Dock と ⌘Tab に出す（#326）
   ///   - settings: 設定画面の状態一式。「設定」に出す（#324）。スタイル画面から「アプリ別の設定」を開くときにもタブを使う（#316）
-  ///   - dictionary: 辞書の編集の状態。旧辞書ウィンドウと共有する（#314）
+  ///   - dictionary: 辞書の編集の状態（#314）
   init(
     navigation: MainWindowNavigation, activation: MainWindowActivation,
     petCorner: PetCornerPresenter, settings: SettingsModels, dictionary: DictionaryEditorModel
@@ -119,7 +119,7 @@ private struct MainWindowDetail: View {
       switch route {
       case .settings:
         // 設定はタブごとに自分でスクロールし、下に「保存」を置くため、外側をスクロールにしない（#324）
-        SettingsView(models: settings)
+        SettingsView(models: settings, openDictionary: { navigation.show(.dictionary) })
       default:
         ScrollView {
           VStack(alignment: .leading, spacing: UtterSpacing.large) {

@@ -283,8 +283,10 @@ private struct PetMoodPreview: View {
           .frame(height: PetSize.large.points * 1.4)
           // PetView は読み上げから外しているため、包んだ要素にラベルを付ける
           .accessibilityElement(children: .ignore)
+          // 自作のペットは自作のペットの名前で読み、組み込みのペットの名前で読まない
           .accessibilityLabel(
-            "\(name ?? kind.displayName)、\(size.displayName)、\(mood.previewTitle)")
+            "\(name ?? (custom == nil ? kind.displayName : "自作のペット"))、\(size.displayName)、\(mood.previewTitle)"
+          )
         Picker("状態", selection: Binding(get: { mood }, set: { preview($0) })) {
           ForEach(PetScreenState.previewMoods, id: \.self) { mood in
             Text(mood.previewTitle).tag(mood)
