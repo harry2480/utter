@@ -79,8 +79,9 @@ public struct BasicFormatter: Sendable {
     if options.preservesCommands {
       return fillerRemover.removingFillers(fromMasked: text)
     }
-    var result = Self.normalizingSpaces(text)
-    result = fillerRemover.removingFillers(fromMasked: result)
+    // 空白を詰める前に除く。空白の後のフィラーを、詰めた後に語に付いたとみなして残さないため（#338）
+    var result = fillerRemover.removingFillers(fromMasked: text)
+    result = Self.normalizingSpaces(result)
     result = Self.correctingPunctuation(result)
     if options.addsSentenceEnd {
       result = Self.addingSentenceEnds(result)

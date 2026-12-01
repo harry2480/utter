@@ -119,8 +119,8 @@ struct FillerRemoverTests {
 
     #expect(remover.removingFillers(from: spaced) == spaced)
     #expect(remover.removingFillers(from: commas).isEmpty)
-    // Natural は先に日本語の間の空白を詰めるため、文の途中の「あの」は残る
-    #expect(formatter.natural(spaced + "えーと明日") == String(repeating: "あの", count: 3000) + "明日。")
+    // Natural は空白を詰める前にフィラーを除くため（#338）、空白で区切られた「あの」の連続も、続く「えーと」とともに除く
+    #expect(formatter.natural(spaced + "えーと明日") == "明日。")
   }
 
   // MARK: 普通の語にもなるもの
@@ -254,6 +254,12 @@ struct FillerRemoverTests {
       ("これはえーとテストです", "これはテストです。"),
       ("まあまあの出来です", "まあまあの出来です。"),
       ("Swift えーと と Kotlin", "Swift と Kotlin"),
+      // 空白を詰める前に除くため、空白の後のフィラーは語に付いたとみなさない（#338）
+      ("確認して えーと 送ります", "確認して送ります。"),
+      ("確認して あの、送ります", "確認して送ります。"),
+      // 空白で区切られた普通の語も、直後が読点か除けるフィラーでなければ残す
+      ("確認して あの 件を送ります", "確認してあの件を送ります。"),
+      ("確認しておえーと送ります", "確認しておえーと送ります。"),
     ])
   func naturalFormatting(_ input: String, _ expected: String) {
     #expect(formatter.natural(input) == expected)
