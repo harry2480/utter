@@ -121,7 +121,7 @@ struct MainAppInputHistoryTests {
     try setHistory(enabled: true)
     let history = makeHistory()
     let model = try await history.screenModel()
-    await model.load()
+    await model.open()
 
     history.resultSecured(makeCandidate(), waitsForInsertion: false)
     await model.removeAll()
@@ -205,6 +205,8 @@ struct MainAppInputHistoryTests {
     let session = SessionID()
     try await saveSharedResult(session)
     history.resultSecured(makeCandidate(session: session), waitsForInsertion: true)
+    // 待っている印を書き終えてからキーボードが操作する
+    await history.waitForWrites()
 
     // 挿入を確かめられず、その後「入っていた」を選んだ
     let keyboard = SharedResultInsertionCoordinator(
@@ -279,6 +281,76 @@ struct MainAppInputHistoryTests {
 
     #expect(history.pendingCount == 0)
     #expect(try entries().isEmpty)
+    #expect(try await receipts.sessionIDs().isEmpty)
+  }
+
+  @Test("iAC-21: 待っている結果を直したら、直した結果の控えを元の発話の控えとして受け付け、元の発話の内容を保存する")
+  func savesOriginalWhenReplacedResultIsInserted() async throws {
+    try setHistory(enabled: true)
+    let history = makeHistory()
+    let original = SessionID()
+    let replacement = SessionID()
+    try await saveSharedResult(original)
+    history.resultSecured(makeCandidate("元の発話", session: original), waitsForInsertion: true)
+
+    // 直した結果を保存し、元の結果を消した
+    try await saveSharedResult(replacement)
+    history.resultReplaced(original, by: replacement)
+    try await sharedResults.delete(sessionID: original)
+    await history.waitForWrites()
+    #expect(try await receipts.expectedSessionIDs() == [replacement])
+    clock.set(start.addingTimeInterval(60))
+    await history.settle()
+    // 元の結果が消えても、直した結果を待ち続ける
+    #expect(history.pendingCount == 1)
+
+    let keyboard = SharedResultInsertionCoordinator(
+      store: sharedResults, inserter: ConfirmedInserter(), receipts: receipts,
+      now: { [clock] in clock.now })
+    #expect(try await keyboard.insert(sessionID: replacement, isStillTarget: { true }) == .inserted)
+    await history.settle()
+    await history.waitForWrites()
+
+    let saved = try entries()
+    #expect(saved.map(\.sessionID) == [original])
+    #expect(saved.map(\.text) == ["元の発話"])
+    #expect(try await receipts.sessionIDs().isEmpty)
+    #expect(try await receipts.expectedSessionIDs().isEmpty)
+  }
+
+  @Test("iAC-21: 履歴がオフなら待っている印を書かず、キーボードは入れても控えを書かない")
+  func writesNoMarksWhenDisabled() async throws {
+    let history = makeHistory()
+    let session = SessionID()
+    try await saveSharedResult(session)
+
+    history.prepareToWaitForInsertion(session)
+    await history.waitForWrites()
+    let keyboard = SharedResultInsertionCoordinator(
+      store: sharedResults, inserter: ConfirmedInserter(), receipts: receipts,
+      now: { [clock] in clock.now })
+    #expect(try await keyboard.insert(sessionID: session, isStillTarget: { true }) == .inserted)
+
+    #expect(try await receipts.expectedSessionIDs().isEmpty)
+    #expect(try await receipts.sessionIDs().isEmpty)
+  }
+
+  @Test("iAC-21: 結果を確保しないまま終わった録音の印と、前の起動の印・控えは消す")
+  func removesStaleMarks() async throws {
+    try setHistory(enabled: true)
+    let history = makeHistory()
+    let failed = SessionID()
+    let leftover = SessionID()
+    try await receipts.expect(leftover)
+    try await receipts.record(leftover)
+
+    history.prepareToWaitForInsertion(failed)
+    await history.waitForWrites()
+    #expect(try await receipts.expectedSessionIDs() == [failed, leftover])
+    history.stopWaitingForInsertion(failed)
+    await history.settle()
+
+    #expect(try await receipts.expectedSessionIDs().isEmpty)
     #expect(try await receipts.sessionIDs().isEmpty)
   }
 
@@ -372,6 +444,36 @@ struct MainAppInputHistoryTests {
     #expect(try entries().isEmpty)
   }
 
+  @Test("iAC-21: 挿入を待たせた録音を手で直して入れたら、元の発話を履歴に残す")
+  func heldRecordingReplacedByEditIsSaved() async throws {
+    try setHistory(enabled: true)
+    let history = makeHistory()
+    let model = makeRecordingModel(
+      history: history, recognizer: StubSpeechRecognizer(steps: [.confirmed(spoken)]))
+    let session = SessionID()
+    await model.startRecording(sessionID: session)
+    model.holdHistoryUntilInserted(session)
+    recorder.emit(seconds: 1)
+    model.stopRecording()
+    #expect(await model.outcome(of: session) == .saved)
+
+    let replaced = try #require(await model.replaceResult(session, with: "手で直した文"))
+    await history.waitForWrites()
+    #expect(try await receipts.expectedSessionIDs() == [replaced.sessionID])
+    let keyboard = SharedResultInsertionCoordinator(
+      store: sharedResults, inserter: ConfirmedInserter(), receipts: receipts,
+      now: { [clock] in clock.now })
+    #expect(
+      try await keyboard.insert(sessionID: replaced.sessionID, isStillTarget: { true }) == .inserted
+    )
+    await model.prepareResults()
+    await history.waitForWrites()
+
+    let entry = try #require(try entries().first)
+    #expect(entry.sessionID == session)
+    #expect(entry.rawText == spoken)
+  }
+
   @Test("iAC-21: 挿入を待たせた録音は、共有結果に保存しても控えが届くまで履歴に残さない")
   func heldRecordingWaitsForReceipt() async throws {
     try setHistory(enabled: true)
@@ -392,6 +494,15 @@ struct MainAppInputHistoryTests {
     await model.prepareResults()
     await history.waitForWrites()
     #expect(try entries().map(\.sessionID) == [session])
+  }
+}
+
+/// 挿入を確かめられる挿入の口（キーボードの代わり）
+private struct ConfirmedInserter: SharedResultTextInserter {
+  func insert(
+    _ text: String, isStillTarget: @escaping SharedResultInsertionTargetCheck
+  ) async -> SharedResultInsertionConfirmation {
+    .confirmed
   }
 }
 
@@ -524,9 +635,15 @@ final class StubInputHistory: InputHistoryRecording {
   private(set) var secured: [Secured] = []
   private(set) var settleCount = 0
 
+  func prepareToWaitForInsertion(_ sessionID: SessionID) {}
+
   func resultSecured(_ candidate: InputHistoryCandidate, waitsForInsertion: Bool) {
     secured.append(Secured(candidate: candidate, waitsForInsertion: waitsForInsertion))
   }
+
+  func resultReplaced(_ original: SessionID, by replacement: SessionID) {}
+
+  func stopWaitingForInsertion(_ sessionID: SessionID) {}
 
   func settle() async {
     settleCount += 1

@@ -32,11 +32,13 @@ struct InputHistoryView: View {
         let model = try await history.screenModel()
         // データベースを開く間に画面を閉じたら、閉じた画面に本文を読み込まない
         guard !Task.isCancelled else { return }
-        self.model = model
         // 挿入を待っていた結果を片付け、受け付けた保存を書き終えてから読む
         await history.settle()
         await history.waitForWrites()
-        await model.load()
+        // 待つ間に画面を閉じたら開かない（閉じたモデルは `open()` まで本文を読み込まない）
+        guard !Task.isCancelled else { return }
+        self.model = model
+        await model.open()
       } catch {
         openFailed = true
       }
@@ -56,6 +58,8 @@ private struct InputHistoryContent: View {
   @State private var confirmsDisable = false
   @State private var confirmsRemoveAll = false
   @State private var copied = false
+  /// コピーの知らせを出した回数。後のコピーの知らせを、前のコピーの時間切れで消さないために使う
+  @State private var copyNoticeCount = 0
 
   var body: some View {
     List {
@@ -73,6 +77,7 @@ private struct InputHistoryContent: View {
     .utterListStyle()
     .searchable(text: $query, prompt: "整形後・認識したままの文で探す")
     .onChange(of: query) { _, newValue in
+      copied = false
       Task { await model.search(newValue) }
     }
     .refreshable { await model.load() }
@@ -137,6 +142,17 @@ private struct InputHistoryContent: View {
     }
   }
 
+  /// コピーして知らせる。VoiceOver で読み上げ、数秒で消す（次の操作でも消す）
+  private func copy(_ text: String) async {
+    await PasteboardCopier().copy(text)
+    copied = true
+    copyNoticeCount += 1
+    let count = copyNoticeCount
+    AccessibilityNotification.Announcement("コピーしました").post()
+    try? await Task.sleep(for: .seconds(3))
+    if count == copyNoticeCount { copied = false }
+  }
+
   @ViewBuilder private var entriesSection: some View {
     Section {
       if copied {
@@ -149,13 +165,11 @@ private struct InputHistoryContent: View {
       }
       ForEach(model.entries, id: \.sessionID) { entry in
         InputHistoryRow(entry: entry) { text in
-          Task {
-            await PasteboardCopier().copy(text)
-            copied = true
-          }
+          Task { await copy(text) }
         }
         .swipeActions {
           Button("削除", role: .destructive) {
+            copied = false
             Task { await model.remove(session: entry.sessionID) }
           }
         }

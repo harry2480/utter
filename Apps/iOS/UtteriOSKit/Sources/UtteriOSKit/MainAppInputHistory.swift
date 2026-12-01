@@ -6,11 +6,19 @@ import UtterPersistence
 /// 録音セッションが、確保した結果を入力履歴へ渡す口（iOS-HIST-02）。本番は `MainAppInputHistory`
 @MainActor
 public protocol InputHistoryRecording: AnyObject {
+  /// 挿入か「入っていた」を待ってから保存する録音（「閉じても録音を続ける」でキーボードが離れた録音, iAC-21）を、
+  /// 結果を保存する前に知らせる。キーボードが控えを書けるよう、待っている印を App Group に書く
+  func prepareToWaitForInsertion(_ sessionID: SessionID)
   /// 結果を確保した時点で呼ぶ（共有結果に保存した・整形できず認識したままの文を画面に残した）。
   /// 取り消した・捨てた録音では呼ばない。
-  /// - Parameter waitsForInsertion: 挿入か「入っていた」を待ってから保存するか（「閉じても録音を続ける」で
-  ///   キーボードが離れた録音, iAC-21）
+  /// - Parameter waitsForInsertion: 挿入か「入っていた」を待ってから保存するか
   func resultSecured(_ candidate: InputHistoryCandidate, waitsForInsertion: Bool)
+  /// 挿入を待っている結果を、声で直す・手で直すで新しいセッションの結果に置き換えた。
+  /// 新しいセッションの控えが届いたら、元の発話の内容を保存する（直した結果は新しい履歴にしない）
+  func resultReplaced(_ original: SessionID, by replacement: SessionID)
+  /// `prepareToWaitForInsertion` を知らせた録音が終わった（保存した・失敗した・取り消した）。
+  /// 挿入を待つ結果にならなかったなら、待っている印を消す
+  func stopWaitingForInsertion(_ sessionID: SessionID)
   /// 保存を待っている履歴を、キーボードが書いた控えに従って保存するか捨てる。起動時・前面に戻ったとき・待機中に定期的に呼ぶ
   func settle() async
 }
@@ -61,8 +69,9 @@ extension InputHistoryCandidate: CustomStringConvertible, CustomReflectable {
 ///   オフにした後・全削除の後に書き込まない（macOS の `InputHistoryRecorder` と同じ）。保存の前に期間を過ぎた履歴を消す
 /// - 「閉じても録音を続ける」でキーボードが離れた録音の結果は、移った先が制限のある入力欄だった可能性があるため、
 ///   キーボードが挿入を確かめたか「入っていた」を選んだ控え（`SharedResultInsertionReceiptStore`）が届くまで、
-///   このプロセスのメモリにだけ持って保存を待つ。共有結果が期限切れ・削除（控えなし）になったら捨てる。
-///   アプリが終了したら待っていた結果は保存しない（保存しないほうに倒す）
+///   このプロセスのメモリにだけ持って保存を待つ。キーボードが控えを書くのは、ここが待っている印を書いたセッションだけ。
+///   声で直す・手で直すで置き換えた結果は、新しいセッションの控えを元の発話の控えとして受け付ける。
+///   共有結果が期限切れ・削除（控えなし）になったら捨てる。アプリが終了したら待っていた結果は保存しない（保存しないほうに倒す）
 /// - 保存に失敗しても録音には影響させず、本文はログに出さない
 @MainActor
 public final class MainAppInputHistory: InputHistoryRecording {
@@ -71,6 +80,8 @@ public final class MainAppInputHistory: InputHistoryRecording {
     let candidate: InputHistoryCandidate
     /// 結果を確保した時点の全削除の世代
     let generation: InputHistoryRemovalGate.Generation
+    /// いま挿入を待っている共有結果のセッション。直したら置き換えた先になる
+    var current: SessionID
     /// 共有結果が見つからなくなった時刻（控えが遅れて届く間は待つ）
     var missingSince: Date?
   }
@@ -85,9 +96,14 @@ public final class MainAppInputHistory: InputHistoryRecording {
   private let receipts: SharedResultInsertionReceiptStore?
   private let now: @Sendable () -> Date
   private let missingGracePeriod: TimeInterval
+  /// 挿入を待っている結果。キーは元の発話のセッション
   private var pending: [SessionID: Pending] = [:]
+  /// 待っている印を書いたが、まだ結果を確保していない録音
+  private var preparing: Set<SessionID> = []
   /// 保存を受け付けた順に1つずつ書く
   private var lastWrite: Task<Void, Never>?
+  /// 印・控えの書き込みと削除を受け付けた順に1つずつ行う
+  private var lastReceiptOperation: Task<Void, Never>?
   private var model: InputHistoryScreenModel?
 
   /// - Parameters:
@@ -95,7 +111,7 @@ public final class MainAppInputHistory: InputHistoryRecording {
   ///   - loadSettings: メインスレッドの外（書き込みの中）で最新の設定を読む。`settingsStore` と同じ保存先を読む
   ///   - database: 履歴のデータベース。最初に使うときにメインスレッドの外で呼ぶ（`InputHistoryDatabaseOpener`）
   ///   - sharedResults: 共有結果（挿入を待っている結果が残っているかを見る）。`nil` なら挿入を待つ結果を保存しない
-  ///   - receipts: キーボードが書く、入れた結果の控え（App Group）。`nil` なら挿入を待つ結果を保存しない
+  ///   - receipts: 待っている印と、キーボードが書く入れた結果の控え（App Group）。`nil` なら挿入を待つ結果を保存しない
   ///   - missingGracePeriod: 共有結果が見つからなくなってから、控えが届くのを待つ時間（秒）
   public init(
     settingsStore: AppSettingsStore,
@@ -118,33 +134,74 @@ public final class MainAppInputHistory: InputHistoryRecording {
   /// 挿入を待っている結果の数（本文は出さない）
   public var pendingCount: Int { pending.count }
 
+  /// 控えを読めない（App Group を使えない）なら、挿入を確かめられないため挿入を待つ結果は保存しない
+  private var canWaitForInsertion: Bool { sharedResults != nil && receipts != nil }
+
+  public func prepareToWaitForInsertion(_ sessionID: SessionID) {
+    guard canWaitForInsertion, loadSettings().historyEnabled else { return }
+    preparing.insert(sessionID)
+    enqueueReceiptOperation { try? await $0.expect(sessionID) }
+  }
+
   public func resultSecured(_ candidate: InputHistoryCandidate, waitsForInsertion: Bool) {
+    let wasPreparing = preparing.remove(candidate.sessionID) != nil
     guard loadSettings().historyEnabled else { return }
     let generation = removalGate.current
     guard waitsForInsertion else {
       enqueueSave(candidate, generation: generation)
       return
     }
-    // 控えを読めない（App Group を使えない）なら、挿入を確かめられないため保存しない
-    guard sharedResults != nil, receipts != nil else { return }
-    pending[candidate.sessionID] = Pending(candidate: candidate, generation: generation)
+    guard canWaitForInsertion else { return }
+    let sessionID = candidate.sessionID
+    pending[sessionID] = Pending(
+      candidate: candidate, generation: generation, current: sessionID)
+    if !wasPreparing {
+      enqueueReceiptOperation { try? await $0.expect(sessionID) }
+    }
+  }
+
+  public func resultReplaced(_ original: SessionID, by replacement: SessionID) {
+    guard let key = pending.first(where: { $0.value.current == original })?.key else { return }
+    pending[key]?.current = replacement
+    pending[key]?.missingSince = nil
+    // 置き換えた先を待ち、元の印は消す
+    enqueueReceiptOperation { receipts in
+      try? await receipts.expect(replacement)
+      try? await receipts.remove([original])
+    }
+  }
+
+  public func stopWaitingForInsertion(_ sessionID: SessionID) {
+    guard preparing.remove(sessionID) != nil else { return }
+    guard !pending.values.contains(where: { $0.current == sessionID }) else { return }
+    enqueueReceiptOperation { try? await $0.remove([sessionID]) }
   }
 
   public func settle() async {
+    await lastReceiptOperation?.value
     let receiptIDs = (try? await receipts?.sessionIDs()) ?? []
     // 履歴をオフにしていたら、待っている結果を持ち続けない
     if !loadSettings().historyEnabled {
       pending.removeAll()
+      preparing.removeAll()
     }
     for sessionID in receiptIDs {
-      guard let entry = pending.removeValue(forKey: sessionID) else { continue }
+      guard let key = pending.first(where: { $0.value.current == sessionID })?.key,
+        let entry = pending.removeValue(forKey: key)
+      else { continue }
       enqueueSave(entry.candidate, generation: entry.generation)
     }
-    // 控えを読むのは本体アプリだけのため、読んだ控えは（待っていない結果のものも）消す
-    if !receiptIDs.isEmpty {
-      try? await receipts?.remove(receiptIDs)
-    }
     await dropAbandonedPending()
+    // 控えを読むのは本体アプリだけのため、読んだ控えは（待っていない結果のものも）消す。
+    // 待っていない（捨てた・前の起動の）印も消す
+    let expected = (try? await receipts?.expectedSessionIDs()) ?? []
+    // 読んだ後に待ち始めた録音の印を消さないよう、待っているものは読み終えてから決める
+    let waiting = preparing.union(pending.values.map(\.current))
+    let stale = receiptIDs.union(expected).subtracting(waiting)
+    if !stale.isEmpty {
+      enqueueReceiptOperation { try? await $0.remove(stale) }
+      await lastReceiptOperation?.value
+    }
   }
 
   /// 共有結果が期限切れになった・控えのないまま消えた（「消す」・期限切れ）結果を捨てる
@@ -153,7 +210,8 @@ public final class MainAppInputHistory: InputHistoryRecording {
       pending.removeAll()
       return
     }
-    for sessionID in Array(pending.keys) {
+    for key in Array(pending.keys) {
+      guard let sessionID = pending[key]?.current else { continue }
       let loaded: SharedResult?
       do {
         loaded = try await sharedResults.load(sessionID: sessionID)
@@ -162,19 +220,32 @@ public final class MainAppInputHistory: InputHistoryRecording {
         continue
       }
       let now = now()
-      guard pending[sessionID] != nil else { continue }
+      // 読む間に保存した・置き換えたなら、次の機会に確かめる
+      guard pending[key]?.current == sessionID else { continue }
       if let loaded, loaded.expiresAt <= now {
-        pending[sessionID] = nil
+        pending[key] = nil
       } else if let loaded, loaded.consumedAt == nil {
-        pending[sessionID]?.missingSince = nil
-      } else if let since = pending[sessionID]?.missingSince {
+        pending[key]?.missingSince = nil
+      } else if let since = pending[key]?.missingSince {
         // 挿入済み（すぐ消える）か消えた。挿入なら控えが届くため、少し待ってから捨てる
         if now.timeIntervalSince(since) >= missingGracePeriod {
-          pending[sessionID] = nil
+          pending[key] = nil
         }
       } else {
-        pending[sessionID]?.missingSince = now
+        pending[key]?.missingSince = now
       }
+    }
+  }
+
+  /// 印・控えの操作を受け付けた順に行う
+  private func enqueueReceiptOperation(
+    _ operation: @escaping @Sendable (SharedResultInsertionReceiptStore) async -> Void
+  ) {
+    guard let receipts else { return }
+    let previous = lastReceiptOperation
+    lastReceiptOperation = Task {
+      await previous?.value
+      await operation(receipts)
     }
   }
 
@@ -211,8 +282,9 @@ public final class MainAppInputHistory: InputHistoryRecording {
     return model
   }
 
-  /// 受け付けた保存がすべて終わるまで待つ（テストと、画面を開く前の読み込みのため）
+  /// 受け付けた保存と印・控えの操作がすべて終わるまで待つ（テストと、画面を開く前の読み込みのため）
   public func waitForWrites() async {
+    await lastReceiptOperation?.value
     await lastWrite?.value
   }
 

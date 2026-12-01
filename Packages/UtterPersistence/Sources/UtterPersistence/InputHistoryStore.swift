@@ -12,6 +12,8 @@ import UtterCore
 /// 履歴を無効にするときは、設定を先に無効にしてから `removeAll()` を呼ぶ。`record` は設定を書き込みの中で読むため、
 /// 無効にする前に始まった保存も、`removeAll()` より後に書き込まれることはない。
 /// 有効のまま全削除したときも、`removeAll()` より前に保存を始めた（`removalGate` の世代が古い）保存は書き込まない。
+/// ただしこれは、保存と全削除で同じ `removalGate` を共有したときだけ（iOS の `MainAppInputHistory`）。共有しない
+/// （macOS のように保存のたびに作る）ときは、有効のままの全削除と同時に始まった保存が全削除の後に残りうる。
 /// 入力先の判定も書き込みの中で行い、書き込み待ちの間に入力先が機密入力へ変わっても保存しない。
 /// 削除した本文がデータベースのファイルに残らないよう、`UtterDatabase` は削除した領域を上書きする設定で開く。
 ///
@@ -116,7 +118,7 @@ public struct InputHistoryStore: Sendable {
   /// 新しい順の履歴のうち、整形後の文（`text`）か認識したままの文（`rawText`）に `query` を含むもの（iOS-HIST-03）。
   ///
   /// `query` は文字どおりに探す（`%` `_` `\` も普通の文字として扱う）。前後の空白を除いて空なら、すべてを返す。
-  /// 英字の大文字・小文字は区別しない（SQLite の LIKE と同じ）。`limit` を渡すとその件数までにする
+  /// ASCII の英字の大文字・小文字は区別しない（全角は区別する。SQLite の LIKE と同じ）。`limit` を渡すとその件数までにする
   public func entries(matching query: String?, limit: Int? = nil) throws -> [InputHistoryEntry] {
     let trimmed = query?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let limit = limit.map { max(0, $0) } ?? -1

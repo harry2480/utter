@@ -25,6 +25,7 @@ private final class RetentionTestDefaults {
 struct InputHistoryScreenModelRetentionTests {
   private let suite: RetentionTestDefaults
   private let settingsStore: AppSettingsStore
+  private let database: UtterDatabase
   private let historyStore: InputHistoryStore
   private let now = Date(timeIntervalSince1970: 1_800_000_000)
   private static let day: TimeInterval = 24 * 60 * 60
@@ -32,7 +33,8 @@ struct InputHistoryScreenModelRetentionTests {
   init() throws {
     suite = try RetentionTestDefaults()
     settingsStore = AppSettingsStore(defaults: suite.defaults)
-    historyStore = InputHistoryStore(database: try UtterDatabase.inMemory())
+    database = try UtterDatabase.inMemory()
+    historyStore = InputHistoryStore(database: database)
   }
 
   private func makeModel(managesRetention: Bool) -> InputHistoryScreenModel {
@@ -64,7 +66,7 @@ struct InputHistoryScreenModelRetentionTests {
     try save("今日")
     let model = makeModel(managesRetention: true)
 
-    await model.load()
+    await model.open()
 
     #expect(model.retention == .thirtyDays)
     #expect(model.entries.map(\.text) == ["今日", "10日前"])
@@ -77,7 +79,7 @@ struct InputHistoryScreenModelRetentionTests {
     try save("100日前", daysAgo: 100)
     try save("10日前", daysAgo: 10)
     let model = makeModel(managesRetention: true)
-    await model.load()
+    await model.open()
     #expect(model.entries.count == 2)
 
     await model.setRetention(.sevenDays)
@@ -95,7 +97,7 @@ struct InputHistoryScreenModelRetentionTests {
     try save("明日の会議", raw: "あしたのかいぎ")
     try save("買い物", raw: "かいもの")
     let model = makeModel(managesRetention: true)
-    await model.load()
+    await model.open()
 
     await model.search("かいぎ")
     #expect(model.query == "かいぎ")
@@ -116,7 +118,7 @@ struct InputHistoryScreenModelRetentionTests {
     try enableHistory()
     try save("一件目")
     let model = makeModel(managesRetention: true)
-    await model.load()
+    await model.open()
 
     await model.disable()
     await model.search("一件目")
@@ -131,7 +133,7 @@ struct InputHistoryScreenModelRetentionTests {
   func removeAllBlocksEarlierResults() async throws {
     try enableHistory()
     let model = makeModel(managesRetention: true)
-    await model.load()
+    await model.open()
     let securedBefore = historyStore.removalGate.current
 
     await model.removeAll()
@@ -144,13 +146,85 @@ struct InputHistoryScreenModelRetentionTests {
     #expect(model.phase == .enabled)
   }
 
+  @Test("iOS-HIST-03: 期間で消せなくても一覧は読み込み、期間を過ぎた本文は出さず、削除の失敗の文言も出さない")
+  func loadsEvenWhenExpiredEntriesCannotBeRemoved() async throws {
+    try enableHistory()
+    try save("40日前", daysAgo: 40)
+    try save("今日")
+    // 削除だけを失敗させる
+    try await database.writer.write { db in
+      try db.execute(
+        sql: """
+          CREATE TRIGGER failDelete BEFORE DELETE ON inputHistory
+          BEGIN SELECT RAISE(ABORT, 'test'); END
+          """)
+    }
+    let model = makeModel(managesRetention: true)
+
+    await model.open()
+
+    #expect(model.phase == .enabled)
+    #expect(model.entries.map(\.text) == ["今日"])
+    #expect(model.failure == nil)
+    #expect(try historyStore.entries().count == 2)
+  }
+
+  @Test("iOS-HIST-03: 一覧を読み込めなければ「読み込めなかった」にし、古い一覧を残さない")
+  func loadFailureClearsEntries() async throws {
+    try enableHistory()
+    try save("今日")
+    let model = makeModel(managesRetention: true)
+    await model.open()
+    #expect(model.entries.count == 1)
+
+    try await database.writer.write { db in
+      try db.execute(sql: "DROP TABLE inputHistory")
+    }
+    await model.setRetention(.sevenDays)
+
+    #expect(model.failure == .historyNotLoaded)
+    #expect(model.entries.isEmpty)
+  }
+
+  @Test("iOS-HIST-03: 閉じた後に始まった読み込み・検索は、本文を読み込まない")
+  func loadAfterCloseDoesNotReadEntries() async throws {
+    try enableHistory()
+    try save("本文")
+    let model = makeModel(managesRetention: true)
+    await model.open()
+    #expect(model.entries.count == 1)
+
+    model.close()
+    await model.load()
+    await model.search("本文")
+
+    #expect(model.phase == .closed)
+    #expect(model.entries.isEmpty)
+    #expect(model.retention == nil)
+    #expect(model.query.isEmpty)
+  }
+
+  @Test("iOS-HIST-03: 開く前の読み込みは本文を読み込まず、開くと読み込む")
+  func loadBeforeOpenDoesNotReadEntries() async throws {
+    try enableHistory()
+    try save("本文")
+    let model = makeModel(managesRetention: true)
+
+    await model.load()
+    #expect(model.phase == .closed)
+    #expect(model.entries.isEmpty)
+
+    await model.open()
+    #expect(model.entries.map(\.text) == ["本文"])
+  }
+
   @Test("7章: 保存期間を扱わない画面（macOS）は、期間を過ぎた履歴も消さず、期間の変更も受け付けない")
   func macOSKeepsHistoryRegardlessOfRetention() async throws {
     try enableHistory(retention: .sevenDays)
     try save("100日前", daysAgo: 100)
     let model = makeModel(managesRetention: false)
 
-    await model.load()
+    await model.open()
     await model.setRetention(.sevenDays)
 
     #expect(model.retention == nil)

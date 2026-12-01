@@ -85,7 +85,7 @@ struct InputHistoryScreenModelTests {
 
   @Test("7章, AC-12: 既定では履歴は無効で、開いても一覧は空・記録もされない")
   func disabledByDefault() async throws {
-    await model.load()
+    await model.open()
 
     #expect(model.phase == .disabled)
     #expect(model.entries.isEmpty)
@@ -96,7 +96,7 @@ struct InputHistoryScreenModelTests {
 
   @Test("7章, AC-12: 有効にすると設定に保存され、記録した履歴が新しい順に一覧される")
   func enableShowsEntries() async throws {
-    await model.load()
+    await model.open()
     await model.enable()
 
     #expect(model.phase == .enabled)
@@ -105,7 +105,7 @@ struct InputHistoryScreenModelTests {
 
     try record("一件目", after: 0)
     try record("二件目", after: 1)
-    await model.load()
+    await model.open()
 
     #expect(model.entries.map(\.text) == ["二件目", "一件目"])
   }
@@ -132,7 +132,7 @@ struct InputHistoryScreenModelTests {
     await model.enable()
     try record("一件目")
     try record("二件目")
-    await model.load()
+    await model.open()
     #expect(model.entries.count == 2)
 
     await model.disable()
@@ -149,7 +149,7 @@ struct InputHistoryScreenModelTests {
   func loadWhileDisabledRemovesLeftovers() async throws {
     try recordIgnoringSettings("削除できずに残った履歴")
 
-    await model.load()
+    await model.open()
 
     #expect(model.phase == .disabled)
     #expect(try historyStore.entries().isEmpty)
@@ -162,7 +162,7 @@ struct InputHistoryScreenModelTests {
     let removed = SessionID()
     try record("残す", session: kept, after: 0)
     try record("消す", session: removed, after: 1)
-    await model.load()
+    await model.open()
 
     await model.remove(session: removed)
 
@@ -176,7 +176,7 @@ struct InputHistoryScreenModelTests {
     await model.enable()
     try record("一件目")
     try record("二件目", after: 1)
-    await model.load()
+    await model.open()
 
     await model.removeAll()
 
@@ -191,7 +191,7 @@ struct InputHistoryScreenModelTests {
   func closeReleasesEntries() async throws {
     await model.enable()
     try record("一件目")
-    await model.load()
+    await model.open()
     #expect(model.entries.count == 1)
 
     model.close()
@@ -200,7 +200,7 @@ struct InputHistoryScreenModelTests {
     #expect(model.entries.isEmpty)
     #expect(try historyStore.entries().count == 1)
 
-    await model.load()
+    await model.open()
     #expect(model.phase == .enabled)
     #expect(model.entries.count == 1)
   }
@@ -233,7 +233,7 @@ struct InputHistoryScreenModelTests {
     try settingsStore.save(AppSettings(historyEnabled: true))
     try breakHistoryTable()
 
-    await model.load()
+    await model.open()
 
     #expect(model.phase == .enabled)
     #expect(model.entries.isEmpty)
@@ -245,11 +245,11 @@ struct InputHistoryScreenModelTests {
   func reloadFailureClearsEntries() async throws {
     await model.enable()
     try record("一件目")
-    await model.load()
+    await model.open()
     #expect(model.entries.count == 1)
     try breakHistoryTable()
 
-    await model.load()
+    await model.open()
 
     #expect(model.failure == .historyNotLoaded)
     #expect(model.entries.isEmpty)
@@ -257,6 +257,7 @@ struct InputHistoryScreenModelTests {
 
   @Test("7章, AC-12: 無効にした後に削除で失敗しても、設定は無効のままで失敗を示す")
   func disableKeepsDisabledWhenRemovalFails() async throws {
+    await model.open()
     await model.enable()
     try breakHistoryTable()
 
@@ -274,7 +275,7 @@ struct InputHistoryScreenModelTests {
 
     // データベースを書き込みで押さえ、読み込みが読み取りを待つ間に閉じる
     let lock = await holdDatabase()
-    let loading = Task { await model.load() }
+    let loading = Task { await model.open() }
     while !model.isBusy { try await Task.sleep(for: .milliseconds(5)) }
     model.close()
     lock.release()
@@ -311,7 +312,7 @@ struct InputHistoryScreenModelTests {
     #expect(try historyStore.entries().isEmpty)
     #expect(!model.isBusy)
     try record("新しい履歴")
-    await model.load()
+    await model.open()
     #expect(model.entries.map(\.text) == ["新しい履歴"])
   }
 }

@@ -348,6 +348,7 @@ public final class RecordingSessionModel {
   /// 整形できず共有結果に保存しなかった結果は、挿入できないため履歴に残さない
   public func holdHistoryUntilInserted(_ sessionID: SessionID) {
     historyWaitsForInsertion.insert(sessionID)
+    dependencies.history?.prepareToWaitForInsertion(sessionID)
   }
 
   /// 録音〜整形中のセッションを破棄する（REC-01）。保存中は取り消せないため何もしない。
@@ -513,6 +514,8 @@ public final class RecordingSessionModel {
     } catch {
       return nil
     }
+    // 挿入を待っている履歴は、直した結果の挿入を元の発話の挿入として受け付ける
+    dependencies.history?.resultReplaced(sessionID, by: replacement)
     let original = await retireOriginal(sessionID)
     resultContexts[replacement] = resultContexts.removeValue(forKey: sessionID)
     await refreshResults()
@@ -862,6 +865,8 @@ public final class RecordingSessionModel {
       apply(.failed, token: saving)
       return
     }
+    // 挿入を待っている履歴は、直した結果の挿入を元の発話の挿入として受け付ける（直した結果は新しい履歴にしない）
+    dependencies.history?.resultReplaced(target, by: saving.sessionID)
     apply(.insertionCompleted, token: saving)
     capture = nil
     // 直した結果だけを挿入候補にする。消せなくても、直した結果のほうが新しいためキーボードはそちらを出す
@@ -887,7 +892,10 @@ public final class RecordingSessionModel {
 
   /// セッションの終わりを、待っているものに知らせる
   private func finish(_ sessionID: SessionID, _ outcome: SessionOutcome) {
-    historyWaitsForInsertion.remove(sessionID)
+    if historyWaitsForInsertion.remove(sessionID) != nil {
+      // 挿入を待つ結果にならなかった（失敗・取り消し・声で直した）なら、待っている印を消す
+      dependencies.history?.stopWaitingForInsertion(sessionID)
+    }
     lastOutcome = (sessionID, outcome)
     for waiter in outcomeWaiters.removeValue(forKey: sessionID) ?? [] {
       waiter.resume(returning: outcome)

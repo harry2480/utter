@@ -189,6 +189,17 @@ struct InputHistoryRecordAndSearchTests {
     #expect(try store.entries().map(\.text) == ["今日", "29日前"])
   }
 
+  @Test("iOS-HIST-03: 保存期間のちょうど境目（境目と同じ時刻）の履歴は残し、それより前だけを消す")
+  func keepsEntryAtCutoff() throws {
+    let cutoff = try #require(InputHistoryRetention.sevenDays.cutoff(at: createdAt))
+    let seconds = cutoff.timeIntervalSince(createdAt)
+    try save("境目より1秒前", after: seconds - 1)
+    try save("ちょうど境目", after: seconds)
+
+    #expect(try store.removeEntries(createdBefore: cutoff) == 1)
+    #expect(try store.entries().map(\.text) == ["ちょうど境目"])
+  }
+
   @Test("iOS-HIST-03: 保存期間は7日・30日・90日・無期限で、無期限は消す境目を持たない")
   func retentionCutoffs() {
     let day: TimeInterval = 24 * 60 * 60

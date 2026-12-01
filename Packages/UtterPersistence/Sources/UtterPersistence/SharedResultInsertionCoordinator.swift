@@ -100,8 +100,10 @@ extension SharedResultPreview: CustomStringConvertible, CustomReflectable {
 /// 挿入済みを記録した結果と、期限切れの結果は削除し、共有テキストを残さない。
 /// 利用者が「消す」「入っていた」を選んだ結果も、挿入済みとして記録してから削除し、本体アプリでも使えなくする。
 ///
-/// 挿入を確かめた結果と、利用者が「入っていた」を選んだ結果は、`receipts` を渡したときだけ、そのセッションIDの控えを書く
+/// 挿入を確かめた結果と、利用者が「入っていた」を選んだ結果は、`receipts` を渡したときで、本体アプリがそのセッションを
+/// 待っている（`SharedResultInsertionReceiptStore.isExpected`）ときだけ、セッションIDの控えを書く
 /// （本体アプリが「閉じても録音を続ける」の結果を履歴に残すため, iOS-HIST-02）。「消す」では書かない。
+/// どちらも、結果を挿入済みにして消すより前に控えを書く（本体アプリが、控えのないまま結果が消えたと見ないように）。
 ///
 /// 前提: 本体アプリは削除したセッションIDで結果を作り直さない（セッションごとに新しい ID を使う）。
 public actor SharedResultInsertionCoordinator {
@@ -218,10 +220,9 @@ public actor SharedResultInsertionCoordinator {
     }
 
     let confirmation = await inserter.insert(claimed.text, isStillTarget: isStillTarget)
-    if confirmation == .confirmed {
-      // 挿入済みを記録して結果を消すより前に控えを書く（本体アプリが、控えのないまま結果が消えたと見ないように）。
-      // 書けなくても挿入は済んでいるため、履歴に残らないだけにする
-      try? await receipts?.record(sessionID)
+    if confirmation == .confirmed, let receipts, await receipts.isExpected(sessionID) {
+      // 挿入済みを記録して結果を消すより前に控えを書く。書けなくても挿入は済んでいるため、履歴に残らないだけにする
+      try? await receipts.record(sessionID)
     }
     return await record(confirmation, for: claimed)
   }
@@ -241,16 +242,27 @@ public actor SharedResultInsertionCoordinator {
   /// 挿入はしない。挿入結果が不明（猶予時間を過ぎた挿入中を含む）でない結果は変えない。
   /// 投げるのは読み書きに失敗した場合だけで、そのときは結果を変えていない。
   public func confirmInserted(sessionID: SessionID) async throws -> SharedResultDismissalOutcome {
-    let outcome = try await dismiss(sessionID: sessionID) { result, now in
-      let insertability = result.insertability(for: sessionID, at: now)
-      guard insertability == .needsConfirmation else {
-        throw SharedResultError.notInsertable(insertability)
-      }
-      try result.markConsumed(at: now)
+    // 挿入済みにして結果を消すより前に控えを書く（`insert` と同じ順）。挿入済みにできなければ、書いた控えを消す。
+    // 前から控えがあれば（先に挿入を確かめていた）書きも消しもしない
+    var wroteReceipt = false
+    if let receipts, await receipts.isExpected(sessionID), await !receipts.hasReceipt(sessionID) {
+      wroteReceipt = (try? await receipts.record(sessionID)) != nil
     }
-    if outcome == .dismissed {
-      // 書けなくても挿入済みの記録は済んでいるため、履歴に残らないだけにする
-      try? await receipts?.record(sessionID)
+    let outcome: SharedResultDismissalOutcome
+    do {
+      outcome = try await dismiss(sessionID: sessionID) { result, now in
+        let insertability = result.insertability(for: sessionID, at: now)
+        guard insertability == .needsConfirmation else {
+          throw SharedResultError.notInsertable(insertability)
+        }
+        try result.markConsumed(at: now)
+      }
+    } catch {
+      if wroteReceipt { try? await receipts?.removeReceipt(sessionID) }
+      throw error
+    }
+    if outcome != .dismissed, wroteReceipt {
+      try? await receipts?.removeReceipt(sessionID)
     }
     return outcome
   }
