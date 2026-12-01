@@ -62,12 +62,13 @@ final class AppComposition {
   ///   - chatGPTAccount: Sign in with ChatGPT のアカウント（設定画面と同じもの, #50）。整形の送信先に選んだときだけ使う
   ///   - database: 辞書・推定費用の累計・入力履歴のデータベース（入力履歴の画面と同じもの）
   ///   - usage: 使用量と費用の統計の記録の口（AI-08。設定画面の「統計を消す」と同じもの）
+  ///   - settingsStore: 設定の保存先（同意の画面と同じもの, AC-06）。同意の画面での撤回が同意の写し
+  ///     （`AppSettingsStore.consentMirror`）に届き、整形・Edit Mode の送る直前の確認に反映される（#347）
   init(
     claudeAPIKeyStore: any APIKeyStore, openAIAPIKeyStore: any APIKeyStore,
     chatGPTAccount: ChatGPTAccountSession, database: AppDatabaseProvider,
-    usage: UsageEventRecorder
+    usage: UsageEventRecorder, settingsStore: AppSettingsStore
   ) {
-    let settingsStore = AppSettingsStore(defaults: .standard)
     // HUD と画面の隅のペット（#321）に同じ表示内容を伝える
     let petCorner = PetCornerPresenter(
       settings: { PetCornerSettings(settings: settingsStore.load()) },

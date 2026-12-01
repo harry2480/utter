@@ -266,17 +266,18 @@ final class SessionRefinementPipeline: SessionRefining {
     guard Self.stillSends(to: .claude, selected: selected, latest: latest) else {
       return local(.localEngineSelected)
     }
-    let consent = currentConsent()
-    // `RefinementRouter` は同期的に同意と判定を求めるため、ここで読み直した同意と判定した値を渡す。Router は予約を
-    // 待った後にも求めるが、入力先はメインスレッドでしか読めないため、予約の間（BudgetGuard への1回の切り替え）の
-    // 変化はここでの読み直しと判定までしか反映しない
+    // 同意は保存先の写しを読むクロージャで渡す。上の読み直しで写しは最新になっており、Router が予約を待つ間に
+    // 同意の画面で撤回しても、その保存で写しが変わり、予約を待った後の確認に反映される（#347）。
+    // 入力先はメインスレッドでしか読めないため、ここで判定した値を渡す。予約の間（BudgetGuard への1回の切り替え）の
+    // 入力先の変化は、ここでの判定までしか反映しない
+    let consent = settingsStore.consentMirror.latestConsent()
     let decision = Self.decide(sensitivity(), settings: latest)
     let outcome: RefinementOutcome
     let sent = CloudSendCapture()
     do throws(CancellationError) {
       // 送信先は、Router が予算の予約まで済ませてプロバイダーを呼ぶ直前に知らせる
       outcome = try await router.refine(
-        request, consent: { consent }, budget: budget, sensitivity: { decision },
+        request, consent: consent, budget: budget, sensitivity: { decision },
         willSend: { await willSend(.claude) }, didSend: { sent.capture($0) })
     } catch {
       // 送信後にキャンセルされても推定費用は記録されるため、保存の失敗は確かめる
@@ -325,7 +326,8 @@ final class SessionRefinementPipeline: SessionRefining {
     guard Self.stillSends(to: .chatGPTSignIn, selected: selected, latest: latest) else {
       return local(.localEngineSelected)
     }
-    let consent = currentConsent()
+    // 同意は保存先の写しを読むクロージャで渡す。上の読み直しの後、Router が確かめるまでの撤回も反映される（#347）
+    let consent = settingsStore.consentMirror.latestConsent()
     let decision = Self.decide(sensitivity(), settings: latest)
     let sent = CloudSendCapture()
     // トークン課金ではないため、推定費用は記録しない（回数と、応答にあればトークン数だけ, AI-08）
@@ -335,7 +337,7 @@ final class SessionRefinementPipeline: SessionRefining {
     do throws(CancellationError) {
       // トークン課金ではないため予算は渡さない（`ChatGPTPlanProvider.isTokenBilled == false`）
       outcome = try await router.refine(
-        request, consent: { consent }, budget: nil, sensitivity: { decision },
+        request, consent: consent, budget: nil, sensitivity: { decision },
         willSend: { await willSend(.chatGPT) }, didSend: { sent.capture($0) })
     } catch {
       recordUsage(nil, report: sent.report, target: statistics)
@@ -400,17 +402,15 @@ final class SessionRefinementPipeline: SessionRefining {
     guard Self.stillSends(to: .openAIAPIKey, selected: selected, latest: latest) else {
       return local(.localEngineSelected)
     }
-    let consent = currentConsent()
-    // `RefinementRouter` は同期的に同意と判定を求めるため、ここで読み直した同意と判定した値を渡す。Router は予約を
-    // 待った後にも求めるが、入力先はメインスレッドでしか読めないため、予約の間（BudgetGuard への1回の切り替え）の
-    // 変化はここでの読み直しと判定までしか反映しない（Claude と同じ）
+    // 同意は保存先の写しを読むクロージャで渡す（Claude と同じ, #347）。入力先はここで判定した値を渡す
+    let consent = settingsStore.consentMirror.latestConsent()
     let decision = Self.decide(sensitivity(), settings: latest)
     let outcome: RefinementOutcome
     let sent = CloudSendCapture()
     do throws(CancellationError) {
       // 送信先は、Router が予算の予約まで済ませてプロバイダーを呼ぶ直前に知らせる
       outcome = try await router.refine(
-        request, consent: { consent }, budget: budget, sensitivity: { decision },
+        request, consent: consent, budget: budget, sensitivity: { decision },
         willSend: { await willSend(.chatGPT) }, didSend: { sent.capture($0) })
     } catch {
       // 送信後にキャンセルされても推定費用は記録されるため、保存の失敗は確かめる
