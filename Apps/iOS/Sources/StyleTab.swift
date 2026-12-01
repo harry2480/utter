@@ -34,9 +34,9 @@ struct StyleTab: View {
               }
               VStack(alignment: .leading, spacing: 6) {
                 Text("指示").font(.system(size: 12)).foregroundStyle(Color.utterSecondary)
-                Text("10 未満の数字は漢数字で書く。").font(.system(size: 15, weight: .semibold))
+                Text("文末は「です・ます」で書く。").font(.system(size: 15, weight: .semibold))
                 Text("Claude が書く内容").font(.system(size: 12)).foregroundStyle(Color.utterSecondary)
-                Text("二泊分のチケットが三枚必要です。").font(.system(size: 15))
+                Text("明日の打ち合わせは10時からです。").font(.system(size: 15))
               }
               .padding(12)
               .frame(maxWidth: .infinity, alignment: .leading)
@@ -108,7 +108,7 @@ private struct CustomInstructionView: View {
           .frame(minHeight: 160)
       } footer: {
         Text(
-          "例: 「です・ます」で書く／箇条書きの記号は「・」にする／10 未満の数字は漢数字で書く。\(Self.limit) 文字まで。整形の規則（意味を変えない・話していない内容を足さない）より優先しません。Claude への整形の指示に添えて送ります。"
+          "例: 「です・ます」で書く／箇条書きの記号は「・」にする／読点を多めに打つ。数字・URL・固有名詞の書き方は変えられません。\(Self.limit) 文字まで。整形の規則（意味を変えない・話していない内容を足さない）より優先しません。Claude への整形の指示に添えて送ります。"
         )
       }
       if saveFailed {

@@ -21,6 +21,8 @@ public final class DictionaryScreenModel {
   public private(set) var errorMessage: String?
 
   private let database: @Sendable () throws -> UtterDatabase
+  /// 読み込みを重ねたとき、最後に始めた読み込みの結果だけを反映するための番号
+  private var loadGeneration = 0
 
   /// - Parameter database: 辞書を保存するデータベース（推定費用・統計と同じ接続）
   public init(database: @escaping @Sendable () throws -> UtterDatabase) {
@@ -29,16 +31,20 @@ public final class DictionaryScreenModel {
 
   /// 保存した辞書を読み込む
   public func load() async {
-    errorMessage = nil
+    loadGeneration += 1
+    let generation = loadGeneration
     let database = database
     do {
       let contents = try await Task.detached {
         try DictionaryStore(database: database()).contents()
       }.value
+      // 後から始めた読み込みがあれば、古い内容で上書きしない
+      guard generation == loadGeneration else { return }
       terms = contents.terms
       rules = contents.rules
       isLoaded = true
     } catch {
+      guard generation == loadGeneration else { return }
       errorMessage = "辞書を読み込めませんでした。"
     }
   }
@@ -104,8 +110,9 @@ public final class DictionaryScreenModel {
       errorMessage = failure
       return false
     }
+    // 保存はできたため、読み直しに失敗しても足せたものとして扱う（もう一度足させない）
     await load()
-    return errorMessage == nil
+    return true
   }
 
   /// 保存した辞書語と置換から辞書を組み立てる（macOS の `DictionaryEditorModel.dictionary(from:)` と同じ）

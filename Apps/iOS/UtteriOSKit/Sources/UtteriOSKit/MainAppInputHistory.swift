@@ -284,6 +284,24 @@ public final class MainAppInputHistory: InputHistoryRecording {
     keyboardHistory?.refresh()
   }
 
+  /// ホームに出す直近の履歴（#298）。履歴がオフなら `nil`（データベースを開かない）。保存期間を過ぎた件は出さない。
+  ///
+  /// 入力履歴の画面のモデル（`screenModel()`）は開閉で一覧を手放すため、ホームはそれを共有せず、ここで読むだけにする。
+  /// 受け付けた保存を書き終えてから読む。読めなければ空
+  public func recentEntries(limit: Int) async -> [InputHistoryEntry]? {
+    let settings = loadSettings()
+    guard settings.historyEnabled else { return nil }
+    await waitForWrites()
+    let database = database
+    let cutoff = settings.historyRetention.cutoff(at: now())
+    return await Task.detached {
+      guard let opened = try? database(),
+        let entries = try? InputHistoryStore(database: opened).entries(limit: limit)
+      else { return [] }
+      return cutoff.map { cutoff in entries.filter { $0.createdAt >= cutoff } } ?? entries
+    }.value
+  }
+
   /// 履歴の画面の状態。アプリ全体で1つだけ作って使い回す（閉じる前の操作の完了を、開き直した後の操作が待つため）
   public func screenModel() async throws -> InputHistoryScreenModel {
     if let model { return model }

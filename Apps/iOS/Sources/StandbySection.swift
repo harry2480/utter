@@ -71,7 +71,8 @@ struct StandbySection: View {
         Button("待機を始める") { Task { await driver.start() } }
           .buttonStyle(UtterFilledButtonStyle(height: 56))
           .disabled(isRecording)
-        Text("何もしないまま \(idleTimeoutMinutes) 分たつと、自動で終わります。")
+        // 設定のタブで変えた値を出すため、表示のたびに読む（ホームと設定で別の画面のため）
+        Text("何もしないまま \(StandbyPreferences().idleTimeoutMinutes) 分たつと、自動で終わります。")
           .font(.system(size: 13))
           .lineSpacing(3)
           .foregroundStyle(Color.utterSecondary)
@@ -91,7 +92,7 @@ struct StandbySection: View {
       step(2, "utter キーボードの「話す」を押す")
       step(
         3,
-        insertionMode == .preview
+        StandbyPreferences().insertionMode == .preview
           ? "話し終えたら止める。確かめて「カーソルの位置に入れる」を押す" : "話し終えたら止める。文章が自動で入る")
     }
   }

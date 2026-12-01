@@ -104,6 +104,10 @@ struct MainTabView: View {
       await hostAppStatus?.publish()
     }
     .onChange(of: scenePhase) { _, phase in
+      if phase == .inactive || phase == .background {
+        // 設定のタブで変えた同意・API キー・処理系を、ほかのアプリでキーボードを使う前に伝える（iAC-07）
+        Task { await hostAppStatus?.publish() }
+      }
       if phase == .active {
         reloadHome()
         Task { await model.prepareResults() }
@@ -142,6 +146,9 @@ struct HomeTab: View {
   @Binding var setupCardDismissed: Bool
   let openSetup: () -> Void
   @State private var editing: EditingTarget?
+  /// 履歴を読み直すきっかけ
+  @State private var historyReload = 0
+  @Environment(\.scenePhase) private var scenePhase
 
   /// 直す結果
   struct EditingTarget: Identifiable {
@@ -174,14 +181,24 @@ struct HomeTab: View {
           }
           noticesCard
           unsentSection
-          HomeHistorySection(history: history)
+          HomeHistorySection(history: history, reloadToken: historyReload)
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 34)
       }
       .background(Color.utterBackground)
       .navigationTitle("ホーム")
-      .refreshable { await model.refreshResults() }
+      .refreshable {
+        await model.refreshResults()
+        historyReload += 1
+      }
+      .onChange(of: scenePhase) { _, phase in
+        if phase == .active { historyReload += 1 }
+      }
+      .onChange(of: model.phase) { _, phase in
+        // 待機の録音を保存し終えたら、履歴を読み直す
+        if phase == .idle { historyReload += 1 }
+      }
       .sheet(item: $editing) { target in
         // 本体アプリで直す。元のアプリに戻ったときに自動で入れる要求は書かない（キーボードの確かめる画面から入れる）
         ResultEditView(model: model, sessionID: target.sessionID, insertsOnReturn: false) { _ in
@@ -227,8 +244,13 @@ struct HomeTab: View {
 
   /// 直前の録音の知らせ（整形できなかった理由・保存できなかった文章のコピー・失敗）
   @ViewBuilder private var noticesCard: some View {
-    if model.refinementNotice != nil || model.failure != nil || model.unsavedText != nil {
+    if model.stopNotice != nil || model.refinementNotice != nil || model.failure != nil
+      || model.unsavedText != nil
+    {
       VStack(alignment: .leading, spacing: 8) {
+        if let stopNotice = model.stopNotice {
+          Text(stopNotice.message)
+        }
         if let refinementNotice = model.refinementNotice {
           Text(refinementNotice.message)
         }
@@ -342,20 +364,22 @@ private struct UnsentRow: View {
   }
 }
 
-/// ホームの履歴（iOS-HIST-03, #298）。履歴をオンにしているときだけ、日付ごとに新しい順で出す。端末の外には出さない
-private struct HomeHistorySection: View {
+/// ホームの履歴（iOS-HIST-03, #298）。履歴をオンにしているときだけ、日付ごとに新しい順で出す。端末の外には出さない。
+/// 入力履歴の画面のモデルは共有せず（開閉で互いの一覧を消し合うため）、直近の件を読むだけにする
+struct HomeHistorySection: View {
   let history: MainAppInputHistory
-  @State private var model: InputHistoryScreenModel?
+  /// 読み直しのきっかけ（引き下げ・前面に戻ったとき）
+  let reloadToken: Int
+  @State private var entries: [InputHistoryEntry] = []
 
   /// ホームに出す件数の上限。続きは入力履歴の画面で見る
-  private static let maximumCount = 30
+  static let maximumCount = 30
 
   var body: some View {
     Group {
-      if let model, model.phase == .enabled, !model.entries.isEmpty {
+      if !entries.isEmpty {
         VStack(alignment: .leading, spacing: 8) {
-          ForEach(Self.grouped(Array(model.entries.prefix(Self.maximumCount))), id: \.title) {
-            group in
+          ForEach(Self.grouped(entries), id: \.id) { group in
             UtterSectionLabel(group.title)
             VStack(alignment: .leading, spacing: 0) {
               ForEach(Array(group.entries.enumerated()), id: \.element.sessionID) {
@@ -382,26 +406,21 @@ private struct HomeHistorySection: View {
         }
       }
     }
-    .task {
-      guard let loaded = try? await history.screenModel() else { return }
-      await history.waitForWrites()
-      guard !Task.isCancelled else { return }
-      model = loaded
-      await loaded.open()
+    .task(id: reloadToken) {
+      entries = await history.recentEntries(limit: Self.maximumCount) ?? []
     }
     .onDisappear {
-      // 一覧の本文を手放す（履歴の画面と同じモデルを使い回すため、閉じてから次に開き直す）
-      model?.close()
-      model = nil
+      // 表示していない間は本文を持たない
+      entries = []
     }
   }
 
   /// 日付ごとにまとめる（今日・昨日・それより前は日付）
-  static func grouped(_ entries: [InputHistoryEntry]) -> [(
-    title: String, entries: [InputHistoryEntry]
-  )] {
+  static func grouped(
+    _ entries: [InputHistoryEntry]
+  ) -> [(id: DateComponents, title: String, entries: [InputHistoryEntry])] {
     let calendar = Calendar.current
-    var groups: [(title: String, entries: [InputHistoryEntry])] = []
+    var groups: [(id: DateComponents, title: String, entries: [InputHistoryEntry])] = []
     for entry in entries {
       let title: String
       if calendar.isDateInToday(entry.createdAt) {
@@ -411,10 +430,12 @@ private struct HomeHistorySection: View {
       } else {
         title = entry.createdAt.formatted(.dateTime.month().day().weekday())
       }
-      if groups.last?.title == title {
+      // 年をまたいでも同じ日付の見出しを1つにまとめない（ID は年月日）
+      let id = calendar.dateComponents([.year, .month, .day], from: entry.createdAt)
+      if groups.last?.id == id {
         groups[groups.count - 1].entries.append(entry)
       } else {
-        groups.append((title, [entry]))
+        groups.append((id, title, [entry]))
       }
     }
     return groups
@@ -425,12 +446,9 @@ extension SharedResultRescueState {
   /// 注意を添える状態（挿入されたか不明など）。挿入を待っているだけなら `nil`
   fileprivate var warning: String? {
     switch self {
-    case .notInserted: nil
     case .insertionUnknown: "入ったか不明（入力欄を確かめてください）"
-    case .inserting: "キーボードが入れている途中"
-    case .inserted: "入れた・コピーした"
-    case .expired: "期限切れ"
-    case .invalidTimestamp: "端末の時刻を確かめてください"
+    // 本文を出す（挿入を待っている・入ったか不明の）結果だけを並べるため、ほかの状態は出さない
+    case .notInserted, .inserting, .inserted, .expired, .invalidTimestamp: nil
     }
   }
 

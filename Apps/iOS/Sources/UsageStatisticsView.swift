@@ -67,13 +67,13 @@ struct UsageStatisticsView: View {
         LabeledContent("月次予算", value: amount(code, progress.limitAmount))
         LabeledContent("残り（推定）", value: amount(code, progress.remaining))
         if let unattributed = progress.unattributed {
-          LabeledContent("内訳に含まれない分", value: UsageStatisticsText.currency(code, unattributed))
+          LabeledContent("内訳に含まれない分", value: amount(code, unattributed))
           Text("予算の判定に使う今月の合計のうち、統計の内訳に入っていない分です（統計を消した・記録しない間に送ったなど）。")
             .font(.footnote).foregroundStyle(.secondary)
         }
         LabeledContent(
           "月末の見込み（目安）",
-          value: progress.projectedMonthEnd.map { UsageStatisticsText.currency(code, $0) }
+          value: progress.projectedMonthEnd.map { amount(code, $0) }
             ?? "3日目から出します")
       } else {
         Text(budgetMessage).foregroundStyle(.secondary)
@@ -139,7 +139,7 @@ struct UsageStatisticsView: View {
       ForEach(lines, id: \.key) { line in
         LabeledContent(line.displayName) {
           VStack(alignment: .trailing, spacing: 2) {
-            Text(Self.costText(line))
+            Text(costText(line))
             Text("\(UsageStatisticsText.number(line.count)) 回").font(.caption)
           }
         }
@@ -148,9 +148,13 @@ struct UsageStatisticsView: View {
   }
 
   /// 金額。Sign in with ChatGPT は「対象外」、単価表がない分はその件数を添える
-  private static func costText(_ line: UsageStatisticsReport.Line) -> String {
+  private func costText(_ line: UsageStatisticsReport.Line) -> String {
     var parts: [String] = []
-    if let costs = UsageStatisticsText.costs(line.costs) { parts.append(costs) }
+    if !line.costs.isEmpty {
+      // 通貨ごとに分け、ドルには円を並べる（足し合わせない）
+      parts.append(
+        line.costs.keys.sorted().map { amount($0, line.costs[$0] ?? 0) }.joined(separator: " / "))
+    }
     if line.notApplicableCount > 0 { parts.append("対象外") }
     if line.unpricedCount > 0 {
       parts.append("単価表がない \(UsageStatisticsText.number(line.unpricedCount)) 回")
@@ -203,7 +207,8 @@ struct UsageStatisticsView: View {
   private func notesSection(_ report: UsageStatisticsReport) -> some View {
     Section {
       Text("推定費用は、記録した時点の単価表とトークン数から計算した推定値です。プロバイダーの請求額ではありません。通貨が違う金額は足し合わせません。")
-      if let yen {
+      // 円を実際に並べたとき（ドルの推定費用があるとき）だけ書く
+      if let yen, report.costTotals["USD"] != nil {
         Text("円は表示のための換算です（\(yen.rateText)）。予算の判定と記録はドルで行います。")
       }
       if !report.priceTableDates.isEmpty {

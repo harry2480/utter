@@ -131,15 +131,16 @@ struct YenDisplaySettingsView: View {
     let trimmed = rateText.trimmingCharacters(in: .whitespaces)
     if trimmed.isEmpty {
       settings.yenPerDollar = nil
-    } else if let rate = Decimal(string: trimmed, locale: Locale(identifier: "en_US_POSIX")),
-      rate > 0
+    } else if trimmed.wholeMatch(of: /[0-9]+(\.[0-9]+)?/) != nil,
+      let rate = Decimal(string: trimmed, locale: Locale(identifier: "en_US_POSIX")), rate > 0
     {
       settings.yenPerDollar = rate
     } else {
       issue = "レートは 0 より大きい数で入力してください。"
       return
     }
-    issue = nil
+    issue =
+      enabled && settings.yenPerDollar == nil ? "レートを入力すると、円を並べて表示します。" : nil
     do {
       try store.save(settings)
     } catch {

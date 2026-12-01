@@ -706,6 +706,8 @@ public final class RecordingSessionModel {
     if let lastLiveRefineAt, lastLiveRefineAt.duration(to: now) < Self.liveRefineInterval { return }
     lastLiveRefineAt = now
     liveRefineSentCount = source.count
+    // 途中の文字は表示のためだけで挿入には使わないため、辞書の読み込み（ディスク）を録音中に繰り返さない。
+    // 置換・辞書語・カスタム指示は、止めた後の整形でだけ添える（#298）
     let request = RefinementRequest(text: source, mode: sessionRefinementMode ?? refinementMode)
     let refiner = dependencies.refiner
     liveRefineTask = Task { [weak self] in
