@@ -38,10 +38,14 @@ struct UtterApp: App {
   private static let mainWindowNavigation = MainWindowNavigation()
   /// 本体ウィンドウを開いている間だけ Dock と ⌘Tab に出す（#326）
   private static let mainWindowActivation = MainWindowActivation()
+  /// 設定の保存先。同意の画面と、整形・Edit Mode の送信（`AppComposition`）で同じものを使う。
+  /// 同意の写し（`AppSettingsStore.consentMirror`）は保存先ごとに持つため、別に作った保存先での撤回は送信側に届かない（#347）
+  private static let settingsStore = AppSettingsStore(defaults: .standard)
 
   @State private var composition = AppComposition(
     claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
-    chatGPTAccount: Self.chatGPTAccount, database: Self.database, usage: Self.usage)
+    chatGPTAccount: Self.chatGPTAccount, database: Self.database, usage: Self.usage,
+    settingsStore: Self.settingsStore)
   /// メニューの状態と切り替え（#197）。設定画面と同じ保存先・データベースを使う
   @State private var menuBar = MenuBarModel.standard(database: Self.database)
   /// 設定画面の状態一式。本体ウィンドウの「設定」（#324）に出す。
@@ -81,6 +85,6 @@ struct UtterApp: App {
       dictionary: dictionary, home: home)
     InputHistoryScene(database: Self.database)
     PermissionOnboardingScene(sttEngine: composition.sttEngine, shortcuts: composition.shortcuts)
-    ConsentSettingsScene()
+    ConsentSettingsScene(store: Self.settingsStore)
   }
 }
