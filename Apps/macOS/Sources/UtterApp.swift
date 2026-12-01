@@ -49,7 +49,8 @@ struct UtterApp: App {
   @State private var settings = SettingsModels(
     claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
     chatGPTAccount: Self.chatGPTAccount, database: Self.database, usage: Self.usage,
-    sttEngine: AppComposition.selectedEngine(), navigation: Self.settingsNavigation)
+    sttEngine: AppComposition.selectedEngine(), navigation: Self.settingsNavigation,
+    calendar: Self.calendar)
   /// 辞書の編集の状態。本体ウィンドウの辞書画面（#314）に出す
   @State private var dictionary = DictionaryEditorModel.standard(database: Self.database)
   /// ホームの文字数の読み込み。本体ウィンドウのホーム（#313）に出す

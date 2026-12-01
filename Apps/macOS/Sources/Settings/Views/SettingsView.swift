@@ -9,7 +9,7 @@ import UtterText
 /// 設定画面（AC-05, AC-12, AI-04, AI-05, AI-07, CTX-01, CTX-02, CTX-03, PERM-03, REC-01, REC-02, REC-05,
 /// REC-06, 2.2節, 4章, 6章, 7章）。
 ///
-/// 録音とショートカット・文体と辞書・整形の実行先と費用・アプリ別の設定・プライバシー・認識モデルと省電力の6つのタブに分ける。
+/// 録音とショートカット・文体と辞書・整形の実行先と費用・アプリ別の設定・プライバシー・認識モデルと省電力・使用量の7つのタブに分ける。
 /// 検証・保存・表示値は `SettingsModel` / `SettingsForm` / `CloudCostBridge` が持ち、ここは並べるだけにする。
 /// 入力はまとめて「保存」で検証・保存する（数値・通貨・サイトなどの入力途中の値を保存しない）。
 /// API キー（AC-12）とサインイン（#50）は、それぞれの欄で Keychain にすぐ保存し、下の「保存」とは別に扱う。
@@ -29,6 +29,8 @@ struct SettingsView: View {
   let speechModel: SpeechModelSettingsModel?
   /// 選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別の設定」を開くときにも使う（#316）
   let navigation: SettingsNavigation
+  /// 「使用量」タブの統計（#297）
+  let usageStatistics: UsageStatisticsModel
   /// 「文体と辞書」タブの「辞書を編集…」。本体ウィンドウの辞書画面に切り替える（#329）
   let openDictionary: () -> Void
 
@@ -43,6 +45,7 @@ struct SettingsView: View {
     sttEngine = models.sttEngine
     speechModel = models.speechModel
     navigation = models.navigation
+    usageStatistics = models.usageStatistics
     self.openDictionary = openDictionary
   }
 
@@ -76,7 +79,7 @@ struct SettingsView: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
-  /// 上部のタブ。6つの名前を省略せずに出すため、幅が足りなければ横にスクロールする
+  /// 上部のタブ。7つの名前を省略せずに出すため、幅が足りなければ横にスクロールする
   private var topTabs: some View {
     ScrollView(.horizontal) {
       HStack(spacing: 4) {
@@ -126,6 +129,9 @@ struct SettingsView: View {
       PrivacySettingsTab(model: model)
     case .speechRecognition:
       speechRecognitionTab
+    case .usage:
+      UsageStatisticsSettingsTab(
+        statistics: usageStatistics, cost: model.cost, openPrivacy: { navigation.show(.privacy) })
     }
   }
 

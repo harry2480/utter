@@ -210,3 +210,35 @@ struct UsageStatisticsReportTests {
     #expect(try UsageMonth(year: 2100, month: 2).dayCount == 28)
   }
 }
+
+/// 統計の画面の名前と書式（#297）
+struct UsageStatisticsTextTests {
+  @Test("金額は通貨ごとに分けて並べ、足し合わせない。空なら出さない")
+  func costs() {
+    #expect(UsageStatisticsText.costs([:]) == nil)
+    let text = UsageStatisticsText.costs(["USD": 1.5, "JPY": 150])
+    #expect(text?.contains(" / ") == true)
+    #expect(text?.hasPrefix(UsageStatisticsText.currency("JPY", 150)) == true)
+  }
+
+  @Test("時間は時・分・秒で出す")
+  func duration() {
+    #expect(UsageStatisticsText.duration(5.9) == "5秒")
+    #expect(UsageStatisticsText.duration(184) == "3分4秒")
+    #expect(UsageStatisticsText.duration(3_720) == "1時間2分")
+    #expect(UsageStatisticsText.duration(.nan) == "0秒")
+  }
+
+  @Test("数は3桁ごとに区切る")
+  func number() {
+    #expect(UsageStatisticsText.number(12_345) == "12,345")
+  }
+
+  @Test("期間・用途・送信先・失敗の種類の名前")
+  func names() {
+    #expect(UsageStatisticsPeriod.allCases.map(\.displayName) == ["今月", "先月", "直近12か月"])
+    #expect(UsageEvent.Destination.chatGPTSignIn.displayName == "Sign in with ChatGPT")
+    #expect(UsageEvent.Failure.allCases.allSatisfy { !$0.displayName.isEmpty })
+    #expect(UsageStatisticsReport.FailureCount(failure: nil, count: 1).displayName == "理由不明")
+  }
+}
