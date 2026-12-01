@@ -38,8 +38,8 @@ enum DictionaryScreenSection: String, CaseIterable, Identifiable, Sendable {
 ///
 /// 辞書の中身の編集・検証・保存は `DictionaryEditorModel` が持ち、ここは画面の入力だけを持つ。
 /// 編集中の行は位置ではなく中身（辞書語の表記・置換ルールの読み。どちらも辞書の中で重ならない）で持ち、送るときに位置を引き直す。
-/// 旧辞書ウィンドウと `DictionaryEditorModel` を共有するため、もう一方の画面で行を足したり消したりしても、別の行を書き換えない。
-/// もう一方の画面で編集中の行を消したり、編集中の置換ルールの中身を変えたりしたら、編集をやめる（古い入力で上書きしない）
+/// 辞書の中身が編集の途中で変わっても（この画面で編集中の行を削除したときなど）、別の行を書き換えない。
+/// 編集中の行が消えたり、編集中の置換ルールの中身が変わったりしたら、編集をやめる（古い入力で上書きしない）
 struct DictionaryScreenForm: Equatable, Sendable {
   var section: DictionaryScreenSection = .terms
 
@@ -85,8 +85,8 @@ struct DictionaryScreenForm: Equatable, Sendable {
     editingRuleOriginal = nil
   }
 
-  /// 辞書の今の中身に合わせる。編集中の行がなくなっていたら（この画面かもう一方の画面で消したら）、
-  /// または編集中の置換ルールの中身が編集を始めたときと変わっていたら（もう一方の画面で更新したら）、入力欄を空にして追加に戻す
+  /// 辞書の今の中身に合わせる。編集中の行がなくなっていたら（この画面で消したときなど）、
+  /// または編集中の置換ルールの中身が編集を始めたときと変わっていたら（守りとして見る）、入力欄を空にして追加に戻す
   mutating func reconcile(terms: [String], rules: [DictionaryRuleSnapshot]) {
     if let editingTerm, !terms.contains(editingTerm) {
       resetTerm()
