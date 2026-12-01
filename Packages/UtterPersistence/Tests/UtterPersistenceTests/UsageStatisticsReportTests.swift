@@ -1,0 +1,212 @@
+import Foundation
+import Testing
+import UtterCore
+
+@testable import UtterPersistence
+
+/// 統計の画面の集計（AI-08, AC-22, #297）
+struct UsageStatisticsReportTests {
+  private let store: UsageEventStore
+  private let calendar: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+    return calendar
+  }()
+
+  init() throws {
+    store = UsageEventStore(database: try UtterDatabase.inMemory())
+  }
+
+  private func date(_ year: Int, _ month: Int, _ day: Int, hour: Int = 12) -> Date {
+    calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour))!
+  }
+
+  private func day(_ year: Int, _ month: Int, _ day: Int) -> UsageDate {
+    UsageDate(year: year, month: month, day: day)!
+  }
+
+  private func cost(_ amount: Decimal, _ currency: String = "USD") -> UsageEvent.EstimatedCost {
+    UsageEvent.EstimatedCost(
+      amount: amount, currencyCode: currency, priceTableUpdatedOn: day(2026, 11, 1))
+  }
+
+  private func dictate(at date: Date, characters: Int = 10, seconds: Double = 3) throws {
+    try store.record(
+      UsageEvent(
+        occurredAt: date, purpose: .dictation, outcome: .succeeded, recordingSeconds: seconds,
+        characterCount: characters),
+      calendar: calendar)
+  }
+
+  private func send(
+    at date: Date, purpose: UsageEvent.Purpose = .refinement,
+    destination: UsageEvent.Destination = .claude, model: String = "claude-haiku",
+    tokens: Int? = 100, cost: UsageEvent.EstimatedCost? = nil,
+    outcome: UsageEvent.Outcome = .succeeded
+  ) throws {
+    try store.record(
+      UsageEvent(
+        occurredAt: date, purpose: purpose, destination: destination, model: model,
+        inputTokens: tokens, outputTokens: tokens.map { $0 / 2 }, estimatedCost: cost,
+        outcome: outcome),
+      calendar: calendar)
+  }
+
+  private func report(
+    _ period: UsageStatisticsPeriod, now: Date
+  ) throws -> UsageStatisticsReport {
+    let status = try store.usageStatisticsStatus(
+      period: period, asOf: now, calendar: calendar, isRecordingEnabled: true)
+    guard case .recorded(let report) = status else {
+      Issue.record("記録ありにならない")
+      throw CancellationError()
+    }
+    return report
+  }
+
+  @Test("「記録しない」ときはデータベースを読まずに記録なしを返す")
+  func notRecording() throws {
+    try dictate(at: date(2026, 12, 1))
+    let status = try store.usageStatisticsStatus(
+      period: .thisMonth, asOf: date(2026, 12, 2), calendar: calendar, isRecordingEnabled: false)
+    #expect(status == .notRecording)
+  }
+
+  @Test("今月は1日から今日までの日ごと。記録のない日も入れる")
+  func thisMonthBuckets() throws {
+    try send(at: date(2026, 12, 2), cost: cost(0.5))
+    let report = try report(.thisMonth, now: date(2026, 12, 3))
+    #expect(report.granularity == .day)
+    #expect(
+      report.buckets.map(\.key) == [
+        .day(day(2026, 12, 1)), .day(day(2026, 12, 2)), .day(day(2026, 12, 3)),
+      ])
+    #expect(report.buckets.map(\.costs) == [[:], ["USD": 0.5], [:]])
+  }
+
+  @Test("先月は月の全日、直近12か月は今月を含む12か月の月ごと")
+  func otherPeriods() throws {
+    try send(at: date(2026, 2, 10), cost: cost(1))
+    try send(at: date(2025, 12, 31), cost: cost(2))
+    try send(at: date(2026, 3, 1), cost: cost(4))
+    let lastMonth = try report(.lastMonth, now: date(2026, 3, 15))
+    #expect(lastMonth.buckets.count == 28)
+    #expect(lastMonth.costTotals == ["USD": 1])
+
+    let year = try report(.last12Months, now: date(2026, 3, 15))
+    #expect(year.granularity == .month)
+    #expect(year.buckets.count == 12)
+    #expect(year.buckets.first?.key == .month(try UsageMonth(year: 2025, month: 4)))
+    #expect(year.buckets.last?.key == .month(try UsageMonth(year: 2026, month: 3)))
+    #expect(year.costTotals == ["USD": 7])
+  }
+
+  @Test("回数・録音の合計時間・文字数・トークン数を数える")
+  func counts() throws {
+    try dictate(at: date(2026, 12, 1), characters: 10, seconds: 2)
+    try dictate(at: date(2026, 12, 2), characters: 5, seconds: 1.5)
+    try send(at: date(2026, 12, 2), tokens: 100, cost: cost(0.1))
+    try send(
+      at: date(2026, 12, 2), purpose: .cloudSpeechRecognition, destination: .openAIAPIKey,
+      model: "gpt-transcribe", tokens: 40, cost: cost(0.2))
+    let report = try report(.thisMonth, now: date(2026, 12, 2))
+    #expect(report.dictationCount == 2)
+    #expect(report.cloudSendCount == 2)
+    #expect(report.recordingSeconds == 3.5)
+    #expect(report.characterCount == 15)
+    #expect(report.inputTokens == 140)
+    #expect(report.outputTokens == 70)
+    #expect(!report.isEmpty)
+  }
+
+  @Test("内訳は送信先・モデル・用途ごとに、件数の多い順")
+  func breakdown() throws {
+    try send(at: date(2026, 12, 1), destination: .openAIAPIKey, model: "gpt-mini", cost: cost(1))
+    try send(at: date(2026, 12, 1), cost: cost(2))
+    try send(at: date(2026, 12, 2), purpose: .edit, cost: cost(3))
+    let report = try report(.thisMonth, now: date(2026, 12, 2))
+    #expect(
+      report.byDestination.map(\.key) == [.destination(.claude), .destination(.openAIAPIKey)])
+    #expect(report.byDestination.first?.costs == ["USD": 5])
+    #expect(report.byModel.map(\.key) == [.model("claude-haiku"), .model("gpt-mini")])
+    #expect(report.byPurpose.map(\.key) == [.purpose(.refinement), .purpose(.edit)])
+    #expect(report.byPurpose.first?.count == 2)
+  }
+
+  @Test("通貨が混ざるときは通貨ごとに分け、足し合わせない")
+  func currencies() throws {
+    try send(at: date(2026, 12, 1), cost: cost(1, "USD"))
+    try send(at: date(2026, 12, 1), cost: cost(150, "JPY"))
+    let report = try report(.thisMonth, now: date(2026, 12, 1))
+    #expect(report.costTotals == ["USD": 1, "JPY": 150])
+    #expect(report.hasMultipleCurrencies)
+    #expect(report.currencies == ["JPY", "USD"])
+    #expect(report.buckets.first?.costs == ["USD": 1, "JPY": 150])
+  }
+
+  @Test("単価表がなく費用を出せない送信は 0 にせず、件数と区切りで分かる。Sign in with ChatGPT は対象外として別に数える")
+  func unpricedAndNotApplicable() throws {
+    try send(at: date(2026, 12, 1), cost: nil)
+    try send(at: date(2026, 12, 2), destination: .chatGPTSignIn, model: "gpt", cost: nil)
+    // 予算超過などで送らなかった（トークン数がない）ものは単価表がないことにしない
+    try send(at: date(2026, 12, 2), tokens: nil, cost: nil, outcome: .failed(.budgetExceeded))
+    let report = try report(.thisMonth, now: date(2026, 12, 2))
+    #expect(report.unpricedCount == 1)
+    #expect(report.notApplicableCount == 1)
+    #expect(report.costTotals.isEmpty)
+    #expect(report.buckets[0].isUnpriced)
+    #expect(!report.buckets[1].isUnpriced)
+    let claude = try #require(report.byDestination.first { $0.key == .destination(.claude) })
+    #expect(claude.unpricedCount == 1)
+    let chatGPT = try #require(
+      report.byDestination.first { $0.key == .destination(.chatGPTSignIn) })
+    #expect(chatGPT.notApplicableCount == 1)
+  }
+
+  @Test("失敗と退避は種類ごとに、取消は別に数える")
+  func failures() throws {
+    try send(at: date(2026, 12, 1), outcome: .failed(.timeout))
+    try send(at: date(2026, 12, 1), outcome: .failed(.timeout))
+    try send(at: date(2026, 12, 1), outcome: .failed(.quotaExceeded))
+    try send(at: date(2026, 12, 1), outcome: .fellBack(.validationFailed))
+    try send(at: date(2026, 12, 1), outcome: .fellBack(nil))
+    try send(at: date(2026, 12, 1), outcome: .cancelled)
+    let report = try report(.thisMonth, now: date(2026, 12, 1))
+    #expect(
+      report.failures == [
+        .init(failure: .timeout, count: 2), .init(failure: .quotaExceeded, count: 1),
+      ])
+    #expect(report.fallbacks.count == 2)
+    #expect(report.fallbacks.contains(.init(failure: nil, count: 1)))
+    #expect(report.cancelledCount == 1)
+  }
+
+  @Test("単価表の更新日を新しい順に持つ")
+  func priceTableDates() throws {
+    try send(at: date(2026, 12, 1), cost: cost(1))
+    try send(
+      at: date(2026, 12, 1),
+      cost: UsageEvent.EstimatedCost(
+        amount: 1, currencyCode: "USD", priceTableUpdatedOn: day(2026, 11, 20)))
+    let report = try report(.thisMonth, now: date(2026, 12, 1))
+    #expect(report.priceTableDates == [day(2026, 11, 20), day(2026, 11, 1)])
+  }
+
+  @Test("記録のない期間は空で、すべての区切りが費用なし")
+  func emptyPeriod() throws {
+    let report = try report(.lastMonth, now: date(2026, 12, 1))
+    #expect(report.isEmpty)
+    #expect(report.buckets.count == 30)
+    #expect(report.buckets.allSatisfy { $0.costs.isEmpty && !$0.isUnpriced })
+    #expect(report.costTotals.isEmpty)
+  }
+
+  @Test("月の加減算は年をまたぎ、うるう年の2月は29日")
+  func monthArithmetic() throws {
+    let january = try UsageMonth(year: 2026, month: 1)
+    #expect(try january.adding(months: -1) == UsageMonth(year: 2025, month: 12))
+    #expect(try january.adding(months: 13) == UsageMonth(year: 2027, month: 2))
+    #expect(try UsageMonth(year: 2028, month: 2).dayCount == 29)
+    #expect(try UsageMonth(year: 2100, month: 2).dayCount == 28)
+  }
+}
