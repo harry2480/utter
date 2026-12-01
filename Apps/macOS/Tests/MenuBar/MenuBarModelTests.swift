@@ -80,6 +80,18 @@ struct MenuBarModelTests {
     #expect(MenuBarModel.menuBarIconName(phase) == expected)
   }
 
+  @Test(
+    "#307: メニューバーのアイコンは録音中だけ「録音中」と読み上げる",
+    arguments: [
+      (SessionPhase.idle, ""),
+      (.recording, "録音中"),
+      (.recognizing, ""),
+      (.error(.recording), ""),
+    ])
+  func menuBarIconAccessibilityValue(_ phase: SessionPhase, _ expected: String) {
+    #expect(MenuBarModel.menuBarIconAccessibilityValue(phase) == expected)
+  }
+
   @Test("#307: 「View on GitHub」はリポジトリの URL を開く")
   func repositoryURL() {
     #expect(MenuBarModel.repositoryURL?.absoluteString == "https://github.com/harry2480/utter")

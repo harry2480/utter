@@ -254,6 +254,11 @@ extension MenuBarModel {
     phase == .recording ? "mic.fill" : "mic"
   }
 
+  /// メニューバーのアイコンの読み上げの値（#307）。見た目と同じく、録音中だけ伝える
+  static func menuBarIconAccessibilityValue(_ phase: SessionPhase) -> String {
+    phase == .recording ? "録音中" : ""
+  }
+
   /// 「View on GitHub」で開くリポジトリ（#307）。ブラウザで開くだけで、アプリからは通信しない
   static let repositoryURL = URL(string: "https://github.com/harry2480/utter")
 

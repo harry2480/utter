@@ -1,23 +1,22 @@
 import SwiftUI
 
-/// メニューバーのアイコン（#307）。録音中だけ `mic.fill` に変わる。色はメニューバーの標準のまま（テンプレート画像）
-struct MenuBarIcon: View {
-  let session: SessionCoordinator
-
-  var body: some View {
-    Image(systemName: MenuBarModel.menuBarIconName(session.phase))
-      .accessibilityLabel("utter")
-  }
-}
-
 /// メニューの「utter を開く」（#307）。本体ウィンドウを開き（開いていれば前に出し）、選んでいた画面のまま出す
 struct OpenMainWindowMenuItem: View {
   @Environment(\.openWindow) private var openWindow
 
   var body: some View {
-    Button("utter を開く") {
+    // メニューはウインドウ形式で、ボタンにショートカットを付けても表示されないため、行の右に自分で出す
+    Button {
       openWindow(id: MainWindowScene.windowID)
       bringToFront()
+    } label: {
+      HStack {
+        Text("utter を開く")
+        Spacer()
+        Text("⌘O")
+          .foregroundStyle(.secondary)
+          .accessibilityHidden(true)
+      }
     }
     .keyboardShortcut("o")
   }
