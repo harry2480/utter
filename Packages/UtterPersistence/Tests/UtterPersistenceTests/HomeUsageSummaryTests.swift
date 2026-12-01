@@ -4,7 +4,8 @@ import UtterCore
 
 @testable import UtterPersistence
 
-/// 暦と日時を固定するための補助
+/// 暦と日時を固定するための補助。
+/// 集計の日付の計算はグレゴリオ暦が前提（保存する日 `UsageDate` が元号を持たないため。#296 の保存形式）なので、グレゴリオ暦だけで確かめる
 private enum HomeUsageClock {
   static func calendar(_ identifier: String) -> Calendar {
     var calendar = Calendar(identifier: .gregorian)
@@ -14,6 +15,8 @@ private enum HomeUsageClock {
 
   static let tokyo = calendar("Asia/Tokyo")
   static let losAngeles = calendar("America/Los_Angeles")
+  /// 夏時間の始まりの日に 0 時がない（0 時が 1 時に飛ぶ）
+  static let havana = calendar("America/Havana")
 
   static func date(
     _ year: Int, _ month: Int, _ day: Int, hour: Int = 12, minute: Int = 0, second: Int = 0,
@@ -26,10 +29,20 @@ private enum HomeUsageClock {
 }
 
 struct HomeUsageSummaryTests {
+  private let database: UtterDatabase
   private let store: UsageEventStore
 
   init() throws {
-    store = UsageEventStore(database: try UtterDatabase.inMemory())
+    database = try UtterDatabase.inMemory()
+    store = UsageEventStore(database: database)
+  }
+
+  /// 東京の暦で、`first` の日から `count` 日続けて毎日 `characters` 文字を記録する
+  private func dictateDaily(_ characters: Int, from first: Date, count: Int) throws {
+    for offset in 0..<count {
+      try dictate(
+        characters, at: HomeUsageClock.tokyo.date(byAdding: .day, value: offset, to: first)!)
+    }
   }
 
   private func day(_ year: Int, _ month: Int, _ day: Int) -> UsageDate {
@@ -277,5 +290,90 @@ struct HomeUsageSummaryTests {
     #expect(summary.streakDays == 73)
     #expect(summary.days.count == 30)
     #expect(summary.totalCharacterCount == 60)
+  }
+
+  // MARK: - レビューの指摘で足した境界
+
+  @Test("AI-08: 記録しない設定ではデータベースを読まない（読めない記録があっても失敗しない）")
+  func skipsDatabaseWhenNotRecording() throws {
+    try dictate(10, on: 2026, 12, 1)
+    // 読むと corruptedRecord になる行を入れる
+    try database.writer.write { db in
+      try db.execute(
+        sql: """
+          INSERT INTO usageEvent (occurredAt, monthIndex, dayIndex, purpose, outcome)
+          VALUES (?, ?, ?, 'unknownPurpose', 'succeeded')
+          """,
+        arguments: [
+          HomeUsageClock.date(2026, 12, 1).timeIntervalSince1970,
+          try UsageMonth(year: 2026, month: 12).index, 20_261_201,
+        ])
+    }
+    let now = HomeUsageClock.date(2026, 12, 1, hour: 18)
+
+    // 記録する設定なら読んで失敗する（読んだことが分かる）
+    #expect(throws: UsageEventStoreError.corruptedRecord) {
+      try store.homeUsageStatus(asOf: now, calendar: HomeUsageClock.tokyo, isRecordingEnabled: true)
+    }
+    let skipped = try store.homeUsageStatus(
+      asOf: now, calendar: HomeUsageClock.tokyo, isRecordingEnabled: false)
+    #expect(skipped == .notRecording)
+  }
+
+  @Test("AI-08: 30 日の合計が桁あふれしたら上限で止める")
+  func capsTotalOnOverflow() throws {
+    try dictate(Int.max, on: 2026, 12, 10)
+    try dictate(Int.max, on: 2026, 12, 11)
+    try dictate(1, on: 2026, 12, 12)
+
+    let summary = try summarize(at: HomeUsageClock.date(2026, 12, 12, hour: 20))
+
+    #expect(summary.totalCharacterCount == Int.max)
+    #expect(summary.todayCharacterCount == 1)
+    #expect(summary.streakDays == 3)
+  }
+
+  @Test("AI-08: 0 時がない日（ハバナの夏時間の始まり）をまたいでも日がずれない")
+  func handlesMissingMidnight() throws {
+    // ハバナでは 2026年3月8日 0 時が 1 時に飛ぶ
+    let havana = HomeUsageClock.havana
+    for dayNumber in [7, 8, 9] {
+      try dictate(
+        1, at: HomeUsageClock.date(2026, 3, dayNumber, hour: 12, in: havana), calendar: havana)
+    }
+    let summary = try summarize(
+      at: HomeUsageClock.date(2026, 3, 9, hour: 9, in: havana), calendar: havana)
+
+    #expect(
+      Array(summary.days.suffix(3).map(\.date)) == [
+        day(2026, 3, 7), day(2026, 3, 8), day(2026, 3, 9),
+      ])
+    #expect(summary.days.first?.date == day(2026, 2, 8))
+    #expect(Set(summary.days.map(\.date)).count == 30)
+    #expect(summary.streakDays == 3)
+  }
+
+  @Test("AI-08: 連続日数が年をまたぐときは、前の年の月を読み足して数える")
+  func readsPreviousYearForStreak() throws {
+    // 2026年12月10日から2027年1月31日までの 53 日。30 日の範囲（1月2日から）は1月だけを読む
+    try dictateDaily(4, from: HomeUsageClock.date(2026, 12, 10), count: 53)
+
+    let summary = try summarize(at: HomeUsageClock.date(2027, 1, 31, hour: 20))
+
+    #expect(summary.days.first?.date == day(2027, 1, 2))
+    #expect(summary.streakDays == 53)
+    #expect(summary.totalCharacterCount == 120)
+  }
+
+  @Test("AI-08: 今日が 0 で、昨日が前の月にあり、さらに前の月まで続くときも数える")
+  func countsStreakFromPreviousMonthWhenTodayIsEmpty() throws {
+    // 2026年10月25日から11月30日までの 37 日。今日は12月1日で、まだ記録がない
+    try dictateDaily(2, from: HomeUsageClock.date(2026, 10, 25), count: 37)
+
+    let summary = try summarize(at: HomeUsageClock.date(2026, 12, 1, hour: 8))
+
+    #expect(summary.todayCharacterCount == 0)
+    #expect(summary.days.first?.date == day(2026, 11, 2))
+    #expect(summary.streakDays == 37)
   }
 }

@@ -11,6 +11,9 @@ public struct HomeUsageSummary: Hashable, Sendable {
   /// 推移に並べる日数（今日を含む）
   public static let dayCount = 30
 
+  /// 連続日数を遡る上限。記録は 13 か月で消える（`UsageEventStore.retainedMonths`）ため、それに見合う日数で止める
+  public static let maxStreakDays = UsageEventStore.retainedMonths * 31
+
   /// 1日の文字数
   public struct Day: Hashable, Sendable {
     public let date: UsageDate
@@ -63,7 +66,9 @@ extension UsageEventStore {
   ///
   /// - Parameters:
   ///   - now: 現在時刻
-  ///   - calendar: 「今日」と日の並びを決める暦。記録と同じもの（端末の暦とタイムゾーン）を渡す
+  ///   - calendar: 「今日」と日の並びを決める暦。記録の口（`UsageEventRecorder`）に渡したのと同じ `Calendar` の値を渡す。
+  ///     毎回 `.current` を作り直さない（記録と集計で暦・タイムゾーンが違うと、今日の記録を今日として数えられないことがある）。
+  ///     日付の計算はグレゴリオ暦を前提にする（保存する日 `UsageDate` が元号を持たないため。#296 の保存形式）
   ///   - isRecordingEnabled: 最新の「統計を記録する」の設定。オフならデータベースを読まずに `notRecording` を返す
   public func homeUsageStatus(
     asOf now: Date, calendar: Calendar, isRecordingEnabled: Bool
@@ -81,7 +86,7 @@ extension UsageEventStore {
     var day =
       (counts[today] ?? 0) > 0 ? today : try Self.date(today, addingDays: -1, calendar: calendar)
     var streak = 0
-    while true {
+    while streak < HomeUsageSummary.maxStreakDays {
       let month = try Self.month(of: day)
       if month < oldestRead {
         oldestRead = month
@@ -91,7 +96,9 @@ extension UsageEventStore {
       }
       guard (counts[day] ?? 0) > 0 else { break }
       streak += 1
-      guard let previous = try? Self.date(day, addingDays: -1, calendar: calendar) else { break }
+      // 必ず前の日へ進む（暦の計算が進まなければ止める）
+      guard let previous = try? Self.date(day, addingDays: -1, calendar: calendar), previous < day
+      else { break }
       day = previous
     }
     return .recorded(HomeUsageSummary(today: today, days: days, streakDays: streak))
