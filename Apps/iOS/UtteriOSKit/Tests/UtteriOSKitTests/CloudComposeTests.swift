@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import UtterAI
 import UtterCore
@@ -76,6 +77,39 @@ struct CloudComposeTests {
     #expect(await budget.beginCount == 0)
   }
 
+  @Test("出力の上限を Compose 用に絞って送り、統計に用途 compose で記録する")
+  func usesComposeMaxTokensAndRecordsUsage() async throws {
+    try grant(.transmission(.compose(.claude)))
+    try keyStore.save(APIKey("sk-ant-test"))
+    let provider = StubAIProvider(behavior: .respond(draft))
+    let usage = StubUsageEventRecorder()
+    let configurations = ConfigurationLog()
+    let date = date
+    let compose = CloudCompose(
+      settingsStore: settingsStore, apiKeyStore: keyStore, budgetSource: try budget(),
+      makeProvider: { configuration, _ in
+        configurations.append(configuration.maxTokens)
+        return provider
+      }, date: { date }, sensitivity: { .allowedInput }, usage: usage)
+    #expect(try await compose.compose(instruction) == .drafted(draft))
+    #expect(configurations.values == [CloudCompose.maxOutputTokens])
+    #expect(usage.events.map(\.purpose) == [.compose])
+    #expect(usage.events.first?.outcome == .succeeded)
+  }
+
+  @Test("7章: 機密入力の判定なら送らない")
+  func sensitiveInputDoesNotSend() async throws {
+    try grant(.transmission(.compose(.claude)))
+    try keyStore.save(APIKey("sk-ant-test"))
+    let provider = StubAIProvider(behavior: .respond(draft))
+    let date = date
+    let compose = CloudCompose(
+      settingsStore: settingsStore, apiKeyStore: keyStore, budgetSource: try budget(),
+      makeProvider: { _, _ in provider }, date: { date }, sensitivity: { .secureFieldInput })
+    #expect(try await compose.compose(instruction) == .failed(.sensitiveInput))
+    #expect(await provider.composeCallCount == 0)
+  }
+
   @Test("使えるかの区分は同意とキーから決める（キーの値は持たない）")
   func availability() throws {
     #expect(
@@ -90,6 +124,13 @@ struct CloudComposeTests {
       CloudCompose.availability(settings: settingsStore.load(), apiKeyStore: keyStore)
         == .available)
   }
+}
+
+/// 送信部を作るときに渡した出力の上限を控える
+private final class ConfigurationLog: Sendable {
+  private let storage = Mutex<[Int]>([])
+  var values: [Int] { storage.withLock { $0 } }
+  func append(_ value: Int) { storage.withLock { $0.append(value) } }
 }
 
 /// Compose の録音（iOS-11, #276）。目的が Compose のときは整形ではなく文章を作り、下書きとして共有結果に書く
@@ -174,6 +215,36 @@ struct RecordingSessionComposeTests {
     #expect(model.refinementNotice == .consentNotGranted)
     #expect(await provider.composeCallCount == 0)
     #expect(await provider.callCount == 0)
+  }
+
+  @Test("下書きを手で直しても、種類（下書き）を引き継ぐ")
+  func replacingDraftKeepsKind() async throws {
+    try ConsentSettingsController(store: settingsStore).setGranted(
+      true, for: .transmission(.compose(.claude)))
+    try keyStore.save(APIKey("sk-ant-test"))
+    let model = try model(provider: StubAIProvider(behavior: .respond(draft)))
+    let id = await record(model, composing: true)
+    #expect(await waitUntil { model.phase == .idle })
+    let replaced = try #require(await model.replaceResult(id, with: "直した下書き"))
+    #expect(try await store.load(sessionID: replaced.sessionID)?.kind == .draft)
+  }
+
+  @Test("Compose の後に同じモデルで音声入力すると、整形結果に戻る")
+  func composeFlagResets() async throws {
+    try ConsentSettingsController(store: settingsStore).setGranted(
+      true, for: .transmission(.compose(.claude)))
+    try ConsentSettingsController(store: settingsStore).setGranted(
+      true, for: CloudFixtures.claudeConsent)
+    try keyStore.save(APIKey("sk-ant-test"))
+    let provider = StubAIProvider(behavior: .respond(draft))
+    let model = try model(provider: provider)
+    _ = await record(model, composing: true)
+    #expect(await waitUntil { model.phase == .idle })
+    let second = await record(model, composing: false)
+    #expect(await waitUntil { model.phase == .idle })
+    #expect(try await store.load(sessionID: second)?.kind == .refined)
+    #expect(await provider.composeCallCount == 1)
+    #expect(await provider.callCount == 1)
   }
 
   @Test("目的が音声入力なら今までどおり整形結果の種類で保存する")

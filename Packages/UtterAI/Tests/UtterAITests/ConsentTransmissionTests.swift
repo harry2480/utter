@@ -61,7 +61,7 @@ struct ConsentTransmissionTests {
         #expect(outcome.source == .localFallback(.consentNotGranted))
       }
     }
-    // 送信先への整形の同意が「同意」の状態は 3^5 通り
+    // 送信先への整形の同意が「同意」の状態は 3^7 通り（ほかの 7 対象の組み合わせ）
     #expect(sentStates == 2187)
   }
 

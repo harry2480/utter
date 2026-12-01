@@ -38,7 +38,7 @@ struct ConsentStateTests {
 
   @Test("AC-06: 同意対象は送信先・送信内容ごとに区別される")
   func scopesAreDistinct() {
-    // ケースの追加漏れを検知する: (Claude, ChatGPT) × (整形, Edit) + STT = 5、それにフォールバックを加えて 6。
+    // ケースの追加漏れを検知する: (Claude, ChatGPT) × (整形, Edit, Compose) + STT = 7、それにフォールバックを加えて 8。
     #expect(Set(CloudTransmission.allCases).count == 7)
     #expect(Set(ConsentScope.allCases).count == 8)
     #expect(ConsentScope.allCases.count == 8)
@@ -151,5 +151,21 @@ struct ConsentStateTests {
     #expect(!state.allows(.editSelection(.claude)))
     #expect(!state.allows(.textRefinement(.chatGPT)))
     #expect(!state.allows(.speechRecognition))
+  }
+}
+
+/// Compose の同意の行（iOS-11, #276）
+struct ComposeConsentRowTests {
+  @Test("iOS の画面には Compose の行があり、macOS の構成では未同意のとき出ない")
+  func rows() {
+    let ios = ConsentScreenState(additionalScopes: ConsentScreenState.composeScopes)
+    #expect(ios.rows.map(\.scope).contains(.transmission(.compose(.claude))))
+    let macOS = ConsentScreenState(
+      additionalScopes: ConsentScreenState.editModeScopes
+        + ConsentScreenState.cloudSpeechRecognitionScopes)
+    #expect(!macOS.rows.map(\.scope).contains(.transmission(.compose(.claude))))
+    let disclosure = ConsentDisclosure(scope: .transmission(.compose(.claude)))
+    #expect(disclosure.title.contains("Compose"))
+    #expect(disclosure.notSent.contains("入力欄の既存本文"))
   }
 }

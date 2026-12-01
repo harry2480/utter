@@ -6,12 +6,14 @@ public struct ComposeValidator: Sendable {
   /// 作る文章の長さの上限（文字数）の既定値。実機で見直す（#276 の仮置き）
   public static let defaultMaximumLength = 1_000
 
-  /// 整形の前置きの句に、文章作成で現れうる前置きの句を足したもの
-  public static let defaultPreamblePhrases =
-    RefinementValidationConfiguration.defaultPreamblePhrases + [
-      "作成しました", "以下の文章", "以下は", "下書きです", "文章を作成", "Here's a draft", "Here is a draft",
-    ]
+  /// 文章作成のメタ発話であることが明らかな前置きの句。整形の前置きの句（「以下が」「Here is the」など）は、
+  /// 作った文章そのものの書き出しになりうるため引き継がない
+  public static let defaultPreamblePhrases = [
+    "作成しました", "作成した文章", "下書きです", "下書きを作成", "文章を作成", "以下の文章を", "Here's a draft",
+    "Here is a draft", "I've written", "I have written",
+  ]
 
+  /// 文章の長さの上限。プロンプト（`ComposePromptBuilder`）は既定値の 1,000 文字を書くため、既定値以外はテストのためだけに使う
   public let maximumLength: Int
   /// 指示になく、応答の先頭にあれば文章以外の出力とみなす前置きの句
   public let preamblePhrases: [String]

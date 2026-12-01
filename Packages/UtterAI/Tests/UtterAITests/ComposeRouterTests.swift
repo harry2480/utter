@@ -104,7 +104,7 @@ struct ComposeRouterTests {
     arguments: [
       ("", ComposeValidationFailure.empty),
       (String(repeating: "あ", count: 1_001), .tooLong),
-      ("以下の文章を作成しました。明日は遅れます。", .preambleOrRefusal),
+      ("作成しました。明日は遅れます。", .preambleOrRefusal),
       ("申し訳ありませんが、お手伝いできません。", .preambleOrRefusal),
     ])
   func rejectsUnusableResponse(_ response: String, _ failure: ComposeValidationFailure)
@@ -114,6 +114,16 @@ struct ComposeRouterTests {
     let outcome = try await ComposeRouter(provider: stub).compose(
       try .make(), consent: { .composeGranted() }, budget: nil, sensitivity: { .allowedInput })
     #expect(outcome.failureReason == .validationFailed(failure))
+  }
+
+  @Test(
+    "文章そのものの書き出しになりうる句（以下が・Here is the）は前置きとみなさない",
+    arguments: ["以下が明日の議題です。", "Here is the agenda for tomorrow."])
+  func acceptsOrdinaryOpenings(_ response: String) async throws {
+    let stub = StubAIProvider(behavior: .respond(response))
+    let outcome = try await ComposeRouter(provider: stub).compose(
+      try .make(), consent: { .composeGranted() }, budget: nil, sensitivity: { .allowedInput })
+    #expect(outcome.draft == response)
   }
 
   @Test(
