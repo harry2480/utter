@@ -27,9 +27,10 @@ struct UtterApp: App {
   private static let usage = UsageEventRecorder.standard(database: database, calendar: calendar)
   /// 統計の日の区切りに使う暦。記録（`usage`）とホームの集計（#313）で同じ値を使う。
   /// 保存する日（`UsageDate`）は元号を持たないため、端末の暦の設定（和暦など）によらずグレゴリオ暦にし、タイムゾーンは端末に合わせる
+  /// （`autoupdatingCurrent`。起動中にタイムゾーンを変えても、次の記録・集計から変えた後の日付で区切る）
   private static let calendar: Calendar = {
     var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = .current
+    calendar.timeZone = .autoupdatingCurrent
     return calendar
   }()
   /// 設定画面で選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別の設定」を開くときに使う（#316）
