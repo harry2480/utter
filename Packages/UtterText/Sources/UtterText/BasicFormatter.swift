@@ -79,9 +79,11 @@ public struct BasicFormatter: Sendable {
     if options.preservesCommands {
       return fillerRemover.removingFillers(fromMasked: text)
     }
-    // 空白を詰める前に除く。空白の後のフィラーを、詰めた後に語に付いたとみなして残さないため（#338）
-    var result = fillerRemover.removingFillers(fromMasked: text)
-    result = Self.normalizingSpaces(result)
+    // 詰めた空白の位置を、紛れのないフィラーの境界として渡す。空白の後のフィラーを、詰めた後に語に付いたとみなして
+    // 残さないため（#338）。残す条件（括弧・感嘆など）は詰めた後の隣の文字で判定する
+    let normalized = Self.normalizingSpacesKeepingBoundaries(text)
+    var result = fillerRemover.removingFillers(
+      fromMasked: normalized.text, collapsedSpaces: normalized.collapsedSpaces)
     result = Self.correctingPunctuation(result)
     if options.addsSentenceEnd {
       result = Self.addingSentenceEnds(result)
@@ -95,13 +97,31 @@ public struct BasicFormatter: Sendable {
 extension BasicFormatter {
   /// 行ごとに、連続する空白を1つにまとめ、日本語どうしの間と日本語の句読点の前後の空白を除く。
   static func normalizingSpaces(_ text: String) -> String {
-    text.split(separator: "\n", omittingEmptySubsequences: false)
-      .map { normalizingSpaces(inLine: Array($0)) }
-      .joined(separator: "\n")
+    normalizingSpacesKeepingBoundaries(text).text
   }
 
-  private static func normalizingSpaces(inLine line: [Character]) -> String {
+  /// `normalizingSpaces` と同じに詰め、空白を除いた（1つにまとめずに消した）位置も返す。
+  /// 位置は結果の文字の添字で、その文字の前に空白があったことを表す（#338）
+  static func normalizingSpacesKeepingBoundaries(_ text: String) -> (
+    text: String, collapsedSpaces: Set<Int>
+  ) {
+    var lines: [String] = []
+    var collapsed: Set<Int> = []
+    var offset = 0
+    for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+      let normalized = normalizingSpaces(inLine: Array(line))
+      collapsed.formUnion(normalized.collapsed.map { $0 + offset })
+      lines.append(normalized.text)
+      offset += normalized.text.count + 1
+    }
+    return (lines.joined(separator: "\n"), collapsed)
+  }
+
+  private static func normalizingSpaces(inLine line: [Character]) -> (
+    text: String, collapsed: [Int]
+  ) {
     var result: [Character] = []
+    var collapsed: [Int] = []
     var index = 0
     while index < line.count {
       guard line[index].isWhitespace else {
@@ -119,10 +139,13 @@ extension BasicFormatter {
         !previous.isJapanesePunctuation, !line[end].isJapanesePunctuation
       {
         result.append(" ")
+      } else if !result.isEmpty, end < line.count {
+        // 行頭・行末でない空白を消した
+        collapsed.append(result.count)
       }
       index = end
     }
-    return String(result)
+    return (String(result), collapsed)
   }
 
   static func trimmingWhitespace(_ text: String) -> String {

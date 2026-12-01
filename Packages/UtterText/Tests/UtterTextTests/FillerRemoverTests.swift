@@ -119,8 +119,8 @@ struct FillerRemoverTests {
 
     #expect(remover.removingFillers(from: spaced) == spaced)
     #expect(remover.removingFillers(from: commas).isEmpty)
-    // Natural は空白を詰める前にフィラーを除くため（#338）、空白で区切られた「あの」の連続も、続く「えーと」とともに除く
-    #expect(formatter.natural(spaced + "えーと明日") == "明日。")
+    // Natural は先に日本語の間の空白を詰めるため、文の途中の「あの」は残る
+    #expect(formatter.natural(spaced + "えーと明日") == String(repeating: "あの", count: 3000) + "明日。")
   }
 
   // MARK: 普通の語にもなるもの
@@ -254,15 +254,57 @@ struct FillerRemoverTests {
       ("これはえーとテストです", "これはテストです。"),
       ("まあまあの出来です", "まあまあの出来です。"),
       ("Swift えーと と Kotlin", "Swift と Kotlin"),
-      // 空白を詰める前に除くため、空白の後のフィラーは語に付いたとみなさない（#338）
-      ("確認して えーと 送ります", "確認して送ります。"),
-      ("確認して あの、送ります", "確認して送ります。"),
-      // 空白で区切られた普通の語も、直後が読点か除けるフィラーでなければ残す
-      ("確認して あの 件を送ります", "確認してあの件を送ります。"),
-      ("確認しておえーと送ります", "確認しておえーと送ります。"),
     ])
   func naturalFormatting(_ input: String, _ expected: String) {
     #expect(formatter.natural(input) == expected)
+  }
+
+  @Test(
+    "TXT-02: Natural では、詰めた空白の後の紛れのないフィラーも除く（#338）",
+    arguments: [
+      ("確認して えーと 送ります", "確認して送ります。"),
+      ("確認して　えーと　送ります", "確認して送ります。"),
+      ("確認して\tえっと  送ります", "確認して送ります。"),
+      ("資料を して うーん 送ります", "資料をして送ります。"),
+      // 空白で割れたフィラーは、詰めてから照合する
+      ("えー と、資料を送ります", "資料を送ります。"),
+    ])
+  func removesFillerAfterCollapsedSpace(_ input: String, _ expected: String) {
+    #expect(formatter.natural(input) == expected)
+  }
+
+  @Test(
+    "TXT-02: 詰めた空白の後でも、残す条件（括弧・引用・感嘆・えーん・あーいう）は詰めた後の隣の文字で判定する（#338）",
+    arguments: [
+      ("「 えーと 」", "「えーと」"),
+      ("（ えーと ）", "（えーと）"),
+      ("すごい えー ！", "すごいえー！"),
+      ("そうなの えー 。", "そうなのえー。"),
+      ("それ あー いう感じ", "それあーいう感じ。"),
+      ("これ えー ん", "これえーん。"),
+    ])
+  func keepsFillerLikeWordsAfterCollapsedSpace(_ input: String, _ expected: String) {
+    #expect(formatter.natural(input) == expected)
+  }
+
+  @Test(
+    "TXT-02: 普通の語にもなるものは、詰めた空白の後を境界とみなさない（誤除去を増やさない, #338）",
+    arguments: [
+      ("冷蔵庫に なんか、ある？", "冷蔵庫になんか、ある？"),
+      ("これは その、赤い車です", "これはその、赤い車です。"),
+      ("まあ まあ、いいんじゃない", "まあまあ、いいんじゃない。"),
+    ])
+  func contextualFillersIgnoreCollapsedSpace(_ input: String, _ expected: String) {
+    #expect(formatter.natural(input) == expected)
+  }
+
+  @Test("TXT-02: 詰めた空白の位置は、行をまたいでも結果の文字の添字で返す（#338）")
+  func collapsedSpacePositions() {
+    let normalized = BasicFormatter.normalizingSpacesKeepingBoundaries("あ い\n う え ")
+    #expect(normalized.text == "あい\nうえ")
+    // 「い」（1）と「え」（4）の前。行頭・行末の空白は数えない
+    #expect(normalized.collapsedSpaces == [1, 4])
+    #expect(BasicFormatter.normalizingSpacesKeepingBoundaries("a b").collapsedSpaces.isEmpty)
   }
 
   @Test("CTX-01: コマンド保護では紛れのない日本語のフィラーを文頭・空白・句読点の後でだけ除き、英語のフィラーと空白は変えない")
