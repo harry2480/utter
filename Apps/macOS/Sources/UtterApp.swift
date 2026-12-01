@@ -40,7 +40,7 @@ struct UtterApp: App {
     claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
     chatGPTAccount: Self.chatGPTAccount, database: Self.database,
     sttEngine: AppComposition.selectedEngine(), navigation: Self.settingsNavigation)
-  /// 辞書の編集の状態。旧辞書ウィンドウと本体ウィンドウの辞書画面（#314）で共有する
+  /// 辞書の編集の状態。本体ウィンドウの辞書画面（#314）に出す
   @State private var dictionary = DictionaryEditorModel.standard(database: Self.database)
   /// 自動更新。appcast URL と公開鍵がビルド設定で与えられていなければ Sparkle を起動しない（既定無効）。
   @State private var updater = SoftwareUpdater(infoDictionary: Bundle.main.infoDictionary ?? [:])
@@ -66,7 +66,6 @@ struct UtterApp: App {
       navigation: Self.mainWindowNavigation, activation: Self.mainWindowActivation,
       petCorner: composition.petCorner, settings: settings,
       dictionary: dictionary)
-    DictionaryEditorScene(model: dictionary)
     InputHistoryScene(database: Self.database)
     PermissionOnboardingScene(sttEngine: composition.sttEngine, shortcuts: composition.shortcuts)
     ConsentSettingsScene()

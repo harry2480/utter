@@ -3,8 +3,8 @@ import UtterText
 
 /// 本体ウィンドウの「辞書」画面（TXT-03, AC-07, CTX-03, #314）。
 ///
-/// 辞書（辞書語）と置換（置換ルール）を切り替えて、追加・編集・削除する。編集・検証・保存は旧辞書ウィンドウと同じ
-/// `DictionaryEditorModel` に任せ（同じものを共有し、2つの画面の内容が食い違わないようにする）、ここは入力欄と一覧だけを持つ
+/// 辞書（辞書語）と置換（置換ルール）を切り替えて、追加・編集・削除する。編集・検証・保存は
+/// `DictionaryEditorModel`（`UtterApp` が1つ持つ）に任せ、ここは入力欄と一覧だけを持つ
 struct DictionaryScreen: View {
   let model: DictionaryEditorModel
 
@@ -47,7 +47,7 @@ struct DictionaryScreen: View {
     }
     .disabled(model.isBusy)
     .task { await model.load() }
-    // もう一方の画面（旧辞書ウィンドウ）で編集中の行が消えたり、編集中の置換ルールが変わったりしたら、編集をやめる
+    // 読み直しなどで編集中の行が消えたり、編集中の置換ルールが変わったりしたら、編集をやめる
     .onChange(of: model.editor) { _, editor in
       guard let editor else { return }
       form.reconcile(terms: editor.termSpellings, rules: editor.ruleSnapshots)
@@ -108,7 +108,7 @@ private struct DictionaryTermsCard: View {
   }
 
   /// 追加するか、編集中の行を更新する。位置はモデルを呼ぶ直前に、保存中でない辞書から引き直す。
-  /// 保存中なら入力を残したまま何もしない。編集中の行がもうなければ（もう一方の画面で消したら）編集をやめる
+  /// 保存中なら入力を残したまま何もしない。編集中の行がもうなければ（読み直しなどで消えたら）編集をやめる
   private func submit() {
     Task {
       guard !model.isBusy, let editor = model.editor else { return }
@@ -205,7 +205,7 @@ private struct DictionaryRulesCard: View {
   }
 
   /// 追加するか、編集中の行を更新する。位置はモデルを呼ぶ直前に、保存中でない辞書から引き直す。
-  /// 保存中なら入力を残したまま何もしない。編集中のルールがもうないか中身が変わっていれば（もう一方の画面で消したり更新したりしたら）編集をやめる
+  /// 保存中なら入力を残したまま何もしない。編集中のルールがもうないか中身が変わっていれば（読み直しなどで消えたり変わったりしたら）編集をやめる
   private func submit() {
     Task {
       guard !model.isBusy, let editor = model.editor else { return }
