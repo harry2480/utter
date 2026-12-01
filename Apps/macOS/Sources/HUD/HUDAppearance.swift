@@ -18,15 +18,26 @@ struct HUDAppearance: Equatable {
   init(settings: AppSettings) {
     style = settings.hudStyle
     if settings.petEnabled, settings.petPlacement == .besideHUD {
-      pet = HUDPet(kind: PetKind(id: settings.petID), size: settings.petSize)
+      pet = HUDPet(
+        kind: PetKind(id: settings.petID), size: settings.petSize,
+        custom: CustomPetID(rawValue: settings.petID))
     }
   }
 }
 
 /// HUD の左に出すペット（PET-01, PET-03, #320）
 struct HUDPet: Equatable {
+  /// 組み込みのペット。自作のペットの画像が読めないときもこれで描く
   let kind: PetKind
   let size: PetSize
+  /// 自作のペット（#333）。組み込みのペットなら nil
+  var custom: CustomPetID?
+
+  init(kind: PetKind, size: PetSize, custom: CustomPetID? = nil) {
+    self.kind = kind
+    self.size = size
+    self.custom = custom
+  }
 
   /// HUD とペットの間（ペットの動きの余白とは別）
   static let spacing: Double = 8

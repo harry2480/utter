@@ -4,8 +4,11 @@ import UtterPersistence
 
 /// 画面の隅に出すペットの設定（PET-01, PET-03, #321）
 struct PetCornerSettings: Equatable {
+  /// 組み込みのペット。自作のペットの画像が読めないときもこれで描く
   let kind: PetKind
   let size: PetSize
+  /// 自作のペット（#333）。組み込みのペットなら nil
+  var custom: CustomPetID?
   /// 録音から入力完了・失敗の表示までの間だけ出すか
   let onlyWhileActive: Bool
   /// 利用者が動かした位置（#331）。`nil` なら主画面の右下
@@ -16,12 +19,17 @@ struct PetCornerSettings: Equatable {
     guard settings.petEnabled, settings.petPlacement == .screenCorner else { return nil }
     self.init(
       kind: PetKind(id: settings.petID), size: settings.petSize,
-      onlyWhileActive: settings.petOnlyWhileActive, position: settings.petPosition)
+      onlyWhileActive: settings.petOnlyWhileActive, position: settings.petPosition,
+      custom: CustomPetID(rawValue: settings.petID))
   }
 
-  init(kind: PetKind, size: PetSize, onlyWhileActive: Bool, position: PetPosition? = nil) {
+  init(
+    kind: PetKind, size: PetSize, onlyWhileActive: Bool, position: PetPosition? = nil,
+    custom: CustomPetID? = nil
+  ) {
     self.kind = kind
     self.size = size
+    self.custom = custom
     self.onlyWhileActive = onlyWhileActive
     self.position = position
   }
@@ -37,6 +45,15 @@ struct PetCornerDisplay: Equatable {
   let kind: PetKind
   let size: PetSize
   let mood: PetMood
+  /// 自作のペット（#333）
+  var custom: CustomPetID?
+
+  init(kind: PetKind, size: PetSize, mood: PetMood, custom: CustomPetID? = nil) {
+    self.kind = kind
+    self.size = size
+    self.mood = mood
+    self.custom = custom
+  }
 }
 
 /// 画面の隅のペットを出すか・どう出すかの移り変わり（#321）。
@@ -90,7 +107,8 @@ struct PetCornerState {
   /// 画面に出す内容。出さないときは `nil`
   var display: PetCornerDisplay? {
     guard let settings, settings.isVisible(mood: mood) else { return nil }
-    return PetCornerDisplay(kind: settings.kind, size: settings.size, mood: mood)
+    return PetCornerDisplay(
+      kind: settings.kind, size: settings.size, mood: mood, custom: settings.custom)
   }
 }
 
