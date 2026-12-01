@@ -144,6 +144,36 @@ struct CustomPetImageStoreTests {
     }
   }
 
+  @Test("フォルダなど通常のファイルでないものは読まない。シンボリックリンクはたどって読む")
+  func readsOnlyRegularFiles() throws {
+    let folder = root.appending(path: "folder.png", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    #expect(throws: CustomPetImageError.unreadableImage) {
+      try store(StubProcessor()).importPet(images: [.idle: folder])
+    }
+
+    let target = try file("target.png", Self.pngHeader)
+    let link = root.appending(path: "link.png", directoryHint: .notDirectory)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+    let store = store(StubProcessor())
+    let id = try store.importPet(images: [.idle: link])
+    #expect(store.storedMoods(for: id) == [.idle])
+  }
+
+  @Test("保存できなければ保存の失敗とし、作りかけのフォルダを残さない")
+  func saveFailureLeavesNothing() throws {
+    // 保存先のフォルダの場所に通常のファイルを置き、フォルダを作れなくする
+    let pets = root.appending(path: "Pets", directoryHint: .notDirectory)
+    try Data().write(to: pets)
+    let idle = try file("idle.png", Self.pngHeader)
+    #expect(throws: CustomPetImageError.saveFailed) {
+      try store(StubProcessor()).importPet(images: [.idle: idle])
+    }
+    let entries = try FileManager.default.contentsOfDirectory(
+      atPath: root.path(percentEncoded: false))
+    #expect(entries.allSatisfy { !$0.hasPrefix(".staging") })
+  }
+
   @Test("1枚でも取り込めなければ、ほかの画像も保存しない")
   func failsAtomically() throws {
     let idle = try file("idle.png", Self.pngHeader)
@@ -184,7 +214,16 @@ struct CustomPetImageStoreTests {
     let idle = try file("idle.png", Self.pngHeader)
     let first = try store.importPet(images: [.idle: idle])
     let second = try store.importPet(images: [.idle: idle])
-    #expect(Set(store.pets()) == [first, second])
+    // 作成日時の差が小さすぎないよう、日時をはっきり分けてから並びを確かめる
+    let pets = root.appending(path: "Pets", directoryHint: .isDirectory)
+    for (id, date) in [
+      (second, Date(timeIntervalSince1970: 2_000)), (first, Date(timeIntervalSince1970: 1_000)),
+    ] {
+      try FileManager.default.setAttributes(
+        [.creationDate: date],
+        ofItemAtPath: pets.appending(path: id.rawValue).path(percentEncoded: false))
+    }
+    #expect(store.pets() == [first, second])
 
     try store.delete(first)
     #expect(store.pets() == [second])
@@ -258,6 +297,60 @@ struct CustomPetImageStoreTests {
       try processor.normalizedPNG(
         from: Self.pngHeader + Data("broken".utf8), maximumPixelEdge: 256)
     }
+  }
+
+  @Test("写真の向き（EXIF）を反映し、位置情報などの付加情報を残さない")
+  func imageIOAppliesOrientationAndDropsMetadata() throws {
+    let context = try #require(
+      CGContext(
+        data: nil, width: 100, height: 50, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+    context.setFillColor(red: 0, green: 0.5, blue: 1, alpha: 1)
+    context.fill(CGRect(x: 0, y: 0, width: 100, height: 50))
+    let image = try #require(context.makeImage())
+    let output = NSMutableData()
+    let destination = try #require(
+      CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil))
+    // 6 は「右に 90 度回して表示する」
+    let properties: [CFString: Any] = [
+      kCGImagePropertyOrientation: 6,
+      kCGImagePropertyExifDictionary: [
+        kCGImagePropertyExifDateTimeOriginal: "2026:01:02 03:04:05"
+      ],
+      kCGImagePropertyGPSDictionary: [
+        kCGImagePropertyGPSLatitude: 35.0, kCGImagePropertyGPSLatitudeRef: "N",
+        kCGImagePropertyGPSLongitude: 139.0, kCGImagePropertyGPSLongitudeRef: "E",
+      ],
+    ]
+    CGImageDestinationAddImage(destination, image, properties as CFDictionary)
+    #expect(CGImageDestinationFinalize(destination))
+
+    let png = try ImageIOPetImageProcessor().normalizedPNG(
+      from: output as Data, maximumPixelEdge: 256)
+    let size = try Self.pixelSize(of: png)
+    #expect(size.width == 50)
+    #expect(size.height == 100)
+    let source = try #require(CGImageSourceCreateWithData(png as CFData, nil))
+    let saved = try #require(
+      CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+    #expect(saved[kCGImagePropertyGPSDictionary] == nil)
+    // ImageIO が書く基本の項目（色空間・縦横）は残るが、撮影日時は残さない
+    let exif = saved[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
+    #expect(exif[kCGImagePropertyExifDateTimeOriginal] == nil)
+    #expect((saved[kCGImagePropertyOrientation] as? Int ?? 1) == 1)
+  }
+
+  @Test("画素数が上限を超える画像は拒否し、上限ちょうどは受け付ける")
+  func imageIORejectsTooManyPixels() throws {
+    let image = try Self.encodedImage(width: 100, height: 50, type: .png)
+    #expect(throws: CustomPetImageError.fileTooLarge) {
+      try ImageIOPetImageProcessor(maximumSourcePixels: 4_999)
+        .normalizedPNG(from: image, maximumPixelEdge: 256)
+    }
+    let png = try ImageIOPetImageProcessor(maximumSourcePixels: 5_000)
+      .normalizedPNG(from: image, maximumPixelEdge: 256)
+    #expect(try Self.pixelSize(of: png).width == 100)
   }
 
   @Test("本物の画像を取り込むと、縮小した PNG が保存される")

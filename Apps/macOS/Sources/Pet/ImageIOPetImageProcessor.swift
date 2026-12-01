@@ -6,6 +6,9 @@ import UniformTypeIdentifiers
 ///
 /// 写真の向き（EXIF の Orientation）は縮小のときに反映し、保存する PNG には付加情報（位置情報など）を書かない
 struct ImageIOPetImageProcessor: CustomPetImageProcessing {
+  /// 元の画像の画素数の上限。テストでは小さくして確かめる
+  var maximumSourcePixels = CustomPetImageLimits.maximumSourcePixels
+
   func normalizedPNG(from data: Data, maximumPixelEdge: Int) throws -> Data {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil),
       CGImageSourceGetCount(source) > 0,
@@ -14,6 +17,11 @@ struct ImageIOPetImageProcessor: CustomPetImageProcessing {
       let height = properties[kCGImagePropertyPixelHeight] as? Int,
       width > 0, height > 0
     else { throw CustomPetImageError.unreadableImage }
+    // 展開する前に画素数で断る（ファイルが小さくても縦横が大きい画像で、メモリを使い切らないように）
+    let pixels = width.multipliedReportingOverflow(by: height)
+    guard !pixels.overflow, pixels.partialValue <= maximumSourcePixels else {
+      throw CustomPetImageError.fileTooLarge
+    }
 
     // 小さい画像は拡大しない
     let edge = min(max(width, height), maximumPixelEdge)

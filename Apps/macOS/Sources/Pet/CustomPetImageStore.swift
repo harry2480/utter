@@ -31,7 +31,7 @@ enum CustomPetImageError: Error, Equatable, Sendable {
   case missingIdleImage
   /// PNG・JPEG でない
   case unsupportedFormat
-  /// ファイルが大きすぎる
+  /// ファイル・画素数が大きすぎる
   case fileTooLarge
   /// 画像として読めない（壊れている）
   case unreadableImage
@@ -46,7 +46,8 @@ enum CustomPetImageError: Error, Equatable, Sendable {
     case .missingIdleImage: "待機中の画像を選んでください。"
     case .unsupportedFormat: "PNG か JPEG の画像を選んでください。"
     case .fileTooLarge:
-      "画像が大きすぎます（\(CustomPetImageLimits.maximumFileBytes / 1_000_000) MB まで）。"
+      "画像が大きすぎます（\(CustomPetImageLimits.maximumFileBytes / 1_000_000) MB・"
+        + "\(CustomPetImageLimits.maximumSourcePixels / 10_000) 万画素まで）。"
     case .unreadableImage: "画像を読み込めませんでした。壊れていないか確かめてください。"
     case .saveFailed: "画像を保存できませんでした。"
     case .deleteFailed: "ペットを削除できませんでした。"
@@ -60,6 +61,9 @@ enum CustomPetImageLimits {
   static let maximumFileBytes = 10_000_000
   /// 縮小後の最大辺（ピクセル）。いちばん大きいペット（64pt）を Retina（2倍）で描いても余裕がある大きさ
   static let maximumPixelEdge = 256
+  /// 元の画像の画素数の上限。単色の画像などはファイルが小さくても縦横が大きく、縮小のために展開するとメモリを大きく使うため、
+  /// 展開する前に縦×横で断る（5000 万画素。今の写真の多くは収まる）
+  static let maximumSourcePixels = 50_000_000
 }
 
 /// 取り込める画像の形式（#322）。中身の先頭のバイトで見分け、拡張子は見ない
@@ -85,7 +89,8 @@ enum CustomPetImageFormat: Sendable {
 /// 画像を縮小して PNG にする処理（OS の画像処理を分けるための protocol, #322）
 protocol CustomPetImageProcessing: Sendable {
   /// 画像を、長い辺が `maximumPixelEdge` 以下になるよう縮小し（小さければそのまま）、PNG にして返す。
-  /// 画像として読めなければ `CustomPetImageError.unreadableImage` を投げる
+  /// 画像として読めなければ `CustomPetImageError.unreadableImage`、画素数が上限を超えていれば `.fileTooLarge`、
+  /// PNG に書き出せなければ `.saveFailed` を投げる
   func normalizedPNG(from data: Data, maximumPixelEdge: Int) throws -> Data
 }
 
@@ -144,7 +149,7 @@ struct CustomPetImageStore: Sendable {
     return id
   }
 
-  /// 保存してある自作のペット。新しく取り込んだものが後ろ
+  /// 保存してある自作のペット。フォルダの作成日時の順（新しく取り込んだものが後ろ。同じ日時なら識別子の順）
   func pets() -> [CustomPetID] {
     let fileManager = FileManager.default
     guard
@@ -189,10 +194,10 @@ struct CustomPetImageStore: Sendable {
 
   /// 自作のペットを削除する。もうなければ何もしない
   func delete(_ id: CustomPetID) throws {
-    let folder = folder(for: id)
-    guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) else { return }
     do {
-      try FileManager.default.removeItem(at: folder)
+      try FileManager.default.removeItem(at: folder(for: id))
+    } catch CocoaError.fileNoSuchFile {
+      return
     } catch {
       throw CustomPetImageError.deleteFailed
     }
@@ -210,14 +215,17 @@ struct CustomPetImageStore: Sendable {
 
   /// 1枚を検証して、縮小した PNG にする
   private func normalizedImage(at url: URL) throws -> Data {
+    // エイリアスでないシンボリックリンクはたどり、通常のファイルだけを読む（FIFO などで読み込みが終わらないのを防ぐ）。
     // 大きすぎるファイルは読み込む前に断る
-    let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? nil
-    if let size, size > CustomPetImageLimits.maximumFileBytes {
+    let file = url.resolvingSymlinksInPath()
+    let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+    guard values?.isRegularFile == true else { throw CustomPetImageError.unreadableImage }
+    if let size = values?.fileSize, size > CustomPetImageLimits.maximumFileBytes {
       throw CustomPetImageError.fileTooLarge
     }
     let data: Data
     do {
-      data = try Data(contentsOf: url, options: .mappedIfSafe)
+      data = try Data(contentsOf: file, options: .mappedIfSafe)
     } catch {
       throw CustomPetImageError.unreadableImage
     }
