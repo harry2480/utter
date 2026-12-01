@@ -231,6 +231,48 @@ struct KeyboardStandbyDictationTests {
     #expect(!dictation.isRevising)
   }
 
+  @Test("iOS-11: 鉛筆ボタンで目的 compose の開始の合図を書き、下書きは自動挿入の設定でも確かめてから入れる")
+  func composeIssuesComposeAndPreviews() async throws {
+    let clock = Clock(base)
+    let inserter = CountingInserter()
+    let (dictation, store) = make(inserter: inserter, clock: clock)
+    try await store.saveHostState(host(.standby, at: clock.now))
+    await dictation.tick()
+    #expect(dictation.state == .ready)
+
+    await dictation.compose()
+    guard case .starting(let id) = dictation.state else {
+      Issue.record("開始の待ちになっていない: \(dictation.state)")
+      return
+    }
+    #expect(dictation.isComposing)
+    #expect(try await store.loadCommand()?.purpose == .compose)
+
+    try await store.saveHostState(host(.recording, session: id, at: clock.now))
+    await dictation.tick()
+    // もう一度押すと止める
+    await dictation.toggle()
+    #expect(try await store.loadCommand()?.action == .stop)
+    try await store.saveHostState(host(.done, session: id, mode: .automatic, at: clock.now))
+    await dictation.tick()
+    #expect(dictation.state == .resultReady(id))
+    #expect(inserter.insertedSessions.isEmpty)
+    #expect(!dictation.isComposing)
+  }
+
+  @Test("iOS-11: 録音中・待機していないときは、Compose の録音を始めない")
+  func composeRequiresIdleStandby() async throws {
+    let clock = Clock(base)
+    let (dictation, store) = make(clock: clock)
+    await dictation.compose()
+    #expect(dictation.state == .unavailable)
+
+    let id = try await startAndRecord(dictation, store, clock)
+    await dictation.compose()
+    #expect(dictation.state == .recording(id))
+    #expect(try await store.loadCommand()?.purpose == .dictation)
+  }
+
   @Test("iOS-04: 録音中・待機していないときは、声で直す録音を始めない")
   func reviseRequiresIdleStandby() async throws {
     let clock = Clock(base)

@@ -47,6 +47,8 @@ final class KeyboardViewController: UIInputViewController {
     var container: SharedContainerState
     var sessionID: SessionID?
     var preview: PreviewState
+    /// 結果の種類（Compose の下書き・指示だけ, iOS-11）
+    var kind: SharedResultKind = .refined
   }
 
   private let configuration = KeyboardConfiguration()
@@ -163,6 +165,9 @@ final class KeyboardViewController: UIInputViewController {
   private let voiceKeysRow = UIStackView()
   private let voiceGlobeButton = KeyboardViewController.makeRoundButton(
     symbol: "globe", accessibilityLabel: "キーボードを切り替える", filled: false)
+  /// Compose（iOS-11）。マイクのボタンの左に置く。押すと何を書くかを話す録音を始め、もう一度押すと止める
+  private let voiceComposeButton = KeyboardViewController.makeRoundButton(
+    symbol: "pencil", accessibilityLabel: "話して文章を作る（Compose）")
   /// 1文字消す。マイクのボタンの右に置く
   private let voiceDeleteButton = KeyboardViewController.makeRoundButton(
     symbol: "delete.left", accessibilityLabel: "1文字消す")
@@ -362,14 +367,16 @@ final class KeyboardViewController: UIInputViewController {
     // 本体アプリの状態は読めなければ使わない（案内を出さないだけで、共有結果の表示は続ける）
     let host = try? await hostAppStatus.load()
     let preview: PreviewState
+    var kind = SharedResultKind.refined
     if let sessionID {
       preview =
         (try? await coordinator.preview(sessionID: sessionID)).map(PreviewState.loaded) ?? .failed
+      kind = ((try? await coordinator.kind(sessionID: sessionID)) ?? nil) ?? .refined
     } else {
       preview = .loaded(.notFound)
     }
     return SharedSnapshot(
-      container: .available(hostApp: host), sessionID: sessionID, preview: preview)
+      container: .available(hostApp: host), sessionID: sessionID, preview: preview, kind: kind)
   }
 
   /// キーボードが表示されたこととフルアクセスの有無を、本体アプリのセットアップ画面に伝える（#200）。
@@ -684,6 +691,37 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   /// マイクのボタン。待機していれば録音を始め・止め、待機していなければ本体アプリを開く
+  /// 鉛筆ボタン（Compose, iOS-11）。待機していなければマイクと同じく本体アプリを開いて待機を始める。
+  /// 本体アプリの状態で使えないと分かっていれば録音を始めず、理由と設定への案内を出す。録音中なら止める
+  private func tapCompose() {
+    guard let standby else { return }
+    switch standby.state {
+    case .unavailable:
+      tapMic()
+      return
+    case .starting, .recording:
+      Task { await standby.toggle() }
+      return
+    case .processing:
+      return
+    default:
+      break
+    }
+    if case .available(let host) = snapshot.container, let compose = host?.compose,
+      let reason = KeyboardMessages.composeUnavailable(compose)
+    {
+      statusMessage = reason
+      render()
+      return
+    }
+    statusMessage = nil
+    textInserter.forgetLastInsertion()
+    Task {
+      await standby.compose()
+      render()
+    }
+  }
+
   private func tapMic() {
     // 制限のある入力欄では録音しない（iOS-09）。押した時点でも確かめる
     guard currentInputField().restrictions.isEmpty else {
@@ -809,8 +847,21 @@ final class KeyboardViewController: UIInputViewController {
     if standby != nil, case .loaded(.insertable) = snapshot.preview, panel?.isExpired != true {
       previewMessage = nil
     }
+    // Compose の下書き・指示だけの結果は、種類を示してから入れてもらう（iOS-11）
+    if case .loaded(.insertable) = snapshot.preview, panel?.isExpired != true {
+      switch snapshot.kind {
+      case .draft: previewMessage = KeyboardMessages.composeDraftPreview
+      case .instructionOnly: previewMessage = KeyboardMessages.composeInstructionOnly
+      case .refined: break
+      }
+    }
     previewMessageLabel.text = previewMessage
     previewMessageLabel.isHidden = previewMessage == nil
+    Self.applyStyle(
+      insertButton,
+      title: snapshot.kind == .instructionOnly
+        ? "指示をそのまま入れる" : snapshot.kind == .draft ? "挿入" : "カーソルの位置に入れる",
+      style: .accent, symbol: nil)
     let remaining = panel?.remainingMinutes.map(KeyboardMessages.remaining(minutes:))
     remainingLabel.text = remaining
     remainingLabel.isHidden = remaining == nil
@@ -828,7 +879,7 @@ final class KeyboardViewController: UIInputViewController {
     // （録音中に本体アプリを開いたり、キーボードを切り替えたりすると、録音を捨てうる）
     var showsFix = false
     if case .loaded(.insertable) = snapshot.preview, actions.contains(.insert),
-      standby?.isBusy != true
+      standby?.isBusy != true, snapshot.kind == .refined
     {
       showsFix = true
     }
@@ -872,6 +923,7 @@ final class KeyboardViewController: UIInputViewController {
     openHostAppButton.isHidden =
       configuration.hostAppURL == nil || !availability.actions.contains(.openHostApp) || paneLocked
     micButton.isEnabled = !isBusy
+    voiceComposeButton.isEnabled = !isBusy
     let standbyMessage = KeyboardMessages.standbyStatus(
       standbyState, resumed: standby?.isResumedRecording ?? false)
     let message = [statusMessage, standbyMessage].compactMap { $0 }.joined(separator: "\n")
@@ -1001,6 +1053,10 @@ final class KeyboardViewController: UIInputViewController {
     micButton.translatesAutoresizingMaskIntoConstraints = false
     micButtonArea.addSubview(micButton)
     micButtonArea.addSubview(voiceDeleteButton)
+    voiceComposeButton.translatesAutoresizingMaskIntoConstraints = false
+    micButtonArea.addSubview(voiceComposeButton)
+    voiceComposeButton.addAction(
+      UIAction { [weak self] _ in self?.tapCompose() }, for: .touchUpInside)
     NSLayoutConstraint.activate([
       micButton.centerXAnchor.constraint(equalTo: micButtonArea.centerXAnchor),
       micButton.topAnchor.constraint(equalTo: micButtonArea.topAnchor),
@@ -1013,6 +1069,12 @@ final class KeyboardViewController: UIInputViewController {
       voiceDeleteButton.centerYAnchor.constraint(equalTo: micButtonArea.centerYAnchor),
       voiceDeleteButton.widthAnchor.constraint(equalToConstant: 46),
       voiceDeleteButton.heightAnchor.constraint(equalToConstant: 46),
+      voiceComposeButton.leadingAnchor.constraint(equalTo: micButtonArea.leadingAnchor),
+      voiceComposeButton.centerYAnchor.constraint(equalTo: micButtonArea.centerYAnchor),
+      voiceComposeButton.widthAnchor.constraint(equalToConstant: 46),
+      voiceComposeButton.heightAnchor.constraint(equalToConstant: 46),
+      micButton.leadingAnchor.constraint(
+        greaterThanOrEqualTo: voiceComposeButton.trailingAnchor, constant: 8),
     ])
     micRow.axis = .vertical
     micRow.alignment = .fill
@@ -1324,15 +1386,18 @@ final class KeyboardViewController: UIInputViewController {
       if recordingStartedAt == nil {
         recordingStartedAt = standby?.resumedCaptureStartedAt ?? Date()
       }
-      // 声で直すときは、話す内容が直し方の指示だと示す
+      // 声で直す・Compose のときは、話す内容が指示だと示す
       let revising = standby?.isRevising ?? false
-      bandTitleLabel.text = KeyboardMessages.revisionRecordingTitle
-      bandTitleLabel.isHidden = !revising
+      let composing = standby?.isComposing ?? false
+      bandTitleLabel.text =
+        composing ? KeyboardMessages.composeRecordingTitle : KeyboardMessages.revisionRecordingTitle
+      bandTitleLabel.isHidden = !(revising || composing)
       bandElapsedLabel.isHidden = false
       bandCancelButton.isHidden = false
       Self.applyStyle(
-        bandStopButton, title: revising ? "止めて直す" : "止めて入れる", style: .pill,
-        symbol: "stop.fill")
+        bandStopButton,
+        title: composing ? "もう一度タップして終了" : revising ? "止めて直す" : "止めて入れる",
+        style: .pill, symbol: composing ? "pencil" : "stop.fill")
       bandStopButton.isEnabled = !isBusy
       bandStopButton.alpha = 1
       bandCaptionLabel.text = KeyboardMessages.recordingCaption(
@@ -1341,7 +1406,10 @@ final class KeyboardViewController: UIInputViewController {
     case .processing:
       showsCard = visible
       recordingStartedAt = nil
-      bandTitleLabel.text = (standby?.isRevising ?? false) ? "直しています…" : "文字にしています…"
+      bandTitleLabel.text =
+        (standby?.isComposing ?? false)
+        ? KeyboardMessages.composeProcessingTitle
+        : (standby?.isRevising ?? false) ? "直しています…" : "文字にしています…"
       bandTitleLabel.isHidden = false
       bandElapsedLabel.isHidden = true
       bandCancelButton.isHidden = true

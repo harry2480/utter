@@ -177,6 +177,11 @@ public actor SharedResultInsertionCoordinator {
     }
   }
 
+  /// 結果の種類（整形結果・Compose の下書き・指示だけ, iOS-11）。結果がなければ `nil`
+  public func kind(sessionID: SessionID) async throws -> SharedResultKind? {
+    try await store.load(sessionID: sessionID)?.kind
+  }
+
   /// 利用者の明示的な挿入操作を受けて挿入する。
   ///
   /// 投げるのは挿入する前の読み書きに失敗した場合だけで、そのときは挿入していない。

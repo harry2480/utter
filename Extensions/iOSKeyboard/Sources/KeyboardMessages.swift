@@ -244,4 +244,25 @@ enum KeyboardMessages {
     case .speechRecognition: "音声認識"
     }
   }
+
+  // MARK: Compose（iOS-11）
+
+  /// Compose の録音中の案内
+  static let composeRecordingTitle = "何を書くか話してください"
+  /// Compose の処理中
+  static let composeProcessingTitle = "書いています…"
+  /// 下書きのプレビューの案内
+  static let composeDraftPreview = "作った文章です。確かめてから入れてください。"
+  /// 文章を作れなかったときの案内（指示だけを残した）
+  static let composeInstructionOnly =
+    "Claude で文章を作れませんでした。話した指示をそのまま入れることもできます。utter を開くと理由を確かめられます。"
+  /// Compose を使えないときの理由と案内
+  static func composeUnavailable(_ availability: ComposeAvailability) -> String? {
+    switch availability {
+    case .available: nil
+    case .consentNotGranted:
+      "Compose の送信に同意していないため、使えません。utter の設定の「クラウド送信の同意」で変えられます。"
+    case .apiKeyNotSet: "Claude API キーを設定していないため、Compose を使えません。utter の設定で設定できます。"
+    }
+  }
 }
