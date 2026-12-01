@@ -33,6 +33,9 @@ struct ConsentRevocationBeforeSendingTests {
   }
 
   /// 2回目の判定（送る直前の読み直しの後、ルーターへ渡す直前）で、同意の画面から `scope` の撤回を保存する入力先
+  ///
+  /// 送信部が入力先をちょうど2回判定する（送る直前の読み直しと、ルーターへ渡す直前）ことを前提にしている。
+  /// 判定の回数が変わったら撤回の位置を見直す（撤回が読み直しより前になると、直す前のコードでも通ってしまう）
   private func revokingOnSecondCheck(
     _ scope: ConsentScope
   ) -> @MainActor () -> SensitiveInputContext {
