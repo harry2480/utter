@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # azooKey（https://github.com/azooKey/azooKey）の正式版のタグから Vendor/azooKey/upstream/ を作り直す（iOS-IME-09）。
 #
-#   scripts/update-azookey.sh <tag>          例: scripts/update-azookey.sh v3.1.1
+#   scripts/update-azookey.sh <tag> <commit>
+#   例: scripts/update-azookey.sh v3.1.1 754a9ad17cf300596d761845466b9faa652835f5
 #
-# 1. 上流をタグで浅く取得する（サブモジュール＝Zenzai のモデル・絵文字辞書は取らない。上流のスクリプト・ビルドは実行しない）
-# 2. Vendor/azooKey/files.txt に並べたファイルだけを upstream/ に写し、上流の LICENSE を Vendor/azooKey/LICENSE に写す
+# 1. 上流をタグで浅く取得し、タグの指すコミットが <commit>（40桁）と同じことを確かめる（タグの付け替えで別のコードを取り込まない）。
+#    サブモジュール＝Zenzai のモデル・絵文字辞書は取らない。上流のスクリプト・ビルドは実行しない
+# 2. Vendor/azooKey/files.txt に並べたファイル（シンボリックリンクは拒む）と上流の LICENSE を作業用のディレクトリに写す
 # 3. Vendor/azooKey/patches/*.patch を名前の順に当てる（utter の変更。目的ごとに1ファイル）
 # 4. Vendor/azooKey/UPSTREAM.md のタグ・コミット・変換エンジンの revision の行を書き換える
 #
-# 記録したタグで実行し直すと、git diff に差分が出ない（出たら upstream/ を手で直している）。
+# 記録したタグとコミットで実行し直すと、git diff に差分が出ない（出たら upstream/ を手で直している）。
 # 新しいタグでパッチが当たらないときは、何も書き換えずに失敗する。
 set -euo pipefail
 
@@ -16,14 +18,19 @@ repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 vendor_dir="$repo_root/Vendor/azooKey"
 upstream_url="https://github.com/azooKey/azooKey.git"
 
-if [[ $# -ne 1 || -z "$1" ]]; then
-  echo "使い方: scripts/update-azookey.sh <tag>（例: v3.1.1）" >&2
+if [[ $# -ne 2 || -z "$1" || -z "$2" ]]; then
+  echo "使い方: scripts/update-azookey.sh <tag> <commit>（例: v3.1.1 754a9ad17cf300596d761845466b9faa652835f5）" >&2
   exit 2
 fi
 tag="$1"
+expected_commit="$2"
 # 正式版のタグだけを受け付ける（-beta などの prerelease を除く）
 if [[ ! "$tag" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then
   echo "正式版のタグ（v3.1.1 の形）を指定してください: $tag" >&2
+  exit 2
+fi
+if [[ ! "$expected_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "コミットは40桁の SHA で指定してください: $expected_commit" >&2
   exit 2
 fi
 
@@ -37,6 +44,10 @@ git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$tag" --no-re
   "$upstream_url" "$source_dir"
 commit="$(git -C "$source_dir" rev-parse HEAD)"
 echo "コミット: $commit"
+if [[ "$commit" != "$expected_commit" ]]; then
+  echo "$tag の指すコミット（$commit）が指定したコミット（$expected_commit）と違います。何も書き換えていません。" >&2
+  exit 1
+fi
 
 echo "==> files.txt のファイルを写します"
 mkdir -p "$staging_dir"
@@ -45,6 +56,11 @@ while IFS= read -r path || [[ -n "$path" ]]; do
   [[ -z "$path" || "$path" == \#* ]] && continue
   if [[ "$path" == /* || "$path" == *..* ]]; then
     echo "files.txt に使えないパスがあります: $path" >&2
+    exit 1
+  fi
+  # シンボリックリンクは、取得したリポジトリの外を指して写してしまうおそれがあるため拒む
+  if [[ -L "$source_dir/$path" ]]; then
+    echo "$tag の files.txt のファイルがシンボリックリンクです: $path" >&2
     exit 1
   fi
   if [[ ! -f "$source_dir/$path" ]]; then
@@ -56,6 +72,11 @@ while IFS= read -r path || [[ -n "$path" ]]; do
   count=$((count + 1))
 done <"$vendor_dir/files.txt"
 echo "$count ファイル"
+if [[ -L "$source_dir/LICENSE" || ! -f "$source_dir/LICENSE" ]]; then
+  echo "$tag に LICENSE（通常のファイル）がありません。" >&2
+  exit 1
+fi
+cp -- "$source_dir/LICENSE" "$work_dir/LICENSE"
 
 # 変換エンジン（AzooKeyKanaKanjiConverter）の revision は、上流の AzooKeyCore が固定しているものを使う（パッチを当てる前に読む）
 converter_revision="$(sed -nE 's/.*AzooKeyKanaKanjiConverter", revision: "([0-9a-f]{40})".*/\1/p' \
@@ -79,7 +100,7 @@ done
 echo "==> Vendor/azooKey/ に反映します"
 rm -rf -- "$vendor_dir/upstream"
 mv -- "$staging_dir" "$vendor_dir/upstream"
-cp -- "$source_dir/LICENSE" "$vendor_dir/LICENSE"
+mv -- "$work_dir/LICENSE" "$vendor_dir/LICENSE"
 upstream_md="$vendor_dir/UPSTREAM.md"
 if [[ -f "$upstream_md" ]]; then
   sed -i '' -E \
@@ -90,4 +111,7 @@ if [[ -f "$upstream_md" ]]; then
 fi
 
 echo "完了しました。git diff -- Vendor/azooKey で変更を確かめてください。"
-echo "変換エンジンの revision が変わったときは、THIRD_PARTY_NOTICES.md と Apps/iOS/Package.resolved も見直してください。"
+echo "変換エンジンの revision が変わったときは、次も見直してください:"
+echo "  - THIRD_PARTY_NOTICES.md と Apps/iOS/Package.resolved"
+echo "  - Vendor/azooKey/UPSTREAM.md の標準辞書のコミット（変換エンジンのサブモジュール azooKey_dictionary_storage のコミット。scripts/verify.sh ios が照らし合わせる）"
+echo "  - Apps/iOS/AzooKeyDictionary-outputs.xcfilelist（取得した azooKey_dictionary_storage/Dictionary のファイルの一覧から作り直す）"
