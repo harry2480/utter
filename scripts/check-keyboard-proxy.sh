@@ -91,10 +91,9 @@ strip_comments_and_strings() {
         code = code (c == "\t" ? " " : c)
         i++
       }
-      # 1行の文字列は行をまたがないので、行が終わったら、閉じていない1行の文字列より上を捨てる
-      for (k = 2; k <= sp; k++) {
-        if (kind[k] == "string" && !multiline[k]) { sp = k - 1; break }
-      }
+      # 1行の文字列の中身は行をまたがないので、行末が閉じていない1行の文字列の中なら、その文字列だけを捨てる
+      # （補間の中のコードや複数行の文字列は行をまたいでよいので、外側の1行の文字列ごと残す）
+      while (sp > 1 && kind[sp] == "string" && !multiline[sp]) sp--
       allow = (index(line, "check-keyboard-proxy: allow") > 0) ? 1 : 0
       printf "%d\t%d\t%s\n", NR, allow, code
     }
