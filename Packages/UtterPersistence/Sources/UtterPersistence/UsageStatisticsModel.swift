@@ -49,9 +49,17 @@ public final class UsageStatisticsModel {
         next = .recorded(report)
         if period == .thisMonth {
           thisMonth = report
-        } else if case .recorded(let latest)? = try? await load(.thisMonth) {
-          // 今月の分だけ読めなければ、予算の進みを出さないだけにする（選んだ期間の集計は出す）
-          thisMonth = latest
+        } else {
+          switch try? await load(.thisMonth) {
+          case .recorded(let latest)?:
+            thisMonth = latest
+          case .notRecording?:
+            // 読み込みの途中で記録をオフにしたら、オフの状態を出す
+            next = .notRecording
+          case nil:
+            // 今月の分だけ読めなければ、予算の進みを出さないだけにする（選んだ期間の集計は出す）
+            break
+          }
         }
       }
     } catch {

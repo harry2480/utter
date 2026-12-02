@@ -341,4 +341,20 @@ struct UsageStatisticsModelTests {
     await failing.reload()
     #expect(failing.state == .failed)
   }
+
+  @Test("先月を読んだ後、今月を読む前に記録をオフにしたら、記録しない状態を出す")
+  func turnedOffWhileLoading() async throws {
+    let store = UsageEventStore(database: try UtterDatabase.inMemory())
+    try spend(store, 500, "JPY", at: date(2026, 11, 2))
+    let now = date(2026, 12, 5)
+    let model = UsageStatisticsModel { [calendar] period in
+      try store.usageStatisticsStatus(
+        period: period, asOf: now, calendar: calendar,
+        isRecordingEnabled: period == .lastMonth)
+    }
+    model.period = .lastMonth
+    await model.reload()
+    #expect(model.state == .notRecording)
+    #expect(model.thisMonthBreakdown(currencyCode: "JPY", month: 12) == nil)
+  }
 }

@@ -47,10 +47,11 @@ struct UsageStatisticsView: View {
     .utterListStyle()
     .navigationTitle("使用量と費用")
     .task(id: statistics.period) {
-      // 統計と同じ時点の使用額で予算の進みを出すため、推定費用も読み直す
-      async let cost: Void = refinementSettings.refreshCost()
       await statistics.reload()
-      await cost
+      // 統計と同じ時点の使用額で予算の進みを出すため、推定費用も読み直す。記録しない設定のときは読まない
+      if statistics.state != .notRecording {
+        await refinementSettings.refreshCost()
+      }
     }
   }
 
@@ -105,9 +106,14 @@ struct UsageStatisticsView: View {
       }
       let unit = report.granularity == .day ? "日" : "月"
       let unpriced = report.buckets.filter(\.isUnpriced).map(\.shortLabel)
-      if !report.currencies.isEmpty, !unpriced.isEmpty {
-        Text("単価表がなく費用を出せない\(unit)（×の印）：\(unpriced.joined(separator: "、"))")
-          .font(.footnote).foregroundStyle(.secondary)
+      if !unpriced.isEmpty {
+        // グラフがないとき（すべて未算定）は、区切りごとに×を付けて並べる
+        Text(
+          report.currencies.isEmpty
+            ? "単価表がなく費用を出せない\(unit)：\(unpriced.map { "× \($0)" }.joined(separator: "、"))"
+            : "単価表がなく費用を出せない\(unit)（×の印）：\(unpriced.joined(separator: "、"))"
+        )
+        .font(.footnote).foregroundStyle(.secondary)
       }
       let partial = report.buckets.filter(\.isPartiallyUnpriced).map(\.shortLabel)
       if !partial.isEmpty {
