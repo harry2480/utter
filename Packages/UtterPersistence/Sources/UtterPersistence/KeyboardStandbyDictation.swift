@@ -136,6 +136,8 @@ public final class KeyboardStandbyDictation {
   private var resumedSessions: Set<SessionID> = []
   /// 挿入前の結果を声で直すために始めたセッション。結果は挿入のしかたによらず確かめてから入れる
   private var revisionSessions: Set<SessionID> = []
+  /// Compose（iOS-11）の録音のセッション。結果は下書きで、挿入のしかたが自動でも自動では入れない
+  private var composeSessions: Set<SessionID> = []
   /// 取り消した・止めたセッション。本体アプリの状態がまだ録音中でも引き継がない
   private var relinquishedSessions: Set<SessionID> = []
   /// このキーボードが始めたセッション（引き継いでも「閉じる前からの録音」とは案内しない）
@@ -204,6 +206,32 @@ public final class KeyboardStandbyDictation {
     case .starting(let id), .recording(let id), .processing(let id): revisionSessions.contains(id)
     default: false
     }
+  }
+
+  /// 録音中・処理中のセッションが Compose（iOS-11）のものか
+  public var isComposing: Bool {
+    switch state {
+    case .starting(let id), .recording(let id), .processing(let id): composeSessions.contains(id)
+    default: false
+    }
+  }
+
+  /// Compose（iOS-11）の録音を始める（鉛筆ボタン）。話した内容は何を書くかの指示として本体アプリへ送る。
+  /// 録音を始められる状態でだけ始める。止めるのは `toggle()` で行う。結果（下書き・指示だけ）は自動では入れない
+  public func compose() async {
+    guard !isIssuing else { return }
+    switch state {
+    case .ready, .inserted, .failed, .resultReady, .insertionUnknown:
+      break
+    case .unavailable, .starting, .recording, .processing:
+      return
+    }
+    isIssuing = true
+    defer { isIssuing = false }
+    isStartIssuing = true
+    cancelPending = false
+    defer { isStartIssuing = false }
+    await start(purpose: .compose)
   }
 
   /// 挿入前の結果（`target`）を声で直す録音を始める（iOS-04）。話した内容は直し方の指示として本体アプリへ送る。
@@ -402,6 +430,7 @@ public final class KeyboardStandbyDictation {
     let startEpoch = epoch
     ownSessions.insert(id)
     if case .revision = purpose { revisionSessions.insert(id) }
+    if purpose == .compose { composeSessions.insert(id) }
     do {
       _ = try await signals.issueCommand(.start, sessionID: id, at: current, purpose: purpose)
     } catch {
@@ -616,7 +645,10 @@ public final class KeyboardStandbyDictation {
   private func finish(_ id: SessionID, mode: StandbyInsertionMode, startEpoch: Int) async {
     // 引き継いだ録音は、閉じる前の入力欄と違う欄に表示されていることがある。自動では入れない（iOS-06）
     // 声で直した結果も、直した内容を確かめてから入れる
-    let mode = resumedSessions.contains(id) || revisionSessions.contains(id) ? .preview : mode
+    // Compose の下書き・指示だけの結果は、利用者が確かめて「挿入」を押したときだけ入れる（iOS-11）
+    let mode =
+      resumedSessions.contains(id) || revisionSessions.contains(id) || composeSessions.contains(id)
+      ? .preview : mode
     switch mode {
     case .preview:
       set(.resultReady(id))

@@ -13,6 +13,18 @@ extension KeyboardInputField {
   }
 }
 
+extension UITextDocumentProxy {
+  /// 今の入力欄の ID。入力欄とまだつながっていない（キーボードを作った直後など）ときは `nil`。
+  ///
+  /// SDK では `documentIdentifier` を `nil` にならない `UUID` として宣言しているが、実際には `nil` が返ることがあり、
+  /// そのまま読むと `UUID` への変換で落ちる。Objective-C のまま受け取り、`nil` は `nil` として扱う
+  var currentDocumentIdentifier: UUID? {
+    let selector = NSSelectorFromString("documentIdentifier")
+    guard let object = self as? NSObject, object.responds(to: selector) else { return nil }
+    return object.perform(selector)?.takeUnretainedValue() as? UUID
+  }
+}
+
 /// `UITextDocumentProxy` で入力欄へ本文を挿入する（iOS-05）。挿入はこの経路だけを使う。
 ///
 /// 挿入の直前（確保の読み書きを待った後）に、挿入を始めたときの表示が続いているか（閉じて表示し直していないか,
@@ -51,7 +63,7 @@ final class TextDocumentProxyInserter: SharedResultTextInserter {
       return .unknown
     }
     let before = proxy.documentContextBeforeInput
-    let document = proxy.documentIdentifier
+    let document = proxy.currentDocumentIdentifier
     proxy.insertText(text)
     let after = proxy.documentContextBeforeInput
     let confirmation = SharedResultInsertionConfirmation(
@@ -80,7 +92,7 @@ final class TextDocumentProxyInserter: SharedResultTextInserter {
     guard KeyboardInputField(proxy).restrictions.isEmpty else { return false }
     guard
       let count = insertion.deletionCount(
-        currentDocument: proxy.documentIdentifier,
+        currentDocument: proxy.currentDocumentIdentifier,
         contextBeforeInput: proxy.documentContextBeforeInput,
         contextAfterInput: proxy.documentContextAfterInput)
     else {

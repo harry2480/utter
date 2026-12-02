@@ -210,6 +210,13 @@ public struct StandbySessionMachine: Sendable {
     }
   }
 
+  /// 始めた録音を、録音する前に断った（Compose を使えないなど）。録音中のそのセッションだけを失敗にする
+  public mutating func rejectCapture(_ sessionID: SessionID, _ failure: StandbyFailure) {
+    guard case .recording(let active, _) = phase, active == sessionID else { return }
+    phase = .failed(sessionID, failure)
+    detachedAt = nil
+  }
+
   /// 認識・整形・保存が終わった
   /// - Parameter failure: 失敗したときの理由。保存できたなら `nil`
   public mutating func finishProcessing(

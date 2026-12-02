@@ -66,3 +66,40 @@ struct ComposeSharedValuesTests {
     #expect(legacy.compose == nil)
   }
 }
+
+/// キーボードが読むプレビューと種類（iOS-11, #277）
+struct SharedResultPreviewWithKindTests {
+  private let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+    "SharedResultPreviewWithKindTests-\(UUID().uuidString)")
+  private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+  private struct NoInserter: SharedResultTextInserter {
+    func insert(
+      _ text: String, isStillTarget: @escaping SharedResultInsertionTargetCheck
+    ) async -> SharedResultInsertionConfirmation { .unknown }
+  }
+
+  @Test("プレビューと種類を同じ読み込みから返し、結果がなければ種類は nil")
+  func previewWithKind() async throws {
+    let store = SharedResultStore(directory: directory)
+    let now = now
+    let coordinator = SharedResultInsertionCoordinator(
+      store: store, inserter: NoInserter(), now: { now })
+    let missing = try await coordinator.previewWithKind(sessionID: SessionID())
+    #expect(missing.preview == .notFound)
+    #expect(missing.kind == nil)
+    for kind in [SharedResultKind.refined, .draft, .instructionOnly] {
+      let id = SessionID()
+      try await store.save(
+        SharedResult(sessionID: id, text: "本文", createdAt: now, kind: kind),
+        expectedRevision: nil)
+      let loaded = try await coordinator.previewWithKind(sessionID: id)
+      #expect(loaded.kind == kind)
+      guard case .insertable(let text, _) = loaded.preview else {
+        Issue.record("挿入できるプレビューにならない: \(loaded.preview)")
+        continue
+      }
+      #expect(text == "本文")
+    }
+  }
+}
