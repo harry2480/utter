@@ -584,6 +584,60 @@ struct StandbySessionCoordinatorTests {
     #expect(await starting.value)
     #expect(audio.restored == [.mediaServicesReset])
   }
+
+  @Test("iOS-11: Compose を使えない（同意の撤回など）ときは、Compose の開始の合図を受けても録音せず、理由を知らせる")
+  func composeUnavailableDoesNotRecord() async {
+    let clock = clock
+    let coordinator = StandbySessionCoordinator(
+      signals: signals, audio: audio, capture: capture,
+      composeAvailability: { .consentNotGranted }, date: { clock.now })
+    #expect(await coordinator.startStandby())
+
+    await signals.setCommand(
+      StandbyCommand(
+        sequence: 1, action: .start, sessionID: session, issuedAt: start, purpose: .compose))
+    advance(to: 0.1)
+    await coordinator.poll()
+
+    #expect(capture.begun.isEmpty)
+    #expect(audio.isInputMuted == true)
+    #expect(coordinator.failure == .composeUnavailable)
+    #expect(await signals.savedFailures().last == .composeUnavailable)
+  }
+
+  @Test("iOS-11: Compose を使えなくても、音声入力の開始の合図では今までどおり録音する")
+  func composeUnavailableKeepsDictation() async {
+    let clock = clock
+    let coordinator = StandbySessionCoordinator(
+      signals: signals, audio: audio, capture: capture,
+      composeAvailability: { .apiKeyNotSet }, date: { clock.now })
+    #expect(await coordinator.startStandby())
+
+    await signals.setCommand(command(1, .start))
+    advance(to: 0.1)
+    await coordinator.poll()
+
+    #expect(capture.begun == [session])
+    #expect(capture.purposes == [.dictation])
+  }
+
+  @Test("iOS-11: Compose を使えるときは、Compose の開始の合図で録音を始める")
+  func composeAvailableRecords() async {
+    let clock = clock
+    let coordinator = StandbySessionCoordinator(
+      signals: signals, audio: audio, capture: capture,
+      composeAvailability: { .available }, date: { clock.now })
+    #expect(await coordinator.startStandby())
+
+    await signals.setCommand(
+      StandbyCommand(
+        sequence: 1, action: .start, sessionID: session, issuedAt: start, purpose: .compose))
+    advance(to: 0.1)
+    await coordinator.poll()
+
+    #expect(capture.begun == [session])
+    #expect(capture.purposes == [.compose])
+  }
 }
 
 /// 進められる実時刻。待機セッションの時間の判定に使う
