@@ -293,7 +293,7 @@ final class KeyboardViewController: UIInputViewController {
     // 入力欄を移ったとき（制限が変わったとき・別の入力欄になったとき）は、共有結果と履歴を読み直す。
     // 同じ入力欄の文字の変更では読み直さない
     if currentInputField().restrictions != loadedRestrictions
-      || textDocumentProxy.documentIdentifier != loadedDocumentIdentifier
+      || textDocumentProxy.currentDocumentIdentifier != loadedDocumentIdentifier
     {
       reload()
     }
@@ -344,7 +344,7 @@ final class KeyboardViewController: UIInputViewController {
     let generation = loadGeneration
     let restrictions = currentInputField().restrictions
     loadedRestrictions = restrictions
-    loadedDocumentIdentifier = textDocumentProxy.documentIdentifier
+    loadedDocumentIdentifier = textDocumentProxy.currentDocumentIdentifier
     reloadRecentHistory(restrictions: restrictions)
     guard restrictions.isEmpty else {
       // 制限のある入力欄では `KeyboardAvailability` が共有コンテナの状態を使わない
@@ -465,12 +465,14 @@ final class KeyboardViewController: UIInputViewController {
     // 入れている間は一覧のボタンを押せなくする
     render()
     let display = displayGeneration
-    // 選んだときの入力欄。入れる直前に別の入力欄へ移っていたら入れない（確かめられないものとして扱い、やり直さない）
-    let document = textDocumentProxy.documentIdentifier
+    // 選んだときの入力欄。入れる直前に別の入力欄へ移っていたら入れない（確かめられないものとして扱い、やり直さない）。
+    // 入力欄の ID が取れないときも、同じ入力欄だと確かめられないため入れない
+    let document = textDocumentProxy.currentDocumentIdentifier
     Task {
       let outcome = await recentHistoryPicker.insert(entry) {
         self.displayGeneration == display
-          && self.textDocumentProxy.documentIdentifier == document
+          && document != nil
+          && self.textDocumentProxy.currentDocumentIdentifier == document
           && self.currentInputField().restrictions.isEmpty
       }
       guard displayGeneration == display else { return }
