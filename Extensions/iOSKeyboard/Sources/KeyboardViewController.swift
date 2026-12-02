@@ -995,8 +995,14 @@ final class KeyboardViewController: UIInputViewController {
     } else {
       previewLoadFailed = false
     }
-    // 履歴の入口は、録音していない・結果の操作を出していないときだけ（iOS-HIST-04）
-    let offersHistory = offersRecentHistory() && !paneLocked && standby?.isBusy != true
+    // 履歴の入口は、録音していない・結果の操作を出していないときだけ（iOS-HIST-04）。
+    // 録音・処理のカードを出すかは、前回の描画の paneLocked ではなく今の状態で決める（終わった直後に入口を隠したままにしない）
+    let showsBusyCard: Bool
+    switch standbyState {
+    case .starting, .recording, .processing: showsBusyCard = offersMic
+    default: showsBusyCard = false
+    }
+    let offersHistory = offersRecentHistory() && !showsBusyCard && standby?.isBusy != true
     if !offersHistory { showsRecentHistory = false }
     recentHistoryButton.isHidden = !offersHistory
     recentHistoryButton.isEnabled = !isBusy
