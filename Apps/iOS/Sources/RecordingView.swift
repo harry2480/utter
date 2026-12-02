@@ -27,6 +27,8 @@ struct RecordingView: View {
   let signingExpiry: SigningExpiry?
   /// 入力履歴（iOS-HIST-03）。結果の欄（救済画面, iOS-07）と設定から開く
   let history: MainAppInputHistory
+  /// 設定の「使用量と費用」の統計（#297）
+  let usageStatistics: UsageStatisticsModel
   @Environment(\.scenePhase) private var scenePhase
   @State private var isShowingSettings = false
   @State private var isShowingSetup = false
@@ -105,7 +107,8 @@ struct RecordingView: View {
       SettingsView(
         refinementSettings: refinementSettings, consentSettings: consentSettings,
         claudeAPIKeySettings: claudeAPIKeySettings,
-        speechEngine: speechEngine, speechModel: speechModel, history: history)
+        speechEngine: speechEngine, speechModel: speechModel, history: history,
+        usageStatistics: usageStatistics)
     }
     .task {
       // 初めて使うときは、セットアップ画面を出す（#200）
@@ -122,6 +125,8 @@ struct RecordingView: View {
         Task { await model.prepareResults() }
         // 設定アプリで権限を変えて戻ったときを含め、前面に来るたびに書き直す（iAC-07）
         Task { await hostAppStatus?.publish() }
+        // キーボードに出す最近の履歴も書き直す（前の書き出しに失敗していても直す, iOS-HIST-04）
+        history.refreshKeyboardHistory()
       }
     }
     .onChange(of: speechModel?.availability) {

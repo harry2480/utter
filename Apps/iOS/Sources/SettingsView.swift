@@ -1,8 +1,9 @@
 import SwiftUI
 import UtterAI
+import UtterPersistence
 import UtteriOSKit
 
-/// 設定の入口（iOS-10）。音声認識・整形と予算・クラウド送信の同意・Claude API キー・入力履歴の画面へ移る。
+/// 設定の入口（iOS-10）。音声認識・整形と予算・クラウド送信の同意・Claude API キー・入力履歴・使用量と費用の画面へ移る。
 struct SettingsView: View {
   let refinementSettings: RefinementSettingsModel
   let consentSettings: ConsentSettingsModel
@@ -12,6 +13,8 @@ struct SettingsView: View {
   let speechModel: SpeechModelSettingsModel?
   /// 入力履歴（iOS-HIST-01・03）
   let history: MainAppInputHistory
+  /// 使用量と費用の統計（AI-08, #297）
+  let usageStatistics: UsageStatisticsModel
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -43,6 +46,13 @@ struct SettingsView: View {
           }
         } footer: {
           Text("履歴のオン・オフ（既定はオフ）・保存期間・全削除と、残した履歴の検索・コピー・削除ができます。")
+        }
+        Section {
+          NavigationLink("使用量と費用") {
+            UsageStatisticsView(statistics: usageStatistics, refinementSettings: refinementSettings)
+          }
+        } footer: {
+          Text("推定費用の推移と内訳・回数・今月の予算の進みを見られます。統計はこの iPhone の中だけに記録します。")
         }
       }
       .utterListStyle()

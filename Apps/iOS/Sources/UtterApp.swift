@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import UtterAI
+import UtterCore
 import UtterPersistence
 import UtterSpeech
 import UtterText
@@ -43,6 +44,8 @@ struct UtterApp: App {
   private let standby: StandbyDriver?
   /// 入力履歴（iOS-HIST-01〜03・05）。記録と画面で同じものを使う
   private let history: MainAppInputHistory
+  /// 設定の「使用量と費用」の統計（AI-08, #297）
+  private let usageStatistics: UsageStatisticsModel
 
   init() {
     let speechEngine = Self.speechEngine()
@@ -64,10 +67,13 @@ struct UtterApp: App {
     // 予算の記録・推定費用の表示・統計の記録で同じ接続を使う（同じファイルを別の接続で開かない）
     let database = SharedDatabaseOpener(url: Self.databaseURL())
     // 使用量と費用の統計（AI-08）。整形・書き換えの送信と、結果を保存した音声入力で同じ口に記録する。
-    // 日・月の区切りは予算と同じ暦（グレゴリオ暦・端末のタイムゾーン）
+    // 日・月の区切りは予算と同じ暦（グレゴリオ暦・端末のタイムゾーン）。統計の画面の集計にも同じ暦を使う
+    let statisticsCalendar = Calendar(identifier: .gregorian)
     let usage = UsageEventRecorder(
       isEnabled: { AppSettingsStore(defaults: .standard).load().usageStatisticsEnabled },
-      database: { try database.database() }, calendar: Calendar(identifier: .gregorian))
+      database: { try database.database() }, calendar: statisticsCalendar)
+    usageStatistics = UsageStatisticsModel.standard(
+      database: { try database.database() }, calendar: statisticsCalendar)
     // 13 か月より古い統計を起動時に消す（記録の前にも消す）
     usage.removeExpired()
     // 整形と声で直す書き換えで、同じ予算の記録先を使う（推定費用を同じ累計に足す）
@@ -84,6 +90,10 @@ struct UtterApp: App {
     let cloudRevision = CloudRevision(
       settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, budgetSource: budgetSource,
       usage: usage)
+    // Compose（iOS-11）。整形とは別の同意で送り、同じ API キー・予算の記録先・統計の記録の口を使う
+    let cloudCompose = CloudCompose(
+      settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, budgetSource: budgetSource,
+      usage: usage)
     // 入力履歴。履歴のデータベースは推定費用・統計とは別のファイルで、記録と画面で同じ接続を使う（iOS-HIST-05）。
     // 控え（入れた結果のセッションID）は、キーボードと結果を共有しているときだけ読む
     let historyDatabase = InputHistoryDatabaseOpener(directory: Self.historyDirectory())
@@ -96,7 +106,15 @@ struct UtterApp: App {
       loadSettings: { AppSettingsStore(defaults: .standard).load() },
       database: { try historyDatabase.database() }, sharedResults: storage.store,
       receipts: appGroupForHistory.isEmpty
-        ? nil : SharedResultInsertionReceiptStore(groupIdentifier: appGroupForHistory))
+        ? nil : SharedResultInsertionReceiptStore(groupIdentifier: appGroupForHistory),
+      // キーボードに出す最近の履歴（iOS-HIST-04）。キーボードと結果を共有しているときだけ書く
+      keyboardHistory: appGroupForHistory.isEmpty
+        ? nil
+        : KeyboardRecentHistoryStore(groupIdentifier: appGroupForHistory).map { store in
+          KeyboardRecentHistoryPublisher(
+            loadSettings: { AppSettingsStore(defaults: .standard).load() },
+            database: { try historyDatabase.database() }, store: store)
+        })
     self.history = history
     // 起動時に保存期間を過ぎた履歴を消す（オフならデータベースを開かない）
     Task { await history.removeExpired() }
@@ -117,7 +135,7 @@ struct UtterApp: App {
           disabledSymbolNames: settings.disabledSpokenSymbols)
       },
       cloudRefinement: cloudRefinement,
-      cloudRevision: cloudRevision,
+      cloudRevision: cloudRevision, cloudCompose: cloudCompose,
       refinementMode: home.style, storage: storage, copier: PasteboardCopier(),
       // 結果に期限を設けない。挿入するか消すまで残す（利用者の判断, iOS-IPC-02 の例外）
       resultConfiguration: .withoutExpiry, usage: usage, history: history)
@@ -137,12 +155,13 @@ struct UtterApp: App {
         removeUsageStatistics: { await usage.removeAll() }))
     _consentSettings = State(
       initialValue: ConsentSettingsModel(
-        controller: ConsentSettingsController(store: settingsStore)))
+        controller: ConsentSettingsController(
+          store: settingsStore, additionalScopes: ConsentScreenState.composeScopes)))
     _claudeAPIKeySettings = State(initialValue: APIKeySettingsModel(store: claudeAPIKeyStore))
     hostAppStatus = HostAppStatusPublisher.resolve(
       appGroupIdentifier: appGroupIdentifier, permissions: SystemHostAppPermissionReader(),
       speechEngine: speechEngine, speechModel: modelAssets,
-      settingsStore: settingsStore)
+      settingsStore: settingsStore, composeAPIKeyStore: claudeAPIKeyStore)
     signals = RecordingSignalObserver(model: model)
     // キーボード拡張からの報告は、共有結果と同じ App Group を開けたときだけ読む（#56）
     let sharesWithKeyboard = storage.sharing == .appGroup
@@ -168,7 +187,7 @@ struct UtterApp: App {
         consentSettings: consentSettings,
         claudeAPIKeySettings: claudeAPIKeySettings, speechEngine: speechEngine,
         speechModel: speechModel, hostAppStatus: hostAppStatus, standby: standby, setup: setup,
-        signingExpiry: signingExpiry, history: history
+        signingExpiry: signingExpiry, history: history, usageStatistics: usageStatistics
       )
       .onOpenURL { url in openedByURL(url) }
       .sheet(item: $editingResult) { editing in

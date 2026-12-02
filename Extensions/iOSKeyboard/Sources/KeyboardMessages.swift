@@ -244,4 +244,18 @@ enum KeyboardMessages {
     case .speechRecognition: "音声認識"
     }
   }
+
+  // MARK: 最近の履歴（iOS-HIST-04）
+
+  /// 履歴の一覧の見出し
+  static let recentHistoryTitle = "最近の履歴（選ぶと入れます）"
+  /// 選んだ履歴を入れた結果
+  static func recentHistoryOutcome(_ outcome: KeyboardRecentHistoryPicker.Outcome) -> String? {
+    switch outcome {
+    case .inserted: "履歴を入れました。"
+    case .unconfirmed: "入ったか確かめられませんでした。入力欄を確かめてください。"
+    case .expired: "保存期間を過ぎたため、入れませんでした。"
+    case .busy: nil
+    }
+  }
 }

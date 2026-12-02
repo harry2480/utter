@@ -38,6 +38,12 @@ public struct ConsentDisclosure: Hashable, Sendable {
       destination = Self.destination(of: provider)
       notSent = ["音声"] + Self.contextNotSent
       note = "音声入力の整形への同意とは別の同意です。"
+    case .transmission(.compose(let provider)):
+      title = "\(Self.name(of: provider)) による文章作成（Compose）"
+      content = "何を書くかを話した指示の音声認識テキストと、辞書語"
+      destination = Self.destination(of: provider)
+      notSent = ["音声"] + Self.contextNotSent
+      note = "キーボードの鉛筆ボタンで話したときだけ送信します。音声入力の整形への同意とは別の同意です。"
     case .crossProviderFallback:
       title = "別のクラウド AI への自動切り替え"
       content = "整形に失敗したときに、同じテキストを別のクラウド AI へ送り直すこと"

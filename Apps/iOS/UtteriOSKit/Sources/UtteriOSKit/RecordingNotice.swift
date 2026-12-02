@@ -129,6 +129,17 @@ public enum RefinementNotice: Hashable, Sendable {
     }
   }
 
+  /// Compose で文章を作れなかった理由（`ComposeRouter` の結果, iOS-11）
+  init(composeFailure reason: ComposeFailureReason) {
+    switch reason {
+    case .consentNotGranted: self = .consentNotGranted
+    case .destinationMismatch: self = .configurationUnavailable
+    case .sensitiveInputSuppressed: self = .sensitiveInput
+    case .providerFailed(let error): self.init(providerError: error)
+    case .emptyInstruction, .validationFailed: self = .unusableResponse
+    }
+  }
+
   /// 声で直せなかった理由（`EditRouter` の結果）
   init(editFailure reason: EditFailureReason) {
     switch reason {

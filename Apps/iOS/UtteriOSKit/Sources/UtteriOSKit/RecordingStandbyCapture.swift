@@ -103,6 +103,7 @@ public final class RecordingStandbyCapture: StandbyCapturing {
   public func beginCapture(_ sessionID: SessionID, purpose: StandbyPurpose) {
     let revisionTarget: SessionID? =
       if case .revision(let target) = purpose { target } else { nil }
+    let composing = purpose == .compose
     capturing.insert(sessionID)
     let model = model
     let previous = lastOperation
@@ -111,7 +112,8 @@ public final class RecordingStandbyCapture: StandbyCapturing {
       // 開始の順番を待つ間に取り消されていたら、キーボードが閉じた後にマイクを開かない
       guard let self, !abandoned.contains(sessionID) else { return }
       startingNow = sessionID
-      await model.startRecording(sessionID: sessionID, revising: revisionTarget)
+      await model.startRecording(
+        sessionID: sessionID, revising: revisionTarget, composing: composing)
       if startingNow == sessionID { startingNow = nil }
     }
     starting[sessionID] = start

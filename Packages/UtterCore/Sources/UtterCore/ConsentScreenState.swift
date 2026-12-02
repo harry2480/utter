@@ -15,6 +15,10 @@ public struct ConsentScreenState: Hashable, Sendable {
   /// 選択テキストの送信は、整形の送信とは別に同意・撤回する。Edit Mode のない iOS では表示しない
   public static let editModeScopes: [ConsentScope] = [.transmission(.editSelection(.claude))]
 
+  /// Compose（iOS-11, #276）がある画面（iOS）で、`presentedScopes` の後ろに常に表示する同意対象。
+  /// 文章作成のための指示の送信は、整形の送信とは別に同意・撤回する（AC-06）。Compose のない macOS では表示しない
+  public static let composeScopes: [ConsentScope] = [.transmission(.compose(.claude))]
+
   /// クラウド STT（#188）がある画面（macOS）で、`presentedScopes` の後ろに常に表示する同意対象。
   /// 音声の送信は、整形・選択テキストの送信とは別に同意・撤回する（AC-06）。クラウド STT のない iOS では表示しない
   public static let cloudSpeechRecognitionScopes: [ConsentScope] = [

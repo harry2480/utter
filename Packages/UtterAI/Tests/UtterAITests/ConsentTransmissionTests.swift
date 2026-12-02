@@ -34,8 +34,8 @@ struct ConsentTransmissionTests {
 
   @Test("AC-06: 同意の組み合わせは全対象の未同意・同意・撤回を網羅する")
   func coversAllConsentStates() {
-    #expect(Self.allConsentStates.count == 729)
-    #expect(Set(Self.allConsentStates).count == 729)
+    #expect(Self.allConsentStates.count == 6561)
+    #expect(Set(Self.allConsentStates).count == 6561)
   }
 
   @Test(
@@ -61,8 +61,8 @@ struct ConsentTransmissionTests {
         #expect(outcome.source == .localFallback(.consentNotGranted))
       }
     }
-    // 送信先への整形の同意が「同意」の状態は 3^5 通り
-    #expect(sentStates == 243)
+    // 送信先への整形の同意が「同意」の状態は 3^7 通り（ほかの 7 対象の組み合わせ）
+    #expect(sentStates == 2187)
   }
 
   @Test("AC-06: Raw モードはどの同意の状態でも送信が0件")
