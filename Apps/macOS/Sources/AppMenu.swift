@@ -5,15 +5,31 @@ import SwiftUI
 ///
 /// 上に今の状態と録音ショートカット、中に入力モード・文体・整形の実行先・認識モデルと費用、
 /// 下に設定などの操作を並べる。項目は機能のディレクトリに置き、ここには1機能1行で並べるだけにする。
+///
+/// メニューのパネル（`MenuBarExtra` の `.window`）は、中身の理想の高さに合わせて開く。`ScrollView` には理想の高さが
+/// ないため、`ViewThatFits` で中身が上限を超えたときに `ScrollView` へ切り替えると、パネルの高さが 0 近くに潰れて
+/// 何も見えなくなる（項目が増えて 600pt を超えた後に起きた）。そのため常に `ScrollView` に入れ、中身の高さを測って
+/// 画面に収まる高さ（`AppMenuLayout.panelHeight`）を明示する。
 struct AppMenu: View {
+  /// 測った中身の高さ。測る前は画面に収まる最大の高さで開く
+  @State private var contentHeight: CGFloat?
+
   var body: some View {
-    // 小さい画面で下の操作に届かなくなる場合だけ、スクロールできるようにする
-    ViewThatFits(in: .vertical) {
+    ScrollView {
       content
-      ScrollView { content }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+          proxy.size.height
+        } action: { height in
+          contentHeight = height
+        }
     }
+    .scrollBounceBehavior(.basedOnSize)
     .frame(width: 340)
-    .frame(maxHeight: 600)
+    .frame(
+      height: AppMenuLayout.panelHeight(
+        contentHeight: contentHeight,
+        screenVisibleHeight: NSScreen.main?.visibleFrame.height)
+    )
     .tint(UtterTheme.accent)
   }
 
