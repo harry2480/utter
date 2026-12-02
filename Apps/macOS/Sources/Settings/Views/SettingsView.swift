@@ -607,6 +607,8 @@ private struct SpokenSymbolSection: View {
       }
       .foregroundStyle(UtterTheme.windowText)
       .padding(.vertical, UtterSpacing.small)
+      // 文字の色を固定しているため、共通の行と同じく、操作できないときは自前で淡くする
+      .opacity(isEnabled ? 1 : 0.5)
       .disabled(!isEnabled)
     }
   }
