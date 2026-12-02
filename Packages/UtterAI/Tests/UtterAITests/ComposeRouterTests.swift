@@ -117,12 +117,30 @@ struct ComposeRouterTests {
   }
 
   @Test(
-    "文章そのものの書き出しになりうる句（以下が・Here is the）は前置きとみなさない",
-    arguments: ["以下が明日の議題です。", "Here is the agenda for tomorrow."])
+    "文章そのものの書き出しになりうる句（以下が・Here is the・I've written）は前置きとみなさない",
+    arguments: [
+      "以下が明日の議題です。", "Here is the agenda for tomorrow.", "I've written the report.",
+      "I have written the report.",
+    ])
   func acceptsOrdinaryOpenings(_ response: String) async throws {
     let stub = StubAIProvider(behavior: .respond(response))
     let outcome = try await ComposeRouter(provider: stub).compose(
       try .make(), consent: { .composeGranted() }, budget: nil, sensitivity: { .allowedInput })
+    #expect(outcome.draft == response)
+  }
+
+  @Test(
+    "断りの文章を頼んだときは、拒否の句があっても下書きとして使う",
+    arguments: [
+      ("今回の依頼を丁寧に断るメール", "今回のご依頼には対応いたしかねます。"),
+      ("取引先の提案を辞退する返信", "誠に恐縮ですが、今回はお手伝いできません。"),
+      ("Decline the meeting politely", "I'm unable to attend the meeting."),
+    ])
+  func acceptsRequestedDecline(_ instruction: String, _ response: String) async throws {
+    let stub = StubAIProvider(behavior: .respond(response))
+    let outcome = try await ComposeRouter(provider: stub).compose(
+      try .make(instruction), consent: { .composeGranted() }, budget: nil,
+      sensitivity: { .allowedInput })
     #expect(outcome.draft == response)
   }
 
