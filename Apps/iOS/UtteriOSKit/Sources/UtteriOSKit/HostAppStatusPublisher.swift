@@ -1,4 +1,5 @@
 import Foundation
+import UtterAI
 import UtterCore
 import UtterPersistence
 import UtterSpeech
@@ -33,6 +34,8 @@ public final class HostAppStatusPublisher {
   private let speechEngine: SpeechEngineSelection
   private let speechModel: (any SpeechModelAssets)?
   private let settingsStore: AppSettingsStore
+  /// Compose（iOS-11）の API キーの保存先。`nil` なら Compose の可否を書かない
+  private let composeAPIKeyStore: (any APIKeyStore)?
   private let now: @Sendable () -> Date
   /// 直前の書き込み。次の書き込みはこれを待ってから観測する
   private var latest: Task<HostAppStatusPublication, Never>?
@@ -50,8 +53,10 @@ public final class HostAppStatusPublisher {
     speechEngine: SpeechEngineSelection,
     speechModel: (any SpeechModelAssets)?,
     settingsStore: AppSettingsStore,
+    composeAPIKeyStore: (any APIKeyStore)? = nil,
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
+    self.composeAPIKeyStore = composeAPIKeyStore
     self.writer = writer
     self.permissions = permissions
     self.speechEngine = speechEngine
@@ -71,6 +76,7 @@ public final class HostAppStatusPublisher {
     speechEngine: SpeechEngineSelection,
     speechModel: (any SpeechModelAssets)?,
     settingsStore: AppSettingsStore,
+    composeAPIKeyStore: (any APIKeyStore)? = nil,
     now: @escaping @Sendable () -> Date = { Date() },
     makeWriter: (String) -> (any HostAppStatusWriting)? = {
       HostAppStatusStore(groupIdentifier: $0)
@@ -80,7 +86,8 @@ public final class HostAppStatusPublisher {
     guard !identifier.isEmpty, let writer = makeWriter(identifier) else { return nil }
     return HostAppStatusPublisher(
       writer: writer, permissions: permissions, speechEngine: speechEngine,
-      speechModel: speechModel, settingsStore: settingsStore, now: now)
+      speechModel: speechModel, settingsStore: settingsStore,
+      composeAPIKeyStore: composeAPIKeyStore, now: now)
   }
 
   /// 今の状態を観測して書く。前の書き込みが終わってから観測するため、呼んだ順に新しい状態で置き換わる
@@ -97,13 +104,19 @@ public final class HostAppStatusPublisher {
 
   private func observeAndWrite() async -> HostAppStatusPublication {
     let modelAvailability = await speechModel?.availability()
-    let status = Self.status(
+    let settings = settingsStore.load()
+    // Compose を使えるかと理由の区分だけを書く（キーの値は書かない, iOS-11）
+    let compose = composeAPIKeyStore.map {
+      CloudCompose.availability(settings: settings, apiKeyStore: $0)
+    }
+    var status = Self.status(
       observedAt: now(),
       microphoneDenied: permissions.isMicrophoneDenied(),
       speechRecognitionDenied: permissions.isSpeechRecognitionDenied(),
       speechEngine: speechEngine,
       modelAvailability: modelAvailability,
-      usesCloudRefinement: settingsStore.load().refinementEngine == .cloudAI)
+      usesCloudRefinement: settings.refinementEngine == .cloudAI)
+    status.compose = compose
     do {
       try await writer.save(status)
       return .written(status)

@@ -153,7 +153,8 @@ struct SharedResultResidueTests {
     let file = try #require(resultFiles.first)
     let object = try JSONSerialization.jsonObject(with: Data(contentsOf: file))
     let expected: Set<String> = [
-      "sessionID", "sessionID.rawValue", "createdAt", "expiresAt", "status", "text", "revision",
+      "sessionID", "sessionID.rawValue", "createdAt", "expiresAt", "status", "text", "kind",
+      "revision",
       "configuration", "configuration.timeToLive", "configuration.insertionGracePeriod",
     ]
     #expect(Self.keyPaths(of: object) == expected.union(stage.statusKeyPaths))

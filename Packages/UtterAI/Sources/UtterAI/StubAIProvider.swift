@@ -5,7 +5,7 @@ import UtterCore
 /// 固定応答・空応答・各エラーと、応答までの遅延を注入できる。`holdResponses()` で、テストが
 /// `releaseResponses()` を呼ぶまで応答を止められる（呼び出している間の順序を時間に頼らずに確かめるため）。
 /// 呼び出しごとに受け取った入力を記録する。Edit（`AIEditProvider`）の呼び出しも同じ振る舞いで応答する。
-public actor StubAIProvider: AIProvider, AIEditProvider {
+public actor StubAIProvider: AIProvider, AIEditProvider, AIComposeProvider {
   /// 呼び出しに対する振る舞い。
   public enum Behavior: Hashable, Sendable {
     /// 指定したテキストを返す。空文字列で空応答になる
@@ -31,6 +31,10 @@ public actor StubAIProvider: AIProvider, AIEditProvider {
   public var callCount: Int { receivedRequests.count }
   /// Edit の呼び出し回数
   public var editCallCount: Int { receivedEditRequests.count }
+  /// Compose で受け取った入力（呼び出し順）
+  public private(set) var receivedComposeRequests: [ComposeRequest] = []
+  /// Compose の呼び出し回数
+  public var composeCallCount: Int { receivedComposeRequests.count }
   /// 応答を止めているか
   private var isHoldingResponses = false
   /// 止めている応答
@@ -78,6 +82,14 @@ public actor StubAIProvider: AIProvider, AIEditProvider {
   public func edit(_ request: EditRequest) async throws(AIProviderError) -> RefinementResponse {
     receivedEditRequests.append(request)
     return try await respond(echoing: request.selection)
+  }
+
+  /// Compose（`echo` では指示をそのまま返す）
+  public func compose(_ request: ComposeRequest) async throws(AIProviderError)
+    -> RefinementResponse
+  {
+    receivedComposeRequests.append(request)
+    return try await respond(echoing: request.instruction)
   }
 
   private func respond(echoing input: String) async throws(AIProviderError) -> RefinementResponse {

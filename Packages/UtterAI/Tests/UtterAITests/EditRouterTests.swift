@@ -51,7 +51,7 @@ struct EditRouterTests {
         #expect(outcome == EditOutcome(content: .notEdited(.consentNotGranted)))
       }
     }
-    #expect(sentStates == 243)
+    #expect(sentStates == 2187)
   }
 
   @Test(
