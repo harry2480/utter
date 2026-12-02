@@ -20,8 +20,13 @@ cd "$repo_root"
 swift_sources="$(git ls-files --cached --others --exclude-standard -- '*.swift' ':(exclude)Vendor/**')"
 
 # 送る API（iAC-14）。キーボード拡張のソース（Vendor/ を含む）とバイナリに現れないことを確かめる。
-# 通信の状態を見るだけの NWPathMonitor は許す（オフラインの案内に使う）
-network_source_pattern='URLSession|NSURLConnection|URLRequest|NWConnection|NWListener|NWBrowser|NWMulticastGroup|CFStream|CFSocket|CFHost|WKWebView|SFSafariViewController|getaddrinfo|nw_connection|nw_listener|nw_browser'
+# 通信の状態を見るだけの NWPathMonitor は許す（オフラインの案内に使う）。
+# 画像の読み込み（AsyncImage）・URL からの読み込み（contentsOf: URL(string:)）・http(s) の URL の組み立て・名前でのクラスの取得
+# （NSClassFromString。リンクしていない送る型を実行時に探せる）も、ソースでは送る経路として扱う
+network_source_pattern='URLSession|NSURLConnection|URLRequest|NWConnection|NWListener|NWBrowser|NWMulticastGroup|CFStream|CFSocket|CFHost|WKWebView|SFSafariViewController|getaddrinfo|nw_connection|nw_listener|nw_browser|AsyncImage|contentsOf: *URL\(string|URL\(string: *"https?://|NSClassFromString'
+# URL を開く API。キーボード拡張では、自アプリのスキームで本体アプリを開く HostAppOpener.swift だけが使ってよい（iOS-03）
+open_url_source_pattern='openURL|OpenURLAction'
+open_url_allowed_source='Extensions/iOSKeyboard/Sources/HostAppOpener.swift'
 network_symbol_pattern='URLSession|NSURLConnection|NSURLRequest|NWConnection|NWListener|NWBrowser|NWMulticastGroup|nw_connection|nw_listener|nw_browser|CFStreamCreate|CFReadStreamCreate|CFWriteStreamCreate|CFSocket|CFHost|WKWebView|SFSafariViewController|_getaddrinfo$|_connect$|_sendto$|_sendmsg$'
 
 part="${1:-all}"
@@ -229,10 +234,18 @@ if runs ios; then
     'Vendor/*.swift' 'Extensions/iOSKeyboard/*.swift')"
   if [[ -n "$network_sources" ]]; then
     found_network_api="$(printf '%s\n' "$network_sources" | tr '\n' '\0' \
-      | xargs -0 grep -nE "$network_source_pattern" || true)"
+      | xargs -0 grep -HnE "$network_source_pattern" || true)"
     if [[ -n "$found_network_api" ]]; then
       echo "キーボード拡張か Vendor/ に送る API があります（iAC-14）:" >&2
       echo "$found_network_api" >&2
+      exit 1
+    fi
+    # URL を開く API は HostAppOpener.swift の外で使わない。説明のコメント（// で始まる行）は除く
+    found_open_url="$(printf '%s\n' "$network_sources" | grep -vxF "$open_url_allowed_source" | tr '\n' '\0' \
+      | xargs -0 grep -HnE "$open_url_source_pattern" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true)"
+    if [[ -n "$found_open_url" ]]; then
+      echo "キーボード拡張か Vendor/ が ${open_url_allowed_source} の外で URL を開いています（iOS-03, iAC-14）:" >&2
+      echo "$found_open_url" >&2
       exit 1
     fi
   fi
@@ -321,11 +334,15 @@ if runs ios; then
       exit 1
     fi
     # キーボード拡張は UtterCore と UtterPersistence だけに依存する（iAC-08: STT・クラウド AI を持たない）。
-    # Swift のシンボルに UtterSpeech / UtterAI のモジュール名が出ないことを確かめる
+    # Swift のシンボルに UtterSpeech / UtterAI のモジュール名が出ないことを確かめる。
+    # 拡張の中のすべての Mach-O（入れ子のフレームワークを含む）と、拡張が @rpath で読みうる本体アプリの Frameworks/ をすべて見る
     keyboard_binaries=0
-    for binary in "$keyboard_appex"/*; do
-      [[ -f "$binary" && "$(file -b "$binary")" == *Mach-O* ]] || continue
-      keyboard_binaries=$((keyboard_binaries + 1))
+    ios_app_frameworks="$ios_derived_data/App/Build/Products/Debug-iphonesimulator/utter.app/Frameworks"
+    keyboard_scan_roots=("$keyboard_appex")
+    [[ -d "$ios_app_frameworks" ]] && keyboard_scan_roots+=("$ios_app_frameworks")
+    while IFS= read -r -d '' binary; do
+      [[ "$(file -b "$binary")" == *Mach-O* ]] || continue
+      [[ "$binary" == "$keyboard_appex"/* ]] && keyboard_binaries=$((keyboard_binaries + 1))
       # grep -q が先に終わると nm が SIGPIPE になり pipefail で見逃すため、出力を受け取ってから調べる
       # モジュールの先頭として現れる形（$s11UtterSpeech / $s7UtterAI）だけを見る（UtterAIProviderID などに一致させない）
       if grep -qE '[$]s(11UtterSpeech|7UtterAI)' <<<"$(nm "$binary" 2>/dev/null || true)"; then
@@ -339,7 +356,7 @@ if runs ios; then
         echo "$found_network_symbols" >&2
         exit 1
       fi
-    done
+    done < <(find "${keyboard_scan_roots[@]}" -type f -print0)
     if ((keyboard_binaries == 0)); then
       echo "キーボード拡張のバイナリが見つかりません: $keyboard_appex" >&2
       exit 1
