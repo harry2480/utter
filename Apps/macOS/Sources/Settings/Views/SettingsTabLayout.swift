@@ -39,6 +39,20 @@ struct SettingsCardSection<Content: View>: View {
   }
 }
 
+/// カードの中の、共通の設定の行（名前と操作部品）に収まらない行（「追加」のボタンの並び・入力欄を並べた行など）。
+/// 共通の行と同じ高さと上下の余白をとる
+struct SettingsPlainRow<Content: View>: View {
+  @ViewBuilder let content: Content
+
+  var body: some View {
+    HStack {
+      content
+    }
+    .frame(minHeight: UtterMetrics.rowMinHeight)
+    .padding(.vertical, UtterSpacing.extraSmall)
+  }
+}
+
 /// 設定の説明の文。カードの中の行の下とカードの下に置く
 struct SettingsCaption: View {
   let text: String

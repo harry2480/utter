@@ -522,33 +522,30 @@ private struct StyleAndDictionarySettingsTab: View {
   let openDictionary: () -> Void
 
   var body: some View {
-    Form {
-      Section {
+    SettingsTabPage {
+      SettingsCardSection(
+        title: "文体",
+        footer: "アプリやサイトごとの書き分け（丁寧・簡潔など）は「アプリ別の設定」タブで選びます。メニューからも切り替えられます。"
+      ) {
         Picker("文体", selection: $model.form.refinementMode) {
           ForEach(RefinementModeSetting.allCases, id: \.self) { Text($0.label).tag($0) }
         }
         .pickerStyle(.radioGroup)
-      } header: {
-        Text("文体")
-      } footer: {
-        Text("アプリやサイトごとの書き分け（丁寧・簡潔など）は「アプリ別の設定」タブで選びます。メニューからも切り替えられます。")
-          .font(.caption).foregroundStyle(.secondary)
+        .labelsHidden()
+        .padding(.vertical, UtterSpacing.small)
       }
       SpokenSymbolSection(
         isEnabled: $model.form.spokenSymbolConversionEnabled,
         disabledSymbols: $model.form.disabledSpokenSymbols)
-      Section {
-        LabeledContent("ユーザー辞書") {
+      SettingsCardSection(
+        title: "辞書",
+        footer: "辞書の置換は整形の前にこの Mac で行います。クラウドで整形するときは、辞書の語を整形の手がかりとして送ります。"
+      ) {
+        UtterSettingRow(title: "ユーザー辞書") {
           Button("辞書を編集…", action: openDictionary)
         }
-      } header: {
-        Text("辞書")
-      } footer: {
-        Text("辞書の置換は整形の前にこの Mac で行います。クラウドで整形するときは、辞書の語を整形の手がかりとして送ります。")
-          .font(.caption).foregroundStyle(.secondary)
       }
     }
-    .formStyle(.grouped)
   }
 }
 
@@ -564,26 +561,31 @@ private struct SpokenSymbolSection: View {
   ].joined()
 
   var body: some View {
-    Section {
-      Toggle("話した記号の名前を記号にする", isOn: $isEnabled)
+    SettingsCardSection(title: "記号の名前", footer: Self.caption) {
+      UtterToggleRow(title: "話した記号の名前を記号にする", isOn: $isEnabled)
+      UtterCardDivider()
       DisclosureGroup("記号ごとのオン・オフ") {
+        // 記号は等幅で見せるため、共通のトグルの行（名前は本文の書体）ではなく、名前を2行で出すスイッチにする
         ForEach(SpokenSymbolTable.builtIn.symbolSummaries) { summary in
           Toggle(isOn: binding(for: summary.symbol)) {
             VStack(alignment: .leading) {
               Text(summary.outputs.map(String.init).joined(separator: " "))
                 .font(.body.monospaced())
+                .foregroundStyle(UtterTheme.windowText)
               Text(summary.names.joined(separator: "・"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(UtterTypography.caption)
+                .foregroundStyle(UtterTheme.windowSecondaryText)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
           }
+          .toggleStyle(.switch)
+          .tint(UtterTheme.windowAccent)
+          .padding(.vertical, UtterSpacing.extraSmall)
         }
       }
+      .foregroundStyle(UtterTheme.windowText)
+      .padding(.vertical, UtterSpacing.small)
       .disabled(!isEnabled)
-    } header: {
-      Text("記号の名前")
-    } footer: {
-      Text(Self.caption)
-        .font(.caption).foregroundStyle(.secondary)
     }
   }
 
@@ -607,22 +609,25 @@ private struct AppSpecificSettingsTab: View {
   @Bindable var model: SettingsModel
 
   var body: some View {
-    Form {
+    SettingsTabPage {
       StyleSections(model: model)
       ExcludedAppsSection(model: model)
     }
-    .formStyle(.grouped)
   }
 }
 
 // MARK: - スタイル
 
-/// アプリ別・サイト別のスタイルの上書きと既定の対応表（CTX-01, CTX-02）
+/// アプリ別・サイト別のスタイルの上書きと既定の対応表（CTX-01, CTX-02）。
+/// 上書きの行は入力欄・スタイルの選択・削除のボタンを1行に並べるため、共通の設定の行には載せず、カードの中に置く
 private struct StyleSections: View {
   @Bindable var model: SettingsModel
 
   var body: some View {
-    Section {
+    SettingsCardSection(
+      title: "アプリ別の上書き",
+      footer: "上書きがないアプリは、下の既定の対応表から自動で選び、どれにも当たらなければ標準にします。"
+    ) {
       ForEach($model.form.appStyleRows) { $row in
         StyleOverrideRowView(
           placeholder: "bundle ID（例: com.apple.mail）", row: $row,
@@ -630,18 +635,18 @@ private struct StyleSections: View {
         ) {
           model.form.removeAppStyleRow(id: row.id)
         }
+        UtterCardDivider()
       }
-      Button("アプリを追加") { model.form.addAppStyleRow() }
-    } header: {
-      Text("アプリ別の上書き")
-    } footer: {
-      Text("上書きがないアプリは、下の既定の対応表から自動で選び、どれにも当たらなければ標準にします。")
-        .font(.caption).foregroundStyle(.secondary)
+      SettingsPlainRow {
+        Button("アプリを追加") { model.form.addAppStyleRow() }
+      }
     }
-    Section {
-      Toggle("Web サイト単位でスタイルを選ぶことを許可する", isOn: $model.form.siteIdentificationAllowed)
-      Text("許可すると、前面のブラウザで表示中のサイトのホスト名を読みます。ホスト名・URL はクラウドへ送りません。許可を外しても一覧は残ります。")
-        .font(.caption).foregroundStyle(.secondary)
+    SettingsCardSection(title: "サイト別の上書き") {
+      UtterToggleRow(
+        title: "Web サイト単位でスタイルを選ぶことを許可する",
+        detail: "許可すると、前面のブラウザで表示中のサイトのホスト名を読みます。ホスト名・URL はクラウドへ送りません。許可を外しても一覧は残ります。",
+        isOn: $model.form.siteIdentificationAllowed)
+      UtterCardDivider()
       ForEach($model.form.siteStyleRows) { $row in
         StyleOverrideRowView(
           placeholder: "サイト（例: mail.example.com）", row: $row,
@@ -649,22 +654,23 @@ private struct StyleSections: View {
         ) {
           model.form.removeSiteStyleRow(id: row.id)
         }
+        UtterCardDivider()
       }
-      Button("サイトを追加") { model.form.addSiteStyleRow() }
-    } header: {
-      Text("サイト別の上書き")
+      SettingsPlainRow {
+        Button("サイトを追加") { model.form.addSiteStyleRow() }
+      }
     }
-    Section {
+    SettingsCardSection(
+      title: "既定の対応表",
+      footer: "区分（チャット・メール・コード・ターミナル・文書）ごとのオン/オフは、本体ウィンドウの「スタイル」で切り替えます。"
+    ) {
       DisclosureGroup("アプリごとの既定のスタイル（\(AppStyleResolver.builtInStyles.count) 件）") {
         ForEach(AppStyleResolver.builtInStyles.sorted(by: { $0.key < $1.key }), id: \.key) {
-          LabeledContent($0.key, value: $0.value.label)
+          UtterValueRow(title: $0.key, value: $0.value.label)
         }
       }
-    } header: {
-      Text("既定の対応表")
-    } footer: {
-      Text("区分（チャット・メール・コード・ターミナル・文書）ごとのオン/オフは、本体ウィンドウの「スタイル」で切り替えます。")
-        .font(.caption).foregroundStyle(.secondary)
+      .foregroundStyle(UtterTheme.windowText)
+      .padding(.vertical, UtterSpacing.small)
     }
   }
 }
@@ -676,9 +682,10 @@ private struct StyleOverrideRowView: View {
   let onRemove: () -> Void
 
   var body: some View {
-    VStack(alignment: .leading) {
-      HStack {
+    VStack(alignment: .leading, spacing: 0) {
+      SettingsPlainRow {
         TextField(placeholder, text: $row.key)
+          .textFieldStyle(.roundedBorder)
         Picker("スタイル", selection: $row.style) {
           ForEach(RefinementStyle.allCases, id: \.self) { Text($0.label).tag($0) }
         }
@@ -697,23 +704,30 @@ private struct StyleOverrideRowView: View {
 
 // MARK: - 除外アプリ
 
-/// 除外アプリの一覧（7章, AC-12）
+/// 除外アプリの一覧（7章, AC-12）。行は入力欄・アプリ名・削除のボタンを並べるため、共通の設定の行には載せず、カードの中に置く
 private struct ExcludedAppsSection: View {
   @Bindable var model: SettingsModel
   /// 「起動中のアプリから追加」の候補。タブを開いたとき・一覧を変えたとき・アプリの起動と終了で読み直す
   @State private var candidates: [ExcludedAppCandidate] = []
 
   var body: some View {
-    Section {
+    SettingsCardSection(
+      title: "除外アプリ",
+      footer: "ここに追加したアプリへの入力では、録音・クラウドへの送信・入力履歴への保存をしません。追加・削除は「保存」で反映します。"
+    ) {
       ForEach($model.form.excludedAppRows) { $row in
         ExcludedAppRowView(row: $row, issues: model.issues(forRow: row.id)) {
           model.form.removeExcludedAppRow(id: row.id)
         }
+        UtterCardDivider()
       }
       if model.form.excludedAppRows.isEmpty {
-        Text("除外アプリはありません。").foregroundStyle(.secondary)
+        SettingsPlainRow {
+          Text("除外アプリはありません。").foregroundStyle(UtterTheme.windowSecondaryText)
+        }
+        UtterCardDivider()
       }
-      HStack {
+      SettingsPlainRow {
         Button("bundle ID で追加") { model.form.addExcludedAppRow() }
         Menu("起動中のアプリから追加") {
           if candidates.isEmpty {
@@ -727,11 +741,6 @@ private struct ExcludedAppsSection: View {
         }
         .fixedSize()
       }
-    } header: {
-      Text("除外アプリ")
-    } footer: {
-      Text("ここに追加したアプリへの入力では、録音・クラウドへの送信・入力履歴への保存をしません。追加・削除は「保存」で反映します。")
-        .font(.caption).foregroundStyle(.secondary)
     }
     .onAppear(perform: reloadCandidates)
     // 入力の1文字ごとではなく、一覧に入っているアプリが変わったときだけ読み直す
@@ -773,11 +782,12 @@ private struct ExcludedAppRowView: View {
   @State private var appName: String?
 
   var body: some View {
-    VStack(alignment: .leading) {
-      HStack {
+    VStack(alignment: .leading, spacing: 0) {
+      SettingsPlainRow {
         TextField("bundle ID（例: com.example.app）", text: $row.bundleID)
+          .textFieldStyle(.roundedBorder)
         if let appName {
-          Text(appName).foregroundStyle(.secondary).lineLimit(1)
+          Text(appName).foregroundStyle(UtterTheme.windowSecondaryText).lineLimit(1)
         }
         Button(action: onRemove) {
           Image(systemName: "minus.circle")
