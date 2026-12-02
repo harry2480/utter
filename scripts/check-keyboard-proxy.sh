@@ -7,7 +7,8 @@
 # 読むときは `TextDocumentProxyInserter.swift` の `currentDocumentIdentifier`（nil を nil として返す）を使う。
 #
 # 検出するもの: Extensions/ と Apps/iOS/ の Swift ソース（テストを除く）にある `.documentIdentifier`。
-# 検出しないもの: 行全体がコメントの行（// /// /* * で始まる行）と、引数ラベル（`documentIdentifier:`）。
+# 検出しないもの: 行全体がコメントの行（// /// /* * で始まる行）と、引数ラベル（`documentIdentifier:`。先頭にドットがない）。
+# 行の中のコメント（`/* ... */` と行末の `//`）は除いてから検査する。辞書のキー（`[proxy.documentIdentifier: x]`）は検出する。
 # 意図して読む行は、その行か直前の行に `check-keyboard-proxy: allow` と理由を書いて除外する。
 #
 # 引数でファイルを渡すと、そのファイルだけを検査する（このスクリプト自体の確認用）。
@@ -38,11 +39,18 @@ for file in "${files[@]}"; do
   line_number=0
   while IFS= read -r line || [[ -n "$line" ]]; do
     line_number=$((line_number + 1))
-    if [[ "$line" =~ ^[[:space:]]*(//|/\*|\*) ]]; then
+    # 1行の中のブロックコメント（/* ... */）と行末の // コメントを除いた、コードの部分だけを検査する
+    code="$line"
+    while [[ "$code" == *"/*"*"*/"* ]]; do
+      code="${code%%/\**}${code#*\*/}"
+    done
+    code="${code%%//*}"
+    # 行全体がコメントの行（// と、閉じていないブロックコメントの始まり・続きの行）は飛ばす
+    if [[ "$code" =~ ^[[:space:]]*(/\*|\*) || "$code" =~ ^[[:space:]]*$ ]]; then
       previous="$line"
       continue
     fi
-    if [[ "$line" =~ \.documentIdentifier([^A-Za-z0-9_:]|$) ]] \
+    if [[ "$code" =~ \.documentIdentifier([^A-Za-z0-9_]|$) ]] \
       && [[ "$line" != *"check-keyboard-proxy: allow"* && "$previous" != *"check-keyboard-proxy: allow"* ]]; then
       echo "$file:$line_number: documentIdentifier を直接読んでいます。currentDocumentIdentifier を使ってください（nil で落ちる, #387）" >&2
       found=1

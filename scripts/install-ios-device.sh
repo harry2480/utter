@@ -57,7 +57,12 @@ if [[ ! -f Config/Local.xcconfig ]]; then
 fi
 
 echo "==> 最新の main を含んでいるか確かめる"
-git fetch --quiet origin main
+# 取得先を明示する（remote.origin.fetch が main を含まない設定でも origin/main を更新するため）
+git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
+# shallow clone では祖先をたどれず、main を取り込んでいても止まるため、履歴を補ってから確かめる
+if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
+  git fetch --quiet --unshallow origin
+fi
 if ! git merge-base --is-ancestor origin/main HEAD; then
   behind="$(git rev-list --count HEAD..origin/main)"
   if [[ "$allow_behind" == true ]]; then
