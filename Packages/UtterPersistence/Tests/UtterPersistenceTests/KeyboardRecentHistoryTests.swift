@@ -100,6 +100,14 @@ struct KeyboardRecentHistoryStoreTests {
     try await store.delete()
   }
 
+  @Test("書いたディレクトリは端末のバックアップから除外する")
+  func excludedFromBackup() async throws {
+    let store = KeyboardRecentHistoryStore(directory: directory)
+    try await store.replace([entry("一")])
+    let values = try directory.resourceValues(forKeys: [.isExcludedFromBackupKey])
+    #expect(values.isExcludedFromBackup == true)
+  }
+
   @Test("比較交換: 読んだときの revision が違えば書かない")
   func compareAndSwap() async throws {
     let store = KeyboardRecentHistoryStore(directory: directory)

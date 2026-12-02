@@ -66,6 +66,8 @@ public final class RecordingSessionModel {
   public private(set) var resultContexts: [SessionID: SavedResultContext] = [:]
 
   @ObservationIgnored private var stateMachine: SessionStateMachine
+  /// 直す画面で読み込んだ結果の種類。直している間に元の結果が消えても、直した結果を自動で入れてよいかを種類で決める
+  @ObservationIgnored private var editingKinds: [SessionID: SharedResultKind] = [:]
   @ObservationIgnored private var capture: Capture?
   /// 進行中のセッションが声で直す結果。音声入力なら `nil`
   @ObservationIgnored private var revisionTarget: SessionID?
@@ -507,6 +509,7 @@ public final class RecordingSessionModel {
     else {
       return nil
     }
+    editingKinds[sessionID] = result.kind
     return result.text
   }
 
@@ -522,13 +525,16 @@ public final class RecordingSessionModel {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return nil }
     let replacement = SessionID()
-    // 直す前の結果の種類（Compose の下書き・指示だけ）を引き継ぐ。下書きを直しても自動では入れない（iOS-11）
-    let kind = ((try? await dependencies.store.load(sessionID: sessionID)) ?? nil)?.kind ?? .refined
+    // 直す前の結果の種類（Compose の下書き・指示だけ）を引き継ぐ。下書きを直しても自動では入れない（iOS-11）。
+    // 元の結果が読めなければ、直す画面で読み込んだときの種類を使う。それもわからなければ自動では入れない
+    let loadedKind = ((try? await dependencies.store.load(sessionID: sessionID)) ?? nil)?.kind
+    let kind = loadedKind ?? editingKinds[sessionID]
+    editingKinds[sessionID] = nil
     do {
       try await dependencies.store.save(
         SharedResult(
           sessionID: replacement, text: trimmed, createdAt: dependencies.date(),
-          configuration: dependencies.resultConfiguration, kind: kind),
+          configuration: dependencies.resultConfiguration, kind: kind ?? .refined),
         expectedRevision: nil)
     } catch {
       return nil
@@ -538,7 +544,7 @@ public final class RecordingSessionModel {
     let original = await retireOriginal(sessionID)
     resultContexts[replacement] = resultContexts.removeValue(forKey: sessionID)
     await refreshResults()
-    return ResultReplacement(sessionID: replacement, original: original)
+    return ResultReplacement(sessionID: replacement, original: original, kind: kind)
   }
 
   /// 直す前の結果が挿入を待っていれば消し、直す前の結果がどうなっていたかを返す。
@@ -1010,10 +1016,13 @@ public struct ResultReplacement: Hashable, Sendable {
   public let sessionID: SessionID
   /// 置き換えたときに、直す前の結果がどうなっていたか
   public let original: Original
+  /// 直す前の結果の種類。わからなければ `nil`
+  public let kind: SharedResultKind?
 
-  public init(sessionID: SessionID, original: Original) {
+  public init(sessionID: SessionID, original: Original, kind: SharedResultKind?) {
     self.sessionID = sessionID
     self.original = original
+    self.kind = kind
   }
 
   /// 直す前の結果の状態
@@ -1037,8 +1046,9 @@ public struct ResultReplacement: Hashable, Sendable {
   /// 挿入を待っていたとき・見つからないときは `true`。見つからないのは、直している間にキーボードで消した場合が
   /// ほとんどで、そのときも直した文章を入れる（#299 の受け入れ条件）。挿入済みで削除された場合とは区別できないが、
   /// 自動で入れるのは2分以内に表示したキーボードの1回だけに限る。挿入済み・挿入中・確かめる必要がある・わからない
-  /// ときは、同じ発話を2回入れないよう `false` にし、利用者がキーボードの確かめる画面から入れる
+  /// ときは、同じ発話を2回入れないよう `false` にし、利用者がキーボードの確かめる画面から入れる。
+  /// 整形結果のときだけ自動で入れる。Compose の下書き・指示だけ・種類がわからない結果は、利用者が選んで入れる（iOS-11）
   public var allowsAutomaticInsertion: Bool {
-    original == .waiting || original == .notFound
+    kind == .refined && (original == .waiting || original == .notFound)
   }
 }

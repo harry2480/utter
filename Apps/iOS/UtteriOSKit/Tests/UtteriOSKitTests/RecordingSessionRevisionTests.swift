@@ -171,6 +171,7 @@ struct RecordingSessionRevisionTests {
   func savesEditEvenIfOriginalWasDiscarded() async throws {
     let model = try model(provider: StubAIProvider(behavior: .respond(revisedText)))
     let original = try await saveOriginal()
+    #expect(await model.editableText(of: original) == originalText)
     #expect(await model.discardResult(original))
 
     let replacement = try #require(await model.replaceResult(original, with: "手で直した文。"))

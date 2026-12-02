@@ -182,7 +182,10 @@ struct UtterApp: App {
       sharesWithKeyboard ? StandbySessionStore(groupIdentifier: appGroupID) : nil
     standby = Self.makeStandby(
       model: model, audio: standbyAudio, appGroupID: sharesWithKeyboard ? appGroupID : nil,
-      history: history)
+      history: history,
+      composeAvailability: {
+        CloudCompose.availability(settings: settingsStore.load(), apiKeyStore: claudeAPIKeyStore)
+      })
     _setup = State(
       initialValue: SetupChecklistModel(
         store: SetupMarksStore(defaults: .standard), reportReader: setupReportStore,
@@ -245,7 +248,8 @@ struct UtterApp: App {
   /// 待機セッションを組み立てる。App Group を使えないときは `nil`
   private static func makeStandby(
     model: RecordingSessionModel, audio: StandbyAudioSessionAdapter, appGroupID: String?,
-    history: MainAppInputHistory
+    history: MainAppInputHistory,
+    composeAvailability: @escaping @MainActor () -> ComposeAvailability
   ) -> StandbyDriver? {
     guard let appGroupID, !appGroupID.isEmpty,
       let store = StandbySessionStore(groupIdentifier: appGroupID)
@@ -257,7 +261,7 @@ struct UtterApp: App {
       signals: NotifyingStandbySignals(store: store, groupIdentifier: appGroupID),
       audio: audio, capture: RecordingStandbyCapture(model: model, liveWriter: store),
       configuration: preferences.sessionConfiguration,
-      insertionMode: { preferences.insertionMode })
+      insertionMode: { preferences.insertionMode }, composeAvailability: composeAvailability)
     return StandbyDriver(
       coordinator: coordinator, audio: audio, preferences: preferences, groupIdentifier: appGroupID,
       store: store, history: history)

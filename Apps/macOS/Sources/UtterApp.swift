@@ -27,9 +27,10 @@ struct UtterApp: App {
   private static let usage = UsageEventRecorder.standard(database: database, calendar: calendar)
   /// 統計の日の区切りに使う暦。記録（`usage`）とホームの集計（#313）で同じ値を使う。
   /// 保存する日（`UsageDate`）は元号を持たないため、端末の暦の設定（和暦など）によらずグレゴリオ暦にし、タイムゾーンは端末に合わせる
+  /// （`autoupdatingCurrent`。起動中にタイムゾーンを変えても、次の記録・集計から変えた後の日付で区切る）
   private static let calendar: Calendar = {
     var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = .current
+    calendar.timeZone = .autoupdatingCurrent
     return calendar
   }()
   /// 設定画面で選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別の設定」を開くときに使う（#316）
@@ -38,10 +39,14 @@ struct UtterApp: App {
   private static let mainWindowNavigation = MainWindowNavigation()
   /// 本体ウィンドウを開いている間だけ Dock と ⌘Tab に出す（#326）
   private static let mainWindowActivation = MainWindowActivation()
+  /// 設定の保存先。同意の画面と、整形・Edit Mode の送信（`AppComposition`）で同じものを使う。
+  /// 同意の写し（`AppSettingsStore.consentMirror`）は保存先ごとに持つため、別に作った保存先での撤回は送信側に届かない（#347）
+  private static let settingsStore = AppSettingsStore(defaults: .standard)
 
   @State private var composition = AppComposition(
     claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
-    chatGPTAccount: Self.chatGPTAccount, database: Self.database, usage: Self.usage)
+    chatGPTAccount: Self.chatGPTAccount, database: Self.database, usage: Self.usage,
+    settingsStore: Self.settingsStore)
   /// メニューの状態と切り替え（#197）。設定画面と同じ保存先・データベースを使う
   @State private var menuBar = MenuBarModel.standard(database: Self.database)
   /// 設定画面の状態一式。本体ウィンドウの「設定」（#324）に出す。
@@ -82,6 +87,6 @@ struct UtterApp: App {
       dictionary: dictionary, home: home)
     InputHistoryScene(database: Self.database)
     PermissionOnboardingScene(sttEngine: composition.sttEngine, shortcuts: composition.shortcuts)
-    ConsentSettingsScene()
+    ConsentSettingsScene(store: Self.settingsStore)
   }
 }

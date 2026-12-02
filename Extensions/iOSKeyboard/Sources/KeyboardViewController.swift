@@ -128,6 +128,8 @@ final class KeyboardViewController: UIInputViewController {
   private var snapshot = SharedSnapshot(container: .notConfigured, preview: .loading)
   /// 最後に読み込んだときの入力欄の制限。変わったら読み込み直す
   private var loadedRestrictions: Set<KeyboardFieldRestriction>?
+  /// 読み込んだときの入力欄（`UITextDocumentProxy.documentIdentifier`）。別の入力欄に移ったら読み直す
+  private var loadedDocumentIdentifier: UUID?
   /// 古い読み込みの結果で上書きしないための番号
   private var loadGeneration = 0
   /// キーボードを閉じた回数。閉じる前に始めた挿入を、表示し直した入力欄へ入れないための番号（iOS-06, #271）
@@ -271,10 +273,15 @@ final class KeyboardViewController: UIInputViewController {
     displayGeneration += 1
     textInserter.forgetLastInsertion()
     standby?.invalidatePendingInsertion()
-    // 閉じている間は履歴の本文を持たない
+    // 閉じている間は履歴の本文を持たない（一覧のボタンの題と操作も本文を持つため、ボタンごと外す）
     recentHistory = nil
     recentHistoryGeneration += 1
     showsRecentHistory = false
+    for view in recentHistorySection.arrangedSubviews {
+      recentHistorySection.removeArrangedSubview(view)
+      view.removeFromSuperview()
+    }
+    renderedRecentHistory = nil
     stopNetworkMonitor()
     stopClock()
     stopStandbyLoop()
@@ -288,8 +295,11 @@ final class KeyboardViewController: UIInputViewController {
 
   override func textDidChange(_ textInput: (any UITextInput)?) {
     super.textDidChange(textInput)
-    // 入力欄を移ったときに制限が変われば、共有結果を読むかどうかから判定し直す
-    if currentInputField().restrictions != loadedRestrictions {
+    // 入力欄を移ったとき（制限が変わったとき・別の入力欄になったとき）は、共有結果と履歴を読み直す。
+    // 同じ入力欄の文字の変更では読み直さない
+    if currentInputField().restrictions != loadedRestrictions
+      || textDocumentProxy.currentDocumentIdentifier != loadedDocumentIdentifier
+    {
       reload()
     }
   }
@@ -339,6 +349,7 @@ final class KeyboardViewController: UIInputViewController {
     let generation = loadGeneration
     let restrictions = currentInputField().restrictions
     loadedRestrictions = restrictions
+    loadedDocumentIdentifier = textDocumentProxy.currentDocumentIdentifier
     reloadRecentHistory(restrictions: restrictions)
     guard restrictions.isEmpty else {
       // 制限のある入力欄では `KeyboardAvailability` が共有コンテナの状態を使わない
@@ -459,8 +470,16 @@ final class KeyboardViewController: UIInputViewController {
     // 入れている間は一覧のボタンを押せなくする
     render()
     let display = displayGeneration
+    // 選んだときの入力欄。入れる直前に別の入力欄へ移っていたら入れない（確かめられないものとして扱い、やり直さない）。
+    // 入力欄の ID が取れないときも、同じ入力欄だと確かめられないため入れない
+    let document = textDocumentProxy.currentDocumentIdentifier
     Task {
-      let outcome = await recentHistoryPicker.insert(entry) { self.displayGeneration == display }
+      let outcome = await recentHistoryPicker.insert(entry) {
+        self.displayGeneration == display
+          && document != nil
+          && self.textDocumentProxy.currentDocumentIdentifier == document
+          && self.currentInputField().restrictions.isEmpty
+      }
       guard displayGeneration == display else { return }
       if let message = KeyboardMessages.recentHistoryOutcome(outcome) {
         statusMessage = message
@@ -1045,8 +1064,15 @@ final class KeyboardViewController: UIInputViewController {
     } else {
       previewLoadFailed = false
     }
-    // 履歴の入口は、録音していない・結果の操作を出していないときだけ（iOS-HIST-04）
-    let offersHistory = offersRecentHistory() && !paneLocked && standby?.isBusy != true
+    // 履歴の入口は、録音していない・結果の操作を出していないときだけ（iOS-HIST-04）。
+    // 録音・処理のカードを出すかは、前回の描画の paneLocked ではなく今の状態で決める（終わった直後に入口を隠したままにしない）
+    let showsBusyCard: Bool
+    switch standbyState {
+    case .starting, .recording, .processing: showsBusyCard = offersMic
+    default: showsBusyCard = false
+    }
+    let offersHistory =
+      offersRecentHistory() && !showsBusyCard && !hasResultToHandle && standby?.isBusy != true
     if !offersHistory { showsRecentHistory = false }
     recentHistoryButton.isHidden = !offersHistory
     recentHistoryButton.isEnabled = !isBusy

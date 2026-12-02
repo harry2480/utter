@@ -48,8 +48,11 @@ struct UsageStatisticsSettingsTab: View {
     }
     .formStyle(.grouped)
     .task(id: statistics.period) {
-      await refreshCost()
       await statistics.reload()
+      // 記録しない設定のときは、今月の推定費用も読まない
+      if statistics.state != .notRecording {
+        await refreshCost()
+      }
     }
   }
 
@@ -117,9 +120,14 @@ private struct CostTrendSection: View {
       }
       let unit = report.granularity == .day ? "日" : "月"
       let unpriced = report.buckets.filter(\.isUnpriced).map(\.shortLabel)
-      if !report.currencies.isEmpty, !unpriced.isEmpty {
-        Text("単価表がなく費用を出せない\(unit)（×の印）：\(unpriced.joined(separator: "、"))")
-          .font(.caption).foregroundStyle(.secondary)
+      if !unpriced.isEmpty {
+        // グラフがないとき（すべて未算定）は、区切りごとに×を付けて並べる
+        Text(
+          report.currencies.isEmpty
+            ? "単価表がなく費用を出せない\(unit)：\(unpriced.map { "× \($0)" }.joined(separator: "、"))"
+            : "単価表がなく費用を出せない\(unit)（×の印）：\(unpriced.joined(separator: "、"))"
+        )
+        .font(.caption).foregroundStyle(.secondary)
       }
       let partial = report.buckets.filter(\.isPartiallyUnpriced).map(\.shortLabel)
       if !partial.isEmpty {
