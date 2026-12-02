@@ -21,6 +21,8 @@ final class SettingsModels {
   let sttEngine: STTEngineKind?
   /// 選んでいるタブ。本体ウィンドウのスタイル画面と共有する（#316）
   let navigation: SettingsNavigation
+  /// 「使用量」タブの統計（AI-08, #297）
+  let usageStatistics: UsageStatisticsModel
 
   /// - Parameters:
   ///   - claudeAPIKeyStore: Claude API キーの保存先。整形（`SessionRefinementPipeline`）と同じものを渡す
@@ -31,11 +33,12 @@ final class SettingsModels {
   ///   - usage: 使用量と費用の統計の記録の口。「統計を消す」に使う（送信・音声入力の記録と同じもの, AI-08）
   ///   - sttEngine: 使っている STT エンジン（`AppComposition.selectedEngine()`）。未選択なら `nil`
   ///   - navigation: 選んでいるタブ
+  ///   - calendar: 統計の日の区切りに使う暦。記録の口（`usage`）に渡したのと同じもの
   init(
     claudeAPIKeyStore: any APIKeyStore, openAIAPIKeyStore: any APIKeyStore,
     chatGPTAccount: ChatGPTAccountSession, database: AppDatabaseProvider,
     usage: UsageEventRecorder,
-    sttEngine: STTEngineKind?, navigation: SettingsNavigation
+    sttEngine: STTEngineKind?, navigation: SettingsNavigation, calendar: Calendar
   ) {
     model = SettingsModel(
       store: AppSettingsStore(defaults: .standard),
@@ -53,5 +56,7 @@ final class SettingsModels {
     }
     self.sttEngine = sttEngine
     self.navigation = navigation
+    usageStatistics = UsageStatisticsModel.standard(
+      openDatabase: { try await database.database() }, calendar: calendar)
   }
 }

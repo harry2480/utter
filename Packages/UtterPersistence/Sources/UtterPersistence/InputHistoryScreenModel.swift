@@ -42,11 +42,14 @@ public final class InputHistoryScreenModel {
   public private(set) var query = ""
   /// 保存期間。`managesRetention` を指定したときだけ、読み込んだ後に持つ
   public private(set) var retention: InputHistoryRetention?
+  /// 「キーボードに履歴を出す」（iOS-HIST-04）。`managesRetention` を指定したときだけ、読み込んだ後に持つ
+  public private(set) var keyboardHistoryEnabled: Bool?
 
   private let settingsStore: AppSettingsStore
   private let historyStore: InputHistoryStore
   private let managesRetention: Bool
   private let now: @Sendable () -> Date
+  private let onHistoryChanged: (@MainActor () -> Void)?
   /// `close()` のたびに進める。閉じる前に受け付けた操作の結果を画面に反映しないために使う
   private var generation = 0
   /// `open()` から `close()` までの間か。閉じている間に行った操作の結果は画面に反映しない
@@ -59,14 +62,18 @@ public final class InputHistoryScreenModel {
   /// - Parameters:
   ///   - managesRetention: 保存期間を扱うか（iOS-HIST-03）。既定は扱わない（macOS）
   ///   - now: 保存期間の境目を決める現在時刻
+  ///   - onHistoryChanged: 履歴・履歴の設定を変えうる操作（検索以外）を終えるたびに呼ぶ。
+  ///     iOS はキーボードに出す最近の履歴を書き直す（iOS-HIST-04）
   public init(
     settingsStore: AppSettingsStore, historyStore: InputHistoryStore,
-    managesRetention: Bool = false, now: @escaping @Sendable () -> Date = { Date() }
+    managesRetention: Bool = false, now: @escaping @Sendable () -> Date = { Date() },
+    onHistoryChanged: (@MainActor () -> Void)? = nil
   ) {
     self.settingsStore = settingsStore
     self.historyStore = historyStore
     self.managesRetention = managesRetention
     self.now = now
+    self.onHistoryChanged = onHistoryChanged
   }
 
   /// 画面を開いたときに呼ぶ。設定と履歴を読み込む
@@ -81,6 +88,7 @@ public final class InputHistoryScreenModel {
       let settings = self.settingsStore.load()
       if self.managesRetention, self.isCurrent(generation) {
         self.retention = settings.historyRetention
+        self.keyboardHistoryEnabled = settings.keyboardHistoryEnabled
       }
       if settings.historyEnabled {
         // 読み込みに失敗しても、有効の画面（再読み込みの操作）を出す
@@ -100,6 +108,7 @@ public final class InputHistoryScreenModel {
     await perform { (generation: Int) async throws(InputHistoryScreenFailure) in
       try self.saveHistoryEnabled(true)
       self.show(.enabled, generation: generation)
+      self.reflectKeyboardHistory(generation: generation)
       try await self.reloadEntries(generation: generation, failure: .historyNotLoaded)
     }
   }
@@ -109,6 +118,7 @@ public final class InputHistoryScreenModel {
     await perform { (generation: Int) async throws(InputHistoryScreenFailure) in
       try self.saveHistoryEnabled(false)
       self.show(.disabled, generation: generation)
+      self.reflectKeyboardHistory(generation: generation)
       try await self.removeAllEntries()
     }
   }
@@ -118,7 +128,8 @@ public final class InputHistoryScreenModel {
   public func search(_ query: String) async {
     guard isOpen else { return }
     self.query = query
-    await perform { (generation: Int) async throws(InputHistoryScreenFailure) in
+    await perform(changesHistory: false) {
+      (generation: Int) async throws(InputHistoryScreenFailure) in
       guard self.phase == .enabled else { return }
       try await self.reloadEntries(generation: generation, failure: .historyNotLoaded)
     }
@@ -139,6 +150,21 @@ public final class InputHistoryScreenModel {
       guard settings.historyEnabled else { return }
       await self.removeExpiredEntries(retention)
       try await self.reloadEntries(generation: generation, failure: .historyNotLoaded)
+    }
+  }
+
+  /// 「キーボードに履歴を出す」を変える（iOS-HIST-04）。履歴が無効なら有効にできない。`managesRetention` を指定していなければ何もしない
+  public func setKeyboardHistoryEnabled(_ enabled: Bool) async {
+    guard managesRetention else { return }
+    await perform { (generation: Int) async throws(InputHistoryScreenFailure) in
+      var settings = self.settingsStore.load()
+      settings.keyboardHistoryEnabled = enabled
+      do {
+        try self.settingsStore.save(settings)
+      } catch {
+        throw .settingsNotSaved
+      }
+      self.reflectKeyboardHistory(generation: generation)
     }
   }
 
@@ -169,12 +195,14 @@ public final class InputHistoryScreenModel {
     failure = nil
     query = ""
     retention = nil
+    keyboardHistoryEnabled = nil
   }
 
   // MARK: - 内部
 
   /// 操作を受け付けた順に1つずつ行い、失敗を画面に反映する。前の操作（閉じる前のものを含む）の完了を待ってから始める
   private func perform(
+    changesHistory: Bool = true,
     _ operation: @escaping @MainActor (Int) async throws(InputHistoryScreenFailure) -> Void
   ) async {
     let previous = lastOperation
@@ -189,6 +217,8 @@ public final class InputHistoryScreenModel {
       } catch {
         if self.isCurrent(generation) { self.failure = error }
       }
+      // 失敗しても途中まで変えたかもしれないため、知らせる
+      if changesHistory { self.onHistoryChanged?() }
       self.pendingOperations -= 1
       self.isBusy = self.pendingOperations > 0
     }
@@ -205,6 +235,12 @@ public final class InputHistoryScreenModel {
     guard isCurrent(generation) else { return }
     self.phase = phase
     if phase != .enabled { entries = [] }
+  }
+
+  /// 保存した「キーボードに履歴を出す」を画面に反映する（履歴を無効にすると一緒に無効になる）
+  private func reflectKeyboardHistory(generation: Int) {
+    guard managesRetention, isCurrent(generation) else { return }
+    keyboardHistoryEnabled = settingsStore.load().keyboardHistoryEnabled
   }
 
   /// 最新の設定に履歴の有効・無効だけを書き込む（ほかの画面で変えた項目を上書きしない）
