@@ -8,7 +8,7 @@
 #
 # 検出するもの: Extensions/ と Apps/iOS/ の Swift ソース（テストを除く）にある `.documentIdentifier`。
 # 検出しないもの: コメント（// と /* */。行をまたぐもの・入れ子を含む）と文字列リテラルの中、引数ラベル（`documentIdentifier:`。先頭にドットがない）。
-# コメントと文字列は字句として読んで除く（文字列の中の // や /* はコメントとみなさない。文字列の補間 \(...) の中はコードとして検査する）。辞書のキー（`[proxy.documentIdentifier: x]`）は検出する。
+# コメントと文字列は字句として読んで除く（文字列の中の // や /* はコメントとみなさない。補間 \(...) の中はコードとして検査し、拡張文字列 #"..."# の区切りも見分ける）。辞書のキー（`[proxy.documentIdentifier: x]`）は検出する。
 # 意図して読む行は、その行か直前の行に `check-keyboard-proxy: allow` と理由を書いて除外する。
 #
 # 引数でファイルを渡すと、そのファイルだけを検査する（このスクリプト自体の確認用）。
@@ -34,11 +34,19 @@ else
 fi
 
 # Swift のソースを1文字ずつ読み、コメントと文字列リテラルの中身を除いたコードの部分を行ごとに出す。
-# ブロックコメント（入れ子を含む）と複数行の文字列（"""）は行をまたいで追う。文字列の中の // や /* はコメントとみなさない。
+# 字句の入れ子はスタックで追う（コード → 文字列 → 補間 \(...) の中のコード → その中の文字列 …）。
+# - ブロックコメント（入れ子を含む）と複数行の文字列（"""）は行をまたいで追う。文字列の中の // や /* はコメントとみなさない。
+# - 拡張文字列（#"..."#）は区切りの # の個数を覚え、同じ個数の \#( だけを補間、\# だけをエスケープ、"# だけを終わりとみなす。
+# - 補間の中はコードとして検査する。補間の中の文字列・コメントも同じ規則で除き、補間の閉じはコードの括弧だけで数える。
 # 出力は「行番号<TAB>元の行に除外の印があれば 1<TAB>コードの部分」。コードの部分は空になりうるため最後に置く（read は空の欄を詰めるため）。
 strip_comments_and_strings() {
   awk '
-    BEGIN { depth = 0; in_string = 0; multiline = 0; interp = 0 }
+    function hashes(count,   result, k) { result = ""; for (k = 0; k < count; k++) result = result "#"; return result }
+    BEGIN {
+      depth = 0
+      # スタックの底（1）は最上位のコード。kind は "code"（補間の中を含む）か "string"。
+      sp = 1; kind[1] = "code"; paren[1] = 0
+    }
     {
       line = $0
       code = ""
@@ -52,29 +60,41 @@ strip_comments_and_strings() {
           if (two == "*/") { depth--; i += 2; continue }
           i++; continue
         }
-        if (interp > 0) {
-          # 文字列の補間 \( ... \) の中はコードとして読む（括弧の深さで閉じを見分ける）
-          if (c == "(") interp++
-          if (c == ")") { interp--; if (interp == 0) { i++; continue } }
-          code = code c
-          i++; continue
-        }
-        if (in_string) {
-          if (two == "\\(") { interp = 1; code = code " "; i += 2; continue }
-          if (c == "\\") { i += 2; continue }
-          if (multiline && substr(line, i, 3) == "\"\"\"") { in_string = 0; multiline = 0; code = code "\"\""; i += 3; continue }
-          if (!multiline && c == "\"") { in_string = 0; code = code "\"\""; i++; continue }
+        if (kind[sp] == "string") {
+          marks = hashes(pound[sp])
+          if (substr(line, i, 2 + pound[sp]) == "\\" marks "(") {
+            sp++; kind[sp] = "code"; paren[sp] = 1
+            code = code " "; i += 2 + pound[sp - 1]; continue
+          }
+          if (substr(line, i, 1 + pound[sp]) == "\\" marks) { i += 2 + pound[sp]; continue }
+          if (multiline[sp] && substr(line, i, 3 + pound[sp]) == "\"\"\"" marks) {
+            i += 3 + pound[sp]; sp--; code = code "\"\""; continue
+          }
+          if (!multiline[sp] && substr(line, i, 1 + pound[sp]) == "\"" marks) {
+            i += 1 + pound[sp]; sp--; code = code "\"\""; continue
+          }
           i++; continue
         }
         if (two == "//") { break }
         if (two == "/*") { depth = 1; i += 2; continue }
-        if (substr(line, i, 3) == "\"\"\"") { in_string = 1; multiline = 1; i += 3; continue }
-        if (c == "\"") { in_string = 1; multiline = 0; i++; continue }
+        j = i
+        while (substr(line, j, 1) == "#") j++
+        if (substr(line, j, 1) == "\"") {
+          sp++; kind[sp] = "string"; pound[sp] = j - i
+          if (substr(line, j, 3) == "\"\"\"") { multiline[sp] = 1; i = j + 3 } else { multiline[sp] = 0; i = j + 1 }
+          continue
+        }
+        if (sp > 1) {
+          if (c == "(") paren[sp]++
+          if (c == ")") { paren[sp]--; if (paren[sp] == 0) { sp--; i++; continue } }
+        }
         code = code (c == "\t" ? " " : c)
         i++
       }
-      # 1行の文字列が閉じないまま行が終わったときは、次の行に持ち越さない
-      if (in_string && !multiline) { in_string = 0 }
+      # 1行の文字列は行をまたがないので、行が終わったら、閉じていない1行の文字列より上を捨てる
+      for (k = 2; k <= sp; k++) {
+        if (kind[k] == "string" && !multiline[k]) { sp = k - 1; break }
+      }
       allow = (index(line, "check-keyboard-proxy: allow") > 0) ? 1 : 0
       printf "%d\t%d\t%s\n", NR, allow, code
     }
