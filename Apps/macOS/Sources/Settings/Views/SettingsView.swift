@@ -310,65 +310,65 @@ private struct RefinementSettingsTab: View {
   ].joined()
 
   var body: some View {
-    Form {
-      Section {
+    SettingsTabPage {
+      SettingsCardSection(title: "処理系") {
         Picker("処理系", selection: $model.form.provider) {
           ForEach(RefinementProviderChoice.allCases) { choice in
             Text(choice.label).tag(choice)
           }
         }
         .pickerStyle(.radioGroup)
-        Text(
+        .labelsHidden()
+        .padding(.vertical, UtterSpacing.small)
+        SettingsCaption(
           "ChatGPT は、ChatGPT プランを使う Sign in with ChatGPT と、OpenAI API キーを使う OpenAI API キー方式を別々に選びます。"
         )
-        .font(.caption).foregroundStyle(.secondary)
         switch model.form.provider {
         case .claude:
-          Text("Claude へは、送信の同意がない間は送信しません。API キーはこのタブの下で、同意は別の画面で設定します。")
-            .font(.caption).foregroundStyle(.secondary)
+          SettingsCaption("Claude へは、送信の同意がない間は送信しません。API キーはこのタブの下で、同意は別の画面で設定します。")
         case .chatGPTSignIn:
-          Text("ChatGPT へは、送信の同意とサインインがそろうまで送信しません。同意は別の画面で設定します。")
-            .font(.caption).foregroundStyle(.secondary)
+          SettingsCaption("ChatGPT へは、送信の同意とサインインがそろうまで送信しません。同意は別の画面で設定します。")
         case .openAIAPIKey:
-          Text("ChatGPT（OpenAI）へは、送信の同意・API キー・モデル名・予算がそろうまで送信しません。同意は別の画面で設定します。")
-            .font(.caption).foregroundStyle(.secondary)
+          SettingsCaption("ChatGPT（OpenAI）へは、送信の同意・API キー・モデル名・予算がそろうまで送信しません。同意は別の画面で設定します。")
         case .localBasic:
           EmptyView()
         }
-      } header: {
-        Text("処理系")
       }
       if model.form.provider == .chatGPTSignIn {
         ChatGPTAccountSection(
           account: chatGPTAccount, modelName: $model.form.chatGPTRefinementModel)
         if model.form.notices.contains(.chatGPTModelNotSelected) {
-          Section {
-            NoticeText(notice: .chatGPTModelNotSelected)
-          }
+          NoticeText(notice: .chatGPTModelNotSelected)
         }
       }
       if model.form.provider == .openAIAPIKey {
-        Section("ChatGPT（OpenAI API キー方式）") {
-          TextField("OpenAI の整形用モデル名", text: $model.form.openAIRefinementModel)
+        SettingsCardSection(title: "ChatGPT（OpenAI API キー方式）", footer: Self.openAIAPIKeyCaption) {
+          UtterSettingRow(title: "OpenAI の整形用モデル名") {
+            TextField("OpenAI の整形用モデル名", text: $model.form.openAIRefinementModel)
+              .settingsField(width: 240)
+          }
           if model.form.notices.contains(.openAIModelNotEntered) {
             NoticeText(notice: .openAIModelNotEntered)
           }
-          Text(Self.openAIAPIKeyCaption)
-            .font(.caption).foregroundStyle(.secondary)
         }
       }
-      Section("Claude") {
-        TextField("Claude の整形用モデル名", text: $model.form.refinementModel)
+      SettingsCardSection(title: "Claude") {
+        UtterSettingRow(
+          title: "Claude の整形用モデル名",
+          detail: "既定は \(AppSettings.defaultRefinementModel)。モデルの廃止・改名に合わせて変更できます。"
+        ) {
+          TextField("Claude の整形用モデル名", text: $model.form.refinementModel)
+            .settingsField(width: 240)
+        }
         IssueText(issues: model.issues(in: [.refinementModelEmpty]))
-        Text("既定は \(AppSettings.defaultRefinementModel)。モデルの廃止・改名に合わせて変更できます。")
-          .font(.caption).foregroundStyle(.secondary)
       }
-      Section("失敗したとき") {
-        Toggle("別のクラウドへ自動で切り替える", isOn: $model.form.cloudRefinementFallbackEnabled)
-          // OpenAI API キー方式を選んでいる間は切り替えないため、操作できなくする（保存値は変えない）
-          .disabled(model.form.provider == .openAIAPIKey)
-        Text(Self.fallbackCaption)
-          .font(.caption).foregroundStyle(.secondary)
+      SettingsCardSection(title: "失敗したとき") {
+        UtterToggleRow(
+          title: "別のクラウドへ自動で切り替える", detail: Self.fallbackCaption,
+          isOn: $model.form.cloudRefinementFallbackEnabled
+        )
+        // OpenAI API キー方式を選んでいる間は切り替えないため、操作できなくする（保存値は変えない）
+        .disabled(model.form.provider == .openAIAPIKey)
       }
       CostSections(model: model)
       APIKeySection(model: apiKey, labels: .claude)
@@ -380,7 +380,6 @@ private struct RefinementSettingsTab: View {
           .onDisappear { openAIAPIKey.fieldDisappeared() }
       }
     }
-    .formStyle(.grouped)
   }
 }
 
@@ -391,30 +390,46 @@ private struct CostSections: View {
   @Bindable var model: SettingsModel
 
   var body: some View {
-    Section("今月の推定費用") {
+    SettingsCardSection(title: "今月の推定費用") {
       EstimatedCostView(state: model.cost)
     }
-    Section("月次予算") {
-      Toggle("月次予算を設定する", isOn: $model.form.budgetEnabled)
+    SettingsCardSection(title: "月次予算") {
+      UtterToggleRow(title: "月次予算を設定する", isOn: $model.form.budgetEnabled)
       if model.form.budgetEnabled {
-        TextField("上限", text: $model.form.budgetLimit)
+        UtterCardDivider()
+        UtterSettingRow(title: "上限") {
+          TextField("上限", text: $model.form.budgetLimit)
+            .settingsField(width: 160)
+        }
         IssueText(issues: model.issues(in: [.budgetLimit]))
       }
-      TextField("通貨（例: USD）", text: $model.form.currencyCode)
+      UtterCardDivider()
+      UtterSettingRow(title: "通貨") {
+        TextField("通貨（例: USD）", text: $model.form.currencyCode)
+          .settingsField(width: 160)
+      }
       IssueText(issues: model.issues(in: [.currencyCode]))
       ForEach(model.form.notices.filter(\.isCostNotice), id: \.self) {
         NoticeText(notice: $0)
       }
     }
-    Section {
+    SettingsCardSection(
+      title: "単価表（100万トークンあたり）",
+      footer: "単価はプロバイダーの公開価格を見て入力し、更新日を合わせて直してください。"
+    ) {
       PriceUpdatedOnRow(model: model)
       IssueText(issues: model.issues(in: [.priceUpdatedOnMissing]))
+      UtterCardDivider()
+      // モデル名・入力・出力の単価を1行に並べるため、共通の設定の行には載せない
       ForEach($model.form.priceRows) { $row in
-        VStack(alignment: .leading) {
-          HStack {
+        VStack(alignment: .leading, spacing: 0) {
+          SettingsPlainRow {
             TextField("モデル名", text: $row.model)
-            TextField("入力", text: $row.inputPerMillionTokens).frame(width: 90)
-            TextField("出力", text: $row.outputPerMillionTokens).frame(width: 90)
+              .textFieldStyle(.roundedBorder)
+            TextField("入力", text: $row.inputPerMillionTokens)
+              .settingsField(width: 90)
+            TextField("出力", text: $row.outputPerMillionTokens)
+              .settingsField(width: 90)
             Button {
               model.form.removePriceRow(id: row.id)
             } label: {
@@ -425,13 +440,11 @@ private struct CostSections: View {
           }
           IssueText(issues: model.issues(forRow: row.id))
         }
+        UtterCardDivider()
       }
-      Button("単価を追加") { model.form.addPriceRow() }
-    } header: {
-      Text("単価表（100万トークンあたり）")
-    } footer: {
-      Text("単価はプロバイダーの公開価格を見て入力し、更新日を合わせて直してください。")
-        .font(.caption).foregroundStyle(.secondary)
+      SettingsPlainRow {
+        Button("単価を追加") { model.form.addPriceRow() }
+      }
     }
   }
 }
@@ -441,18 +454,21 @@ private struct PriceUpdatedOnRow: View {
   private let calendar = Calendar.current
 
   var body: some View {
-    if let day = model.form.priceUpdatedOn, let date = SettingsForm.date(of: day, in: calendar) {
-      HStack {
-        DatePicker(
-          "更新日",
-          selection: Binding(
-            get: { date },
-            set: { model.form.priceUpdatedOn = SettingsForm.calendarDay(of: $0, in: calendar) }),
-          displayedComponents: .date)
-        Button("消す") { model.form.priceUpdatedOn = nil }
-      }
-    } else {
-      LabeledContent("更新日") {
+    UtterSettingRow(title: "更新日") {
+      if let day = model.form.priceUpdatedOn, let date = SettingsForm.date(of: day, in: calendar) {
+        HStack {
+          DatePicker(
+            "更新日",
+            selection: Binding(
+              get: { date },
+              set: { model.form.priceUpdatedOn = SettingsForm.calendarDay(of: $0, in: calendar) }),
+            displayedComponents: .date
+          )
+          .labelsHidden()
+          Button("消す") { model.form.priceUpdatedOn = nil }
+        }
+        .fixedSize()
+      } else {
         Button("今日の日付を入れる") {
           model.form.priceUpdatedOn = SettingsForm.calendarDay(of: Date(), in: calendar)
         }
@@ -467,34 +483,40 @@ private struct EstimatedCostView: View {
   var body: some View {
     switch state {
     case .loading:
-      ProgressView().controlSize(.small)
+      SettingsPlainRow {
+        ProgressView().controlSize(.small)
+      }
     case .summary(let summary):
       let code = summary.currency.code
-      LabeledContent("推定費用（\(summary.month.year)年\(summary.month.month)月）") {
-        Text(summary.estimatedSpent, format: .currency(code: code))
-      }
+      UtterValueRow(
+        title: "推定費用（\(summary.month.year)年\(summary.month.month)月）",
+        value: summary.estimatedSpent.formatted(.currency(code: code)))
       if summary.reserved > 0 {
-        LabeledContent("送信中の見込み") {
-          Text(summary.reserved, format: .currency(code: code))
-        }
+        UtterCardDivider()
+        UtterValueRow(title: "送信中の見込み", value: summary.reserved.formatted(.currency(code: code)))
       }
-      LabeledContent("月次予算") {
-        Text(summary.limitAmount, format: .currency(code: code))
-      }
-      LabeledContent("予算の推定の残り") {
-        Text(summary.estimatedRemaining, format: .currency(code: code))
-      }
-      LabeledContent("計算に使った単価表の更新日") {
-        Text(
+      UtterCardDivider()
+      UtterValueRow(title: "月次予算", value: summary.limitAmount.formatted(.currency(code: code)))
+      UtterCardDivider()
+      UtterValueRow(
+        title: "予算の推定の残り", value: summary.estimatedRemaining.formatted(.currency(code: code)))
+      UtterCardDivider()
+      UtterValueRow(
+        title: "計算に使った単価表の更新日",
+        value:
           "\(String(summary.priceTableUpdatedOn.year))/\(summary.priceTableUpdatedOn.month)/\(summary.priceTableUpdatedOn.day)"
-        )
-      }
-      Text("トークン使用量と単価表から計算した推定値です。プロバイダーの請求額や API クレジットの残高ではありません。")
-        .font(.caption).foregroundStyle(.secondary)
+      )
+      SettingsCaption("トークン使用量と単価表から計算した推定値です。プロバイダーの請求額や API クレジットの残高ではありません。")
     case .unavailable(let reason):
-      Text(Self.message(for: reason)).foregroundStyle(.secondary)
+      SettingsPlainRow {
+        Text(Self.message(for: reason))
+          .foregroundStyle(UtterTheme.windowSecondaryText)
+          .fixedSize(horizontal: false, vertical: true)
+      }
     case .unreadable:
-      Text("推定費用の記録を読み込めませんでした。").foregroundStyle(.red)
+      SettingsPlainRow {
+        Text("推定費用の記録を読み込めませんでした。").foregroundStyle(.red)
+      }
     }
   }
 

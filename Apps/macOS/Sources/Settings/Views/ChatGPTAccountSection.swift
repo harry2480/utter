@@ -7,23 +7,21 @@ import UtterAI
 /// 「Using ChatGPT plan」と「Manage usage」（ChatGPT の利用状況の設定）を出す。初回のサインイン後だけ
 /// 「You're using your ChatGPT plan」の説明を出す。利用上限では「Manage usage」を主な操作にする。
 /// OpenAI API キー方式は別の選択肢で、ここから自動で切り替えない（S7）。
+/// 見出し・カード・状態とモデルの行は本体ウィンドウの共通部品で出す（#336）。
 struct ChatGPTAccountSection: View {
   let account: ChatGPTAccountSettingsModel
   /// 保存前の整形用モデル名（`SettingsForm.chatGPTRefinementModel`）
   @Binding var modelName: String
 
   var body: some View {
-    Section {
+    SettingsCardSection(title: "ChatGPT（Sign in with ChatGPT）", footer: Self.footer) {
       statusRows
+      UtterCardDivider()
       actionRow
       modelRows
       if let feedbackText {
-        Text(feedbackText).font(.caption).foregroundStyle(.secondary)
+        SettingsCaption(feedbackText)
       }
-    } header: {
-      Text("ChatGPT（Sign in with ChatGPT）")
-    } footer: {
-      Text(Self.footer).font(.caption).foregroundStyle(.secondary)
     }
     .task { await account.refresh() }
     .alert(
@@ -53,57 +51,75 @@ struct ChatGPTAccountSection: View {
   private var statusRows: some View {
     switch account.status {
     case nil:
-      LabeledContent("状態") { Text("確認中…").foregroundStyle(.secondary) }
+      UtterValueRow(title: "状態", value: "確認中…")
     case .unavailable:
-      LabeledContent("状態") {
-        Text("Keychain を読めません（Mac のロックを解除するか、署名されたビルドで実行してください）")
-          .foregroundStyle(.secondary)
-      }
+      UtterValueRow(
+        title: "状態", value: "Keychain を読めません（Mac のロックを解除するか、署名されたビルドで実行してください）")
     case .signedOut:
-      LabeledContent("状態") { Text("サインインしていません").foregroundStyle(.secondary) }
+      UtterValueRow(title: "状態", value: "サインインしていません")
     case .signedIn(let email, let planUsage):
-      LabeledContent("アカウント") { Text(email ?? "ChatGPT アカウント") }
+      UtterSettingRow(title: "アカウント") {
+        Text(email ?? "ChatGPT アカウント").foregroundStyle(UtterTheme.windowText)
+      }
+      UtterCardDivider()
       planUsageRows(planUsage)
     }
   }
 
+  /// プランの利用の状態。案内の文とボタン・リンクの組み合わせが状態ごとに違い、共通の設定の行（名前と操作部品）に収まらないため、
+  /// 元の並びのまま、共通の行と同じ高さと余白・本体ウィンドウの色で出す
   @ViewBuilder
   private func planUsageRows(_ planUsage: ChatGPTAccountSession.PlanUsage) -> some View {
     switch planUsage {
     case .enabled:
-      HStack {
+      SettingsPlainRow {
         Label("Using ChatGPT plan", systemImage: "checkmark.circle")
+          .foregroundStyle(UtterTheme.windowText)
         Spacer()
         Link("Manage usage", destination: ChatGPTSignIn.manageUsageURL)
       }
     case .notGranted:
-      Text("ChatGPT プランの利用が許可されていないため、ChatGPT へは送りません。")
-        .font(.callout)
-      Button("ChatGPT プランの利用を有効にする") { account.signIn(requestsConsent: true) }
-        .disabled(account.activity != .idle)
-      Text("ChatGPT プランを使わない場合は、Local Basic・Claude・ChatGPT（OpenAI API キー方式）から選んでください。")
-        .font(.caption).foregroundStyle(.secondary)
+      SettingsPlainRow {
+        Text("ChatGPT プランの利用が許可されていないため、ChatGPT へは送りません。")
+          .font(.callout)
+          .foregroundStyle(UtterTheme.windowText)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      SettingsPlainRow {
+        Button("ChatGPT プランの利用を有効にする") { account.signIn(requestsConsent: true) }
+          .disabled(account.activity != .idle)
+      }
+      SettingsCaption("ChatGPT プランを使わない場合は、Local Basic・Claude・ChatGPT（OpenAI API キー方式）から選んでください。")
     case .pausedForUsageLimit:
-      Text("Usage limit reached. ChatGPT プランまたは utter の利用上限に達したため、ChatGPT への送信を止めています。")
-        .font(.callout)
-      HStack {
+      SettingsPlainRow {
+        Text("Usage limit reached. ChatGPT プランまたは utter の利用上限に達したため、ChatGPT への送信を止めています。")
+          .font(.callout)
+          .foregroundStyle(UtterTheme.windowText)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      SettingsPlainRow {
         Link("Manage usage", destination: ChatGPTSignIn.manageUsageURL)
           .buttonStyle(.borderedProminent)
         Button("送信を再開") { Task { await account.resumePlanUsage() } }
       }
     case .notEligible:
-      Text("このアカウント・ワークスペースでは ChatGPT プランを使えません。サインインし直すまで送りません。")
-        .font(.callout)
+      SettingsPlainRow {
+        Text("このアカウント・ワークスペースでは ChatGPT プランを使えません。サインインし直すまで送りません。")
+          .font(.callout)
+          .foregroundStyle(UtterTheme.windowText)
+          .fixedSize(horizontal: false, vertical: true)
+      }
     }
   }
 
+  /// サインイン・サインアウトの操作。進行中の表示と取り消しのボタンを並べるため、共通の設定の行には載せない
   @ViewBuilder
   private var actionRow: some View {
-    HStack {
+    SettingsPlainRow {
       switch account.activity {
       case .signingIn:
         ProgressView().controlSize(.small)
-        Text("ブラウザでサインインを続けてください…").foregroundStyle(.secondary)
+        Text("ブラウザでサインインを続けてください…").foregroundStyle(UtterTheme.windowSecondaryText)
         Spacer()
         Button("キャンセル") { account.cancelSignIn() }
       case .signingOut:
@@ -126,21 +142,23 @@ struct ChatGPTAccountSection: View {
   @ViewBuilder
   private var modelRows: some View {
     if case .signedIn(_, .enabled) = account.status {
-      Picker("整形用モデル", selection: $modelName) {
-        Text("選んでいません").tag("")
-        ForEach(modelChoices, id: \.slug) { model in
-          Text(model.displayName).tag(model.slug)
+      UtterCardDivider()
+      UtterSettingRow(title: "整形用モデル", detail: "サインインしたアカウントで使えるモデルから選びます。") {
+        HStack {
+          Picker("整形用モデル", selection: $modelName) {
+            Text("選んでいません").tag("")
+            ForEach(modelChoices, id: \.slug) { model in
+              Text(model.displayName).tag(model.slug)
+            }
+          }
+          .labelsHidden()
+          if account.activity == .loadingModels {
+            ProgressView().controlSize(.small)
+          }
+          Button("モデルの一覧を読み込む") { Task { await account.loadModels() } }
+            .disabled(account.activity != .idle)
         }
-      }
-      HStack {
-        Text("サインインしたアカウントで使えるモデルから選びます。")
-          .font(.caption).foregroundStyle(.secondary)
-        Spacer()
-        if account.activity == .loadingModels {
-          ProgressView().controlSize(.small)
-        }
-        Button("モデルの一覧を読み込む") { Task { await account.loadModels() } }
-          .disabled(account.activity != .idle)
+        .fixedSize()
       }
     }
   }

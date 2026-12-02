@@ -11,6 +11,7 @@ import UtterSpeech
 /// 音声の送信への同意・OpenAI API キー・月次予算と単価表がそろわなければ送らない（AC-06, AI-04）。
 /// モデルは「モデルを取得」ボタンを押したときだけ取得する。タブを開いただけでは状態を確かめるだけで、ネットワークを使わない。
 /// 削除は公開 API ではアプリからすぐにはできないため、予約を解除して macOS の削除に任せ、そのことを画面に書く。
+/// 見出し・カード・設定の行・トグルの行は本体ウィンドウの共通部品で出す（#336）。
 struct SpeechRecognitionSettingsTab: View {
   /// 設定画面の入力。クラウド STT を使うかを持つ
   @Bindable var settings: SettingsModel
@@ -22,53 +23,58 @@ struct SpeechRecognitionSettingsTab: View {
   let openAIAPIKey: APIKeySettingsModel
 
   var body: some View {
-    Form {
-      Section {
-        Picker("使う音声認識", selection: $settings.form.cloudSpeechRecognitionEnabled) {
-          Text("ローカルのエンジン（Mac の中で認識）").tag(false)
-          Text("クラウド音声認識（OpenAI）").tag(true)
-        }
-      } header: {
-        Text("認識の場所")
-      } footer: {
-        VStack(alignment: .leading, spacing: 4) {
-          Text("クラウド音声認識は、録音した音声を OpenAI へ送って認識します（MVP 外）。")
-          Text("送るには、同意の画面の「クラウド音声認識」への同意（整形とは別）と、このタブの下の OpenAI API キーが要ります。")
-          Text("「整形の実行先と費用」タブの月次予算と、単価表のモデル \(CloudSpeechRecognitionPipeline.model) の単価も要ります。")
-          Text("そろわなければ送らず、HUD に理由を出します。変更は次の録音から使います。")
-        }
-        .font(.caption).foregroundStyle(.secondary)
-      }
-      Section("ローカルの音声認識") {
-        LabeledContent("エンジン", value: Self.label(of: engine))
-        if engine == nil {
-          VStack(alignment: .leading, spacing: 4) {
-            Text("未設定です。既定のエンジンは検証中のため決めていません（音声入力は使えません）。")
-            Text("Config/Local.xcconfig の UTTER_MAC_STT_ENGINE で選び、ビルドし直してください。")
-            Text("例: UTTER_MAC_STT_ENGINE = speechAnalyzer")
+    SettingsTabPage {
+      SettingsCardSection(
+        title: "認識の場所",
+        footer: [
+          "クラウド音声認識は、録音した音声を OpenAI へ送って認識します（MVP 外）。",
+          "送るには、同意の画面の「クラウド音声認識」への同意（整形とは別）と、このタブの下の OpenAI API キーが要ります。",
+          "「整形の実行先と費用」タブの月次予算と、単価表のモデル \(CloudSpeechRecognitionPipeline.model) の単価も要ります。",
+          "そろわなければ送らず、HUD に理由を出します。変更は次の録音から使います。",
+        ].joined(separator: "\n")
+      ) {
+        UtterSettingRow(title: "使う音声認識") {
+          Picker("使う音声認識", selection: $settings.form.cloudSpeechRecognitionEnabled) {
+            Text("ローカルのエンジン（Mac の中で認識）").tag(false)
+            Text("クラウド音声認識（OpenAI）").tag(true)
           }
-          .font(.caption).foregroundStyle(.secondary)
+          .labelsHidden()
+          .fixedSize()
+        }
+      }
+      SettingsCardSection(title: "ローカルの音声認識") {
+        UtterValueRow(title: "エンジン", value: Self.label(of: engine))
+        if engine == nil {
+          SettingsCaption(
+            [
+              "未設定です。既定のエンジンは検証中のため決めていません（音声入力は使えません）。",
+              "Config/Local.xcconfig の UTTER_MAC_STT_ENGINE で選び、ビルドし直してください。",
+              "例: UTTER_MAC_STT_ENGINE = speechAnalyzer",
+            ].joined(separator: "\n"))
         }
       }
       if let model {
         SpeechModelSection(model: model)
       }
-      Section("省電力（音声認識モデルの保持）") {
-        Picker("保持モード", selection: $settings.form.modelRetentionMode) {
-          ForEach(ModelRetentionModeSetting.allCases, id: \.self) { Text($0.label).tag($0) }
+      SettingsCardSection(title: "省電力（音声認識モデルの保持）") {
+        UtterSettingRow(title: "保持モード") {
+          Picker("保持モード", selection: $settings.form.modelRetentionMode) {
+            ForEach(ModelRetentionModeSetting.allCases, id: \.self) { Text($0.label).tag($0) }
+          }
+          .labelsHidden()
+          .fixedSize()
         }
-        Toggle("高速モードでのモデル保持を許可する", isOn: $settings.form.performanceRetentionAllowed)
+        UtterCardDivider()
+        UtterToggleRow(
+          title: "高速モードでのモデル保持を許可する", isOn: $settings.form.performanceRetentionAllowed)
         if settings.form.notices.contains(.performanceRetentionNotAllowed) {
-          Label(SettingsNotice.performanceRetentionNotAllowed.message, systemImage: "info.circle")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+          NoticeText(notice: .performanceRetentionNotAllowed)
         }
       }
       APIKeySection(model: openAIAPIKey, labels: .openAI)
         .onAppear { openAIAPIKey.fieldAppeared() }
         .onDisappear { openAIAPIKey.fieldDisappeared() }
     }
-    .formStyle(.grouped)
   }
 
   private static func label(of engine: STTEngineKind?) -> String {
@@ -87,44 +93,41 @@ private struct SpeechModelSection: View {
   @State private var isConfirmingRelease = false
 
   var body: some View {
-    Section {
-      LabeledContent("状態", value: model.statusLabel)
-      if model.canInstall {
-        Button("モデルを取得") { Task { await model.install() } }
-      }
-      if model.isInstalling {
-        ProgressView().controlSize(.small)
+    SettingsCardSection(
+      title: "音声認識モデル",
+      footer: [
+        "モデルは Apple のサーバーから macOS が取得し、この Mac に保存します。取得にはネットワークを使います。",
+        "サイズと保存・削除は macOS が管理するため、取得の前には表示できません。",
+        "macOS の公開 API では、アプリからモデルをすぐに削除できません。「モデルを削除」は utter の予約を解除し、削除を macOS に任せます。",
+        "認識は Mac の中で行い、音声は Mac の外に送りません。",
+      ].joined(separator: "\n")
+    ) {
+      UtterSettingRow(title: "状態") {
+        HStack {
+          Text(model.statusLabel)
+          if model.isInstalling || model.isReleasing {
+            ProgressView().controlSize(.small)
+          }
+          if model.canInstall {
+            Button("モデルを取得") { Task { await model.install() } }
+          }
+          if model.canRelease {
+            Button("モデルを削除…", role: .destructive) { isConfirmingRelease = true }
+          }
+        }
+        .fixedSize()
       }
       if model.installFailed {
-        Text("モデルを取得できませんでした。通信状態と空き容量を確かめて、もう一度お試しください。")
-          .foregroundStyle(.red)
-      }
-      if model.canRelease {
-        Button("モデルを削除…", role: .destructive) { isConfirmingRelease = true }
-      }
-      if model.isReleasing {
-        ProgressView().controlSize(.small)
+        SettingsErrorText("モデルを取得できませんでした。通信状態と空き容量を確かめて、もう一度お試しください。")
       }
       switch model.releaseResult {
       case .released:
-        Text("utter の予約を解除しました。ほかのアプリが使っていなければ、macOS が後で削除します。削除されるまでは音声認識に使えます。")
-          .font(.caption).foregroundStyle(.secondary)
+        SettingsCaption("utter の予約を解除しました。ほかのアプリが使っていなければ、macOS が後で削除します。削除されるまでは音声認識に使えます。")
       case .notReserved:
-        Text("utter はこのモデルを予約していないため、utter からは削除できません。モデルは macOS が管理しています。")
-          .font(.caption).foregroundStyle(.secondary)
+        SettingsCaption("utter はこのモデルを予約していないため、utter からは削除できません。モデルは macOS が管理しています。")
       case nil:
         EmptyView()
       }
-    } header: {
-      Text("音声認識モデル")
-    } footer: {
-      VStack(alignment: .leading, spacing: 4) {
-        Text("モデルは Apple のサーバーから macOS が取得し、この Mac に保存します。取得にはネットワークを使います。")
-        Text("サイズと保存・削除は macOS が管理するため、取得の前には表示できません。")
-        Text("macOS の公開 API では、アプリからモデルをすぐに削除できません。「モデルを削除」は utter の予約を解除し、削除を macOS に任せます。")
-        Text("認識は Mac の中で行い、音声は Mac の外に送りません。")
-      }
-      .font(.caption).foregroundStyle(.secondary)
     }
     .confirmationDialog("音声認識モデルを削除しますか？", isPresented: $isConfirmingRelease) {
       Button("削除", role: .destructive) { Task { await model.releaseReservation() } }
