@@ -113,10 +113,14 @@ targets:
     # 標準辞書の Dictionary/ と LICENSE だけを写す（iOS-IME-05, D-10。scripts/verify.sh が確かめる）
     postCompileScripts:
       - name: azooKey の標準辞書を写す
-        basedOnDependencyAnalysis: false
+        # 入力（取得した変換エンジン）が変わらなければ、差分ビルドではこの段階を飛ばす
+        basedOnDependencyAnalysis: true
+        # 取得したパッケージの置き場所（DerivedData の SourcePackages）を指すビルド設定はない。通常のビルドでは BUILD_DIR が
+        # <DerivedData>/Build/Products、アーカイブでは <DerivedData>/Build/Intermediates.noindex/ArchiveIntermediates/<scheme>/BuildProductsPath
+        # になるため、どちらでも同じ所を指すよう UTTER_SOURCE_PACKAGES_DIR（下の settings）を ACTION で分ける
         inputFiles:
-          - $(BUILD_DIR)/../../SourcePackages/checkouts/AzooKeyKanaKanjiConverter/Sources/KanaKanjiConverterModuleWithDefaultDictionary/azooKey_dictionary_storage/Dictionary
-          - $(BUILD_DIR)/../../SourcePackages/checkouts/AzooKeyKanaKanjiConverter/Sources/KanaKanjiConverterModuleWithDefaultDictionary/azooKey_dictionary_storage/LICENSE
+          - $(UTTER_SOURCE_PACKAGES_DIR)/checkouts/AzooKeyKanaKanjiConverter/Sources/KanaKanjiConverterModuleWithDefaultDictionary/azooKey_dictionary_storage/Dictionary
+          - $(UTTER_SOURCE_PACKAGES_DIR)/checkouts/AzooKeyKanaKanjiConverter/Sources/KanaKanjiConverterModuleWithDefaultDictionary/azooKey_dictionary_storage/LICENSE
         # ビルドの段階のサンドボックスは宣言した出力にだけ書かせるため、写すファイルをすべて一覧に並べる
         outputFileLists:
           - AzooKeyDictionary-outputs.xcfilelist
@@ -125,19 +129,32 @@ targets:
           source="${SCRIPT_INPUT_FILE_0}"
           license="${SCRIPT_INPUT_FILE_1}"
           destination="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/AzooKeyDictionary"
+          # 宣言した入力が、BUILD_DIR から求めた取得物の場所と同じこと（UTTER_SOURCE_PACKAGES_DIR の分け方が Xcode の配置と合っていること）
+          expected="${BUILD_DIR%/Build/*}/SourcePackages"
+          if [[ "$(cd -- "${UTTER_SOURCE_PACKAGES_DIR}" 2>/dev/null && pwd -P)" != "$(cd -- "$expected" 2>/dev/null && pwd -P)" ]]; then
+            echo "error: 取得したパッケージの場所（${UTTER_SOURCE_PACKAGES_DIR}）が ${expected} と違います（ACTION=${ACTION}）" >&2
+            exit 1
+          fi
           if [[ ! -f "$source/louds/charID.chid" || ! -f "$license" ]]; then
             echo "error: azooKey の標準辞書が見つかりません: $source（パッケージの取得を確かめてください）" >&2
             exit 1
           fi
           mkdir -p -- "$destination"
-          # SwiftPM の取得物は読み取り専用のため、前回写したものを上書きできるようにしてから写し、写した後も書き込めるようにする
+          # SwiftPM の取得物は読み取り専用のため、前回写したものを書き込めるようにしてから、変わったファイルだけを写す。
+          # 辞書にないファイルは消す（LICENSE は別に写すため残す）。サンドボックスは宣言した出力にだけ書かせるため、一時ファイルを作らずに書く（--inplace）
           chmod -R u+w "$destination"
-          cp -R -- "$source/" "$destination"
-          cp -f -- "$license" "$destination/LICENSE"
+          rsync -a --delete --inplace --exclude=/LICENSE -- "$source/" "$destination/"
+          if ! cmp -s -- "$license" "$destination/LICENSE"; then
+            cp -f -- "$license" "$destination/LICENSE"
+          fi
           chmod -R u+w "$destination"
     settings:
       base:
         PRODUCT_NAME: UtterKeyboard
+        # 取得したパッケージの置き場所（「azooKey の標準辞書を写す」の入力）。archive は ACTION=install
+        UTTER_SOURCE_PACKAGES_DIR: $(UTTER_SOURCE_PACKAGES_DIR_$(ACTION))
+        UTTER_SOURCE_PACKAGES_DIR_build: $(BUILD_DIR)/../../SourcePackages
+        UTTER_SOURCE_PACKAGES_DIR_install: $(BUILD_DIR)/../../../../../SourcePackages
         PRODUCT_BUNDLE_IDENTIFIER: $(UTTER_BUNDLE_ID_PREFIX).ios.keyboard
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1"
