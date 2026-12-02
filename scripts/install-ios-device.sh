@@ -61,7 +61,8 @@ echo "==> 最新の main を含んでいるか確かめる"
 git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
 # shallow clone では祖先をたどれず、main を取り込んでいても止まるため、履歴を補ってから確かめる
 if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
-  git fetch --quiet --unshallow origin
+  # 既定の refspec は今のブランチを指すことがあり、そのブランチが origin で消えていると失敗するため、main を明示する
+  git fetch --quiet --unshallow origin +refs/heads/main:refs/remotes/origin/main
 fi
 if ! git merge-base --is-ancestor origin/main HEAD; then
   behind="$(git rev-list --count HEAD..origin/main)"
