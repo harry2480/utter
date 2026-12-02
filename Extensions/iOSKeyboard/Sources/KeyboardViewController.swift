@@ -276,7 +276,7 @@ final class KeyboardViewController: UIInputViewController {
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     // 標準辞書はキーボードを表示した後に読み込む（iOS-PERF-01）
-    textPane.didAppear()
+    textPane.didAppear(textDocumentProxy)
     insertEditedResultIfRequested()
   }
 
@@ -912,6 +912,7 @@ final class KeyboardViewController: UIInputViewController {
   /// 出せないとき（待機の状態を使えない・挿入前の結果がある）は、音声入力の面の案内・操作に任せる
   private func tapTextPaneMic() {
     guard !isBusy else { return }
+    leaveTextPaneIfNeeded()
     switchPane(to: .voice)
     guard offersMicRow else { return }
     tapMic()
@@ -1522,8 +1523,15 @@ final class KeyboardViewController: UIInputViewController {
   /// 録音中・処理中は面を切り替えない（キーボードを閉じると録音を捨てるため、操作を音声入力の面に留める）
   private func switchPane(to target: Pane) {
     guard target != pane, !paneLocked else { return }
+    leaveTextPaneIfNeeded()
     pane = target
     applyPane(animated: true)
+  }
+
+  /// 文字の面から離れる前に、入力中の文字を今表示しているまま確定する（未確定のまま音声の面に移らない）
+  private func leaveTextPaneIfNeeded() {
+    guard pane == .keys else { return }
+    textPane.commitComposition()
   }
 
   private func applyPane(animated: Bool) {
@@ -1655,6 +1663,7 @@ final class KeyboardViewController: UIInputViewController {
     }
     paneLocked = showsCard
     if showsCard, pane != .voice {
+      leaveTextPaneIfNeeded()
       pane = .voice
     }
     busyCard.isHidden = !showsCard

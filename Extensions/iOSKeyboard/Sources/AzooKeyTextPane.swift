@@ -33,9 +33,13 @@ final class AzooKeyTextPane {
   private let host: UIHostingController<AzooKeyKeyboardRoot>
   /// 最後に反映した領域の大きさ。変わったときだけ azooKey に伝える
   private var appliedSize: CGSize = .zero
+  /// 最後に azooKey に伝えた入力欄のキーボードの種類。`setKeyboardType` は面（タブ）を選び直すため、変わったときだけ伝える
+  private var appliedKeyboardType: UIKeyboardType?
+  /// 表示した後に、キーボードの種類を伝えたか（伝える前の `textDidChange` では伝えない）
+  private var hasAppliedKeyboardType = false
 
   init(onMic: @escaping @MainActor () -> Void) {
-    Self.discardStandardOutputInRelease()
+    Self.discardStandardOutputUnlessRequested()
     mic = AzooKeyMicAccessory(onTap: onMic)
     host = UIHostingController(
       rootView: AzooKeyKeyboardRoot(
@@ -79,8 +83,9 @@ final class AzooKeyTextPane {
     layout(in: size)
   }
 
-  /// キーボードを表示した後。標準辞書を読み込み始める（読み込み中はかなのまま入れる, iOS-PERF-01）
-  func didAppear() {
+  /// キーボードを表示した後。入力欄のキーボードの種類を伝え、標準辞書を読み込み始める（読み込み中はかなのまま入れる, iOS-PERF-01）
+  func didAppear(_ proxy: any UITextDocumentProxy) {
+    applyKeyboardType(proxy.keyboardType)
     Self.action.loadDictionary(at: Self.dictionaryURL)
   }
 
@@ -88,6 +93,13 @@ final class AzooKeyTextPane {
   func willDisappear() {
     Self.action.closeKeyboard()
     Self.variableStates.closeKeyboard()
+    appliedKeyboardType = nil
+    hasAppliedKeyboardType = false
+  }
+
+  /// 入力中の文字を、今表示しているまま確定する（文字の面から離れるとき）。入力していないときは何もしない
+  func commitComposition() {
+    Self.action.commitComposition(variableStates: Self.variableStates)
   }
 
   /// 文字の面の領域の大きさ。azooKey の画面（候補バーとキー）が収まるよう、幅と高さの倍率を決める
@@ -121,6 +133,10 @@ final class AzooKeyTextPane {
       a_right: proxy.documentContextAfterInput ?? "", variableStates: Self.variableStates)
     Self.action.setTextDocumentProxy(.preference(.main))
     updateInputField(proxy)
+    // 入力欄のキーボードの種類が変わったとき（別の入力欄に移ったとき）だけ、面を選び直させる
+    if hasAppliedKeyboardType, proxy.keyboardType != appliedKeyboardType {
+      applyKeyboardType(proxy.keyboardType)
+    }
   }
 
   /// 候補バーにマイクを出すか（制限のある入力欄では出さない, iOS-09）
@@ -133,8 +149,13 @@ final class AzooKeyTextPane {
     host.rootView.theme = Self.currentTheme(for: traitCollection)
   }
 
+  private func applyKeyboardType(_ keyboardType: UIKeyboardType?) {
+    hasAppliedKeyboardType = true
+    appliedKeyboardType = keyboardType
+    Self.variableStates.setKeyboardType(keyboardType)
+  }
+
   private func updateInputField(_ proxy: any UITextDocumentProxy) {
-    Self.variableStates.setKeyboardType(proxy.keyboardType)
     Self.variableStates.setTextContentType(proxy.textContentType)
     Self.variableStates.setUIReturnKeyType(type: proxy.returnKeyType ?? .default)
   }
@@ -159,24 +180,24 @@ final class AzooKeyTextPane {
     states.setContainerWidth(size.width, orientation: orientation)
   }
 
-  /// Release ビルドでは、キーボード拡張の標準出力・標準エラーを捨てる。
+  /// キーボード拡張の標準出力・標準エラーを捨てる。
   /// SwiftPM で取り込む変換エンジンには、予測変換で入力の文字列を条件なしに `print` する箇所があり
-  /// （Vendor/azooKey/UPSTREAM.md）、パッチを当てられないため、出力先ごと捨てる（iOS-IME-03）
-  private static func discardStandardOutputInRelease() {
-    #if !DEBUG
-      _ = discardStandardOutput
+  /// （Vendor/azooKey/UPSTREAM.md）、パッチを当てられないため、出力先ごと捨てる（iOS-IME-03）。
+  /// Debug ビルドでも捨て、調べるときだけ環境変数 `UTTER_KEYBOARD_DEBUG_OUTPUT=1` で残す（Release ビルドでは環境変数を見ない）
+  private static func discardStandardOutputUnlessRequested() {
+    #if DEBUG
+      if ProcessInfo.processInfo.environment["UTTER_KEYBOARD_DEBUG_OUTPUT"] == "1" { return }
     #endif
+    _ = discardStandardOutput
   }
 
-  #if !DEBUG
-    private static let discardStandardOutput: Void = {
-      let null = open("/dev/null", O_WRONLY)
-      guard null >= 0 else { return }
-      dup2(null, STDOUT_FILENO)
-      dup2(null, STDERR_FILENO)
-      close(null)
-    }()
-  #endif
+  private static let discardStandardOutput: Void = {
+    let null = open("/dev/null", O_WRONLY)
+    guard null >= 0 else { return }
+    dup2(null, STDOUT_FILENO)
+    dup2(null, STDERR_FILENO)
+    close(null)
+  }()
 
   private static func currentTheme(for traitCollection: UITraitCollection) -> AzooKeyTheme {
     let indexManager = ThemeIndexManager.load()

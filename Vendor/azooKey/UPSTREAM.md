@@ -59,8 +59,8 @@ scripts/update-azookey.sh v3.1.1   # 記録したタグで実行すると、git 
 ## 既知の制限
 
 - 変換エンジン（SwiftPM で取得するため、パッチを当てられない）の予測変換に、入力の文字列を条件なしに `print` する箇所がある
-  （`KanaKanjiConverter.swift` の `getPredictionCandidate`）。キーボード拡張は Release ビルドで標準出力・標準エラーを `/dev/null` に向けて出さない
-  （`Extensions/iOSKeyboard/Sources/AzooKeyTextPane.swift`）
+  （`KanaKanjiConverter.swift` の `getPredictionCandidate`）。キーボード拡張は標準出力・標準エラーを `/dev/null` に向けて出さない
+  （`Extensions/iOSKeyboard/Sources/AzooKeyTextPane.swift`。Debug ビルドで環境変数 `UTTER_KEYBOARD_DEBUG_OUTPUT=1` のときだけ残す）
 - SwiftPM は変換エンジンの取得の際に、使わない llama.cpp のバイナリ（`binaryTarget`）も落とす。リンク・同梱はしない（`scripts/verify.sh` が確かめる）
 - 標準辞書のファイルの一覧（`Apps/iOS/AzooKeyDictionary-outputs.xcfilelist`）は、ビルドの段階のサンドボックスのために出力を並べたもの。
   変換エンジンの revision を変えて辞書が変わったら、取得した `azooKey_dictionary_storage/Dictionary` から作り直す
