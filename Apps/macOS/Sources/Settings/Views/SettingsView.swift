@@ -168,27 +168,6 @@ private struct SettingsFooter: View {
   }
 }
 
-/// 入力欄の下に出す問題の文言
-private struct IssueText: View {
-  let issues: [SettingsIssue]
-
-  var body: some View {
-    ForEach(issues, id: \.self) { issue in
-      Text(issue.message).font(.caption).foregroundStyle(.red)
-    }
-  }
-}
-
-private struct NoticeText: View {
-  let notice: SettingsNotice
-
-  var body: some View {
-    Label(notice.message, systemImage: "info.circle")
-      .font(.caption)
-      .foregroundStyle(.secondary)
-  }
-}
-
 // MARK: - 録音とショートカット
 
 private struct RecordingSettingsTab: View {
@@ -229,58 +208,77 @@ private struct RecordingSettingsTab: View {
   }
 
   var body: some View {
-    Form {
-      Section("録音") {
+    SettingsTabPage {
+      SettingsCardSection(title: "録音") {
         RecordingShortcutRow(model: model)
-        Picker("録音の操作", selection: $model.form.recordingTrigger) {
-          ForEach(ShortcutTriggerMode.allCases, id: \.self) { Text($0.label).tag($0) }
+        UtterCardDivider()
+        UtterSettingRow(title: "録音の操作") {
+          Picker("録音の操作", selection: $model.form.recordingTrigger) {
+            ForEach(ShortcutTriggerMode.allCases, id: \.self) { Text($0.label).tag($0) }
+          }
+          .labelsHidden()
+          .fixedSize()
         }
-        LabeledContent("最大録音時間") {
+        UtterCardDivider()
+        UtterSettingRow(
+          title: "最大録音時間", detail: "1〜60 分。上限に達したら録音を止め、それまでの音声を入力します。"
+        ) {
           HStack {
             TextField("分", text: $model.form.maxRecordingMinutes)
-              .frame(width: 80)
               .multilineTextAlignment(.trailing)
+              .settingsField(width: 80)
             Text("分")
           }
         }
         IssueText(issues: model.issues(in: [.maxRecordingDuration]))
-        Text("1〜60 分。上限に達したら録音を止め、それまでの音声を入力します。")
-          .font(.caption).foregroundStyle(.secondary)
       }
-      Section("録音中・処理中の操作") {
-        Picker("認識・整形の途中でもう一度押したとき", selection: $model.form.pressWhileProcessing) {
-          ForEach(ShortcutPressWhileProcessing.allCases, id: \.self) { Text($0.label).tag($0) }
+      SettingsCardSection(title: "録音中・処理中の操作") {
+        UtterSettingRow(
+          title: "認識・整形の途中でもう一度押したとき",
+          detail: "録音中に押したときは、操作の方式に従って録音を止めます。入力欄への入力が始まった後は取り消しません。"
+        ) {
+          Picker("認識・整形の途中でもう一度押したとき", selection: $model.form.pressWhileProcessing) {
+            ForEach(ShortcutPressWhileProcessing.allCases, id: \.self) { Text($0.label).tag($0) }
+          }
+          .labelsHidden()
+          .fixedSize()
         }
-        Text("録音中に押したときは、操作の方式に従って録音を止めます。入力欄への入力が始まった後は取り消しません。")
-          .font(.caption).foregroundStyle(.secondary)
-        Toggle("Esc でキャンセルする", isOn: $model.form.escapeCancelEnabled)
-        Text(Self.escapeCaption)
-          .font(.caption).foregroundStyle(.secondary)
+        UtterCardDivider()
+        UtterToggleRow(
+          title: "Esc でキャンセルする", detail: Self.escapeCaption,
+          isOn: $model.form.escapeCancelEnabled)
       }
-      Section("Edit Mode（選択テキストを音声の指示で編集）") {
+      SettingsCardSection(title: "Edit Mode（選択テキストを音声の指示で編集）") {
         RecordingShortcutRow(
           model: model, title: "Edit Mode のショートカット", shortcut: \.editModeShortcut,
           issueKinds: [.editModeShortcut, .editModeShortcutSameAsRecording],
           caption: Self.editModeCaption)
       }
-      Section("入力") {
-        Picker("入力モード", selection: $model.form.inputMode) {
-          ForEach(InputMode.allCases, id: \.self) { Text($0.label).tag($0) }
-        }
-        if model.form.inputMode == .realtimeDirect {
-          Text(Self.realtimeDirectCaption)
-            .font(.caption).foregroundStyle(.secondary)
+      SettingsCardSection(title: "入力") {
+        UtterSettingRow(
+          title: "入力モード",
+          detail: model.form.inputMode == .realtimeDirect ? Self.realtimeDirectCaption : nil
+        ) {
+          Picker("入力モード", selection: $model.form.inputMode) {
+            ForEach(InputMode.allCases, id: \.self) { Text($0.label).tag($0) }
+          }
+          .labelsHidden()
+          .fixedSize()
         }
       }
-      Section("HUD") {
-        Picker("HUD の見た目", selection: $model.form.hudStyle) {
-          ForEach(HUDStyle.allCases, id: \.self) { Text($0.label).tag($0) }
+      SettingsCardSection(title: "HUD") {
+        UtterSettingRow(
+          title: "HUD の見た目",
+          detail: "途中の文字（Realtime Preview）は、入力モードが Realtime Preview のときだけ出ます。次に HUD を出すときから変わります。"
+        ) {
+          Picker("HUD の見た目", selection: $model.form.hudStyle) {
+            ForEach(HUDStyle.allCases, id: \.self) { Text($0.label).tag($0) }
+          }
+          .labelsHidden()
+          .fixedSize()
         }
-        Text("途中の文字（Realtime Preview）は、入力モードが Realtime Preview のときだけ出ます。次に HUD を出すときから変わります。")
-          .font(.caption).foregroundStyle(.secondary)
       }
     }
-    .formStyle(.grouped)
   }
 }
 

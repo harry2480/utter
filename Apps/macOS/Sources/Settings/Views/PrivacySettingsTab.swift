@@ -6,6 +6,7 @@ import UtterPersistence
 /// 送らないもの（利用状況・ウインドウ名・入力欄にすでにある文・URL）と、声を処理する場所を示し、
 /// 異常終了で残った音声の保存期限を選ぶ。ウインドウ名・入力欄の文・URL を送る選択肢は設けない（CTX-03）。
 /// 送信の同意は別の画面（メニューの「クラウド送信の同意…」）で変える。
+/// 見出し・カード・設定の行・トグルの行は本体ウィンドウの共通部品で出す（#334）。
 struct PrivacySettingsTab: View {
   @Bindable var model: SettingsModel
   @Environment(\.openWindow) private var openWindow
@@ -14,53 +15,41 @@ struct PrivacySettingsTab: View {
   private static let standardRetentionChoices = [1, 6, 12, 24, 48, 72, 168]
 
   var body: some View {
-    Form {
-      Section("送信") {
-        LabeledContent("利用状況の送信", value: "行いません")
-        Text("利用状況・解析のための情報（テレメトリ）は送りません。")
-          .font(.caption).foregroundStyle(.secondary)
-        LabeledContent("声の処理", value: voiceProcessingLabel)
-        Text(voiceProcessingCaption)
-          .font(.caption).foregroundStyle(.secondary)
+    SettingsTabPage {
+      SettingsCardSection(title: "送信") {
+        UtterValueRow(
+          title: "利用状況の送信", detail: "利用状況・解析のための情報（テレメトリ）は送りません。", value: "行いません")
+        UtterCardDivider()
+        UtterValueRow(title: "声の処理", detail: voiceProcessingCaption, value: voiceProcessingLabel)
       }
-      Section {
-        Text(Self.contextCaption)
-          .font(.caption).foregroundStyle(.secondary)
-        LabeledContent("クラウドへの送信の同意") {
+      SettingsCardSection(title: "クラウドで整形するときに送るもの", subtitle: Self.contextCaption) {
+        UtterSettingRow(title: "クラウドへの送信の同意") {
           Button("同意の画面を開く…") { openWindow(id: ConsentSettingsScene.windowID) }
         }
-      } header: {
-        Text("クラウドで整形するときに送るもの")
       }
-      Section {
-        Picker("保存期限", selection: $model.form.temporaryAudioRetentionHours) {
-          ForEach(retentionChoices, id: \.self) { Text(Self.label(hours: $0)).tag($0) }
+      SettingsCardSection(title: "異常終了で残った音声", footer: Self.retentionCaption) {
+        UtterSettingRow(title: "保存期限") {
+          Picker("保存期限", selection: $model.form.temporaryAudioRetentionHours) {
+            ForEach(retentionChoices, id: \.self) { Text(Self.label(hours: $0)).tag($0) }
+          }
+          .labelsHidden()
+          .fixedSize()
         }
-      } header: {
-        Text("異常終了で残った音声")
-      } footer: {
-        Text(Self.retentionCaption)
-          .font(.caption).foregroundStyle(.secondary)
       }
-      Section {
-        Toggle("統計を記録する", isOn: $model.form.usageStatisticsEnabled)
-        LabeledContent("記録した統計") {
+      SettingsCardSection(title: "使用量と費用の統計", footer: Self.statisticsCaption) {
+        UtterToggleRow(title: "統計を記録する", isOn: $model.form.usageStatisticsEnabled)
+        UtterCardDivider()
+        UtterSettingRow(title: "記録した統計") {
           Button("統計を消す…", role: .destructive) { confirmsStatisticsRemoval = true }
             .disabled(model.usageStatisticsRemoval == .removing)
         }
         switch model.usageStatisticsRemoval {
-        case .removed: Text("統計を消しました。").font(.caption).foregroundStyle(.secondary)
-        case .failed: Text("統計を消せませんでした。").font(.caption).foregroundStyle(.red)
+        case .removed: SettingsCaption("統計を消しました。")
+        case .failed: SettingsErrorText("統計を消せませんでした。")
         case .idle, .removing: EmptyView()
         }
-      } header: {
-        Text("使用量と費用の統計")
-      } footer: {
-        Text(Self.statisticsCaption)
-          .font(.caption).foregroundStyle(.secondary)
       }
     }
-    .formStyle(.grouped)
     .confirmationDialog(
       "使用量と費用の統計を消しますか？", isPresented: $confirmsStatisticsRemoval
     ) {
