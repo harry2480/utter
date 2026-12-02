@@ -1,0 +1,177 @@
+import Foundation
+import UtterAI
+import UtterCore
+import UtterEvaluation
+
+/// 計画の発話を1件ずつ、アプリと同じ `RefinementRouter` で整形する。
+///
+/// ルーターが指示文の組み立て（プロバイダーの `RefinementPromptBuilder`）・応答の検証（`RefinementValidator`）・
+/// 仕上げ（紛れのないフィラーの除去・前後の空白の除去）を行う。送るのは同意の確認と予算の予約を通ったときだけで、
+/// 失敗しても同じ発話を再送しない（AI-04）。退避したローカル整形の結果は評価に使わない。
+public struct EvalRunner: Sendable {
+  /// この道具が機密入力の判定に渡すアプリの識別子（機密アプリ・除外アプリには当たらない）
+  static let appIdentifier = "utter.verification.cloud-refinement-eval"
+
+  let router: RefinementRouter
+  let budgetGuard: BudgetGuard
+  let model: String
+  let month: YearMonth
+  let consent: ConsentState
+
+  /// - Parameters:
+  ///   - provider: 本番は `ClaudeProvider`。テストは Stub
+  ///   - budgetGuard: 費用の上限（`--max-cost`）を月次予算として持つ。送る前に見込み費用を予約し、超えるなら送らない
+  public init(
+    provider: any AIProvider, budgetGuard: BudgetGuard, model: String, month: YearMonth,
+    timeout: Duration
+  ) throws(RefinementRouterError) {
+    router = try RefinementRouter(provider: provider, timeout: timeout)
+    self.budgetGuard = budgetGuard
+    self.model = model
+    self.month = month
+    // `--yes` を、この道具での Claude への整形の送信の同意とする（AC-06）
+    var consent = ConsentState()
+    consent.grant(.transmission(.textRefinement(provider.destination)))
+    self.consent = consent
+  }
+
+  /// 計画を順に整形する。認証の失敗・利用枠の不足・費用の上限に達したら、残りは送らない。
+  ///
+  /// - Parameter progress: 1件終わるたびに、番号（1始まり）と結果を渡す。本文は渡さない
+  public func run(
+    _ plan: EvalPlan, progress: @Sendable (Int, EvalRecord) -> Void = { _, _ in }
+  ) async -> [EvalRecord] {
+    let consent = self.consent
+    let sensitivity = SensitiveInputPolicy().decide(
+      SensitiveInputContext(secureField: .off, secureEventInput: .off, app: Self.appIdentifier))
+    var records: [EvalRecord] = []
+    var stopped = false
+    for (offset, item) in plan.items.enumerated() {
+      let record: EvalRecord
+      if let skip = item.skipReason {
+        record = EvalRecord(sample: item.sample, status: .notSent(skip))
+      } else if stopped {
+        record = EvalRecord(sample: item.sample, status: .notSent(.stoppedAfterFailure))
+      } else if let request = item.request, let expectedUsage = item.expectedUsage {
+        let budget = RefinementBudget(
+          guard: budgetGuard, model: model, expectedUsage: expectedUsage, month: month)
+        do throws(CancellationError) {
+          let outcome = try await router.refine(
+            request, consent: { consent }, budget: budget, sensitivity: { sensitivity })
+          record = EvalRecord(sample: item.sample, outcome: outcome)
+        } catch {
+          record = EvalRecord(sample: item.sample, status: .notSent(.cancelled))
+        }
+        stopped = record.status.stopsRemaining
+      } else {
+        record = EvalRecord(sample: item.sample, status: .notSent(.noSTTOutput))
+      }
+      records.append(record)
+      progress(offset + 1, record)
+    }
+    return records
+  }
+}
+
+/// 1発話の結果
+public struct EvalRecord: Hashable, Sendable {
+  /// 整形が検証を通ったときだけ `refinedOutput` を持つ
+  public let sample: EvaluationSample
+  public let status: EvalStatus
+  public let usage: TokenUsage?
+  /// 予算の台帳に記録した推定費用（課金されている可能性がある失敗を含む）
+  public let recordedCost: EstimatedCost?
+
+  init(sample: EvaluationSample, status: EvalStatus) {
+    self.sample = sample.replacingRefinement(with: nil)
+    self.status = status
+    usage = nil
+    recordedCost = nil
+  }
+
+  init(sample: EvaluationSample, outcome: RefinementOutcome) {
+    switch outcome.source {
+    case .cloud:
+      status = .refined
+      self.sample = sample.replacingRefinement(with: outcome.text)
+    case .raw:
+      status = .notSent(.rawMode)
+      self.sample = sample.replacingRefinement(with: nil)
+    case .localFallback(let reason):
+      status = EvalStatus(reason)
+      // 退避したローカル整形の結果は、クラウド整形の評価に混ぜない
+      self.sample = sample.replacingRefinement(with: nil)
+    }
+    usage = outcome.usage
+    recordedCost = outcome.recordedCost?.cost
+  }
+}
+
+/// 1発話の整形の結果の区分。本文は持たない
+public enum EvalStatus: Hashable, Sendable {
+  /// 応答が検証を通り、仕上げた結果を `refinedOutput` に書いた
+  case refined
+  /// 応答が検証で弾かれた
+  case validationFailed(RefinementValidationFailure)
+  /// 送ったが失敗した（通信失敗・上限時間の超過・認証の失敗など）
+  case providerFailed(AIProviderError)
+  /// 送らなかった
+  case notSent(NotSentReason)
+
+  init(_ reason: RefinementFallbackReason) {
+    switch reason {
+    case .validationFailed(let failure): self = .validationFailed(failure)
+    case .providerFailed(.budgetExceeded): self = .notSent(.budgetExceeded)
+    case .providerFailed(let error): self = .providerFailed(error)
+    case .consentNotGranted: self = .notSent(.consentNotGranted)
+    case .sensitiveInputSuppressed: self = .notSent(.sensitiveInputSuppressed)
+    }
+  }
+
+  /// 残りの発話を送っても同じく失敗する（課金だけが増えうる）ため、止めるか
+  var stopsRemaining: Bool {
+    switch self {
+    case .providerFailed(.authenticationExpired), .providerFailed(.quotaExceeded),
+      .notSent(.budgetExceeded), .notSent(.cancelled):
+      true
+    default:
+      false
+    }
+  }
+
+  /// JSON と集計に書く区分名
+  public var name: String {
+    switch self {
+    case .refined: "refined"
+    case .validationFailed: "validationFailed"
+    case .providerFailed: "providerFailed"
+    case .notSent: "notSent"
+    }
+  }
+
+  /// JSON と集計に書く理由。`refined` は `nil`
+  public var reason: String? {
+    switch self {
+    case .refined: nil
+    case .validationFailed(let failure): "\(failure)"
+    case .providerFailed(let error): "\(error)"
+    case .notSent(let reason): reason.rawValue
+    }
+  }
+}
+
+/// 送らなかった理由
+public enum NotSentReason: String, Hashable, Sendable {
+  /// 費用の上限（`--max-cost`）に達する
+  case budgetExceeded
+  /// `--text stt-output` で、発話に `sttOutput` がない
+  case noSTTOutput
+  /// 前の発話で認証の失敗・利用枠の不足・費用の上限に達したため止めた
+  case stoppedAfterFailure
+  /// 中断された
+  case cancelled
+  /// 以下はこの道具では起きない（同意は `--yes` で付与し、機密入力に当たらず、Raw を受け付けない）
+  case consentNotGranted
+  case sensitiveInputSuppressed
+  case rawMode
+}
