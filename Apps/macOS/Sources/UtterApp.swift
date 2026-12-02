@@ -61,6 +61,9 @@ struct UtterApp: App {
   /// ホームの文字数の読み込み。本体ウィンドウのホーム（#313）に出す
   @State private var home = HomeScreenModel.standard(
     database: Self.database, calendar: Self.calendar)
+  /// ホームの最近の入力の読み込み（#328）。入力履歴のウインドウと同じデータベースを読む
+  @State private var recentInputs = HomeRecentInputsModel.standard(
+    database: Self.database, calendar: Self.calendar)
   /// 自動更新。appcast URL と公開鍵がビルド設定で与えられていなければ Sparkle を起動しない（既定無効）。
   @State private var updater = SoftwareUpdater(infoDictionary: Bundle.main.infoDictionary ?? [:])
 
@@ -84,7 +87,10 @@ struct UtterApp: App {
     MainWindowScene(
       navigation: Self.mainWindowNavigation, activation: Self.mainWindowActivation,
       petCorner: composition.petCorner, settings: settings,
-      dictionary: dictionary, home: home)
+      dictionary: dictionary,
+      home: HomeScreenModels(
+        usage: home, recentInputs: recentInputs,
+        shortcutStatus: { [shortcuts = composition.shortcuts] in shortcuts.status }))
     InputHistoryScene(database: Self.database)
     PermissionOnboardingScene(sttEngine: composition.sttEngine, shortcuts: composition.shortcuts)
     ConsentSettingsScene(store: Self.settingsStore)

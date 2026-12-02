@@ -18,3 +18,21 @@ extension HomeScreenModel {
     }
   }
 }
+
+extension HomeRecentInputsModel {
+  /// 本番の構成。入力履歴の有効・無効は入力履歴のウインドウと同じ保存先（`UserDefaults.standard`）を読むたびに確かめ、
+  /// 無効ならデータベースを開かない。履歴はアプリで1つだけ開くデータベースからメインスレッドの外で読む
+  ///
+  /// - Parameter calendar: 日時の表記に使う暦
+  static func standard(database: AppDatabaseProvider, calendar: Calendar) -> HomeRecentInputsModel {
+    HomeRecentInputsModel(calendar: calendar) {
+      guard AppSettingsStore(defaults: .standard).load().historyEnabled else {
+        return .historyDisabled
+      }
+      let store = InputHistoryStore(database: try await database.database())
+      return try await Task.detached(priority: .userInitiated) {
+        .recent(try store.entries(limit: HomeRecentInputsState.limit))
+      }.value
+    }
+  }
+}
