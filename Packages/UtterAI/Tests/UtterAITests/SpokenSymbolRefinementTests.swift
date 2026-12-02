@@ -76,7 +76,32 @@ struct SpokenSymbolRefinementTests {
     let request = try prepare("エーダブリューエスの設定は config ドットジェイソン でなく main ドットジーエス に書く")
 
     #expect(request.text == "AWSの設定は config ドットジェイソン でなく main.gs に書く")
-    #expect(request.protectedTerms == ["AWS", "main.gs"])
+    #expect(request.protectedTerms == ["AWS", "main.gs", "gs"])
+  }
+
+  @Test("TXT-05, TXT-02: 単独の略語と、記号を含む語の中の同じ略語をどちらも保護する")
+  func protectsStandaloneLettersBesideSymbolTerms() {
+    let request = RefinementRequestPreparer(dictionary: nil)
+      .prepare(transcript: "エーダブリューエスの設定は エーダブリューエスドットジェイエス に書く", mode: .natural)
+    let validator = RefinementValidator()
+
+    #expect(request.text == "AWSの設定は AWS.js に書く")
+    #expect(request.protectedTerms == ["AWS", "AWS.js", "js"])
+    #expect(validator.validate("AWSの設定は AWS.js に書く。", for: request) == nil)
+    #expect(
+      validator.validate("Amazon Web Servicesの設定は AWS.js に書く。", for: request)
+        == .protectedContentChanged)
+  }
+
+  @Test("TXT-05, TXT-03: 英字を変えた後ろにある置換ルールの結果は、ずらした範囲で記号の変換から守る")
+  func shiftsReplacedRangesAfterLetters() throws {
+    let dictionary = try UserDictionary(
+      terms: [], rules: [ReplacementRule(pattern: "すらっしゅ", replacement: "スラッシュ")])
+    let request = RefinementRequestPreparer(dictionary: dictionary)
+      .prepare(transcript: "エーダブリューエス src すらっしゅ app", mode: .natural)
+
+    #expect(request.text == "AWS src スラッシュ app")
+    #expect(request.protectedTerms == ["AWS"])
   }
 
   @Test("TXT-05, TXT-03: 置換ルールの結果・辞書語・Raw モード・全体のオフでは英字の読みを変えない")

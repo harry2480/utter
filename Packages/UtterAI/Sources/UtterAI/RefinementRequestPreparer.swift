@@ -77,15 +77,13 @@ public struct RefinementRequestPreparer: Sendable {
         in: converted.text))
   }
 
-  /// 記号を含む語と英字を含む語を、本文での出現順に並べる。記号を含む語に含まれる英字の語（`.gs` の `gs`）は除く
+  /// 記号を含む語と英字を含む語を、本文での出現順に並べる。英字を含む語は、記号を含む語の一部（`.gs` の `gs`）でも入れる。
+  /// 別の位置に同じ語が単独で出ることがあり（AWS と AWS.js）、保護対象の抽出は長い語を優先して重なりを捨てるため二重には数えない
   private static func merge(
     symbolTerms: [String], letterTerms: [String], in text: String
   ) -> [String] {
-    let letterOnly = letterTerms.filter { term in
-      !symbolTerms.contains { $0.contains(term) }
-    }
-    guard !letterOnly.isEmpty else { return symbolTerms }
-    let terms = symbolTerms + letterOnly.filter { !symbolTerms.contains($0) }
+    guard !letterTerms.isEmpty else { return symbolTerms }
+    let terms = symbolTerms + letterTerms.filter { !symbolTerms.contains($0) }
     return terms.enumerated().sorted { lhs, rhs in
       let left = text.range(of: lhs.element)?.lowerBound ?? text.endIndex
       let right = text.range(of: rhs.element)?.lowerBound ?? text.endIndex

@@ -8,8 +8,10 @@
 ///    2文字だけの並び（エーアイ）、同じ読みの繰り返し（ピーピーピー、オーケーオーケー）、表の `keptWords` は変えない
 ///
 /// かたまりの前に空白を挟んで「ドット」「どっと」があるときは、かたまりの先頭も「ドット」の直後とみなす（ドット ジーエス）。
-/// 「ドット」の直前がカタカナのとき（ファイルドットジーエス）と、記号の変換でドットを個別にオフにしたときは、
-/// 記号の変換でドットが `.` にならないため、「ドット」の直後とみなさない。
+/// 記号の変換でその「ドット」が `.` にならない形は拡張子の起点にせず、かたまり全体を変えない。
+/// 直前がカタカナ・中黒（ファイルドットジーエス、・ドットジーエス）、直前が数だけの並び（16ドット エムエス）、
+/// 直前が英数字でない「どっと」（人がどっとエーティーエムに並ぶ）、保護する範囲に重なる「ドット」がこれに当たる。
+/// 記号の変換でドットを個別にオフにしたときは、「ドット」で区切らず、「ドット」の直後ともみなさない。
 /// 保護する範囲（呼び出し側が渡す範囲・辞書語・URL・コード）に重なるかたまりは変えない。オン・オフは記号の変換の全体の設定に従う。
 ///
 /// 外部依存はない。発話本文はログ・エラーに出さない。
@@ -120,8 +122,15 @@ extension SpokenLetterConverter {
   ) -> [Replacement] {
     let dotConverts = settings.converts(.dot)
     var segments: [Segment] = []
-    var dotStart =
-      dotConverts ? precedingDot(before: run.lowerBound, in: characters, protected: protected) : nil
+    var dotStart: Int?
+    if dotConverts {
+      switch precedingDot(before: run.lowerBound, in: characters, protected: protected) {
+      case .none: dotStart = nil
+      case .extensionStart(let start): dotStart = start
+      // 拡張子の起点にしない「ドット」の後のかたまりは、略語としても変えない（人がどっとエーティーエム → `.ATM` にしない）
+      case .blocked: return []
+      }
+    }
     var segmentStart = run.lowerBound
     var position = run.lowerBound
     while position < run.upperBound {
@@ -132,6 +141,14 @@ extension SpokenLetterConverter {
             && characters[position..<(position + $0.count)].elementsEqual($0)
         })
       {
+        // かたまりの先頭の「ドット」は、かたまりの外の直前の文字で拡張子の起点にしてよいかを決める
+        if position == run.lowerBound,
+          !startsExtension(
+            dot: position..<(position + name.count), isKatakanaName: true, in: characters,
+            protected: protected)
+        {
+          return []
+        }
         segments.append(Segment(range: segmentStart..<position, dotStart: dotStart))
         dotStart = position
         position += name.count
@@ -163,10 +180,19 @@ extension SpokenLetterConverter {
     return replacements
   }
 
-  /// かたまりの前（空白を除く）にある、変えてよい「ドット」の先頭の位置。
-  /// 「ドット」の直前がカタカナなら、記号の変換で語の一部とみなされて `.` にならないため `nil`
+  /// かたまりの前（空白を除く）の「ドット」
+  private enum PrecedingDot {
+    /// 「ドット」がない
+    case none
+    /// 拡張子の起点にする「ドット」（先頭の位置）
+    case extensionStart(Int)
+    /// 「ドット」はあるが、拡張子の起点にしない
+    case blocked
+  }
+
+  /// かたまりの前（空白を除く）にある「ドット」と、それを拡張子の起点にしてよいか。
   private func precedingDot(before start: Int, in characters: [Character], protected: [Bool])
-    -> Int?
+    -> PrecedingDot
   {
     var end = start
     while end > 0, characters[end - 1].isSpace {
@@ -176,11 +202,37 @@ extension SpokenLetterConverter {
       let name = dotNames.first(where: {
         end - $0.count >= 0 && characters[(end - $0.count)..<end].elementsEqual($0)
       })
-    else { return nil }
-    let dotStart = end - name.count
-    guard !protected[dotStart..<end].contains(true) else { return nil }
-    if dotStart > 0, characters[dotStart - 1].isKatakanaWordCharacter { return nil }
-    return dotStart
+    else { return .none }
+    let dot = (end - name.count)..<end
+    let isKatakanaName = katakanaDotNames.contains(name)
+    return startsExtension(
+      dot: dot, isKatakanaName: isKatakanaName, in: characters, protected: protected)
+      ? .extensionStart(dot.lowerBound) : .blocked
+  }
+
+  /// 「ドット」を拡張子の起点にしてよいか。記号の変換でその「ドット」が `.` になる形だけを起点にする。
+  /// - 保護する範囲に重なる「ドット」は起点にしない
+  /// - 直前がカタカナ（中黒などを含む）なら、記号の変換で語の一部とみなされるため起点にしない（ファイルドット、・ドット）
+  /// - 直前（空白を除く）が数だけの並びなら画素の数とみなして起点にしない（16ドット エムエス ゴシック）。`file2` のような語の末尾の数字は除く
+  /// - ひらがなの「どっと」は副詞にもなる（どっと疲れた・どっとエスエヌエスから来た）ため、直前（空白を除く）が英数字のときだけ起点にする
+  private func startsExtension(
+    dot: Range<Int>, isKatakanaName: Bool, in characters: [Character], protected: [Bool]
+  ) -> Bool {
+    guard !protected[dot].contains(true) else { return false }
+    if dot.lowerBound > 0, characters[dot.lowerBound - 1].isKatakanaBlockCharacter { return false }
+    var previous = dot.lowerBound - 1
+    while previous >= 0, characters[previous].isSpace {
+      previous -= 1
+    }
+    guard previous >= 0 else { return isKatakanaName }
+    if characters[previous].isNumber {
+      var start = previous
+      while start > 0, characters[start - 1].isNumber {
+        start -= 1
+      }
+      if start == 0 || !characters[start - 1].isASCIIAlphanumeric { return false }
+    }
+    return isKatakanaName || characters[previous].isASCIIAlphanumeric
   }
 
   /// 「ドット」の直前（空白を除く）が英数字か。かたまりの中の「ドット」なら、直前の部分を英字に変えているので英数字とみなす
@@ -295,6 +347,11 @@ extension Character {
   fileprivate var isKatakanaWordCharacter: Bool {
     guard unicodeScalars.count == 1, let scalar = unicodeScalars.first else { return false }
     return (0x30A1...0x30FA).contains(scalar.value) || (0x30FC...0x30FE).contains(scalar.value)
+  }
+
+  /// カタカナのブロックの文字（中黒・゠・ヿ を含む）
+  fileprivate var isKatakanaBlockCharacter: Bool {
+    unicodeScalars.allSatisfy { (0x30A0...0x30FF).contains($0.value) }
   }
 
   /// 改行以外の空白
