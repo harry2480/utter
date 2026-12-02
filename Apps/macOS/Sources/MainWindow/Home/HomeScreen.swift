@@ -34,15 +34,15 @@ struct HomeScreen: View {
       usage
       HomeRecentInputsView(model: models.recentInputs)
     }
-    .task {
-      await models.usage.reload()
-      await models.recentInputs.reload()
-    }
+    .onAppear { models.recentInputs.open() }
+    // 最近の入力は文字数の読み込みを待たずに読む（待つ間に画面を離れても、離れた後に読み始めない）
+    .task { await models.usage.reload() }
+    .task { await models.recentInputs.reload() }
     // 開いたまま日付が変わったら、今日と30日の並びを読み直す
     .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
       Task { await models.usage.reload() }
     }
-    // 入力履歴のウインドウで有効にしたり消したりして戻ったときに合わせるため、ウインドウが前面に来るたびに読み直す
+    // 入力履歴のウインドウでの変更は `InputHistoryScene` の知らせで読み直す。念のため、ウインドウが前面に来るたびにも読み直す
     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
       Task { await models.recentInputs.reload() }
     }

@@ -115,6 +115,7 @@ struct HomeRecentInputsStateTests {
     let model = HomeRecentInputsModel(calendar: calendar) { try results.next() }
     #expect(model.state == .loading)
 
+    model.open()
     await model.reload()
     #expect(model.state == .recent([HomeRecentInput(entry: first, calendar: calendar)]))
 
@@ -131,6 +132,7 @@ struct HomeRecentInputsStateTests {
       await gate.wait()
       return result
     }
+    model.open()
     let loading = Task { await model.reload() }
     await gate.waitUntilWaiting()
     model.close()
@@ -139,9 +141,71 @@ struct HomeRecentInputsStateTests {
     #expect(model.state == .loading)
   }
 
-  @Test("入力履歴に保存した本文を新しい順に読む。履歴を無効にした後は出さない")
-  func readsFromStore() async throws {
+  @Test("開く前と、閉じた後に始めた読み込みは読まず、本文を出さない")
+  func reloadWhileClosedDoesNothing() async throws {
+    let calls = Counter()
+    let model = HomeRecentInputsModel(calendar: calendar) {
+      calls.count += 1
+      return .recent([try entry("一件目")])
+    }
+    await model.reload()
+    #expect(model.state == .loading)
+    #expect(calls.count == 0)
+
+    model.open()
+    await model.reload()
+    #expect(calls.count == 1)
+    model.close()
+    await model.reload()
+    #expect(model.state == .loading)
+    #expect(calls.count == 1)
+  }
+
+  @Test("取り消した Task の中の読み込みは状態を変えない（読む前に取り消しても、読んでいる間に取り消しても）")
+  func cancelledReloadKeepsState() async throws {
+    let gate = Gate()
+    let calls = Counter()
+    let model = HomeRecentInputsModel(calendar: calendar) {
+      calls.count += 1
+      await gate.wait()
+      return .recent([try entry("一件目")])
+    }
+    model.open()
+
+    let cancelledBeforeStart = Task { await model.reload() }
+    cancelledBeforeStart.cancel()
+    await cancelledBeforeStart.value
+    #expect(calls.count == 0)
+    #expect(model.state == .loading)
+
+    let cancelledWhileLoading = Task { await model.reload() }
+    await gate.waitUntilWaiting()
+    cancelledWhileLoading.cancel()
+    gate.open()
+    await cancelledWhileLoading.value
+    #expect(calls.count == 1)
+    #expect(model.state == .loading)
+  }
+
+  @Test("本番の読み方：入力履歴が無効ならデータベースを開かず、読むたびに有効かを確かめる")
+  func standardChecksSettingEachTime() async throws {
+    let suite = try TestDefaults()
+    let settingsStore = AppSettingsStore(defaults: suite.defaults)
     let database = try UtterDatabase.inMemory()
+    let opens = Counter()
+    let model = HomeRecentInputsModel.standard(
+      settingsStore: settingsStore,
+      openDatabase: {
+        opens.count += 1
+        return database
+      }, calendar: calendar)
+    model.open()
+
+    // 既定は無効
+    await model.reload()
+    #expect(model.state == .historyDisabled)
+    #expect(opens.count == 0)
+
     let store = InputHistoryStore(database: database)
     let allowed = Self.allowed
     try store.record(
@@ -151,11 +215,9 @@ struct HomeRecentInputsStateTests {
       "新しい入力", session: SessionID(), at: try date(day: 2, hour: 21, minute: 30),
       historyEnabled: { true }, sensitivity: { allowed })
 
-    let enabled = Flag(true)
-    let model = HomeRecentInputsModel(calendar: calendar) {
-      guard enabled.value else { return .historyDisabled }
-      return .recent(try store.entries(limit: HomeRecentInputsState.limit))
-    }
+    var settings = settingsStore.load()
+    settings.historyEnabled = true
+    try settingsStore.save(settings)
     await model.reload()
     guard case .recent(let inputs) = model.state else {
       Issue.record("履歴ありの状態にならない: \(model.state)")
@@ -163,10 +225,13 @@ struct HomeRecentInputsStateTests {
     }
     #expect(inputs.map(\.text) == ["新しい入力", "古い入力"])
     #expect(inputs.map(\.timeText) == ["12月2日 21:30", "12月1日 8:00"])
+    #expect(opens.count == 1)
 
-    enabled.value = false
+    settings.historyEnabled = false
+    try settingsStore.save(settings)
     await model.reload()
     #expect(model.state == .historyDisabled)
+    #expect(opens.count == 1)
   }
 }
 
@@ -184,13 +249,10 @@ private final class Results {
   }
 }
 
+/// 呼ばれた回数
 @MainActor
-private final class Flag {
-  var value: Bool
-
-  init(_ value: Bool) {
-    self.value = value
-  }
+private final class Counter {
+  var count = 0
 }
 
 /// 読み込みを止めておく

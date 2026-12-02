@@ -91,7 +91,10 @@ struct UtterApp: App {
       home: HomeScreenModels(
         usage: home, recentInputs: recentInputs,
         shortcutStatus: { [shortcuts = composition.shortcuts] in shortcuts.status }))
-    InputHistoryScene(database: Self.database)
+    // 入力履歴のウインドウで有効化・無効化・削除したら、ホームの最近の入力を読み直す（開いていなければ何もしない, #328）
+    InputHistoryScene(
+      database: Self.database,
+      onHistoryChanged: { [recentInputs] in Task { await recentInputs.reload() } })
     PermissionOnboardingScene(sttEngine: composition.sttEngine, shortcuts: composition.shortcuts)
     ConsentSettingsScene(store: Self.settingsStore)
   }

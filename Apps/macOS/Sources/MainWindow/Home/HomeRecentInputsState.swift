@@ -72,8 +72,9 @@ extension HomeRecentInput: CustomStringConvertible, CustomReflectable {
 
 /// ホームの「最近の入力」の読み込み（WIN-04, AC-12, #328）。
 ///
-/// 画面を出すたびに入力履歴の設定と履歴を読み直し、画面を離れたら本文を手放す（入力履歴のウインドウと同じ）。
-/// 読むだけで、記録・送信はしない
+/// 画面を出している間（`open()` から `close()` まで）だけ、入力履歴の設定と履歴を読む。
+/// 画面を離れたら本文を手放し、離れた後に終わった読み込み・離れた後に始まった読み込み・取り消した読み込みの結果は出さない
+/// （モデルはアプリで1つ残るため、次に開いたときに古い本文を出さない）。読むだけで、記録・送信はしない
 @MainActor
 @Observable
 final class HomeRecentInputsModel {
@@ -81,6 +82,8 @@ final class HomeRecentInputsModel {
 
   private let calendar: Calendar
   private let load: @MainActor () async throws -> HomeRecentInputsStatus
+  /// 画面を出しているか
+  private var isOpen = false
   /// 読み込みを重ねたとき・閉じたとき、最後に始めた読み込みの結果だけを出すための番号
   private var generation = 0
 
@@ -94,8 +97,15 @@ final class HomeRecentInputsModel {
     self.load = load
   }
 
-  /// 読み直す。読み直す間は前の結果を出したままにする
+  /// 画面を出したとき（`onAppear`）。この後の `reload()` から読む
+  func open() {
+    isOpen = true
+  }
+
+  /// 読み直す。読み直す間は前の結果を出したままにする。
+  /// 画面を出していないとき・取り消した Task の中では読まず、結果を書く時点でもそうなら書かない
   func reload() async {
+    guard isOpen, !Task.isCancelled else { return }
     generation += 1
     let current = generation
     let next: HomeRecentInputsState
@@ -104,13 +114,37 @@ final class HomeRecentInputsModel {
     } catch {
       next = .failed
     }
-    guard current == generation else { return }
+    guard isOpen, current == generation, !Task.isCancelled else { return }
     state = next
   }
 
-  /// 画面を離れたとき。本文を手放し、読み込み中の結果も出さない
+  /// 画面を離れたとき（`onDisappear`）。本文を手放し、読み込み中の結果も出さない
   func close() {
+    isOpen = false
     generation += 1
     state = .loading
+  }
+}
+
+extension HomeRecentInputsModel {
+  /// 本番の読み方。入力履歴の有効・無効は読むたびに `settingsStore` から確かめ、無効ならデータベースを開かない。
+  /// 履歴はメインスレッドの外で読む
+  ///
+  /// - Parameters:
+  ///   - settingsStore: 入力履歴のウインドウと同じ設定の保存先
+  ///   - openDatabase: アプリで1つだけ開くデータベースを取る
+  ///   - calendar: 日時の表記に使う暦
+  static func standard(
+    settingsStore: AppSettingsStore,
+    openDatabase: @escaping @MainActor () async throws -> UtterDatabase,
+    calendar: Calendar
+  ) -> HomeRecentInputsModel {
+    HomeRecentInputsModel(calendar: calendar) {
+      guard settingsStore.load().historyEnabled else { return .historyDisabled }
+      let store = InputHistoryStore(database: try await openDatabase())
+      return try await Task.detached(priority: .userInitiated) {
+        .recent(try store.entries(limit: HomeRecentInputsState.limit))
+      }.value
+    }
   }
 }
