@@ -16,11 +16,12 @@ struct SettingsNavigationTests {
     #expect(SettingsTab.apps.title == "アプリ別の設定")
   }
 
-  @Test("タブは設計の6つで、並び順が一覧の並び順")
+  @Test("タブは設計の6つと「使用量」（#297）で、並び順が一覧の並び順")
   func tabs() {
     #expect(
       SettingsTab.allCases.map(\.title) == [
         "録音とショートカット", "文体と辞書", "整形の実行先と費用", "アプリ別の設定", "プライバシー", "認識モデルと省電力",
+        "使用量",
       ])
   }
 }

@@ -9,11 +9,18 @@ import UtterPersistence
 struct ConsentSettingsScene: Scene {
   static let windowID = "consentSettings"
 
-  @State private var model = ConsentSettingsModel(
-    controller: ConsentSettingsController(
-      store: AppSettingsStore(defaults: .standard),
-      additionalScopes: ConsentScreenState.editModeScopes
-        + ConsentScreenState.cloudSpeechRecognitionScopes))
+  @State private var model: ConsentSettingsModel
+
+  /// - Parameter store: 設定の保存先。整形・Edit Mode の送信（`AppComposition`）と同じものを渡す。
+  ///   撤回の保存が同意の写し（`AppSettingsStore.consentMirror`）に届き、送る直前の確認に反映される（#347）
+  init(store: AppSettingsStore) {
+    _model = State(
+      initialValue: ConsentSettingsModel(
+        controller: ConsentSettingsController(
+          store: store,
+          additionalScopes: ConsentScreenState.editModeScopes
+            + ConsentScreenState.cloudSpeechRecognitionScopes)))
+  }
 
   var body: some Scene {
     Window("クラウド送信の同意", id: Self.windowID) {

@@ -225,8 +225,28 @@ struct RecordingSessionComposeTests {
     let model = try model(provider: StubAIProvider(behavior: .respond(draft)))
     let id = await record(model, composing: true)
     #expect(await waitUntil { model.phase == .idle })
+    #expect(await model.editableText(of: id) == draft)
     let replaced = try #require(await model.replaceResult(id, with: "直した下書き"))
     #expect(try await store.load(sessionID: replaced.sessionID)?.kind == .draft)
+    // 下書きは直しても、元のアプリに戻ったときに自動では入れない
+    #expect(replaced.kind == .draft)
+    #expect(!replaced.allowsAutomaticInsertion)
+  }
+
+  @Test("直している間に下書きが消えても、直す画面で読んだ種類を引き継ぎ、自動では入れない")
+  func replacingDiscardedDraftKeepsKind() async throws {
+    try ConsentSettingsController(store: settingsStore).setGranted(
+      true, for: .transmission(.compose(.claude)))
+    try keyStore.save(APIKey("sk-ant-test"))
+    let model = try model(provider: StubAIProvider(behavior: .respond(draft)))
+    let id = await record(model, composing: true)
+    #expect(await waitUntil { model.phase == .idle })
+    #expect(await model.editableText(of: id) == draft)
+    #expect(await model.discardResult(id))
+    let replaced = try #require(await model.replaceResult(id, with: "直した下書き"))
+    #expect(replaced.original == .notFound)
+    #expect(try await store.load(sessionID: replaced.sessionID)?.kind == .draft)
+    #expect(!replaced.allowsAutomaticInsertion)
   }
 
   @Test("Compose の後に同じモデルで音声入力すると、整形結果に戻る")

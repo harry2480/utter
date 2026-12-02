@@ -8,6 +8,7 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
   case apps
   case privacy
   case speechRecognition
+  case usage
 
   var title: String {
     switch self {
@@ -17,6 +18,7 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
     case .apps: "アプリ別の設定"
     case .privacy: "プライバシー"
     case .speechRecognition: "認識モデルと省電力"
+    case .usage: "使用量"
     }
   }
 
@@ -28,6 +30,7 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
     case .apps: "app.badge"
     case .privacy: "hand.raised"
     case .speechRecognition: "waveform"
+    case .usage: "chart.bar"
     }
   }
 }

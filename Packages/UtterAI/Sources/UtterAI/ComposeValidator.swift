@@ -10,7 +10,13 @@ public struct ComposeValidator: Sendable {
   /// 作った文章そのものの書き出しになりうるため引き継がない
   public static let defaultPreamblePhrases = [
     "作成しました", "作成した文章", "下書きです", "下書きを作成", "文章を作成", "以下の文章を", "Here's a draft",
-    "Here is a draft", "I've written", "I have written",
+    "Here is a draft",
+  ]
+
+  /// 断りの文章を頼んでいることを示す語。指示に含まれていれば、拒否の句があっても頼まれた断りの文章とみなし、
+  /// 拒否文として捨てない（「今回のご依頼には対応いたしかねます」などの下書きを守る）
+  public static let defaultDeclineRequestWords = [
+    "断", "辞退", "見送", "decline", "refuse", "reject", "turn down",
   ]
 
   /// 文章の長さの上限。プロンプト（`ComposePromptBuilder`）は既定値の 1,000 文字を書くため、既定値以外はテストのためだけに使う
@@ -19,15 +25,19 @@ public struct ComposeValidator: Sendable {
   public let preamblePhrases: [String]
   /// 指示になく、応答のどこかにあれば文章以外の出力とみなす拒否の句
   public let refusalPhrases: [String]
+  /// 指示に含まれていれば、拒否の句を調べない語（断りの文章の依頼）
+  public let declineRequestWords: [String]
 
   public init(
     maximumLength: Int = ComposeValidator.defaultMaximumLength,
     preamblePhrases: [String] = ComposeValidator.defaultPreamblePhrases,
-    refusalPhrases: [String] = RefinementValidationConfiguration.defaultRefusalPhrases
+    refusalPhrases: [String] = RefinementValidationConfiguration.defaultRefusalPhrases,
+    declineRequestWords: [String] = ComposeValidator.defaultDeclineRequestWords
   ) {
     self.maximumLength = max(1, maximumLength)
     self.preamblePhrases = preamblePhrases.filter { !$0.isEmpty }
     self.refusalPhrases = refusalPhrases.filter { !$0.isEmpty }
+    self.declineRequestWords = declineRequestWords.filter { !$0.isEmpty }.map { $0.lowercased() }
   }
 
   /// 応答に問題があれば最初に見つかった理由を返し、問題がなければ `nil` を返す
@@ -38,10 +48,13 @@ public struct ComposeValidator: Sendable {
     if draft.count > maximumLength {
       return .tooLong
     }
+    let instruction = request.instruction.lowercased()
+    let requestsDecline = declineRequestWords.contains { instruction.contains($0) }
     if RefinementValidator.containsAddedPhrase(
       preamblePhrases, in: draft, original: request.instruction, prefixOnly: true)
-      || RefinementValidator.containsAddedPhrase(
-        refusalPhrases, in: draft, original: request.instruction, prefixOnly: false)
+      || (!requestsDecline
+        && RefinementValidator.containsAddedPhrase(
+          refusalPhrases, in: draft, original: request.instruction, prefixOnly: false))
     {
       return .preambleOrRefusal
     }

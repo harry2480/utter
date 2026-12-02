@@ -143,6 +143,20 @@ public struct InputHistoryStore: Sendable {
     }
   }
 
+  /// 整形できた履歴（`refinementOutcome` が `refined`）だけを新しい順に返す。キーボードに出す最近の履歴（iOS-HIST-04）に使う
+  public func refinedEntries(limit: Int) throws -> [InputHistoryEntry] {
+    try database.writer.read { db in
+      try Row.fetchAll(
+        db,
+        sql: """
+          SELECT sessionID, text, createdAt, rawText, refinementOutcome FROM inputHistory
+          WHERE refinementOutcome = ? ORDER BY createdAt DESC, id DESC LIMIT ?
+          """,
+        arguments: [InputHistoryRefinementOutcome.refined.rawValue, max(0, limit)]
+      ).compactMap(Self.entry(from:))
+    }
+  }
+
   /// LIKE の特殊文字（`%` `_` と、エスケープに使う `\`）を、文字どおりに探す形にする。
   /// 結合文字が続いても（`%` と結合文字で1つの `Character` になっても）見落とさないよう、Unicode スカラーで見る
   static func escapedForLike(_ text: String) -> String {
@@ -311,6 +325,13 @@ public enum InputHistoryRetention: String, Codable, Hashable, Sendable, CaseIter
   /// `now` の時点で、これより前に保存した履歴を消す境目。無期限なら `nil`。
   /// 暦の日ではなく経過時間（日数 × 24時間）で数え、時刻の切り替え・タイムゾーンに左右されない
   public func cutoff(at now: Date) -> Date? {
-    days.map { now.addingTimeInterval(-TimeInterval($0) * 24 * 60 * 60) }
+    days.map { now.addingTimeInterval(-TimeInterval($0) * Self.secondsPerDay) }
   }
+
+  /// `createdAt` に保存した履歴が期間を過ぎる時刻。無期限なら `nil`。`cutoff(at:)` と同じ数え方
+  public func expiry(of createdAt: Date) -> Date? {
+    days.map { createdAt.addingTimeInterval(TimeInterval($0) * Self.secondsPerDay) }
+  }
+
+  private static let secondsPerDay: TimeInterval = 24 * 60 * 60
 }
