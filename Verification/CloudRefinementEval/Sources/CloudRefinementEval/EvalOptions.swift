@@ -156,22 +156,22 @@ extension EvalOptions {
     必須:
       --output <パス>              結果の JSON。発話本文を含むため、リポジトリ（git の作業ツリー）の外で、まだないファイル
       --model <モデル名>           整形用モデル名（例: アプリの既定の整形用モデル）
-      --input-price <単価>         100万トークンあたりの入力の単価（--currency の通貨）
-      --output-price <単価>        100万トークンあたりの出力の単価
+      --input-price <単価>         100万トークンあたりの入力の単価（--currency の通貨。0 より大きい）
+      --output-price <単価>        100万トークンあたりの出力の単価（0 より大きい）
       --max-cost <上限>            推定費用の上限。最大見込み費用の合計がこれを超えたら送らない
       --max-requests <件数>        送信件数の上限。送る件数がこれを超えたら送らない
 
     オプション:
-      --currency <通貨>            単価と上限の通貨コード（既定: USD）
+      --currency <通貨>            単価と上限の通貨コード（英字3文字。既定: USD）
       --max-output-tokens <数>     応答の最大トークン数（既定: 4096。アプリと同じ）。見込み費用の出力側にも使う
       --mode natural|structured    整形モード（既定: natural）
       --style <文体>               standard|concise|polite|technical|command|document（既定: standard）
       --dictionary-term <語>       辞書語（複数回指定できる）
       --text reference|stt-output  整形に送る本文（既定: reference。stt-output は sttOutput がない発話を送らない）
       --timeout <秒>               応答待ちの上限時間（既定: 10。アプリと同じ）
-      --api-key-env <変数名>       API キーを読む環境変数（既定: ANTHROPIC_API_KEY）
-      --keychain-service <名前>    API キーをログインキーチェーンの汎用パスワードから読む（環境変数は読まない）
-      --keychain-account <名前>    キーチェーンのアカウント名（既定: claude-api-key）
+      --api-key-env <変数名>       API キーを読む環境変数の名前（既定: ANTHROPIC_API_KEY。キーの値は渡さない）
+      --keychain-service <名前>    API キーをログインキーチェーンの汎用パスワードから読む（環境変数は読まない。英数字と . _ - の64文字まで）
+      --keychain-account <名前>    キーチェーンのアカウント名（既定: claude-api-key。英数字と . _ - の64文字まで）
       --yes                        実際に送る。なければ dry-run
       --help                       この説明を表示する
     """
@@ -244,16 +244,16 @@ extension EvalOptions {
     case (.some, .some):
       throw .conflicting("--api-key-env", "--keychain-service")
     case (nil, let service?):
-      guard !service.isEmpty else { throw .invalidValue("--keychain-service") }
+      guard isKeychainName(service) else { throw .invalidValue("--keychain-service") }
       let account = values["--keychain-account"] ?? defaultKeychainAccount
-      guard !account.isEmpty else { throw .invalidValue("--keychain-account") }
+      guard isKeychainName(account) else { throw .invalidValue("--keychain-account") }
       apiKeySource = .keychain(service: service, account: account)
     case (let name, nil):
       guard values["--keychain-account"] == nil else {
         throw .conflicting("--keychain-account", "--api-key-env")
       }
       let variable = name ?? defaultAPIKeyEnvironmentVariable
-      guard !variable.isEmpty else { throw .invalidValue("--api-key-env") }
+      guard isEnvironmentVariableName(variable) else { throw .invalidValue("--api-key-env") }
       apiKeySource = .environment(variable)
     }
 
@@ -279,10 +279,12 @@ extension EvalOptions {
       source: source,
       output: try required("--output"),
       model: try required("--model"),
-      inputPricePerMillionTokens: try decimal(required("--input-price"), option: "--input-price"),
-      outputPricePerMillionTokens: try decimal(
+      // 単価 0 では見込み費用が 0 になり、費用の上限が効かないため、正の値だけを受け付ける
+      inputPricePerMillionTokens: try positiveDecimal(
+        required("--input-price"), option: "--input-price"),
+      outputPricePerMillionTokens: try positiveDecimal(
         required("--output-price"), option: "--output-price"),
-      currency: try nonEmpty(values["--currency"] ?? "USD", option: "--currency"),
+      currency: try currencyCode(values["--currency"] ?? "USD"),
       maxCost: try positiveDecimal(required("--max-cost"), option: "--max-cost"),
       maxRequests: try positiveInteger(required("--max-requests"), option: "--max-requests"),
       maxOutputTokens: try positiveInteger(
@@ -303,8 +305,21 @@ extension EvalOptions {
     character == "-" || ("a"..."z").contains(character) || character.isASCII && character.isNumber
   }
 
-  private static func nonEmpty(_ value: String, option: String) throws(EvalOptionsError) -> String {
-    guard !value.trimmingCharacters(in: .whitespaces).isEmpty else { throw .invalidValue(option) }
+  /// API キーの読み出し元の名前は表示するため、キーそのものを誤って渡したときに出さないよう、形を限る。
+  ///
+  /// 環境変数名はシェルの変数名の形（英字か `_` で始まり、英数字と `_`）。API キー（`-` を含む）は当てはまらない
+  static func isEnvironmentVariableName(_ value: String) -> Bool {
+    value.count <= 64 && value.wholeMatch(of: /[A-Za-z_][A-Za-z0-9_]*/) != nil
+  }
+
+  /// キーチェーンのサービス名・アカウント名は英数字と `.` `_` `-` の64文字まで（API キーより短い）
+  static func isKeychainName(_ value: String) -> Bool {
+    value.count <= 64 && value.wholeMatch(of: /[A-Za-z0-9._-]+/) != nil
+  }
+
+  /// 通貨コードは英字3文字（表示するため、ほかの値を受け付けない）
+  private static func currencyCode(_ value: String) throws(EvalOptionsError) -> String {
+    guard value.wholeMatch(of: /[A-Za-z]{3}/) != nil else { throw .invalidValue("--currency") }
     return value
   }
 

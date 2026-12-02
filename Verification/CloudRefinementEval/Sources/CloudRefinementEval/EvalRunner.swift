@@ -9,6 +9,10 @@ import UtterEvaluation
 /// 仕上げ（紛れのないフィラーの除去・前後の空白の除去）を行う。送るのは同意の確認と予算の予約を通ったときだけで、
 /// 失敗しても同じ発話を再送しない（AI-04）。退避したローカル整形の結果は評価に使わない。
 public struct EvalRunner: Sendable {
+  /// 送ったが失敗した（上限時間の超過・通信失敗・応答を解釈できないなど）件がこれだけ続いたら、残りを送らない。
+  /// これらの失敗は課金されている可能性があるため、続けて送り続けない
+  public static let maxConsecutiveFailures = 3
+
   /// この道具が機密入力の判定に渡すアプリの識別子（機密アプリ・除外アプリには当たらない）
   static let appIdentifier = "utter.verification.cloud-refinement-eval"
 
@@ -46,6 +50,8 @@ public struct EvalRunner: Sendable {
       SensitiveInputContext(secureField: .off, secureEventInput: .off, app: Self.appIdentifier))
     var records: [EvalRecord] = []
     var stopped = false
+    // 送ったが失敗した（プロバイダーの失敗）件が続いた数。応答を受け取れた発話で 0 に戻す
+    var consecutiveFailures = 0
     for (offset, item) in plan.items.enumerated() {
       let record: EvalRecord
       if let skip = item.skipReason {
@@ -62,7 +68,14 @@ public struct EvalRunner: Sendable {
         } catch {
           record = EvalRecord(sample: item.sample, status: .notSent(.cancelled))
         }
-        stopped = record.status.stopsRemaining
+        if case .providerFailed = record.status {
+          consecutiveFailures += 1
+        } else {
+          consecutiveFailures = 0
+        }
+        stopped =
+          record.status.stopsRemaining
+          || consecutiveFailures >= Self.maxConsecutiveFailures
       } else {
         record = EvalRecord(sample: item.sample, status: .notSent(.noSTTOutput))
       }
@@ -166,7 +179,7 @@ public enum NotSentReason: String, Hashable, Sendable {
   case budgetExceeded
   /// `--text stt-output` で、発話に `sttOutput` がない
   case noSTTOutput
-  /// 前の発話で認証の失敗・利用枠の不足・費用の上限に達したため止めた
+  /// 前の発話で認証の失敗・利用枠の不足・費用の上限に達したか、送ったが失敗した件が続いたため止めた
   case stoppedAfterFailure
   /// 中断された
   case cancelled

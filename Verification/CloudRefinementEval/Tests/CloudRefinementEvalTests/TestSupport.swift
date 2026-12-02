@@ -25,6 +25,17 @@ final class CallCounter: Sendable {
   }
 }
 
+/// 後から決まるパスを、先に作るクロージャから読むための入れ物
+final class PathBox: Sendable {
+  private let path = Mutex<URL?>(nil)
+
+  var url: URL? { path.withLock { $0 } }
+
+  func set(_ url: URL) {
+    path.withLock { $0 = url }
+  }
+}
+
 /// Claude API の代わりに応答する送信部。ネットワークに出ず、受け取ったリクエストを記録する
 final class StubMessagesTransport: HTTPTransport {
   private let requests = Mutex<[URLRequest]>([])

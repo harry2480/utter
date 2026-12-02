@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import UtterAI
+import UtterCore
 import UtterEvaluation
 
 @testable import CloudRefinementEval
@@ -12,7 +13,7 @@ struct EvalRunnerTests {
     inputPricePerMillionTokens: 1, outputPricePerMillionTokens: 5, maxCost: 1, maxRequests: 10,
     maxOutputTokens: 100)
 
-  private func runner(_ provider: StubAIProvider, limit: Decimal = 1) throws -> EvalRunner {
+  private func runner(_ provider: any AIProvider, limit: Decimal = 1) throws -> EvalRunner {
     let plan = try EvalPlan(samples: [], dictionaryTerms: [], options: Self.options)
     return try EvalRunner(
       provider: provider,
@@ -104,6 +105,36 @@ struct EvalRunnerTests {
     #expect(await provider.callCount == 0)
   }
 
+  @Test(
+    "送ったが失敗した件が3件続いたら、残りを送らない",
+    arguments: [AIProviderError.timeout, .networkUnavailable, .invalidResponse])
+  func stopsAfterConsecutiveFailures(_ error: AIProviderError) async throws {
+    let provider = StubAIProvider(behavior: .fail(error))
+    let records = try await runner(provider).run(try plan(fiveSamples))
+
+    #expect(
+      records.map(\.status) == [
+        .providerFailed(error), .providerFailed(error), .providerFailed(error),
+        .notSent(.stoppedAfterFailure), .notSent(.stoppedAfterFailure),
+      ])
+    #expect(await provider.callCount == EvalRunner.maxConsecutiveFailures)
+  }
+
+  @Test("応答を受け取れた発話があれば、続いた失敗の数を数え直す")
+  func resetsConsecutiveFailures() async throws {
+    let provider = SequenceProvider([
+      .failure(.timeout), .failure(.timeout), .success(nil),
+      .failure(.timeout), .failure(.timeout),
+    ])
+    let records = try await runner(provider).run(try plan(fiveSamples))
+
+    #expect(
+      records.map(\.status.name) == [
+        "providerFailed", "providerFailed", "refined", "providerFailed", "providerFailed",
+      ])
+    #expect(await provider.callCount == 5)
+  }
+
   @Test("区分名と理由")
   func statusNames() {
     #expect(EvalStatus.refined.name == "refined")
@@ -112,5 +143,31 @@ struct EvalRunnerTests {
     #expect(EvalStatus.providerFailed(.timeout).name == "providerFailed")
     #expect(EvalStatus.providerFailed(.timeout).reason == "timeout")
     #expect(EvalStatus.notSent(.budgetExceeded).reason == "budgetExceeded")
+  }
+}
+
+/// 5件の架空の発話
+private let fiveSamples: [EvaluationSample] = (1...5).map {
+  EvaluationSample(
+    id: "N\($0)", category: .japanese, reference: "えーと\($0)件目の会議は延期です", fillers: ["えーと"])
+}
+
+/// 呼び出しごとに決めた結果を順に返すプロバイダー（ネットワークに出ない）
+private actor SequenceProvider: AIProvider {
+  nonisolated let destination: CloudAIProviderKind = .claude
+  nonisolated var isTokenBilled: Bool { true }
+  /// `nil` の成功は入力をそのまま返す
+  private var results: [Result<String?, AIProviderError>]
+  private(set) var callCount = 0
+
+  init(_ results: [Result<String?, AIProviderError>]) {
+    self.results = results
+  }
+
+  func refine(_ request: RefinementRequest) async throws(AIProviderError) -> RefinementResponse {
+    callCount += 1
+    let result = results.isEmpty ? .failure(.invalidResponse) : results.removeFirst()
+    return RefinementResponse(
+      text: try result.get() ?? request.text, usage: TokenUsage(inputTokens: 10, outputTokens: 5))
   }
 }

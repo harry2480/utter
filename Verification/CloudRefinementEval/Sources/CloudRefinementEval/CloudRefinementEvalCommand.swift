@@ -188,17 +188,30 @@ public struct CloudRefinementEvalCommand: Sendable {
     } catch {
       return fail("結果を JSON にできません（\(type(of: error))）", ExitCode.cannotCreate)
     }
+    let written: URL
     do throws(OutputLocationError) {
-      try OutputLocation.write(data, to: destination)
+      // 送っている間に出力先が変わっていないかを確かめ直してから書く
+      switch try OutputLocation.writeResult(
+        data, path: options.output, currentDirectory: currentDirectory,
+        repositoryRoots: repositoryRoots)
+      {
+      case .written(let url):
+        written = url
+      case .savedElsewhere(let url, let reason):
+        standardOutput(summary.lines(currency: options.currency).joined(separator: "\n") + "\n")
+        return fail(
+          reason.message + "\n結果を失わないよう、別の名前で書きました（発話本文を含むため、確かめたら移すか消してください）: \(url.path)",
+          ExitCode.cannotCreate)
+      }
     } catch {
       standardOutput(summary.lines(currency: options.currency).joined(separator: "\n") + "\n")
-      return fail(error.message, ExitCode.cannotCreate)
+      return fail(error.message + "\n結果を書き出せませんでした", ExitCode.cannotCreate)
     }
     standardOutput(
       (summary.lines(currency: options.currency) + [
-        "書き出し: \(destination.path)",
+        "書き出し: \(written.path)",
         "refinedOutput は検証を通った発話だけに書きました。検証で弾かれた・送れなかった発話は除去成功率の分母に入らないため、上の件数も記録してください。",
-        "集計: swift run --package-path Packages/UtterEvaluation utter-eval \(destination.path)",
+        "集計: swift run --package-path Packages/UtterEvaluation utter-eval \(written.path)",
       ]).joined(separator: "\n") + "\n")
     return ExitCode.success
   }

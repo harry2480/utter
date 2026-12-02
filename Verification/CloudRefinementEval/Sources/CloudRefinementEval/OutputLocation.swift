@@ -58,10 +58,26 @@ public enum OutputLocation {
     return destination
   }
 
-  /// 検査済みの書き出し先に、所有者だけが読み書きできる新しいファイルとして書く。
+  /// 検査済みの書き出し先に、結果を丸ごと書いてから名前を付ける。
   ///
-  /// 既にある（検査の後に作られた）ファイルやシンボリックリンクには書かない（`O_EXCL | O_NOFOLLOW`）。
-  public static func write(_ data: Data, to destination: URL) throws(OutputLocationError) {
+  /// 同じディレクトリに所有者だけが読み書きできる一時ファイル（`O_EXCL | O_NOFOLLOW`、権限 600）を書き、
+  /// 書き終えてから `link(2)` で目的の名前を付ける。目的の名前が既にあれば失敗し、上書きしない。
+  /// 途中までのファイルを目的の名前で残さない。一時ファイルは成功しても失敗しても消す。
+  public static func publish(_ data: Data, to destination: URL) throws(OutputLocationError) {
+    let temporary = destination.deletingLastPathComponent().appending(
+      path: ".\(destination.lastPathComponent).tmp-\(UUID().uuidString)",
+      directoryHint: .notDirectory)
+    try writeNew(data, to: temporary)
+    defer { unlink(temporary.path) }
+    guard link(temporary.path, destination.path) == 0 else {
+      throw errno == EEXIST ? .alreadyExists : .cannotWrite(code: errno)
+    }
+  }
+
+  /// 所有者だけが読み書きできる新しいファイルとして書く（`O_EXCL | O_NOFOLLOW`、権限 600）。
+  ///
+  /// 既にある（検査の後に作られた）ファイルやシンボリックリンクには書かない。書き込みに失敗したら、作ったファイルを消す。
+  public static func writeNew(_ data: Data, to destination: URL) throws(OutputLocationError) {
     let descriptor = open(destination.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
     guard descriptor >= 0 else {
       throw errno == EEXIST ? .alreadyExists : .cannotWrite(code: errno)
@@ -71,8 +87,59 @@ public enum OutputLocation {
       try handle.write(contentsOf: data)
       try handle.close()
     } catch {
+      unlink(destination.path)
       throw .cannotWrite(code: Int32((error as NSError).code))
     }
+  }
+
+  /// 送信後に結果を書き出す。送った結果を失わないよう、書き出す直前に出力先を検査し直す。
+  ///
+  /// 目的の名前で書けなければ、同じディレクトリの別名（`<出力先>.partial-<UUID>`）に書く。
+  /// その別名もリポジトリの中などで書けなければ、一時ディレクトリ（リポジトリの外）に書く。
+  /// - Returns: 書いた場所。目的の名前で書けなかったときは、その理由と別名の場所
+  /// - Throws: どこにも書けなかった場合
+  public static func writeResult(
+    _ data: Data,
+    path: String,
+    currentDirectory: String,
+    repositoryRoots: [URL],
+    temporaryDirectory: URL = FileManager.default.temporaryDirectory
+  ) throws(OutputLocationError) -> WriteResult {
+    let failure: OutputLocationError
+    do throws(OutputLocationError) {
+      let destination = try validate(
+        path, currentDirectory: currentDirectory, repositoryRoots: repositoryRoots)
+      try publish(data, to: destination)
+      return .written(destination)
+    } catch {
+      failure = error
+    }
+    let suffix = ".partial-\(UUID().uuidString)"
+    var candidates = [path + suffix]
+    candidates.append(
+      temporaryDirectory.appending(
+        path: "cloud-refinement-eval\(suffix).json", directoryHint: .notDirectory
+      ).path)
+    var lastError = failure
+    for candidate in candidates {
+      do throws(OutputLocationError) {
+        let partial = try validate(
+          candidate, currentDirectory: currentDirectory, repositoryRoots: repositoryRoots)
+        try writeNew(data, to: partial)
+        return .savedElsewhere(partial, reason: failure)
+      } catch {
+        lastError = error
+      }
+    }
+    throw lastError
+  }
+
+  /// 結果を書いた場所
+  public enum WriteResult: Hashable, Sendable {
+    /// 目的の名前で書いた
+    case written(URL)
+    /// 目的の名前で書けず（`reason`）、結果を失わないよう別名で書いた
+    case savedElsewhere(URL, reason: OutputLocationError)
   }
 
   /// `url` が `directory` と同じか、その中か（大文字・小文字を区別しないファイルシステムに合わせて区別しない）

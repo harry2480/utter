@@ -103,14 +103,91 @@ struct OutputLocationTests {
     let directory = try makeTemporaryDirectory()
     let destination = directory.appending(path: "result.json")
 
-    try OutputLocation.write(Data("[]".utf8), to: destination)
+    try OutputLocation.writeNew(Data("[]".utf8), to: destination)
 
-    let attributes = try FileManager.default.attributesOfItem(atPath: destination.path)
-    #expect((attributes[.posixPermissions] as? NSNumber)?.int16Value == 0o600)
+    #expect(try permissions(destination) == 0o600)
     #expect(try Data(contentsOf: destination) == Data("[]".utf8))
     #expect(throws: OutputLocationError.alreadyExists) {
-      try OutputLocation.write(Data("{}".utf8), to: destination)
+      try OutputLocation.writeNew(Data("{}".utf8), to: destination)
     }
     #expect(try Data(contentsOf: destination) == Data("[]".utf8))
+  }
+
+  @Test("一時ファイルに書いてから名前を付け、一時ファイルを残さない。目的の名前が既にあれば上書きしない")
+  func publishesViaTemporaryFile() throws {
+    let directory = try makeTemporaryDirectory()
+    let destination = directory.appending(path: "result.json")
+
+    try OutputLocation.publish(Data("[1]".utf8), to: destination)
+
+    #expect(try Data(contentsOf: destination) == Data("[1]".utf8))
+    #expect(try permissions(destination) == 0o600)
+    #expect(try contents(of: directory) == ["result.json"])
+
+    #expect(throws: OutputLocationError.alreadyExists) {
+      try OutputLocation.publish(Data("[2]".utf8), to: destination)
+    }
+    #expect(try Data(contentsOf: destination) == Data("[1]".utf8))
+    #expect(try contents(of: directory) == ["result.json"])
+  }
+
+  @Test("書き出す直前に出力先を検査し直し、書けなければ結果を失わないよう別名に書く")
+  func savesElsewhereWhenDestinationAppeared() throws {
+    let directory = try makeTemporaryDirectory()
+    // 送っている間に、目的の名前のファイルが作られた
+    try Data("other".utf8).write(to: directory.appending(path: "result.json"))
+
+    let result = try OutputLocation.writeResult(
+      Data("[1]".utf8), path: "result.json", currentDirectory: directory.path, repositoryRoots: [])
+
+    guard case .savedElsewhere(let partial, let reason) = result else {
+      Issue.record("別名に書かれていない: \(result)")
+      return
+    }
+    #expect(reason == .alreadyExists)
+    #expect(partial.deletingLastPathComponent().path == directory.path)
+    #expect(partial.lastPathComponent.hasPrefix("result.json.partial-"))
+    #expect(try Data(contentsOf: partial) == Data("[1]".utf8))
+    #expect(try permissions(partial) == 0o600)
+    #expect(try Data(contentsOf: directory.appending(path: "result.json")) == Data("other".utf8))
+  }
+
+  @Test("出力先がリポジトリの中に変わっていたら、別名も中には書かず、一時ディレクトリに書く")
+  func savesToTemporaryDirectoryWhenInsideRepository() throws {
+    let directory = try makeTemporaryDirectory()
+    let temporary = try makeTemporaryDirectory()
+
+    let result = try OutputLocation.writeResult(
+      Data("[1]".utf8), path: "result.json", currentDirectory: directory.path,
+      repositoryRoots: [directory], temporaryDirectory: temporary)
+
+    guard case .savedElsewhere(let partial, let reason) = result else {
+      Issue.record("別名に書かれていない: \(result)")
+      return
+    }
+    #expect(reason == .insideRepository)
+    #expect(partial.deletingLastPathComponent().path == temporary.path)
+    #expect(try Data(contentsOf: partial) == Data("[1]".utf8))
+    #expect(try contents(of: directory).isEmpty)
+  }
+
+  @Test("出力先に書ければ目的の名前で書く")
+  func writesResult() throws {
+    let directory = try makeTemporaryDirectory()
+
+    let result = try OutputLocation.writeResult(
+      Data("[1]".utf8), path: "result.json", currentDirectory: directory.path, repositoryRoots: [])
+
+    #expect(result == .written(directory.appending(path: "result.json")))
+    #expect(try contents(of: directory) == ["result.json"])
+  }
+
+  private func permissions(_ url: URL) throws -> Int16? {
+    let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+    return (attributes[.posixPermissions] as? NSNumber)?.int16Value
+  }
+
+  private func contents(of directory: URL) throws -> [String] {
+    try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
   }
 }

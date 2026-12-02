@@ -162,6 +162,51 @@ struct CloudRefinementEvalCommandTests {
     harness.expectNoSensitiveOutput()
   }
 
+  @Test("--api-key-env に API キーそのものを渡しても、標準出力・エラーに出さない")
+  func doesNotEchoKeyPassedAsVariableName() async throws {
+    let harness = try Harness(respond: Self.refine)
+    let key = "sk-ant-api03-not-a-real-key-ABCDEF"
+
+    for extra in [["--api-key-env", key], ["--api-key-env", key, "--yes"]] {
+      let code = await harness.command(extra).run()
+
+      #expect(code == CloudRefinementEvalCommand.ExitCode.usage)
+      #expect(!harness.stdout.value.contains(key))
+      #expect(!harness.stderr.value.contains(key))
+      #expect(harness.stderr.value.contains("--api-key-env の値が正しくありません"))
+    }
+    #expect(harness.transport.receivedRequests.isEmpty)
+  }
+
+  @Test("送っている間に出力先にファイルが作られたら上書きせず、結果を別名に書いてそのパスを示す")
+  func savesResultElsewhereWhenDestinationAppears() async throws {
+    let destination = PathBox()
+    let harness = try Harness { content in
+      if let url = destination.url, !FileManager.default.fileExists(atPath: url.path) {
+        try? Data("other".utf8).write(to: url)
+      }
+      return Self.refine(content)
+    }
+    destination.set(harness.output)
+
+    let code = await harness.command(["--yes"]).run()
+
+    #expect(code == CloudRefinementEvalCommand.ExitCode.cannotCreate)
+    #expect(try Data(contentsOf: harness.output) == Data("other".utf8))
+    let partials = try FileManager.default.contentsOfDirectory(atPath: harness.directory.path)
+      .filter { $0.hasPrefix("result.json.partial-") }
+    #expect(partials.count == 1)
+    let partial = harness.directory.appending(path: try #require(partials.first))
+    let samples = try JSONDecoder().decode([EvaluationSample].self, from: Data(contentsOf: partial))
+    #expect(samples.map(\.id) == ["S1", "S2", "S3"])
+    #expect(harness.stderr.value.contains(partial.path))
+    // 一時ファイルは残さない
+    #expect(
+      try FileManager.default.contentsOfDirectory(atPath: harness.directory.path)
+        .allSatisfy { !$0.contains(".tmp-") })
+    harness.expectNoSensitiveOutput()
+  }
+
   @Test("API キーがなければ送らず、ファイルも作らない")
   func missingKey() async throws {
     let harness = try Harness(respond: Self.refine)

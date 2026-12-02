@@ -109,7 +109,8 @@ struct EvalOptionsTests {
     "数は 0 以上の10進数だけ。上限は 0 より大きい",
     arguments: [
       ("--max-cost", "0"), ("--max-cost", "-1"), ("--max-cost", "1e3"), ("--max-cost", "1,000"),
-      ("--input-price", "abc"), ("--output-price", " 1"), ("--max-requests", "0"),
+      ("--input-price", "abc"), ("--output-price", " 1"), ("--input-price", "0"),
+      ("--output-price", "0.0"), ("--max-requests", "0"),
       ("--max-requests", "1.5"), ("--max-requests", "+3"), ("--max-output-tokens", "0"),
       ("--timeout", "-5"),
     ])
@@ -149,6 +150,28 @@ struct EvalOptionsTests {
     #expect(
       try parse(Self.required + ["--keychain-service", "s", "--keychain-account", "a"]).apiKeySource
         == .keychain(service: "s", account: "a"))
+  }
+
+  @Test(
+    "キーの読み出し元の名前・通貨は形を限る（API キーそのものを渡しても表示しない）",
+    arguments: [
+      ("--api-key-env", "sk-ant-api03-not-a-real-key"), ("--api-key-env", "1KEY"),
+      ("--api-key-env", "MY KEY"), ("--keychain-service", "service name"),
+      ("--keychain-service", String(repeating: "a", count: 65)), ("--currency", "US$"),
+      ("--currency", "USDT"),
+    ])
+  func restrictsDisplayedNames(_ option: String, _ value: String) {
+    #expect(throws: EvalOptionsError.invalidValue(option)) {
+      try EvalOptions.parse(Self.required + [option, value])
+    }
+  }
+
+  @Test("キーチェーンのアカウント名も形を限る")
+  func restrictsKeychainAccount() {
+    #expect(throws: EvalOptionsError.invalidValue("--keychain-account")) {
+      try EvalOptions.parse(
+        Self.required + ["--keychain-service", "svc", "--keychain-account", "sk-ant-api03/xyz"])
+    }
   }
 
   @Test("不明な引数・重複・値の欠け")
