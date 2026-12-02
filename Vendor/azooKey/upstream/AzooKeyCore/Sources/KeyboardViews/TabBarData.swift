@@ -96,11 +96,12 @@ public struct TabBarData: Codable, Sendable {
     public var lastUpdateDate: Date? = Date()
     public var items: [TabBarItem]
 
+    // utter: 大きさを変える項目（utter のキーボードは高さを自分で決める）と絵文字タブ（絵文字辞書を同梱しない）を外し、
+    // 設定の画面がなくてもローマ字の日本語の配列へ移れる項目を足す（iOS-IME-01）
     public static let `default` = TabBarData(identifier: 0, items: [
         TabBarItem(label: .image("keyboard.chevron.compact.down"), pinned: true, actions: [.dismissKeyboard]),
-        TabBarItem(label: .image("aspectratio"), pinned: true, actions: [.enableResizingMode, .toggleTabBar]),
-        TabBarItem(label: .image("face.smiling"), pinned: true, actions: [.moveTab(.system(.emoji_tab))]),
         TabBarItem(label: .text("あいう"), pinned: false, actions: [.moveTab(.system(.user_japanese))]),
+        TabBarItem(label: .text("ローマ字"), pinned: false, actions: [.moveTab(.system(.qwerty_japanese))]),
         TabBarItem(label: .text("ABC"), pinned: false, actions: [.moveTab(.system(.user_english))]),
     ])
 }

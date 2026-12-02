@@ -49,6 +49,15 @@ public final class KeyboardActionManager: UserActionManager, @unchecked Sendable
         self.tempTextData = nil
     }
 
+    /// utter: 入力中の文字を、今表示しているまま確定する（文字の面から音声の面へ移るとき）。入力していないときは何もしない
+    @MainActor public func commitComposition(variableStates: VariableStates) {
+        guard !self.inputManager.composingText.isEmpty else {
+            return
+        }
+        let actions = self.inputManager.enter()
+        self.registerActions(actions, variableStates: variableStates)
+    }
+
     @MainActor func importDynamicUserDictionary(_ userDictionary: [DicdataElement]) {
         self.inputManager.importDynamicUserDictionary(userDictionary)
     }

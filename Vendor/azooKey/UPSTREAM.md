@@ -51,9 +51,10 @@ scripts/update-azookey.sh v3.1.1   # 記録したタグで実行すると、git 
 | `0002-remove-network.patch` | 通信する機能を外す：`SharedStore.sendSharedWord`（単語の共有）、`KeyboardActionManager` の変換の誤りの報告、候補のメニューの「フィードバックを送信」（iOS-IME-03） |
 | `0003-storage-without-app-group.patch` | azooKey の App Group（utter の Entitlement にない）を使わず、設定・テーマ・カスタムタブ・ユーザー辞書の置き場所をキーボード拡張自身の領域にする。学習の既定をオフ（`LearningType.nothing`）にする（iOS-IME-04） |
 | `0004-dictionary.patch` | 標準辞書を、キーボードを表示した後にメインスレッドの外で読み込み、読み込みが終わるまではかなのまま入れる（iOS-PERF-01）。辞書の場所は呼び出し側が渡す。絵文字辞書・FoundationModels の絵文字の提案・Zenzai を使わない（iOS-IME-05・08） |
-| `0005-utter-keyboard-host.patch` | 上流のキーボードの画面の親（`KeyboardViewController`）の代わりに `KeyboardHostViewController` プロトコルを満たすビューコントローラーを受け取り、utter のキーボードから使う API を `public` にする。azooKey の本体アプリ向けのお知らせを出さない |
+| `0005-utter-keyboard-host.patch` | 上流のキーボードの画面の親（`KeyboardViewController`）の代わりに `KeyboardHostViewController` プロトコルを満たすビューコントローラーを受け取り、utter のキーボードから使う API を `public` にする。音声の面へ移るときに入力中の文字を確定する `commitComposition` を足す。azooKey の本体アプリ向けのお知らせを出さない |
 | `0006-keyboard-bar-idle-accessory.patch` | 候補バーが空のとき（入力していないとき）に、外から渡した部品（utter はマイク）を出す環境値 `keyboardBarIdleAccessory` を足す（iOS-IME-01） |
 | `0007-release-debug-output.patch` | `CustardExpressionTokenizer` の `print` を Debug ビルドだけにする（iOS-IME-03）。上流のその他のデバッグ出力は変換エンジンの `debug()`（`#if DEBUG`）を通る |
+| `0008-default-tab-bar.patch` | 既定のタブバーから、大きさを変える項目（utter のキーボードは高さを自分で決める）と絵文字タブ（絵文字辞書を同梱しない）を外し、設定の画面がなくてもローマ字の日本語の配列へ移れる「ローマ字」を足す（iOS-IME-01） |
 
 ## 既知の制限
 
