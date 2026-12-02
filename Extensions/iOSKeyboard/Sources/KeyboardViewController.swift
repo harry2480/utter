@@ -1002,7 +1002,8 @@ final class KeyboardViewController: UIInputViewController {
     case .starting, .recording, .processing: showsBusyCard = offersMic
     default: showsBusyCard = false
     }
-    let offersHistory = offersRecentHistory() && !showsBusyCard && standby?.isBusy != true
+    let offersHistory =
+      offersRecentHistory() && !showsBusyCard && !hasResultToHandle && standby?.isBusy != true
     if !offersHistory { showsRecentHistory = false }
     recentHistoryButton.isHidden = !offersHistory
     recentHistoryButton.isEnabled = !isBusy
