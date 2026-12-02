@@ -1,0 +1,108 @@
+diff --git a/AzooKeyCore/Package.swift b/AzooKeyCore/Package.swift
+index 2b9fc9b..0da4da4 100644
+--- a/AzooKeyCore/Package.swift
++++ b/AzooKeyCore/Package.swift
+@@ -3,9 +3,9 @@
+ 
+ import PackageDescription
+ 
++// utter: C++ との相互運用は Zenzai（llama.cpp）のためのもので、Zenzai を使わないため外す（iOS-IME-08）
+ let swiftSettings: [SwiftSetting] = [
+     .enableUpcomingFeature("ExistentialAny"),
+-    .interoperabilityMode(.Cxx),
+ ]
+ 
+ let package = Package(
+@@ -44,7 +44,8 @@ let package = Package(
+         // MARK: `_: .upToNextMinor(Version)` or `exact: Version` or `revision: Version`.
+         // MARK: For develop branch, you can use `revision:` specification.
+         // MARK: For main branch, you must use `upToNextMinor` specification.
+-        .package(url: "https://github.com/azooKey/AzooKeyKanaKanjiConverter", revision: "93766c46e31fa6a18b7ced49dab31337780f6f45", traits: ["ZenzaiCPU"]),
++        .package(url: "https://github.com/azooKey/AzooKeyKanaKanjiConverter", revision: "93766c46e31fa6a18b7ced49dab31337780f6f45"),
++        // utter: ZenzaiCPU の trait を外す（Zenzai・llama.cpp をリンクしない。iOS-IME-08）
+     ],
+     targets: [
+         .target(
+@@ -101,35 +102,6 @@ let package = Package(
+             resources: [],
+             swiftSettings: swiftSettings
+         ),
+-        .testTarget(
+-            name: "CustardKitTests",
+-            dependencies: [
+-                "CustardKit",
+-            ],
+-            swiftSettings: swiftSettings
+-        ),
+-        .testTarget(
+-            name: "KeyboardExtensionUtilsTests",
+-            dependencies: [
+-                "KeyboardExtensionUtils",
+-            ],
+-            swiftSettings: swiftSettings
+-        ),
+-        .testTarget(
+-            name: "AzooKeyUtilsTests",
+-            dependencies: [
+-                "AzooKeyUtils",
+-                "CustardKit",
+-                "KeyboardViews",
+-            ],
+-            swiftSettings: swiftSettings
+-        ),
+-        .testTarget(
+-            name: "KeyboardViewsTests",
+-            dependencies: [
+-                "KeyboardViews",
+-            ],
+-            swiftSettings: swiftSettings
+-        ),
++        // utter: テストは写さないため、テストターゲットを外す
+     ]
+ )
+diff --git a/Keyboard/Package.swift b/Keyboard/Package.swift
+new file mode 100644
+index 0000000..2948da5
+--- /dev/null
++++ b/Keyboard/Package.swift
+@@ -0,0 +1,40 @@
++// swift-tools-version: 6.2
++// utter: 上流の Keyboard ターゲット（Xcode のプロジェクト）のうち、つなぎの部分（Display/）を Swift Package にしたもの。
++// 上流のキーボードの画面の親（KeyboardViewController）は写さず、utter の Extensions/iOSKeyboard が代わりに持つ。
++
++import PackageDescription
++
++let package = Package(
++    name: "AzooKeyKeyboard",
++    platforms: [.iOS(.v17)],
++    products: [
++        .library(
++            name: "AzooKeyKeyboard",
++            targets: ["AzooKeyKeyboard"]
++        ),
++    ],
++    dependencies: [
++        .package(path: "../AzooKeyCore"),
++        // AzooKeyCore と同じ revision（Zenzai の trait なし）
++        .package(url: "https://github.com/azooKey/AzooKeyKanaKanjiConverter", revision: "93766c46e31fa6a18b7ced49dab31337780f6f45"),
++        .package(url: "https://github.com/apple/swift-collections", from: "1.0.0"),
++    ],
++    targets: [
++        .target(
++            name: "AzooKeyKeyboard",
++            dependencies: [
++                .product(name: "AzooKeyUtils", package: "AzooKeyCore"),
++                .product(name: "CustardKit", package: "AzooKeyCore"),
++                .product(name: "KeyboardExtensionUtils", package: "AzooKeyCore"),
++                .product(name: "KeyboardViews", package: "AzooKeyCore"),
++                .product(name: "KanaKanjiConverterModule", package: "AzooKeyKanaKanjiConverter"),
++                .product(name: "SwiftUtils", package: "AzooKeyKanaKanjiConverter"),
++                .product(name: "OrderedCollections", package: "swift-collections"),
++            ],
++            path: "Display",
++            swiftSettings: [
++                .enableUpcomingFeature("ExistentialAny"),
++            ]
++        ),
++    ]
++)

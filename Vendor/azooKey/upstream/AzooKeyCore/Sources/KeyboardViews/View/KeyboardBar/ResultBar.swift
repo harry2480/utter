@@ -21,9 +21,22 @@ private extension Equatable {
     }
 }
 
+/// utter: 候補バーが空のとき（入力していないとき）に右端に出す部品。utter のキーボードはここにマイクを置く（iOS-IME-01）
+private struct KeyboardBarIdleAccessoryKey: EnvironmentKey {
+    static var defaultValue: AnyView? { nil }
+}
+
+public extension EnvironmentValues {
+    var keyboardBarIdleAccessory: AnyView? {
+        get { self[KeyboardBarIdleAccessoryKey.self] }
+        set { self[KeyboardBarIdleAccessoryKey.self] = newValue }
+    }
+}
+
 @MainActor
 struct ResultBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
     @Environment(Extension.Theme.self) private var theme
+    @Environment(\.keyboardBarIdleAccessory) private var idleAccessory
     @Environment(\.userActionManager) private var action
     @EnvironmentObject private var variableStates: VariableStates
     @Binding private var isResultViewExpanded: Bool
@@ -60,9 +73,16 @@ struct ResultBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
                 HStack {
                     if displayTabBarButton {
                         tabBarButton
-                        if undoButtonAction != nil {
+                        if undoButtonAction != nil || idleAccessory != nil {
                             Spacer()
                         }
+                    }
+                    if let idleAccessory {
+                        if !displayTabBarButton {
+                            Spacer()
+                        }
+                        idleAccessory
+                            .zIndex(10)
                     }
                 }
                 .overlay {
@@ -214,20 +234,7 @@ struct ResultContextMenuView: View {
                 action.notifyForgetCandidate(candidate, variableStates: variableStates)
             }
         }
-        Section(SemiStaticStates.shared.hasFullAccess ? "フィードバックを送信" : "フルアクセスが必要です") {
-            Button("意図した変換ではない", systemImage: "exclamationmark.bubble") {
-                Task { @MainActor in
-                    await action.notifyReportWrongConversion(candidate, index: index, variableStates: variableStates)
-                }
-            }
-            .disabled(!SemiStaticStates.shared.hasFullAccess)
-            Button("欲しい変換がない", systemImage: "questionmark.bubble") {
-                Task { @MainActor in
-                    await action.notifyReportWrongConversion(candidate, index: index, variableStates: variableStates)
-                }
-            }
-            .disabled(!SemiStaticStates.shared.hasFullAccess)
-        }
+        // utter: フィードバックの送信（変換の誤りの報告）は取り込まないため、メニューに出さない（iOS-IME-03）
         #if DEBUG
         Button("デバッグ情報を表示する", systemImage: "ladybug.fill") {
             debug(self.candidate.getDebugInformation())

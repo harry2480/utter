@@ -47,3 +47,19 @@ scripts/update-azookey.sh v3.1.1   # 記録したタグで実行すると、git 
 
 | パッチ | 目的 |
 |---|---|
+| `0001-package-manifest.patch` | AzooKeyCore の `Package.swift` から `ZenzaiCPU` の trait と C++ との相互運用（Zenzai・llama.cpp のため）とテストターゲットを外す。つなぎの部分（`Keyboard/Display/`）を Swift Package にする `Keyboard/Package.swift` を足す |
+| `0002-remove-network.patch` | 通信する機能を外す：`SharedStore.sendSharedWord`（単語の共有）、`KeyboardActionManager` の変換の誤りの報告、候補のメニューの「フィードバックを送信」（iOS-IME-03） |
+| `0003-storage-without-app-group.patch` | azooKey の App Group（utter の Entitlement にない）を使わず、設定・テーマ・カスタムタブ・ユーザー辞書の置き場所をキーボード拡張自身の領域にする。学習の既定をオフ（`LearningType.nothing`）にする（iOS-IME-04） |
+| `0004-dictionary.patch` | 標準辞書を、キーボードを表示した後にメインスレッドの外で読み込み、読み込みが終わるまではかなのまま入れる（iOS-PERF-01）。辞書の場所は呼び出し側が渡す。絵文字辞書・FoundationModels の絵文字の提案・Zenzai を使わない（iOS-IME-05・08） |
+| `0005-utter-keyboard-host.patch` | 上流のキーボードの画面の親（`KeyboardViewController`）の代わりに `KeyboardHostViewController` プロトコルを満たすビューコントローラーを受け取り、utter のキーボードから使う API を `public` にする。azooKey の本体アプリ向けのお知らせを出さない |
+| `0006-keyboard-bar-idle-accessory.patch` | 候補バーが空のとき（入力していないとき）に、外から渡した部品（utter はマイク）を出す環境値 `keyboardBarIdleAccessory` を足す（iOS-IME-01） |
+| `0007-release-debug-output.patch` | `CustardExpressionTokenizer` の `print` を Debug ビルドだけにする（iOS-IME-03）。上流のその他のデバッグ出力は変換エンジンの `debug()`（`#if DEBUG`）を通る |
+
+## 既知の制限
+
+- 変換エンジン（SwiftPM で取得するため、パッチを当てられない）の予測変換に、入力の文字列を条件なしに `print` する箇所がある
+  （`KanaKanjiConverter.swift` の `getPredictionCandidate`）。キーボード拡張は Release ビルドで標準出力・標準エラーを `/dev/null` に向けて出さない
+  （`Extensions/iOSKeyboard/Sources/AzooKeyTextPane.swift`）
+- SwiftPM は変換エンジンの取得の際に、使わない llama.cpp のバイナリ（`binaryTarget`）も落とす。リンク・同梱はしない（`scripts/verify.sh` が確かめる）
+- 標準辞書のファイルの一覧（`Apps/iOS/AzooKeyDictionary-outputs.xcfilelist`）は、ビルドの段階のサンドボックスのために出力を並べたもの。
+  変換エンジンの revision を変えて辞書が変わったら、取得した `azooKey_dictionary_storage/Dictionary` から作り直す

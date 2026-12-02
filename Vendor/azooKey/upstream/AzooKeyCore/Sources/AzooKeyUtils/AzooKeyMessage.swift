@@ -50,9 +50,14 @@ public enum MessageIdentifier: String, CaseIterable, MessageIdentifierProtocol {
 public enum AzooKeyMessageProvider: ApplicationSpecificKeyboardViewMessageProvider {
     public typealias MessageID = MessageIdentifier
 
-    public static var userDefaults: UserDefaults { UserDefaults(suiteName: SharedStore.appGroupKey)! }
+    public static var userDefaults: UserDefaults { UserDefaults.standard }
 
+    // utter: azooKey の本体アプリ向けのお知らせ（azooKey:// を開く案内など）は、utter のキーボードに出さない
     public static var messages: [MessageData<MessageIdentifier>] {
+        []
+    }
+
+    public static var azooKeyMessages: [MessageData<MessageIdentifier>] {
         [
             MessageData(
                 id: .ver3_0_zenzai_introduction,
@@ -137,7 +142,7 @@ public enum AzooKeyMessageProvider: ApplicationSpecificKeyboardViewMessageProvid
                 button: .one(.openContainerURL(text: "更新", url: "azooKey://", autoDone: false)),
                 precondition: {
                     // ユーザ辞書に登録があるのが条件。
-                    let directoryPath = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedStore.appGroupKey)!
+                    let directoryPath = SharedStore.containerURL
                     let binaryFilePath = directoryPath.appendingPathComponent("user.louds", isDirectory: false).path
                     return FileManager.default.fileExists(atPath: binaryFilePath)
                 },
@@ -150,7 +155,7 @@ public enum AzooKeyMessageProvider: ApplicationSpecificKeyboardViewMessageProvid
                 },
                 containerAppShouldMakeItDone: {
                     // ユーザ辞書に登録がない場合はDoneにして良い。
-                    let directoryPath = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedStore.appGroupKey)!
+                    let directoryPath = SharedStore.containerURL
                     let binaryFilePath = directoryPath.appendingPathComponent("user.louds", isDirectory: false).path
                     return !FileManager.default.fileExists(atPath: binaryFilePath)
                 }
@@ -177,6 +182,6 @@ public enum AzooKeyMessageProvider: ApplicationSpecificKeyboardViewMessageProvid
 
 public extension MessageManager where ID == MessageIdentifier {
     @MainActor init() {
-        self.init(necessaryMessages: AzooKeyMessageProvider.messages, userDefaults: UserDefaults(suiteName: SharedStore.appGroupKey)!)
+        self.init(necessaryMessages: AzooKeyMessageProvider.messages, userDefaults: SharedStore.userDefaults)
     }
 }

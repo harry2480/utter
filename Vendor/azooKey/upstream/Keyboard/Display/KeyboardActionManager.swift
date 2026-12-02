@@ -13,13 +13,25 @@ import enum KeyboardExtensionUtils.AnyTextDocumentProxy
 import KeyboardViews
 import SwiftUI
 import SwiftUtils
+import UIKit
+
+/// utter: 上流のキーボードの画面の親（KeyboardViewController）の代わりに、キーボードを表示するビューコントローラーが満たす操作。
+/// utter の Extensions/iOSKeyboard の KeyboardViewController が満たす
+@MainActor public protocol KeyboardHostViewController: AnyObject {
+    var textDocumentProxy: any UITextDocumentProxy { get }
+    func makeChangeKeyboardButtonView<Extension: ApplicationSpecificKeyboardViewExtension>(size: CGFloat) -> ChangeKeyboardButtonView<Extension>
+    func dismissKeyboard()
+    func openApp(scheme: String)
+    func prepareScreenHeight(for component: UpsideComponent?)
+    func updateScreenHeight()
+}
 
 /// キーボードへのアクション部門の動作を担う。
-final class KeyboardActionManager: UserActionManager, @unchecked Sendable {
-    override init() {}
+public final class KeyboardActionManager: UserActionManager, @unchecked Sendable {
+    public override init() {}
 
     var inputManager = InputManager()
-    private weak var delegate: KeyboardViewController?
+    private weak var delegate: (any KeyboardHostViewController)?
 
     // 即時変数
     private var tasks: [(type: LongpressActionType, task: Task<Void, any Error>)] = []
@@ -28,7 +40,7 @@ final class KeyboardActionManager: UserActionManager, @unchecked Sendable {
 
     // キーボードを閉じる際に呼び出す
     // inputManagerはキーボードを閉じる際にある種の操作を行う
-    @MainActor func closeKeyboard() {
+    @MainActor public func closeKeyboard() {
         self.inputManager.closeKeyboard()
         for (_, task) in self.tasks {
             task.cancel()
@@ -41,12 +53,12 @@ final class KeyboardActionManager: UserActionManager, @unchecked Sendable {
         self.inputManager.importDynamicUserDictionary(userDictionary)
     }
 
-    @MainActor  func setDelegateViewController(_ controller: KeyboardViewController) {
+    @MainActor public func setDelegateViewController(_ controller: any KeyboardHostViewController) {
         self.delegate = controller
         self.inputManager.setTextDocumentProxy(.mainProxy(controller.textDocumentProxy))
     }
 
-    @MainActor func setResultViewUpdateCallback(_ variableStates: VariableStates) {
+    @MainActor public func setResultViewUpdateCallback(_ variableStates: VariableStates) {
         self.inputManager.setUpdateResult { [weak variableStates, weak self] update in
             if let variableStates {
                 update(&variableStates.resultModel)
@@ -55,11 +67,21 @@ final class KeyboardActionManager: UserActionManager, @unchecked Sendable {
         }
     }
 
-    override func setTextDocumentProxy(_ proxy: AnyTextDocumentProxy) {
+    override public func setTextDocumentProxy(_ proxy: AnyTextDocumentProxy) {
         self.inputManager.setTextDocumentProxy(proxy)
     }
 
-    override func makeChangeKeyboardButtonView<Extension: ApplicationSpecificKeyboardViewExtension>() -> ChangeKeyboardButtonView<Extension> {
+    /// utter: 標準辞書を読み込む。キーボードを表示した後に呼ぶ（読み込みが終わるまではかなのまま入れる。iOS-PERF-01）
+    @MainActor public func loadDictionary(at dictionaryURL: URL) {
+        self.inputManager.loadDictionary(at: dictionaryURL)
+    }
+
+    /// utter: 標準辞書を読み込んだか
+    @MainActor public var isDictionaryLoaded: Bool {
+        self.inputManager.isDictionaryLoaded
+    }
+
+    override public func makeChangeKeyboardButtonView<Extension: ApplicationSpecificKeyboardViewExtension>() -> ChangeKeyboardButtonView<Extension> {
         delegate?.makeChangeKeyboardButtonView(size: Design.fonts.iconFontSize(keyViewFontSizePreference: Extension.SettingProvider.keyViewFontSize)) ?? ChangeKeyboardButtonView(selector: nil, size: Design.fonts.iconFontSize(keyViewFontSizePreference: Extension.SettingProvider.keyViewFontSize))
     }
 
@@ -67,7 +89,7 @@ final class KeyboardActionManager: UserActionManager, @unchecked Sendable {
     /// - Parameters:
     ///   - candidate: 確定された候補。
     ///   - variableStates: 状態。
-    override func notifyComplete(_ candidate: any ResultViewItemData, variableStates: VariableStates) {
+    override public func notifyComplete(_ candidate: any ResultViewItemData, variableStates: VariableStates) {
         if let candidate = candidate as? Candidate {
             self.inputManager.complete(candidate: candidate)
             self.registerActions(candidate.actions.map(\.action), variableStates: variableStates)
@@ -106,32 +128,15 @@ final class KeyboardActionManager: UserActionManager, @unchecked Sendable {
         variableStates.setEnterKeyState(self.inputManager.getEnterKeyState())
     }
 
-    override func notifyForgetCandidate(_ candidate: any ResultViewItemData, variableStates: VariableStates) {
+    override public func notifyForgetCandidate(_ candidate: any ResultViewItemData, variableStates: VariableStates) {
         if let candidate = candidate as? Candidate {
             self.inputManager.forgetMemory(candidate)
             variableStates.temporalMessage = .doneForgetCandidate
         }
     }
 
-    @MainActor override func notifyReportWrongConversion(_ candidate: any ResultViewItemData, index: Int?, variableStates: VariableStates) async {
-        await handleReportWrongConversion(candidate, index: index, variableStates: variableStates)
-    }
-
-    @MainActor override func prepareReportSuggestion(candidate: any ResultViewItemData, index: Int, variableStates: VariableStates) {
-        handlePrepareReportSuggestion(candidate: candidate, index: index, variableStates: variableStates)
-    }
-
-    @MainActor override func reportSuggestion(_ content: ReportContent, variableStates: VariableStates) async -> Bool {
-        await handleReportSuggestion(content, variableStates: variableStates)
-    }
-
-    @MainActor override func presentReportDetail(_ content: ReportContent, variableStates: VariableStates) {
-        handlePresentReportDetail(content, variableStates: variableStates)
-    }
-
-    @MainActor override func dismissReportDetail(variableStates: VariableStates) {
-        handleDismissReportDetail(variableStates: variableStates)
-    }
+    // utter: 変換の誤りの報告（KeyboardActionManager+Reporting・ReportSubmissionHelper。送信する）は取り込まない（iOS-IME-03）。
+    // 報告の操作は UserActionManager の既定（何もしない）のままにする
 
     private func showResultView(variableStates: VariableStates) {
         variableStates.barState = .none
@@ -403,7 +408,7 @@ final class KeyboardActionManager: UserActionManager, @unchecked Sendable {
     /// 押した場合に行われる。
     /// - Parameters:
     ///   - action: 行われた動作。
-    override func registerAction(_ action: ActionType, variableStates: VariableStates) {
+    override public func registerAction(_ action: ActionType, variableStates: VariableStates) {
         self.doAction(action, variableStates: variableStates)
     }
 
@@ -451,7 +456,7 @@ final class KeyboardActionManager: UserActionManager, @unchecked Sendable {
     /// - note: アクションを実行する前に最適化を施すことでパフォーマンスを向上させる
     ///  サポートされている最適化
     /// - `setResult`を一度のみ実施する
-    override func registerActions(_ actions: [ActionType], variableStates: VariableStates) {
+    override public func registerActions(_ actions: [ActionType], variableStates: VariableStates) {
         var actions = actions[...]
         while let firstIndex = actions.firstIndex(where: { actionTriggerStyle($0) == .separator }) {
             self.runActionBlock(actionBlock: actions[..<firstIndex], variableStates: variableStates)
@@ -503,7 +508,7 @@ final class KeyboardActionManager: UserActionManager, @unchecked Sendable {
     /// 長押しを予約する関数。
     /// - Parameters:
     ///   - action: 長押しで起こる動作のタイプ。
-    override func reserveLongPressAction(_ action: LongpressActionType, taskStartDuration: Double, variableStates: VariableStates) {
+    override public func reserveLongPressAction(_ action: LongpressActionType, taskStartDuration: Double, variableStates: VariableStates) {
         if tasks.contains(where: {$0.type == action}) {
             return
         }
@@ -529,7 +534,7 @@ final class KeyboardActionManager: UserActionManager, @unchecked Sendable {
     /// 長押しを終了する関数。継続的な動作、例えば連続的な文字削除を行っていたタイマーを停止する。
     /// - Parameters:
     ///   - action: どの動作を終了するか判定するために用いる。
-    override func registerLongPressActionEnd(_ action: LongpressActionType) {
+    override public func registerLongPressActionEnd(_ action: LongpressActionType) {
         tasks = tasks.compactMap {task in
             if task.type == action {
                 task.task.cancel()
@@ -540,7 +545,7 @@ final class KeyboardActionManager: UserActionManager, @unchecked Sendable {
     }
 
     /// 何かが変化する前に状態の保存を行う関数。
-    override func notifySomethingWillChange(left: String, center: String, right: String) {
+    override public func notifySomethingWillChange(left: String, center: String, right: String) {
         // self.tempTextDataが`nil`でない場合、上書きせず終了する
         guard self.tempTextData == nil else {
             debug("notifySomethingWillChange: There is already `tempTextData`: \(tempTextData!)")
@@ -607,7 +612,7 @@ final class KeyboardActionManager: UserActionManager, @unchecked Sendable {
      */
 
     /// 何かが変化した後に状態を比較し、どのような変化が起こったのか判断する関数。
-    override func notifySomethingDidChange(a_left: String, a_center: String, a_right: String, variableStates: VariableStates) {
+    override public func notifySomethingDidChange(a_left: String, a_center: String, a_right: String, variableStates: VariableStates) {
         defer {
             variableStates.setSurroundingText(leftSide: a_left, center: a_center, rightSide: a_right)
             // エンターキーの状態の更新

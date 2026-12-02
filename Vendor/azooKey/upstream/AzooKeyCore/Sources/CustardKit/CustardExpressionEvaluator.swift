@@ -106,7 +106,10 @@ public struct CustardExpressionTokenizer: Sendable {
             } else if let functionType = FunctionType(stringToken) {
                 tokens.append(.function(functionType))
             } else if stringToken.first == "'" && stringToken.last == "'" {
+                // utter: Release ビルドではデバッグ出力を出さない（iOS-IME-03）
+                #if DEBUG
                 print(expression, stringToken)
+                #endif
                 tokens.append(.stringLiteral(String(stringToken.dropFirst().dropLast())))
             } else if stringToken == "true" {
                 tokens.append(.boolLiteral(true))

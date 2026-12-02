@@ -47,7 +47,8 @@ extension LearningType: Savable {
 }
 
 public struct LearningTypeSetting: KeyboardSettingKey {
-    public static let defaultValue = LearningType.inputAndOutput
+    // utter: 学習は既定でオフ（iOS-IME-04）。オンにする設定は後の Issue で本体アプリに置く
+    public static let defaultValue = LearningType.nothing
     public static let title: LocalizedStringKey = "学習の使用"
     public static let explanation: LocalizedStringKey = "「新たに学習し、反映する(デフォルト)」「新たな学習を停止する」「新たに学習せず、これまでの学習も反映しない」選択できます。この設定の変更で学習結果が消えることはありません。"
     public static let key = "memory_learining_styple_setting"

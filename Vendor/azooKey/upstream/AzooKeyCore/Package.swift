@@ -3,9 +3,9 @@
 
 import PackageDescription
 
+// utter: C++ との相互運用は Zenzai（llama.cpp）のためのもので、Zenzai を使わないため外す（iOS-IME-08）
 let swiftSettings: [SwiftSetting] = [
     .enableUpcomingFeature("ExistentialAny"),
-    .interoperabilityMode(.Cxx),
 ]
 
 let package = Package(
@@ -44,7 +44,8 @@ let package = Package(
         // MARK: `_: .upToNextMinor(Version)` or `exact: Version` or `revision: Version`.
         // MARK: For develop branch, you can use `revision:` specification.
         // MARK: For main branch, you must use `upToNextMinor` specification.
-        .package(url: "https://github.com/azooKey/AzooKeyKanaKanjiConverter", revision: "93766c46e31fa6a18b7ced49dab31337780f6f45", traits: ["ZenzaiCPU"]),
+        .package(url: "https://github.com/azooKey/AzooKeyKanaKanjiConverter", revision: "93766c46e31fa6a18b7ced49dab31337780f6f45"),
+        // utter: ZenzaiCPU の trait を外す（Zenzai・llama.cpp をリンクしない。iOS-IME-08）
     ],
     targets: [
         .target(
@@ -101,35 +102,6 @@ let package = Package(
             resources: [],
             swiftSettings: swiftSettings
         ),
-        .testTarget(
-            name: "CustardKitTests",
-            dependencies: [
-                "CustardKit",
-            ],
-            swiftSettings: swiftSettings
-        ),
-        .testTarget(
-            name: "KeyboardExtensionUtilsTests",
-            dependencies: [
-                "KeyboardExtensionUtils",
-            ],
-            swiftSettings: swiftSettings
-        ),
-        .testTarget(
-            name: "AzooKeyUtilsTests",
-            dependencies: [
-                "AzooKeyUtils",
-                "CustardKit",
-                "KeyboardViews",
-            ],
-            swiftSettings: swiftSettings
-        ),
-        .testTarget(
-            name: "KeyboardViewsTests",
-            dependencies: [
-                "KeyboardViews",
-            ],
-            swiftSettings: swiftSettings
-        ),
+        // utter: テストは写さないため、テストターゲットを外す
     ]
 )

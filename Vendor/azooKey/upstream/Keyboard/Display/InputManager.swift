@@ -9,8 +9,7 @@
 import AzooKeyUtils
 import CoreText
 import CustardKit
-import FoundationModels
-import KanaKanjiConverterModuleWithDefaultDictionary
+import KanaKanjiConverterModule
 import KeyboardExtensionUtils
 import KeyboardViews
 import OrderedCollections
@@ -31,7 +30,40 @@ final class InputManager {
     // TODO: isSelectedはdisplayedTextManagerが持っているべき
     var isSelected = false
     /// かな漢字変換を受け持つ変換器。
-    @MainActor private lazy var kanaKanjiConverter = KanaKanjiConverter.withDefaultDictionary()
+    /// utter: 辞書の読み込み（`loadDictionary(at:)`）が終わるまでは辞書のない変換器を使い、変換せずにかなのまま入れる（iOS-PERF-01）。
+    /// 辞書は変換エンジンの `KanaKanjiConverterModuleWithDefaultDictionary`（絵文字辞書を含む）を使わず、キーボード拡張に同梱した標準辞書を読む
+    @MainActor private var kanaKanjiConverter = KanaKanjiConverter(dictionaryURL: URL(fileURLWithPath: "/dev/null"), preloadDictionary: false)
+    /// utter: 標準辞書を読み込んだか
+    @MainActor private(set) var isDictionaryLoaded = false
+    /// utter: 読み込み中の辞書
+    @MainActor private var dictionaryLoadingTask: Task<Void, Never>?
+    /// utter: 読み込みを待つ間に取り込んだ動的なユーザー辞書（読み込んだ変換器にも渡す）
+    @MainActor private var pendingDynamicUserDictionary: [DicdataElement] = []
+
+    /// utter: 標準辞書を読み込む。キーボードを表示した後に呼ぶ。読み込みはメインスレッドの外で行い、終わったら変換器を差し替える
+    @MainActor func loadDictionary(at dictionaryURL: URL) {
+        guard !self.isDictionaryLoaded, self.dictionaryLoadingTask == nil else {
+            return
+        }
+        self.dictionaryLoadingTask = Task { @MainActor [weak self] in
+            let converter = await Self.makeConverter(dictionaryURL: dictionaryURL)
+            guard let self else {
+                return
+            }
+            converter.setKeyboardLanguage(self.keyboardLanguage)
+            if !self.pendingDynamicUserDictionary.isEmpty {
+                converter.importDynamicUserDictionary(self.pendingDynamicUserDictionary)
+            }
+            self.kanaKanjiConverter = converter
+            self.isDictionaryLoaded = true
+            self.dictionaryLoadingTask = nil
+        }
+    }
+
+    /// utter: 辞書の初期化（連接コストの読み込みなど）をメインスレッドの外で行う
+    @concurrent private nonisolated static func makeConverter(dictionaryURL: URL) async -> sending KanaKanjiConverter {
+        KanaKanjiConverter(dictionaryURL: dictionaryURL, preloadDictionary: false)
+    }
 
     init() {
         @KeyboardSetting(.liveConversion) var liveConversion
@@ -101,9 +133,8 @@ final class InputManager {
     }
 
     private static let memoryDirectoryURL = (try? FileManager.default.url(for: .libraryDirectory, in: .userDomainMask, appropriateFor: nil, create: false)) ?? sharedContainerURL
-    private static let sharedContainerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedStore.appGroupKey)!
-    private static let zenzSmallWeightURL = Bundle.main.bundleURL.appendingPathComponent("zenz-v3.2-small-gguf/ggml-model-Q5_K_M.gguf", isDirectory: false)
-    private static let zenzXsmallWeightURL = Bundle.main.bundleURL.appendingPathComponent("zenz-v3.2-xsmall-gguf/ggml-model-Q5_K_M.gguf", isDirectory: false)
+    // utter: App Group を使わず、キーボード拡張自身の領域を使う
+    private static let sharedContainerURL = SharedStore.containerURL
 
     @MainActor private func getConvertRequestOptions(inputStylePreference: InputStyle? = nil) -> ConvertRequestOptions {
         let requireJapanesePrediction: Bool
@@ -131,24 +162,8 @@ final class InputManager {
             providers.append(.typography)
         }
 
-        let zenzaiMode: ConvertRequestOptions.ZenzaiMode
-        @KeyboardSetting(.zenzaiEnable) var zenzaiToggle
-        if zenzaiToggle {
-            @KeyboardSetting(.zenzaiEffort) var effort
-            let (inferenceLimit, weightURL): (Int, URL) = switch effort {
-            case .high: (3, Self.zenzSmallWeightURL)
-            case .medium: (1, Self.zenzSmallWeightURL)
-            case .low: (2, Self.zenzXsmallWeightURL)
-            }
-            zenzaiMode = .on(
-                weight: weightURL,
-                inferenceLimit: inferenceLimit,
-                personalizationMode: nil,
-                versionDependentMode: .v3(.init(leftSideContext: self.getSurroundingText().leftText, maxLeftSideContextLength: 20))
-            )
-        } else {
-            zenzaiMode = .off
-        }
+        // utter: Zenzai（ニューラルかな漢字変換）は使わない（iOS-IME-08）
+        let zenzaiMode: ConvertRequestOptions.ZenzaiMode = .off
 
         return ConvertRequestOptions(
             N_best: 10,
@@ -239,17 +254,8 @@ final class InputManager {
         return nil
     }
     /// 置換機
-    private var textReplacer = TextReplacer(emojiDataProvider: {
-        // 読み込むファイルはバージョンごとに変更する必要がある
-        if #available(iOS 26.4, *) {
-            Bundle.main.bundleURL.appendingPathComponent("emoji_all_E17.0.txt", isDirectory: false)
-        } else if #available(iOS 18.4, *) {
-            Bundle.main.bundleURL.appendingPathComponent("emoji_all_E16.0.txt", isDirectory: false)
-        } else {
-            // in this case, always satisfies #available(iOS 17.4, *)
-            Bundle.main.bundleURL.appendingPathComponent("emoji_all_E15.1.txt", isDirectory: false)
-        }
-    })
+    /// utter: 絵文字辞書（LICENSE がない）は同梱しないため、絵文字の置換は使わない（iOS-IME-05）
+    private var textReplacer = TextReplacer.empty
 
     func setTextDocumentProxy(_ proxy: AnyTextDocumentProxy) {
         self.displayedTextManager.setTextDocumentProxy(proxy)
@@ -924,6 +930,7 @@ final class InputManager {
     }
 
     @MainActor func importDynamicUserDictionary(_ userDictionary: [DicdataElement]) {
+        self.pendingDynamicUserDictionary = userDictionary
         self.kanaKanjiConverter.importDynamicUserDictionary(userDictionary)
     }
 
@@ -1012,9 +1019,6 @@ final class InputManager {
                 model.setResults(results.mainResults)
                 model.resetSupplementaryCandidates()
             }
-            if inputData.convertTarget == "えもじ", #available(iOS 26, *) {
-                self.triggerFoundationModelEmojiSuggestion(for: inputData)
-            }
             if liveConversionEnabled, let firstClause = self.liveConversionManager.candidateForCompleteFirstClause() {
                 debug("InputManager.setResult: Complete first clause", firstClause)
                 self.complete(candidate: firstClause)
@@ -1037,114 +1041,7 @@ struct EmojiTabShortcutCandidate: ResultViewItemData {
     }
 }
 
-@available(iOS 26, *)
-private extension InputManager {
-    func rendersAsSingleGlyph(_ s: String, font: UIFont = .systemFont(ofSize: 17)) -> Bool {
-        let attr = NSAttributedString(string: s, attributes: [.font: font])
-        let line = CTLineCreateWithAttributedString(attr as CFAttributedString)
-        let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
-        var glyphCount = 0
-        for run in runs {
-            glyphCount += CTRunGetGlyphCount(run)
-        }
-        return glyphCount == 1
-    }
-
-    @Generable
-    struct EmojiSuggestion {
-        @Guide(description: "Emoji Suggestions for the given context. Give 1-5 suggestions. Each suggestion must be a single character.")
-        var emojis: [String]
-    }
-
-    @MainActor
-    private func triggerFoundationModelEmojiSuggestion(for inputData: ComposingText) {
-        let leftContext = self.getSurroundingText().leftText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let contextSnippet = String(leftContext.suffix(120))
-        @KeyboardSetting(.additionalSystemDictionarySetting) var additionalSystemDictionarySetting
-        let emojiDenylist = additionalSystemDictionarySetting.systemDictionarySettings[.emoji]?.denylist ?? []
-        Task { [weak self] in
-            guard let self else { return }
-            let model = SystemLanguageModel(useCase: .general)
-            guard model.isAvailable else {
-                debug("Model is not available in this context.", model.availability)
-                return
-            }
-            let session = LanguageModelSession(
-                model: model,
-                instructions: "You are an emoji recommendation engine. Read the provided CONTEXT and suggest 1-5 emojis that best match the overall meaning, tone, or sentiment. Reply with only emoji characters separated by spaces."
-            )
-            guard !contextSnippet.isEmpty else {
-                debug("FoundationModels skipped", "empty context")
-                return
-            }
-            let finalPrompt = "context: \(contextSnippet)"
-            let response = session.streamResponse(to: finalPrompt, generating: EmojiSuggestion.self)
-            do {
-                for try await partiallyGenerated in response {
-                    debug("FoundationModels partial", partiallyGenerated)
-                }
-                let collected = try await response.collect()
-                let filteredEmojis: [String] = collected.content.emojis
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { emoji in
-                        if emoji.count != 1 {
-                            return false
-                        }
-                        if emojiDenylist.contains(emoji) {
-                            return false
-                        }
-                        if emoji.unicodeScalars.contains(where: { scalar in
-                            emojiDenylist.contains(String(scalar))
-                        }) {
-                            return false
-                        }
-                        if !self.rendersAsSingleGlyph(emoji) {
-                            return false
-                        }
-                        return true
-                    }
-                guard !filteredEmojis.isEmpty else { return }
-                var candidates: [any ResultViewItemData] = filteredEmojis.uniqued().prefix(5).map { Self.makeEmojiCandidate(from: $0, composingCount: .surfaceCount(inputData.convertTargetCursorPosition)) }
-                let shortcut = EmojiTabShortcutCandidate()
-                candidates.append(shortcut)
-                await MainActor.run { [weak self] in
-                    guard let self else { return }
-                    guard self.composingText.convertTarget == inputData.convertTarget,
-                          self.composingText.convertTargetCursorPosition == inputData.convertTargetCursorPosition else {
-                        debug("FoundationModels skipped", "stale context")
-                        return
-                    }
-                    self.updateResult? { model in
-                        model.setSupplementaryCandidates(candidates)
-                    }
-                }
-            } catch {
-                debug("FoundationModels error", error)
-            }
-        }
-    }
-
-    private static func makeEmojiCandidate(from text: String, composingCount: ComposingCount) -> Candidate {
-        Candidate(
-            text: text,
-            value: -1,
-            composingCount: composingCount,
-            lastMid: MIDData.一般.mid,
-            data: [
-                DicdataElement(
-                    word: text,
-                    ruby: "えもじ",
-                    cid: CIDData.記号.cid,
-                    mid: MIDData.一般.mid,
-                    value: -1
-                ),
-            ],
-            actions: [],
-            inputable: true,
-            isLearningTarget: false
-        )
-    }
-}
+// utter: 絵文字の提案（FoundationModels）は、絵文字辞書を同梱しないため取り込まない（iOS-IME-05）
 
 extension Candidate: @retroactive ResultViewItemData {
     public var label: ResultViewItemLabelStyle { .text(self.text) }

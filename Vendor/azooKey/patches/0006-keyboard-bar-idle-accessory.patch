@@ -1,0 +1,45 @@
+diff --git a/AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/ResultBar.swift b/AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/ResultBar.swift
+index 4e30cb3..7eea91c 100644
+--- a/AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/ResultBar.swift
++++ b/AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/ResultBar.swift
+@@ -21,9 +21,22 @@ private extension Equatable {
+     }
+ }
+ 
++/// utter: 候補バーが空のとき（入力していないとき）に右端に出す部品。utter のキーボードはここにマイクを置く（iOS-IME-01）
++private struct KeyboardBarIdleAccessoryKey: EnvironmentKey {
++    static var defaultValue: AnyView? { nil }
++}
++
++public extension EnvironmentValues {
++    var keyboardBarIdleAccessory: AnyView? {
++        get { self[KeyboardBarIdleAccessoryKey.self] }
++        set { self[KeyboardBarIdleAccessoryKey.self] = newValue }
++    }
++}
++
+ @MainActor
+ struct ResultBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
+     @Environment(Extension.Theme.self) private var theme
++    @Environment(\.keyboardBarIdleAccessory) private var idleAccessory
+     @Environment(\.userActionManager) private var action
+     @EnvironmentObject private var variableStates: VariableStates
+     @Binding private var isResultViewExpanded: Bool
+@@ -60,9 +73,16 @@ struct ResultBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
+                 HStack {
+                     if displayTabBarButton {
+                         tabBarButton
+-                        if undoButtonAction != nil {
++                        if undoButtonAction != nil || idleAccessory != nil {
++                            Spacer()
++                        }
++                    }
++                    if let idleAccessory {
++                        if !displayTabBarButton {
+                             Spacer()
+                         }
++                        idleAccessory
++                            .zIndex(10)
+                     }
+                 }
+                 .overlay {
