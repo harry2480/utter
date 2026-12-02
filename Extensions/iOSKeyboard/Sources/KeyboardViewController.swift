@@ -126,6 +126,8 @@ final class KeyboardViewController: UIInputViewController {
   private var snapshot = SharedSnapshot(container: .notConfigured, preview: .loading)
   /// 最後に読み込んだときの入力欄の制限。変わったら読み込み直す
   private var loadedRestrictions: Set<KeyboardFieldRestriction>?
+  /// 読み込んだときの入力欄（`UITextDocumentProxy.documentIdentifier`）。別の入力欄に移ったら読み直す
+  private var loadedDocumentIdentifier: UUID?
   /// 古い読み込みの結果で上書きしないための番号
   private var loadGeneration = 0
   /// キーボードを閉じた回数。閉じる前に始めた挿入を、表示し直した入力欄へ入れないための番号（iOS-06, #271）
@@ -266,10 +268,15 @@ final class KeyboardViewController: UIInputViewController {
     displayGeneration += 1
     textInserter.forgetLastInsertion()
     standby?.invalidatePendingInsertion()
-    // 閉じている間は履歴の本文を持たない
+    // 閉じている間は履歴の本文を持たない（一覧のボタンの題と操作も本文を持つため、ボタンごと外す）
     recentHistory = nil
     recentHistoryGeneration += 1
     showsRecentHistory = false
+    for view in recentHistorySection.arrangedSubviews {
+      recentHistorySection.removeArrangedSubview(view)
+      view.removeFromSuperview()
+    }
+    renderedRecentHistory = nil
     stopNetworkMonitor()
     stopClock()
     stopStandbyLoop()
@@ -283,8 +290,11 @@ final class KeyboardViewController: UIInputViewController {
 
   override func textDidChange(_ textInput: (any UITextInput)?) {
     super.textDidChange(textInput)
-    // 入力欄を移ったときに制限が変われば、共有結果を読むかどうかから判定し直す
-    if currentInputField().restrictions != loadedRestrictions {
+    // 入力欄を移ったとき（制限が変わったとき・別の入力欄になったとき）は、共有結果と履歴を読み直す。
+    // 同じ入力欄の文字の変更では読み直さない
+    if currentInputField().restrictions != loadedRestrictions
+      || textDocumentProxy.documentIdentifier != loadedDocumentIdentifier
+    {
       reload()
     }
   }
@@ -334,6 +344,7 @@ final class KeyboardViewController: UIInputViewController {
     let generation = loadGeneration
     let restrictions = currentInputField().restrictions
     loadedRestrictions = restrictions
+    loadedDocumentIdentifier = textDocumentProxy.documentIdentifier
     reloadRecentHistory(restrictions: restrictions)
     guard restrictions.isEmpty else {
       // 制限のある入力欄では `KeyboardAvailability` が共有コンテナの状態を使わない

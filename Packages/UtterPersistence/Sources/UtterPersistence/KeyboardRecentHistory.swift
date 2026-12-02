@@ -203,6 +203,11 @@ public actor KeyboardRecentHistoryStore {
 
   private func withFileLock<T>(_ body: () throws -> T) throws -> T {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    // 本文を端末のバックアップに含めない（iOS-HIST-05）。App Group 全体ではなく、この専用のディレクトリだけを除外する
+    var excluded = URLResourceValues()
+    excluded.isExcludedFromBackup = true
+    var directory = directory
+    try directory.setResourceValues(excluded)
     let descriptor = open(lockURL.path, O_CREAT | O_RDWR, 0o600)
     guard descriptor >= 0 else {
       // 端末のロック中（ファイル保護）は EPERM / EACCES になる
