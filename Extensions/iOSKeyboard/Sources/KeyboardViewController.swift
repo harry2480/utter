@@ -465,8 +465,14 @@ final class KeyboardViewController: UIInputViewController {
     // 入れている間は一覧のボタンを押せなくする
     render()
     let display = displayGeneration
+    // 選んだときの入力欄。入れる直前に別の入力欄へ移っていたら入れない（確かめられないものとして扱い、やり直さない）
+    let document = textDocumentProxy.documentIdentifier
     Task {
-      let outcome = await recentHistoryPicker.insert(entry) { self.displayGeneration == display }
+      let outcome = await recentHistoryPicker.insert(entry) {
+        self.displayGeneration == display
+          && self.textDocumentProxy.documentIdentifier == document
+          && self.currentInputField().restrictions.isEmpty
+      }
       guard displayGeneration == display else { return }
       if let message = KeyboardMessages.recentHistoryOutcome(outcome) {
         statusMessage = message
