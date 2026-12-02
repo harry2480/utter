@@ -163,6 +163,12 @@ public actor SharedResultInsertionCoordinator {
     guard let result = try await store.load(sessionID: sessionID) else {
       return .notFound
     }
+    return try await preview(of: result, sessionID: sessionID)
+  }
+
+  private func preview(
+    of result: SharedResult, sessionID: SessionID
+  ) async throws -> SharedResultPreview {
     switch result.insertability(for: sessionID, at: now()) {
     case .insertable:
       return .insertable(text: result.text, expiresAt: result.expiresAt)
@@ -175,6 +181,17 @@ public actor SharedResultInsertionCoordinator {
     case let other:
       return .notInsertable(other)
     }
+  }
+
+  /// プレビューと結果の種類（整形結果・Compose の下書き・指示だけ, iOS-11）を、同じ1回の読み込みから返す。
+  /// 結果がなければ種類は `nil`
+  public func previewWithKind(
+    sessionID: SessionID
+  ) async throws -> (preview: SharedResultPreview, kind: SharedResultKind?) {
+    guard let result = try await store.load(sessionID: sessionID) else {
+      return (.notFound, nil)
+    }
+    return (try await preview(of: result, sessionID: sessionID), result.kind)
   }
 
   /// 利用者の明示的な挿入操作を受けて挿入する。

@@ -201,6 +201,8 @@ public enum StandbyFailure: String, Hashable, Sendable, Codable {
   case revisionFailed
   /// 声で直そうとした結果が見つからなかった（挿入済み・消された）
   case revisionTargetMissing
+  /// Compose を使える状態ではなかった（送信の同意・API キー）ため、録音しなかった（iOS-11）
+  case composeUnavailable
 }
 
 /// 録音中にキーボードが書く生存の印（iOS-06）。本体アプリは途絶えたら録音を捨てる。

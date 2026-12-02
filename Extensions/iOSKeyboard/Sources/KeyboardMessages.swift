@@ -148,6 +148,8 @@ enum KeyboardMessages {
       case .refinementFailed: "Claude で整形できなかったため、入れていません。utter を開くと理由と話した文を確かめられます。"
       case .revisionFailed: "Claude で直せませんでした。直す前の文章はそのまま残っています。utter を開くと理由を確かめられます。"
       case .revisionTargetMissing: "直す文章が見つかりませんでした（入れた・消されたなど）。"
+      case .composeUnavailable:
+        "Compose を使えないため、録音しませんでした。utter の設定で、送信の同意と API キーを確かめてください。"
       }
     case .hostLost: "本体アプリの待機が途絶えました。本体アプリで待機を始め直してください。"
     case .startTimedOut: "本体アプリが応えませんでした。本体アプリで待機を始め直してください。"
@@ -242,6 +244,27 @@ enum KeyboardMessages {
     switch permission {
     case .microphone: "マイク"
     case .speechRecognition: "音声認識"
+    }
+  }
+
+  // MARK: Compose（iOS-11）
+
+  /// Compose の録音中の案内
+  static let composeRecordingTitle = "何を書くか話してください"
+  /// Compose の処理中
+  static let composeProcessingTitle = "書いています…"
+  /// 下書きのプレビューの案内
+  static let composeDraftPreview = "作った文章です。確かめてから入れてください。"
+  /// 文章を作れなかったときの案内（指示だけを残した）
+  static let composeInstructionOnly =
+    "Claude で文章を作れませんでした。話した指示をそのまま入れることもできます。utter を開くと理由を確かめられます。"
+  /// Compose を使えないときの理由と案内
+  static func composeUnavailable(_ availability: ComposeAvailability) -> String? {
+    switch availability {
+    case .available: nil
+    case .consentNotGranted:
+      "Compose の送信に同意していないため、使えません。utter の設定の「クラウド送信の同意」で変えられます。"
+    case .apiKeyNotSet: "Claude API キーを設定していないため、Compose を使えません。utter の設定で設定できます。"
     }
   }
 
