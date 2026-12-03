@@ -71,6 +71,67 @@ struct SpokenSymbolRefinementTests {
     #expect(withoutTerms.style == .command)
   }
 
+  @Test("TXT-05: 英字の読みを記号の名前より先に変え、直した英字の隣の「ドット」を記号にする")
+  func convertsLettersBeforeSymbols() throws {
+    let request = try prepare("エーダブリューエスの設定は config ドットジェイソン でなく main ドットジーエス に書く")
+
+    #expect(request.text == "AWSの設定は config ドットジェイソン でなく main.gs に書く")
+    #expect(request.protectedTerms == ["AWS", "main.gs", "gs"])
+  }
+
+  @Test("TXT-05, TXT-02: 単独の略語と、記号を含む語の中の同じ略語をどちらも保護する")
+  func protectsStandaloneLettersBesideSymbolTerms() {
+    let request = RefinementRequestPreparer(dictionary: nil)
+      .prepare(transcript: "エーダブリューエスの設定は エーダブリューエスドットジェイエス に書く", mode: .natural)
+    let validator = RefinementValidator()
+
+    #expect(request.text == "AWSの設定は AWS.js に書く")
+    #expect(request.protectedTerms == ["AWS", "AWS.js", "js"])
+    #expect(validator.validate("AWSの設定は AWS.js に書く。", for: request) == nil)
+    #expect(
+      validator.validate("Amazon Web Servicesの設定は AWS.js に書く。", for: request)
+        == .protectedContentChanged)
+  }
+
+  @Test("TXT-05, TXT-03: 英字を変えた後ろにある置換ルールの結果は、ずらした範囲で記号の変換から守る")
+  func shiftsReplacedRangesAfterLetters() throws {
+    let dictionary = try UserDictionary(
+      terms: [], rules: [ReplacementRule(pattern: "すらっしゅ", replacement: "スラッシュ")])
+    let request = RefinementRequestPreparer(dictionary: dictionary)
+      .prepare(transcript: "エーダブリューエス src すらっしゅ app", mode: .natural)
+
+    #expect(request.text == "AWS src スラッシュ app")
+    #expect(request.protectedTerms == ["AWS"])
+  }
+
+  @Test("TXT-05, TXT-03: 置換ルールの結果・辞書語・Raw モード・全体のオフでは英字の読みを変えない")
+  func keepsLettersWhereSymbolsAreKept() throws {
+    let dictionary = try UserDictionary(
+      terms: [DictionaryTerm("エヌティーティー")],
+      rules: [ReplacementRule(pattern: "えーびーしー", replacement: "エービーシー")])
+    let preparer = RefinementRequestPreparer(dictionary: dictionary)
+
+    #expect(
+      preparer.prepare(transcript: "えーびーしーとエヌティーティー", mode: .natural).text == "エービーシーとエヌティーティー")
+    #expect(preparer.prepare(transcript: "ユーエスビー", mode: .raw).text == "ユーエスビー")
+    let off = try prepare("ユーエスビー ドットジーエス", settings: SpokenSymbolSettings(isEnabled: false))
+    #expect(off.text == "ユーエスビー ドットジーエス")
+  }
+
+  @Test("TXT-05, TXT-02: Local Basic とクラウド整形の検証が、直した英字を保護する")
+  func protectsConvertedLetters() {
+    let request = RefinementRequestPreparer(dictionary: nil)
+      .prepare(transcript: "エーダブリューエスに index ドットエイチティーエムエル を置く", mode: .natural)
+    let validator = RefinementValidator()
+
+    #expect(request.text == "AWSに index.html を置く")
+    #expect(LocalBasicRefiner().refine(request) == "AWSに index.html を置く。")
+    #expect(validator.validate("AWSに index.html を置く。", for: request) == nil)
+    #expect(
+      validator.validate("Amazon Web Servicesに index.html を置く。", for: request)
+        == .protectedContentChanged)
+  }
+
   @Test("TXT-05: 辞書がなくても記号の名前を変える")
   func withoutDictionary() {
     let request = RefinementRequestPreparer(dictionary: nil)
