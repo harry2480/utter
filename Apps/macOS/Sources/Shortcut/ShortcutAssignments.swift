@@ -64,7 +64,7 @@ final class ShortcutAssignments {
   private func applyEditMode() {
     editMode.apply(
       editModeShortcut, recordingShortcut: recording?.combination,
-      heldByRecording: heldByRecording())
+      heldByRecording: heldByRecording(), recordingMode: recording?.mode ?? .toggle)
   }
 }
 

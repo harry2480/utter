@@ -10,7 +10,8 @@ import UtterCore
 ///
 /// 割当は設定（版2設定）の録音ショートカットと録音の操作方式で、設定画面で変わったら `updateSetting(_:)` で受け取り、
 /// 進行中のセッションが終わってから登録し直す。
-/// 修飾キー単独と Esc 捕捉（#51 の判定待ち）は既定で無効（`ShortcutCapabilities.keyCombinationsOnly`）。
+/// 修飾キー単独（右 Option 等）は使い（#390。割り当てたときだけ入力監視のイベントタップを作る）、
+/// Esc 捕捉（#51 の判定待ち）は既定で無効（`ShortcutCapabilities.modifierOnlyKeys`）。
 @MainActor
 @Observable
 final class ShortcutCoordinator {
@@ -147,21 +148,18 @@ final class ShortcutCoordinator {
     onStatusChange?()
   }
 
-  /// 修飾キー単独・Esc 捕捉を使うか。#51 の判定までは使わない。設定画面の Esc の説明にも使う。
+  /// 修飾キー単独・Esc 捕捉を使うか。修飾キー単独は使い（#390）、Esc 捕捉は #51 の判定までは使わない。
+  /// 設定画面の Esc の説明にも使う。
   ///
-  /// Debug ビルドに限り、実機確認のため起動引数で有効にできる:
-  /// `-UtterDebugModifierOnlyShortcut YES`（修飾キー単独）、`-UtterDebugEscapeCapture YES`（Esc 捕捉）
+  /// Debug ビルドに限り、実機確認のため起動引数で Esc 捕捉を有効にできる: `-UtterDebugEscapeCapture YES`
   static func capabilities() -> ShortcutCapabilities {
     #if DEBUG
       let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-      func enabled(_ name: String) -> Bool {
-        (arguments[name] as? String).map { ["yes", "true", "1"].contains($0.lowercased()) } ?? false
-      }
-      return ShortcutCapabilities(
-        supportsModifierOnly: enabled("UtterDebugModifierOnlyShortcut"),
-        supportsEscapeCapture: enabled("UtterDebugEscapeCapture"))
+      let value = (arguments["UtterDebugEscapeCapture"] as? String)?.lowercased() ?? ""
+      let escapeCapture = ["yes", "true", "1"].contains(value)
+      return ShortcutCapabilities(supportsModifierOnly: true, supportsEscapeCapture: escapeCapture)
     #else
-      return .keyCombinationsOnly
+      return .modifierOnlyKeys
     #endif
   }
 
@@ -169,7 +167,7 @@ final class ShortcutCoordinator {
   ///
   /// Debug ビルドに限り、実機確認のため起動引数で割り当てられる:
   /// `open utter.app --args -UtterDebugRecordShortcut ctrl+option+k -UtterDebugRecordShortcutMode ptt`
-  /// 修飾キー単独は `fn`・`right-option` 等（`-UtterDebugModifierOnlyShortcut YES` も必要）
+  /// 修飾キー単独は `fn`・`right-option` 等
   private static func debugSetting() -> GlobalShortcutSetting? {
     #if DEBUG
       // 保存済みの設定（defaults write）は読まず、起動引数だけを見る

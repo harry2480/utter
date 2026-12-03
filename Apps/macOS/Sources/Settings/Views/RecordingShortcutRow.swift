@@ -19,9 +19,12 @@ struct RecordingShortcutRow: View {
   var shortcut: WritableKeyPath<SettingsForm, KeyCombination?> = \.recordingShortcut
   /// この行の下に出す保存時の問題
   var issueKinds: Set<SettingsIssue> = [.recordingShortcut]
+  /// 修飾キー1つの単独（右 Option 等）を受け付けるか（#390）。録音ショートカットだけ。Edit Mode のショートカットは受け付けない
+  var acceptsModifierOnly = true
   /// 行の補足に出す説明
   var caption =
-    "Command・Option・Control のいずれかを含む組み合わせか、F1〜F20 を割り当てられます。変更は「保存」で反映します。"
+    "Command・Option・Control のいずれかを含む組み合わせ、F1〜F20、または右 Option などの修飾キー1つ（押して離す）を割り当てられます。"
+    + "修飾キー1つのときは、入力監視の許可が要ります。変更は「保存」で反映します。"
   @State private var recording = ShortcutRecordingMonitor()
 
   var body: some View {
@@ -37,7 +40,8 @@ struct RecordingShortcutRow: View {
             Button("記録") {
               // ボタンを押した直後のキーウインドウが設定ウインドウ
               recording.start(
-                systemShortcuts: SystemShortcuts.loadEnabledBindings(), in: NSApp.keyWindow
+                systemShortcuts: SystemShortcuts.loadEnabledBindings(), in: NSApp.keyWindow,
+                modifierOnlyMode: acceptsModifierOnly ? model.form.recordingTrigger : nil
               ) {
                 model.form[keyPath: shortcut] = $0
               }
@@ -61,6 +65,9 @@ struct RecordingShortcutRow: View {
   }
 
   private var shortcutText: String {
+    if recording.isRecording, acceptsModifierOnly {
+      return ShortcutRecorder.modifierOnlyPromptText
+    }
     if recording.isRecording {
       return ShortcutRecorder.promptText
     }
@@ -90,13 +97,17 @@ final class ShortcutRecordingMonitor {
   @ObservationIgnored private var resignKeyObserver: (any NSObjectProtocol)?
 
   /// 記録を始める。割り当てられる組み合わせを受け取ったら `onRecord` を呼んで記録を終える。
-  /// - Parameter window: 記録を受け付けるウインドウ（設定ウインドウ）。ほかのウインドウへの入力は奪わない
+  /// - Parameters:
+  ///   - window: 記録を受け付けるウインドウ（設定ウインドウ）。ほかのウインドウへの入力は奪わない
+  ///   - modifierOnlyMode: 修飾キー単独を受け付けるときの録音の操作方式（`ShortcutRecorder`）。受け付けないなら `nil`
   func start(
     systemShortcuts: [ShortcutBinding], in window: NSWindow?,
+    modifierOnlyMode: ShortcutTriggerMode?,
     onRecord: @escaping (KeyCombination) -> Void
   ) {
     stop()
-    recorder = ShortcutRecorder(systemShortcuts: systemShortcuts)
+    recorder = ShortcutRecorder(
+      systemShortcuts: systemShortcuts, modifierOnlyMode: modifierOnlyMode)
     self.onRecord = onRecord
     windowNumber = window?.windowNumber
     isRecording = true
@@ -123,7 +134,7 @@ final class ShortcutRecordingMonitor {
       // キーリピートは最初の押下の続きのため渡さない（押下と同じく、ほかの操作にも渡さない）
       let recorderEvent: ShortcutRecorder.Event?
       if !isKeyDown {
-        recorderEvent = .flagsChanged(modifiers: modifiers)
+        recorderEvent = .flagsChanged(keyCode: event.keyCode, modifiers: modifiers)
       } else if event.isARepeat {
         recorderEvent = nil
       } else {

@@ -58,8 +58,11 @@ enum ShortcutNotation {
     }
   }
 
-  /// 修飾キーは macOS のメニューと同じ順（Fn ⌃ ⌥ ⇧ ⌘）に並べる。
+  /// 修飾キーは macOS のメニューと同じ順（Fn ⌃ ⌥ ⇧ ⌘）に並べる。左右を決めた修飾キー単独は左右を含めて表す（例: `右⌥`）
   static func display(_ combination: KeyCombination) -> String {
+    if combination.side != nil, let key = ModifierOnlyKey(combination: combination) {
+      return display(key)
+    }
     let modifiers = combination.modifiers
     var text = ""
     if modifiers.contains(.function) { text += "Fn" }

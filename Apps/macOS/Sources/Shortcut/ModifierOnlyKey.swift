@@ -2,10 +2,10 @@ import Carbon.HIToolbox
 import CoreGraphics
 import UtterCore
 
-/// 修飾キー単独ショートカットに使う物理キー（REC-01, REC-02。#51 の判定待ち）。
+/// 修飾キー単独ショートカットに使う物理キー（REC-01, REC-02, #390）。
 ///
-/// UtterCore の `ShortcutModifiers` は左右を区別しないため、どちらの側のキーかはここで持つ。
-/// 右 Option だけを割り当てて左 Option は文字入力に使う、といった使い分けのため、Fn 以外は左右を指定する。
+/// UtterCore の `ShortcutModifiers` は左右を区別しないため、保存する組み合わせでは `KeyCombination.side` で左右を持ち、
+/// ここで物理キーにする。右 Option だけを割り当てて左 Option は文字入力に使う、といった使い分けのため、Fn 以外は左右を指定する。
 /// 名前（rawValue）は HotkeyProbe の `modifier` の対象名と同じ。
 enum ModifierOnlyKey: String, CaseIterable, Hashable, Sendable {
   case function = "fn"
@@ -29,9 +29,18 @@ enum ModifierOnlyKey: String, CaseIterable, Hashable, Sendable {
     }
   }
 
-  /// UtterCore の修飾キー単独の組み合わせ
+  /// 左右。左右のない Fn は `nil`
+  var side: ModifierSide? {
+    switch self {
+    case .function: nil
+    case .leftCommand, .leftOption, .leftControl, .leftShift: .left
+    case .rightCommand, .rightOption, .rightControl, .rightShift: .right
+    }
+  }
+
+  /// UtterCore の修飾キー単独の組み合わせ（左右を含む）
   var combination: KeyCombination {
-    guard let combination = KeyCombination(modifierOnly: modifier) else {
+    guard let combination = KeyCombination(modifierOnly: modifier, side: side) else {
       preconditionFailure("修飾キーが空")
     }
     return combination
@@ -67,10 +76,19 @@ enum ModifierOnlyKey: String, CaseIterable, Hashable, Sendable {
     }
   }
 
-  /// 修飾キー単独の組み合わせに対応する物理キー。左右を決められるのは Fn だけで、それ以外は `nil`。
+  /// flagsChanged で届いたキーコードの物理キー。修飾キーのキーでなければ `nil`
+  init?(keyCode: Int) {
+    guard let key = Self.allCases.first(where: { $0.keyCode == keyCode }) else { return nil }
+    self = key
+  }
+
+  /// 修飾キー単独の組み合わせに対応する物理キー。修飾キーが1つで、左右を決められる（Fn か、左右を指定した）ときだけ。
+  /// 通常のキーの組み合わせ・修飾キーが2つ以上・左右を決めていない Option 等は `nil`
   init?(combination: KeyCombination) {
-    guard combination.isModifierOnly, combination.modifiers == .function else { return nil }
-    self = .function
+    guard let key = Self.allCases.first(where: { $0.combination == combination }) else {
+      return nil
+    }
+    self = key
   }
 
   /// 他の修飾キー（同じ種類の反対側を含む）が押されているか。押下時に他の修飾キーと同時なら

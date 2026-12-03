@@ -128,6 +128,21 @@ struct SettingsFormTests {
     #expect(issues(SettingsForm(settings: base), base: base) == [.recordingShortcut])
   }
 
+  @Test(
+    "REC-02, #390: 左右を決めた修飾キー1つの録音ショートカットは、どちらの操作方式でも保存できる",
+    arguments: ShortcutTriggerMode.allCases)
+  func modifierOnlyRecordingShortcutIsSaved(mode: ShortcutTriggerMode) throws {
+    let rightOption = ModifierOnlyKey.rightOption.combination
+    var form = SettingsForm(settings: AppSettings())
+    form.recordingShortcut = rightOption
+    form.recordingTrigger = mode
+
+    let saved = try form.applied(to: AppSettings())
+
+    #expect(saved.recordingShortcut == rightOption)
+    #expect(GlobalShortcutSetting.fromSettings(saved)?.modifierKey == .rightOption)
+  }
+
   // MARK: - クラウド STT（#188）
 
   @Test("4章, AC-06, #188: クラウド STT は既定で無効のまま保存し、選んだら保存する。同意は変えない")
@@ -184,9 +199,10 @@ struct SettingsFormTests {
   }
 
   @Test(
-    "AC-14: 登録できない保存済みの Edit Mode のショートカットは保存せず、問題にする",
+    "AC-14: 登録できない保存済みの Edit Mode のショートカットは保存せず、問題にする（修飾キー単独は扱わない）",
     arguments: [
       KeyCombination(modifierOnly: .option),
+      ModifierOnlyKey.rightOption.combination,
       KeyCombination(key: .space),
       KeyCombination.escape,
     ])

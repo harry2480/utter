@@ -3,8 +3,8 @@ import UtterCore
 /// 録音のグローバルショートカットの登録と、押下・解放・Esc のセッション操作への変換（REC-01, REC-02）。
 ///
 /// - 通常のキー組み合わせ（修飾キー＋キー）は RegisterEventHotKey で登録する（権限不要）
-/// - 修飾キー単独（Fn・右 Option 等）は入力監視のイベントタップで検出する（#51 の判定待ち。
-///   `ShortcutCapabilities.supportsModifierOnly` が有効なときだけ）
+/// - 修飾キー単独（右 Option 等）は入力監視のイベントタップで検出する（#390。
+///   `ShortcutCapabilities.supportsModifierOnly` が有効で、修飾キー単独を割り当てたときだけ）
 /// - セッション中だけの Esc 捕捉はアクセシビリティのイベントタップで行う（#51 の判定待ち。
 ///   `ShortcutCapabilities.supportsEscapeCapture` が有効で、ショートカットを登録でき、設定で Esc でのキャンセルを
 ///   オフにしていない（`GlobalShortcutSetting.cancelsWithEscape`）ときだけ）
@@ -48,7 +48,7 @@ final class GlobalShortcutController {
   var onStatusChange: (() -> Void)?
 
   /// - Parameters:
-  ///   - capabilities: 修飾キー単独・Esc 捕捉を使うか。Phase 0（#51）の判定までは `.keyCombinationsOnly`
+  ///   - capabilities: 修飾キー単独・Esc 捕捉を使うか。アプリは `.modifierOnlyKeys`（Esc 捕捉は #51 の判定まで使わない）
   ///   - systemShortcuts: 競合を検出する相手（有効なシステムのショートカット）。割当のたびに取得する
   ///   - currentPhase: セッションの現在の状態
   ///   - perform: 実行するセッション操作

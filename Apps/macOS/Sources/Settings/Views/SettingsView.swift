@@ -252,7 +252,7 @@ private struct RecordingSettingsTab: View {
         RecordingShortcutRow(
           model: model, title: "Edit Mode のショートカット", shortcut: \.editModeShortcut,
           issueKinds: [.editModeShortcut, .editModeShortcutSameAsRecording],
-          caption: Self.editModeCaption)
+          acceptsModifierOnly: false, caption: Self.editModeCaption)
       }
       SettingsCardSection(title: "入力") {
         UtterSettingRow(

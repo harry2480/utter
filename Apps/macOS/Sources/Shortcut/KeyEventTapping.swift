@@ -1,7 +1,7 @@
 import CoreGraphics
 import UtterCore
 
-/// イベントタップ（CGEventTap）の作成（REC-01, REC-02。#51 の判定待ち）。
+/// イベントタップ（CGEventTap）の作成（REC-01, REC-02。修飾キー単独は #390 で使う。Esc 捕捉は #51 の判定待ち）。
 /// 本番は `CGKeyEventTapFactory`、テストは Stub を使う。
 ///
 /// 修飾キー単独ショートカットと Esc 捕捉の capability（`ShortcutCapabilities`）が有効なときだけ使う。

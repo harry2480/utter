@@ -32,6 +32,15 @@ struct ShortcutNotationTests {
         == "F5")
   }
 
+  @Test("REC-02, #390: 左右を決めた修飾キー単独の組み合わせは、左右を含めて表す")
+  func displaysModifierOnlySide() throws {
+    let optionWithoutSide = try #require(KeyCombination(modifierOnly: .option))
+
+    #expect(ShortcutNotation.display(ModifierOnlyKey.rightOption.combination) == "右⌥")
+    #expect(ShortcutNotation.display(ModifierOnlyKey.leftCommand.combination) == "左⌘")
+    #expect(ShortcutNotation.display(optionWithoutSide) == "⌥")
+  }
+
   @Test("REC-02: 使えない理由を利用者向けの文言にする")
   func statusText() throws {
     let target = GlobalShortcutSetting(

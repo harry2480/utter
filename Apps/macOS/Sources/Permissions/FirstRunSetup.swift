@@ -3,8 +3,8 @@ import UtterSpeech
 
 /// 初回セットアップの手順（PERM-01〜03, REC-01, REC-02, AI-03, #198）。並びは表示と進む順。
 ///
-/// 音声認識の許可（使う STT が要するとき）はマイクの手順で、入力監視（修飾キー単独のショートカットのとき）は
-/// ショートカットの手順で扱う。どちらも `MacPermissionConfiguration` で要る権限に入れたときだけ出す。
+/// 音声認識の許可（使う STT が要するとき）はマイクの手順で扱う。`MacPermissionConfiguration` で要る権限に入れたときだけ出す。
+/// 入力監視（修飾キー単独のショートカットのとき, #390）はショートカットの手順で、登録の結果（`ShortcutCoordinator`）から求める。
 enum FirstRunSetupStep: String, CaseIterable, Identifiable, Hashable, Sendable {
   case microphone
   case accessibility
@@ -191,12 +191,15 @@ enum FirstRunShortcutCheck: Hashable, Sendable {
   ///   - editModeShortcut: 保存済みの Edit Mode のショートカット
   ///   - systemShortcuts: 有効なシステムのショートカット（`SystemShortcuts.loadEnabledBindings`）
   ///   - status: 登録の結果（`ShortcutCoordinator.status`）。保存済みの割当の結果だけを使う
+  ///   - mode: 保存済みの録音の操作方式。修飾キー単独（#390）の競合の判定に使う
   static func evaluate(
     _ combination: KeyCombination?, editModeShortcut: KeyCombination?,
-    systemShortcuts: [ShortcutBinding], status: GlobalShortcutStatus
+    systemShortcuts: [ShortcutBinding], status: GlobalShortcutStatus, mode: ShortcutTriggerMode
   ) -> FirstRunShortcutCheck {
     guard let combination else { return .unassigned }
-    if let issue = ShortcutRecorder.issue(for: combination, systemShortcuts: systemShortcuts) {
+    if let issue = ShortcutRecorder.issue(
+      for: combination, systemShortcuts: systemShortcuts, modifierOnlyMode: mode)
+    {
       return .rejected(combination, issue)
     }
     if combination == editModeShortcut {

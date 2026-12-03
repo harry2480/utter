@@ -5,7 +5,8 @@ import UtterCore
 /// Phase 0 の判定待ちの値（#48 / #41 / #51）は UtterCore に既定値を持たせず、ここで渡す。
 /// 判定が出たら `requirements` だけを書き換える。
 struct MacPermissionConfiguration {
-  /// 利用者が有効にしている機能。修飾キー単独のショートカット・Esc の捕捉は #51 の判定まで使わない（`.keyCombinationsOnly`）ため含めない
+  /// 利用者が有効にしている機能。修飾キー単独のショートカット（#390）は割り当てたときだけ使い、要る入力監視は
+  /// 登録の結果（`ShortcutCoordinator`）から求めるため含めない。Esc の捕捉は #51 の判定まで使わないため含めない
   var features: Set<AppFeature>
   var requirements: PermissionRequirements
 
@@ -16,12 +17,14 @@ struct MacPermissionConfiguration {
   /// - 挿入経路（#41）: 入力欄への直接挿入（AX）だけ、アクセシビリティを渡す（AX の API は許可なしでは使えないため、判定を待たずに決まる。
   ///   初回セットアップのアクセシビリティの手順, #198）。貼り付け・キー入力の経路は要る権限が #41 の判定待ちのため渡さず、
   ///   オンボーディングでは「確認中」として示し要求しない
-  /// - 修飾キー単独・Esc（#51）: 機能を有効にしないため、要る権限は使われない
+  /// - 修飾キー単独（#390）: 入力監視が要る（listenOnly のイベントタップ）。割り当てたときだけ、ショートカットの手順・メニューで
+  ///   登録の結果から求めるため、ここでは機能に入れない
+  /// - Esc（#51）: 機能を有効にしないため、要る権限は使われない
   static let phase0Pending = MacPermissionConfiguration(
     features: [
       .recording, .insertion(.accessibility), .insertion(.pasteboard), .insertion(.keyEvents),
     ],
     requirements: PermissionRequirements(
       transcription: [], insertionRoutes: [.accessibility: [.accessibility]],
-      modifierOnlyShortcut: [], escapeCancel: []))
+      modifierOnlyShortcut: [.inputMonitoring], escapeCancel: []))
 }

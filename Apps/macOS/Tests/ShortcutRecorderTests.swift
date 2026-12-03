@@ -12,6 +12,11 @@ struct ShortcutRecorderTests {
     .keyDown(keyCode: UInt16(code), modifiers: modifiers)
   }
 
+  /// 修飾キーの押下・解放（変化したキーと、変化した後に押されている修飾キー）
+  private func flags(_ code: Int, _ modifiers: ShortcutModifiers) -> ShortcutRecorder.Event {
+    .flagsChanged(keyCode: UInt16(code), modifiers: modifiers)
+  }
+
   // MARK: - キー入力の解釈
 
   @Test("REC-01: 修飾キーを押しながらのキーの押下を組み合わせにして記録を終える")
@@ -19,8 +24,8 @@ struct ShortcutRecorderTests {
     var recorder = ShortcutRecorder(systemShortcuts: [])
     let expected = KeyCombination(key: try key("r"), modifiers: [.option, .command])
 
-    #expect(recorder.handle(.flagsChanged(modifiers: .option)) == nil)
-    #expect(recorder.handle(.flagsChanged(modifiers: [.option, .command])) == nil)
+    #expect(recorder.handle(flags(kVK_Option, .option)) == nil)
+    #expect(recorder.handle(flags(kVK_Command, [.option, .command])) == nil)
     #expect(recorder.handle(down(kVK_ANSI_R, [.option, .command])) == .recorded(expected))
   }
 
@@ -39,31 +44,83 @@ struct ShortcutRecorderTests {
     #expect(recorder.handle(down(kVK_Escape, .control)) == .recorded(expected))
   }
 
-  @Test("REC-01: 修飾キーだけを押して離すと、修飾キー単独として受け付けない")
+  @Test("AC-14: 修飾キー単独を扱わない割当（Edit Mode）では、修飾キーだけを押して離しても受け付けない")
   func modifierOnlyIsRejected() {
     var recorder = ShortcutRecorder(systemShortcuts: [])
 
-    #expect(recorder.handle(.flagsChanged(modifiers: .command)) == nil)
-    #expect(recorder.handle(.flagsChanged(modifiers: [.command, .shift])) == nil)
-    #expect(recorder.handle(.flagsChanged(modifiers: .shift)) == nil)
-    #expect(recorder.handle(.flagsChanged(modifiers: [])) == .rejected(.modifierOnly))
+    #expect(recorder.handle(flags(kVK_Command, .command)) == nil)
+    #expect(recorder.handle(flags(kVK_Shift, [.command, .shift])) == nil)
+    #expect(recorder.handle(flags(kVK_Command, .shift)) == nil)
+    #expect(recorder.handle(flags(kVK_Shift, [])) == .rejected(.modifierOnly))
   }
 
-  @Test("REC-01: Fn だけを押して離すと、Fn として受け付けない")
+  @Test("REC-01: Fn だけを押して離すと、Fn として受け付けない（修飾キー単独を受け付けるときも）")
   func functionOnlyIsRejected() {
-    var recorder = ShortcutRecorder(systemShortcuts: [])
+    var keyCombinations = ShortcutRecorder(systemShortcuts: [])
+    var modifierOnly = ShortcutRecorder(systemShortcuts: [], modifierOnlyMode: .toggle)
 
-    #expect(recorder.handle(.flagsChanged(modifiers: .function)) == nil)
-    #expect(recorder.handle(.flagsChanged(modifiers: [])) == .rejected(.functionModifier))
+    #expect(keyCombinations.handle(flags(kVK_Function, .function)) == nil)
+    #expect(keyCombinations.handle(flags(kVK_Function, [])) == .rejected(.functionModifier))
+    #expect(modifierOnly.handle(flags(kVK_Function, .function)) == nil)
+    #expect(modifierOnly.handle(flags(kVK_Function, [])) == .rejected(.functionModifier))
   }
 
   @Test("REC-01: キーを押した後に修飾キーを離しても、修飾キー単独として扱わない")
   func releaseAfterKeyIsIgnored() {
-    var recorder = ShortcutRecorder(systemShortcuts: [])
+    var recorder = ShortcutRecorder(systemShortcuts: [], modifierOnlyMode: .toggle)
 
-    #expect(recorder.handle(.flagsChanged(modifiers: .shift)) == nil)
+    #expect(recorder.handle(flags(kVK_Shift, .shift)) == nil)
     #expect(recorder.handle(down(kVK_ANSI_A, .shift)) == .rejected(.missingModifier))
-    #expect(recorder.handle(.flagsChanged(modifiers: [])) == nil)
+    #expect(recorder.handle(flags(kVK_Shift, [])) == nil)
+  }
+
+  // MARK: - 修飾キー単独（#390）
+
+  @Test(
+    "REC-02, #390: 修飾キー1つを押して離すと、左右を区別して記録する",
+    arguments: [ModifierOnlyKey.rightOption, .leftOption, .rightCommand, .rightControl, .leftShift])
+  func recordsSingleModifier(key: ModifierOnlyKey) {
+    var recorder = ShortcutRecorder(systemShortcuts: [], modifierOnlyMode: .toggle)
+
+    #expect(recorder.handle(flags(key.keyCode, key.modifier)) == nil)
+    #expect(recorder.handle(flags(key.keyCode, [])) == .recorded(key.combination))
+  }
+
+  @Test("REC-02, #390: 修飾キーを2つ押して離すと（左右の両方を含む）、1つだけにするよう示す")
+  func multipleModifiersAreRejected() {
+    var recorder = ShortcutRecorder(systemShortcuts: [], modifierOnlyMode: .toggle)
+
+    #expect(recorder.handle(flags(kVK_RightOption, .option)) == nil)
+    #expect(recorder.handle(flags(kVK_RightCommand, [.option, .command])) == nil)
+    #expect(recorder.handle(flags(kVK_RightOption, .command)) == nil)
+    #expect(recorder.handle(flags(kVK_RightCommand, [])) == .rejected(.multipleModifiers))
+
+    #expect(recorder.handle(flags(kVK_Option, .option)) == nil)
+    #expect(recorder.handle(flags(kVK_RightOption, .option)) == nil)
+    #expect(recorder.handle(flags(kVK_Option, .option)) == nil)
+    #expect(recorder.handle(flags(kVK_RightOption, [])) == .rejected(.multipleModifiers))
+  }
+
+  @Test("REC-02, #390: Toggle は、その修飾キーを含むシステムのショートカットがあっても記録する")
+  func toggleIgnoresModifierOverlap() {
+    let optionSpace = KeyCombination(key: .space, modifiers: .option)
+    let system = [ShortcutBinding(id: "system.index.0", combination: optionSpace)]
+    var recorder = ShortcutRecorder(systemShortcuts: system, modifierOnlyMode: .toggle)
+    let rightOption = ModifierOnlyKey.rightOption.combination
+
+    #expect(recorder.handle(flags(kVK_RightOption, .option)) == nil)
+    #expect(recorder.handle(flags(kVK_RightOption, [])) == .recorded(rightOption))
+  }
+
+  @Test("REC-02, #390: Push-to-talk は、その修飾キーを含むシステムのショートカットと重なれば記録しない")
+  func pushToTalkRejectsModifierOverlap() {
+    let optionSpace = KeyCombination(key: .space, modifiers: .option)
+    let system = [ShortcutBinding(id: "system.index.0", combination: optionSpace)]
+    var recorder = ShortcutRecorder(systemShortcuts: system, modifierOnlyMode: .pushToTalk)
+    let overlap = ShortcutRecorder.Outcome.rejected(.modifierOverlapsSystemShortcut)
+
+    #expect(recorder.handle(flags(kVK_RightOption, .option)) == nil)
+    #expect(recorder.handle(flags(kVK_RightOption, [])) == overlap)
   }
 
   @Test("REC-01: 受け付けない入力の後も記録を続け、次の入力で記録できる")
@@ -133,6 +190,25 @@ struct ShortcutRecorderTests {
     #expect(ShortcutRecorder.issue(for: .escape, systemShortcuts: []) == .missingModifier)
   }
 
+  @Test("REC-02, #390: 修飾キー単独は、操作方式を渡したときだけ、左右を決めた1つだけを割り当てられる")
+  func issueForModifierOnly() throws {
+    let rightOption = ModifierOnlyKey.rightOption.combination
+    let optionWithoutSide = try #require(KeyCombination(modifierOnly: .option))
+    let fn = ModifierOnlyKey.function.combination
+
+    #expect(ShortcutRecorder.issue(for: rightOption, systemShortcuts: []) == .modifierOnly)
+    #expect(
+      ShortcutRecorder.issue(for: rightOption, systemShortcuts: [], modifierOnlyMode: .toggle)
+        == nil)
+    #expect(
+      ShortcutRecorder.issue(
+        for: optionWithoutSide, systemShortcuts: [], modifierOnlyMode: .toggle)
+        == .multipleModifiers)
+    #expect(
+      ShortcutRecorder.issue(for: fn, systemShortcuts: [], modifierOnlyMode: .toggle)
+        == .functionModifier)
+  }
+
   // MARK: - 修飾キーの変換
 
   @Test("REC-01: NSEvent の修飾キーを変換し、Caps Lock・テンキーのビットは使わない")
@@ -161,8 +237,8 @@ struct ShortcutRecorderTests {
   @Test("REC-01: 受け付けない理由の文言はすべて空でなく、互いに異なる")
   func issueMessages() {
     let issues: [ShortcutRecordingIssue] = [
-      .modifierOnly, .functionModifier, .unsupportedKey, .missingModifier, .reservedForCancel,
-      .conflictsWithSystemShortcut,
+      .modifierOnly, .multipleModifiers, .functionModifier, .unsupportedKey, .missingModifier,
+      .reservedForCancel, .conflictsWithSystemShortcut, .modifierOverlapsSystemShortcut,
     ]
     let messages = issues.map(\.message)
 
