@@ -8,11 +8,18 @@ import UtterPersistence
 final class InputHistoryModelProvider {
   private let database: AppDatabaseProvider
   private let settingsStore: AppSettingsStore
+  private let onHistoryChanged: @MainActor () -> Void
   private var model: InputHistoryScreenModel?
 
-  init(database: AppDatabaseProvider, settingsStore: AppSettingsStore) {
+  /// - Parameter onHistoryChanged: 履歴・履歴の設定を変えうる操作（有効化・無効化・削除など）を終えるたびに呼ぶ。
+  ///   ホームの最近の入力を読み直す（#328）
+  init(
+    database: AppDatabaseProvider, settingsStore: AppSettingsStore,
+    onHistoryChanged: @escaping @MainActor () -> Void = {}
+  ) {
     self.database = database
     self.settingsStore = settingsStore
+    self.onHistoryChanged = onHistoryChanged
   }
 
   func screenModel() async throws -> InputHistoryScreenModel {
@@ -20,7 +27,9 @@ final class InputHistoryModelProvider {
     let historyStore = InputHistoryStore(database: try await database.database())
     // データベースを開くのを待つ間に、ほかの呼び出しが作っていればそれを使う
     if let model { return model }
-    let model = InputHistoryScreenModel(settingsStore: settingsStore, historyStore: historyStore)
+    let model = InputHistoryScreenModel(
+      settingsStore: settingsStore, historyStore: historyStore,
+      onHistoryChanged: onHistoryChanged)
     self.model = model
     return model
   }

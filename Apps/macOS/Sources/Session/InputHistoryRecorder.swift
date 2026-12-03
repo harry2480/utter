@@ -13,22 +13,28 @@ final class InputHistoryRecorder: SessionHistoryRecording {
   private let historyEnabled: @Sendable () -> Bool
   private let database: @MainActor () async throws -> UtterDatabase
   private let now: @Sendable () -> Date
+  private let didSave: @MainActor () -> Void
 
   /// - Parameters:
   ///   - settingsStore: 除外アプリと履歴の有効・無効を読む保存先。入力履歴の画面と同じものを渡す
   ///   - historyEnabled: 保存の書き込みの中で最新の「履歴が有効か」を読む。`settingsStore` と同じ保存先を読む
   ///   - database: 入力履歴を保存するデータベース。入力履歴の画面と同じものを渡す
   ///   - now: 保存日時
+  ///   - didSave: 録音で1件保存した後に呼ぶ。既定は開いているホームの最近の入力に読み直させる知らせ（#328。本文は載せない）
   init(
     settingsStore: AppSettingsStore,
     historyEnabled: @escaping @Sendable () -> Bool,
     database: @escaping @MainActor () async throws -> UtterDatabase,
-    now: @escaping @Sendable () -> Date = { Date() }
+    now: @escaping @Sendable () -> Date = { Date() },
+    didSave: @escaping @MainActor () -> Void = {
+      NotificationCenter.default.post(name: .utterInputHistorySaved, object: nil)
+    }
   ) {
     self.settingsStore = settingsStore
     self.historyEnabled = historyEnabled
     self.database = database
     self.now = now
+    self.didSave = didSave
   }
 
   /// `UserDefaults.standard` の設定を読む本番の構成。除外アプリと履歴の有効・無効を同じ保存先から読む
@@ -46,7 +52,9 @@ final class InputHistoryRecorder: SessionHistoryRecording {
     _ text: String, session: SessionID,
     sensitivity: @escaping @MainActor () -> SensitiveInputContext
   ) async {
-    _ = await save(text, session: session, sensitivity: sensitivity)
+    if await save(text, session: session, sensitivity: sensitivity) == .saved {
+      didSave()
+    }
   }
 
   /// 保存した結果。本文は含まない
@@ -83,4 +91,9 @@ final class InputHistoryRecorder: SessionHistoryRecording {
       }
     }.value
   }
+}
+
+extension Notification.Name {
+  /// 録音で入力履歴に1件保存した。本文・セッションは載せない
+  static let utterInputHistorySaved = Notification.Name("UtterInputHistorySaved")
 }
