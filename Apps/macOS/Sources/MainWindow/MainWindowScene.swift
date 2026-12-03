@@ -16,7 +16,7 @@ struct MainWindowScene: Scene {
   @State private var style: StyleScreenModel
   private let settings: SettingsModels
   private let dictionary: DictionaryEditorModel
-  private let home: HomeScreenModel
+  private let home: HomeScreenModels
 
   /// - Parameters:
   ///   - petCorner: 画面の隅のペット。ペット画面で設定を変えたら読み直させる（#319）
@@ -24,11 +24,11 @@ struct MainWindowScene: Scene {
   ///   - activation: 本体ウィンドウを開いている間だけ Dock と ⌘Tab に出す（#326）
   ///   - settings: 設定画面の状態一式。「設定」に出す（#324）。スタイル画面から「アプリ別の設定」を開くときにもタブを使う（#316）
   ///   - dictionary: 辞書の編集の状態（#314）
-  ///   - home: ホームの文字数の読み込み（#313）
+  ///   - home: ホームの文字数・最近の入力の読み込みと録音ショートカット（#313, #328）
   init(
     navigation: MainWindowNavigation, activation: MainWindowActivation,
     petCorner: PetCornerPresenter, settings: SettingsModels, dictionary: DictionaryEditorModel,
-    home: HomeScreenModel
+    home: HomeScreenModels
   ) {
     self.home = home
     self.navigation = navigation
@@ -72,7 +72,7 @@ struct MainWindowView: View {
   let style: StyleScreenModel
   let settings: SettingsModels
   let dictionary: DictionaryEditorModel
-  let home: HomeScreenModel
+  let home: HomeScreenModels
 
   var body: some View {
     // 最小の幅は、ペット画面の状態の切り替え（6つ）が省略されずに収まる幅（#319）
@@ -118,7 +118,7 @@ private struct MainWindowDetail: View {
   let style: StyleScreenModel
   let settings: SettingsModels
   let dictionary: DictionaryEditorModel
-  let home: HomeScreenModel
+  let home: HomeScreenModels
 
   private var route: MainWindowRoute { navigation.selection }
 
@@ -161,8 +161,9 @@ private struct MainWindowDetail: View {
       DictionaryScreen(model: dictionary)
     case .home:
       HomeScreen(
-        model: home,
-        openPrivacySettings: { navigation.showSettings(.privacy, in: settings.navigation) })
+        models: home,
+        openPrivacySettings: { navigation.showSettings(.privacy, in: settings.navigation) },
+        openRecordingSettings: { navigation.showSettings(.recording, in: settings.navigation) })
     case .settings:
       // 外側をスクロールにしないため `body` で出す。ここには来ない
       EmptyView()
@@ -203,7 +204,10 @@ struct OpenSettingsButton: View {
       usage: UsageEventRecorder(isEnabled: { false }, database: { throw CancellationError() }),
       sttEngine: nil, navigation: SettingsNavigation(), calendar: .current),
     dictionary: DictionaryEditorModel { throw CancellationError() },
-    home: HomeScreenModel(calendar: .current) { .notRecording }
+    home: HomeScreenModels(
+      usage: HomeScreenModel(calendar: .current) { .notRecording },
+      recentInputs: HomeRecentInputsModel(calendar: .current) { .historyDisabled },
+      shortcutStatus: { .unassigned })
   )
   .frame(width: 820, height: 560)
 }

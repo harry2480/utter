@@ -1,26 +1,61 @@
+import AppKit
 import Charts
 import SwiftUI
 
-/// 本体ウィンドウの「ホーム」画面（WIN-04, AI-08, #313）。
+/// ホーム画面に出す状態一式（#313, #328）
+@MainActor
+struct HomeScreenModels {
+  /// 文字数の読み込み（#313）
+  let usage: HomeScreenModel
+  /// 最近の入力の読み込み（#328）
+  let recentInputs: HomeRecentInputsModel
+  /// いま登録している録音ショートカット（メニューと同じ）。画面の中で読み、変わったら出し直す
+  let shortcutStatus: @MainActor () -> GlobalShortcutStatus
+}
+
+/// 本体ウィンドウの「ホーム」画面（WIN-04, AI-08, #313, #328）。
 ///
-/// 今日の文字数・過去30日の文字数の棒グラフ・連続日数を出す。挨拶（名前は出さない）は画面の見出しに出す（`MainWindowDetail`）。
-/// 「統計を記録しない」設定のときは、その旨と設定（プライバシー）への案内を出す
+/// 上から、録音ショートカットの案内・今日の文字数と連続日数・過去30日の文字数の棒グラフ・最近の入力を出す。
+/// 挨拶（名前は出さない）は画面の見出しに出す（`MainWindowDetail`）。
+/// 「統計を記録しない」設定のときは、その旨と設定（プライバシー）への案内を出す。
+/// 最近の入力は入力履歴が有効なときだけ出し、無効なときは入力履歴のウインドウへの案内を出す。読むだけで、記録・送信はしない
 struct HomeScreen: View {
-  let model: HomeScreenModel
+  let models: HomeScreenModels
   /// 設定の「プライバシー」（「統計を記録する」がある）を出す
   let openPrivacySettings: () -> Void
+  /// 設定の「録音とショートカット」を出す
+  let openRecordingSettings: () -> Void
 
   var body: some View {
-    content
-      .task { await model.reload() }
-      // 開いたまま日付が変わったら、今日と30日の並びを読み直す
-      .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-        Task { await model.reload() }
-      }
+    VStack(alignment: .leading, spacing: UtterSpacing.extraLarge) {
+      HomeShortcutCard(
+        guide: HomeShortcutGuide(status: models.shortcutStatus()),
+        openRecordingSettings: openRecordingSettings)
+      usage
+      HomeRecentInputsView(model: models.recentInputs)
+    }
+    .onAppear { models.recentInputs.open() }
+    // 最近の入力は文字数の読み込みを待たずに読む（待つ間に画面を離れても、離れた後に読み始めない）
+    .task { await models.usage.reload() }
+    .task { await models.recentInputs.reload() }
+    // 開いたまま日付が変わったら、今日と30日の並びを読み直す
+    .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+      Task { await models.usage.reload() }
+    }
+    // 入力履歴のウインドウでの変更は `InputHistoryScene` の知らせで読み直す。念のため、ウインドウが前面に来るたびにも読み直す
+    .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+      Task { await models.recentInputs.reload() }
+    }
+    // 開いたまま録音で入力履歴に保存されたら読み直す
+    .onReceive(NotificationCenter.default.publisher(for: .utterInputHistorySaved)) { _ in
+      Task { await models.recentInputs.reload() }
+    }
+    // 画面を離れたら最近の入力の本文を手放す
+    .onDisappear { models.recentInputs.close() }
   }
 
-  @ViewBuilder private var content: some View {
-    switch model.state {
+  @ViewBuilder private var usage: some View {
+    switch models.usage.state {
     case .loading:
       ProgressView()
         .controlSize(.small)
@@ -35,16 +70,132 @@ struct HomeScreen: View {
         }
       }
     case .failed:
-      Text("文字数を読み込めませんでした。画面を開き直してください")
-        .font(UtterTypography.caption)
-        .foregroundStyle(UtterTheme.windowWarning)
-        .padding(UtterSpacing.small)
-        .background(
-          UtterTheme.windowWarningFill,
-          in: RoundedRectangle(cornerRadius: UtterCornerRadius.row, style: .continuous))
+      HomeFailureText(text: "文字数を読み込めませんでした。画面を開き直してください")
     case .recorded(let overview):
       HomeUsageView(overview: overview)
     }
+  }
+}
+
+/// 読み込めなかったときの表示
+private struct HomeFailureText: View {
+  let text: String
+
+  var body: some View {
+    Text(text)
+      .font(UtterTypography.caption)
+      .foregroundStyle(UtterTheme.windowWarning)
+      .padding(UtterSpacing.small)
+      .background(
+        UtterTheme.windowWarningFill,
+        in: RoundedRectangle(cornerRadius: UtterCornerRadius.row, style: .continuous))
+  }
+}
+
+/// 録音ショートカットの案内のカード。「変更する」で設定の「録音とショートカット」を開く
+private struct HomeShortcutCard: View {
+  let guide: HomeShortcutGuide
+  let openRecordingSettings: () -> Void
+
+  var body: some View {
+    UtterCard {
+      UtterSettingRow(title: HomeShortcutGuide.title, detail: guide.detail) {
+        HStack(spacing: UtterSpacing.medium) {
+          Text(guide.shortcutText)
+            .font(UtterTypography.rowTitle.monospaced())
+            .foregroundStyle(guide.isAvailable ? UtterTheme.windowText : UtterTheme.windowWarning)
+            .padding(.horizontal, UtterSpacing.small)
+            .padding(.vertical, UtterSpacing.hairline)
+            .background(
+              UtterTheme.windowRaised,
+              in: RoundedRectangle(cornerRadius: UtterCornerRadius.control, style: .continuous)
+            )
+            .accessibilityLabel(HomeShortcutGuide.title)
+            .accessibilityValue(guide.shortcutText)
+          Button(guide.actionTitle, action: openRecordingSettings)
+        }
+      }
+    }
+  }
+}
+
+/// 最近の入力。入力履歴が無効なときは、入力履歴のウインドウへの案内を出す。
+/// コピー・削除などの操作は置かない（入力履歴のウインドウで行う）
+private struct HomeRecentInputsView: View {
+  let model: HomeRecentInputsModel
+
+  @Environment(\.openWindow) private var openWindow
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: UtterSpacing.medium) {
+      UtterSectionHeader(title: "最近の入力", subtitle: subtitle)
+      content
+    }
+  }
+
+  private var subtitle: String? {
+    guard case .recent = model.state else { return nil }
+    return "新しい順に\(HomeRecentInputsState.limit)件まで出します。この Mac の中だけに保存しています"
+  }
+
+  @ViewBuilder private var content: some View {
+    switch model.state {
+    case .loading:
+      ProgressView()
+        .controlSize(.small)
+        .accessibilityLabel("最近の入力を読み込んでいます")
+    case .historyDisabled:
+      UtterCard {
+        UtterSettingRow(
+          title: "入力履歴はオフです",
+          detail: "最近の入力を出すには、「入力履歴」のウインドウで履歴を有効にします。有効にした後の入力から、この Mac の中だけに保存します"
+        ) {
+          Button("入力履歴を開く", action: openInputHistory)
+        }
+      }
+    case .failed:
+      HomeFailureText(text: "最近の入力を読み込めませんでした。画面を開き直してください")
+    case .recent(let inputs):
+      UtterCard {
+        if inputs.isEmpty {
+          Text("まだ入力履歴がありません")
+            .font(UtterTypography.caption)
+            .foregroundStyle(UtterTheme.windowSecondaryText)
+            .frame(minHeight: UtterMetrics.rowMinHeight)
+        }
+        ForEach(Array(inputs.enumerated()), id: \.element.id) { index, input in
+          if index > 0 { UtterCardDivider() }
+          HomeRecentInputRow(input: input)
+        }
+      }
+    }
+  }
+
+  private func openInputHistory() {
+    openWindow(id: InputHistoryScene.windowID)
+    bringToFront()
+  }
+}
+
+/// 最近の入力の1件。日時と本文（2行まで）だけを出し、選択・コピーはさせない
+private struct HomeRecentInputRow: View {
+  let input: HomeRecentInput
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: UtterSpacing.hairline) {
+      Text(input.timeText)
+        .font(UtterTypography.caption)
+        .foregroundStyle(UtterTheme.windowSecondaryText)
+      Text(input.text)
+        .font(UtterTypography.rowTitle)
+        .foregroundStyle(UtterTheme.windowText)
+        .lineLimit(2)
+        .truncationMode(.tail)
+    }
+    .frame(maxWidth: .infinity, minHeight: UtterMetrics.rowMinHeight, alignment: .leading)
+    .padding(.vertical, UtterSpacing.extraSmall)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(input.accessibilityLabel)
   }
 }
 
