@@ -75,6 +75,28 @@ struct AppLaunchLocationTests {
     #expect(location.isMissing)
   }
 
+  @Test(
+    "#391: ゴミ箱に似た名前のフォルダは、ゴミ箱とはしない",
+    arguments: [
+      "/Users/me/Trash/utter.app",
+      "/Users/me/.TrashBackup/utter.app",
+      "/Users/me/Applications/.Trash.app",
+    ])
+  func notTrashForSimilarNames(path: String) {
+    let files = StubFileIdentities([path: launched])
+    let location = AppLaunchLocation.stub(bundlePath: path, files: files)
+
+    #expect(!location.isMissing)
+  }
+
+  @Test("#391: ゴミ箱の中から起動していれば、起動したときに実体を取れなくてもなくなったとする")
+  func missingInTrashWithoutLaunchIdentity() {
+    let location = AppLaunchLocation.stub(
+      bundlePath: "/Users/me/.Trash/utter.app", files: StubFileIdentities())
+
+    #expect(location.isMissing)
+  }
+
   @Test("#391: 起動したときに実体を取れなければ、確かめない（なくなったとはしない）")
   func notCheckedWithoutLaunchIdentity() {
     let files = StubFileIdentities()
