@@ -12,7 +12,7 @@ private func modifierSetting(_ key: ModifierOnlyKey, _ mode: ShortcutTriggerMode
   GlobalShortcutSetting(modifierKey: key, mode: mode)
 }
 
-/// 修飾キー単独ショートカットと Esc 捕捉（#51 の判定待ち）を、コントローラーと Stub で確かめる。
+/// 修飾キー単独ショートカット（#390）と Esc 捕捉（#51 の判定待ち）を、コントローラーと Stub で確かめる。
 @MainActor
 struct EventTapShortcutTests {
   // MARK: - 修飾キー単独

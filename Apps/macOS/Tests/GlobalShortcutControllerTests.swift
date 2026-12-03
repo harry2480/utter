@@ -118,7 +118,32 @@ struct GlobalShortcutControllerTests {
       harness.controller.apply(target) == .unavailable(target, .invalid([.reservedForCancel])))
   }
 
-  @Test("REC-02: 修飾キー単独は #51 の判定まで受け付けない")
+  @Test("PERM-01, #390: アプリの範囲では、修飾キー単独を割り当てたときだけイベントタップを使う（権限を確かめる）")
+  func usesEventTapsOnlyForModifierOnly() throws {
+    let harness = Harness(capabilities: .modifierOnlyKeys)
+
+    #expect(!harness.controller.usesEventTaps)
+    harness.controller.apply(try setting("ctrl+option+k"))
+    #expect(!harness.controller.usesEventTaps)
+    harness.controller.apply(
+      GlobalShortcutSetting(combination: ModifierOnlyKey.rightOption.combination, mode: .toggle))
+    #expect(harness.controller.usesEventTaps)
+    harness.controller.apply(nil)
+    #expect(!harness.controller.usesEventTaps)
+  }
+
+  @Test("REC-02, #390: 保存値の Fn 単独は、修飾キー単独を使う範囲でも登録しない（記録で受け付けないため）")
+  func savedFunctionModifierIsNotRegistered() throws {
+    let harness = Harness(capabilities: .modifierOnlyKeys)
+    let target = try setting("fn")
+
+    #expect(
+      harness.controller.apply(target) == .unavailable(target, .unsupported(.functionModifier)))
+    #expect(harness.taps.created.isEmpty)
+    #expect(harness.registrar.registered.isEmpty)
+  }
+
+  @Test("REC-02: 修飾キー単独の capability が無効なら、修飾キー単独を受け付けない")
   func rejectsModifierOnly() throws {
     let harness = Harness()
     let target = try setting("fn")

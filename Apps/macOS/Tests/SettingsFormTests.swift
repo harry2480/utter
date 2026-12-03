@@ -114,7 +114,7 @@ struct SettingsFormTests {
   }
 
   @Test(
-    "REC-01: 登録できない保存済みのショートカット（修飾キー単独・Fn・修飾キーなし）は保存せず、問題にする",
+    "REC-01: 登録できない保存済みのショートカット（左右を決めていない修飾キー単独・Fn・修飾キーなし）は保存せず、問題にする",
     arguments: [
       KeyCombination(modifierOnly: .function),
       KeyCombination(modifierOnly: .option),

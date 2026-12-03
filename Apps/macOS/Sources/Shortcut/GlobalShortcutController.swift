@@ -87,9 +87,11 @@ final class GlobalShortcutController {
     registration == nil ? nil : setting?.combination
   }
 
-  /// イベントタップを使う機能が有効か。有効なときだけ、アプリは権限の変化を `refreshPermissions` で反映する
+  /// 今の割当でイベントタップを使うか（修飾キー単独を割り当てた、または Esc 捕捉が有効）。
+  /// 使うときだけ、アプリは権限の変化を `refreshPermissions` で反映する（通常の組み合わせだけなら権限を確かめない, PERM-01）
   var usesEventTaps: Bool {
-    capabilities.supportsModifierOnly || capabilities.supportsEscapeCapture
+    let modifierOnly = capabilities.supportsModifierOnly && setting?.modifierKey != nil
+    return modifierOnly || capabilities.supportsEscapeCapture
   }
 
   /// 割当を置き換える。`nil` なら登録しない（既定のショートカットは要件で決まっていない）。
@@ -221,7 +223,7 @@ final class GlobalShortcutController {
   /// 修飾キー単独の Toggle は、他のキーを挟まずに離したときだけ反応する（`ModifierOnlyDetector`）ため、
   /// その修飾キーを含む別のショートカット（⌥⌘D 等）を押しても誤って反応しない。この場合だけ修飾キーの重複を除く。
   /// Push-to-talk は押下で開始するため、重複は実際に起きる競合として残す。
-  static func applicableIssues(
+  nonisolated static func applicableIssues(
     _ issues: [ShortcutValidationIssue], for setting: GlobalShortcutSetting
   ) -> [ShortcutValidationIssue] {
     guard setting.modifierKey != nil,
@@ -387,11 +389,14 @@ struct GlobalShortcutSetting: Hashable, Sendable {
   /// （`ShortcutCapabilities.supportsEscapeCapture`, #51 の判定待ち）が有効なときだけ使い、ここでオンにしても有効にならない
   var cancelsWithEscape = true
 
-  /// 通常のキー組み合わせ。修飾キー単独の Fn は `modifierKey` を `.function` にする
+  /// 保存された組み合わせ。左右を決めた修飾キー単独（右 Option 等）は `modifierKey` を決める。
+  /// Fn 単独は記録で受け付けないため、保存値にあっても物理キーにしない（登録できない, #390）。
+  /// Fn 単独を試すときは Debug の起動引数（`init(modifierKey:mode:)`）を使う
   init(combination: KeyCombination, mode: ShortcutTriggerMode) {
     self.combination = combination
     self.mode = mode
-    modifierKey = ModifierOnlyKey(combination: combination)
+    let key = ModifierOnlyKey(combination: combination)
+    modifierKey = key == .function ? nil : key
   }
 
   /// 修飾キー単独

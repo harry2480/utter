@@ -30,7 +30,7 @@ final class ShortcutCoordinator {
   @ObservationIgnored var onStatusChange: (@MainActor () -> Void)?
 
   /// 権限の取り消し・許可を確かめる間隔（仮置き。権限の変化を検出する OS の通知がないため定期的に確かめる。
-  /// CGPreflightListenEventAccess・AXIsProcessTrusted は軽い呼び出しで、イベントタップを使う機能が有効なときだけ動かす）
+  /// CGPreflightListenEventAccess・AXIsProcessTrusted は軽い呼び出しで、今の割当でイベントタップを使うときだけ動かす）
   private static let permissionCheckInterval: TimeInterval = 5
 
   /// - Parameters:
@@ -77,14 +77,6 @@ final class ShortcutCoordinator {
     }
     controller.apply(debugSetting ?? setting)
     syncStatus()
-    // イベントタップを使わないなら権限を確かめない（PERM-01）
-    if controller.usesEventTaps {
-      permissionTimer = Timer.scheduledTimer(
-        withTimeInterval: Self.permissionCheckInterval, repeats: true
-      ) { [weak self] _ in
-        MainActor.assumeIsolated { self?.controller?.refreshPermissions() }
-      }
-    }
   }
 
   isolated deinit {
@@ -144,8 +136,27 @@ final class ShortcutCoordinator {
     guard let controller else { return }
     status = controller.status
     escapeStatus = controller.escapeStatus
+    updatePermissionTimer(usesEventTaps: controller.usesEventTaps)
     onKeyHintsChange(HUDKeyHints(status: status, escapeStatus: escapeStatus))
     onStatusChange?()
+  }
+
+  /// 今の割当でイベントタップを使うときだけ、権限を定期的に確かめる。通常の組み合わせだけ・未割り当てなら止める
+  /// （待機中に起き続けない, PERM-01）
+  private func updatePermissionTimer(usesEventTaps: Bool) {
+    guard usesEventTaps else {
+      permissionTimer?.invalidate()
+      permissionTimer = nil
+      return
+    }
+    guard permissionTimer == nil else { return }
+    let timer = Timer.scheduledTimer(
+      withTimeInterval: Self.permissionCheckInterval, repeats: true
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.controller?.refreshPermissions() }
+    }
+    timer.tolerance = Self.permissionCheckInterval / 5
+    permissionTimer = timer
   }
 
   /// 修飾キー単独・Esc 捕捉を使うか。修飾キー単独は使い（#390）、Esc 捕捉は #51 の判定までは使わない。

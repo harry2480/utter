@@ -57,6 +57,36 @@ struct KeyCombinationCodableTests {
     #expect(missing.side == nil)
   }
 
+  @Test(
+    "REC-02, #390: 左右は \"left\" / \"right\" の文字列で保存する（保存形式を変えない）",
+    arguments: [(ModifierSide.left, "left"), (.right, "right")])
+  func sideIsStoredAsString(side: ModifierSide, stored: String) throws {
+    let json = #"{"modifiers": 2, "side": "\#(stored)"}"#
+    let decoded = try decode(KeyCombination.self, json)
+
+    #expect(decoded == KeyCombination(modifierOnly: [.option], side: side))
+    #expect(decoded.side == side)
+  }
+
+  @Test("REC-02, #390: 左右を決めていない割当は side を書き出さない")
+  func unsidedOmitsSideKey() throws {
+    let combination = try #require(KeyCombination(modifierOnly: [.option]))
+
+    let json = String(decoding: try JSONEncoder().encode(combination), as: UTF8.self)
+
+    #expect(!json.contains("side"))
+  }
+
+  @Test(
+    "REC-02, #390: 左右は、左右のある修飾キー1つの単独割当だけが持ち、Fn・修飾キー2つ以上では捨てる",
+    arguments: [ShortcutModifiers.function, [.option, .command]])
+  func sideDroppedWhenNotSingleSidedModifier(modifiers: ShortcutModifiers) throws {
+    let combination = try #require(KeyCombination(modifierOnly: modifiers, side: .right))
+
+    #expect(combination.side == nil)
+    #expect(combination == KeyCombination(modifierOnly: modifiers))
+  }
+
   @Test("REC-02, #390: 通常のキーの組み合わせの左右は読まない")
   func sideIgnoredForKeyCombination() throws {
     let combination = try decode(

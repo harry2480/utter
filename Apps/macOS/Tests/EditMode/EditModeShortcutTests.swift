@@ -102,6 +102,7 @@ struct EditModeShortcutTests {
       editMode.apply(
         edit, recordingShortcut: rightOption, heldByRecording: nil, recordingMode: .toggle)
         == .active(edit))
+    #expect(registrar.registered.count == 1)
   }
 
   @Test("AC-14, #390: 録音が修飾キー単独の Push-to-talk なら、その修飾キーを含む組み合わせは重なりとして登録しない")

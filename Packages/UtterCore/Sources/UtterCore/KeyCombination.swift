@@ -18,13 +18,17 @@ public struct KeyCombination: Hashable, Sendable {
   }
 
   /// 修飾キー単独の組み合わせ。修飾キーが空なら `nil`。
-  /// - Parameter side: 左右のどちらのキーか。左右を決めない・左右のない Fn なら `nil`
+  /// - Parameter side: 左右のどちらのキーか。左右を決めない・左右のない Fn なら `nil`。
+  ///   左右のある修飾キー（Command・Option・Control・Shift）がちょうど1つのときだけ残し、それ以外では捨てる
   public init?(modifierOnly modifiers: ShortcutModifiers, side: ModifierSide? = nil) {
     guard !modifiers.isEmpty else { return nil }
     key = nil
     self.modifiers = modifiers
-    self.side = side
+    self.side = Self.sidedModifiers.contains(modifiers) ? side : nil
   }
+
+  /// 左右のある修飾キー。修飾キー単独でこのどれか1つのときだけ左右を持てる
+  private static let sidedModifiers: [ShortcutModifiers] = [.command, .option, .control, .shift]
 
   public var isModifierOnly: Bool {
     key == nil
