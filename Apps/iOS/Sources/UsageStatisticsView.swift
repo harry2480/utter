@@ -7,12 +7,17 @@ import UtteriOSKit
 
 /// 設定の「使用量と費用」（AI-08, AC-22, AI-05, #297）。
 ///
-/// 選んだ期間（今月・先月・直近12か月）の推定費用の推移・内訳・回数と量・失敗と退避の回数と、今月の予算の進みを出す。
+/// 選んだ期間（今月・先月・直近12か月）の推定費用の推移・内訳・回数と量・失敗と退避の回数と、今月の予算の進み、
+/// 音声入力の文字数の日ごとの推移と過去30日の合計（期間によらない, #298）を出す。
 /// 推定費用は記録した時点の単価表で計算した推定値で、請求額ではない。読むだけで、記録・送信はしない
 struct UsageStatisticsView: View {
   @Bindable var statistics: UsageStatisticsModel
+  /// 音声入力の文字数の日ごとの推移と過去30日の合計（#298）
+  let dailyCharacterCounts: DailyCharacterCountsModel
   /// 今月の推定費用と、「統計を記録する」の設定がある画面（整形と予算）
   let refinementSettings: RefinementSettingsModel
+  /// 円での表示（#298）。表示のための換算で、予算の判定と記録はドルのまま。オフ・レート未設定なら `nil`
+  @State private var yen: YenDisplay?
 
   var body: some View {
     List {
@@ -37,6 +42,7 @@ struct UsageStatisticsView: View {
         Text("統計を読み込めませんでした。").foregroundStyle(.red)
       case .recorded(let report):
         budgetSection
+        characterCountsSection
         trendSection(report)
         breakdownSection(report)
         countsSection(report)
@@ -45,7 +51,10 @@ struct UsageStatisticsView: View {
       }
     }
     .utterListStyle()
-    .navigationTitle("使用量と費用")
+    .navigationTitle("使用量")
+    .onAppear { yen = YenDisplay(settings: AppSettingsStore(defaults: .standard).load()) }
+    // 文字数の推移は期間によらないため、開くたびに読む
+    .task { await dailyCharacterCounts.reload() }
     .task(id: statistics.period) {
       await statistics.reload()
       // 統計と同じ時点の使用額で予算の進みを出すため、推定費用も読み直す。記録しない設定のときは読まない
@@ -61,17 +70,17 @@ struct UsageStatisticsView: View {
     Section("今月の予算") {
       if let progress = statistics.budgetProgress(cost: refinementSettings.cost) {
         let code = progress.currency.code
-        LabeledContent("使用額（推定）", value: UsageStatisticsText.currency(code, progress.spent))
-        LabeledContent("月次予算", value: UsageStatisticsText.currency(code, progress.limitAmount))
-        LabeledContent("残り（推定）", value: UsageStatisticsText.currency(code, progress.remaining))
+        LabeledContent("使用額（推定）", value: amount(code, progress.spent))
+        LabeledContent("月次予算", value: amount(code, progress.limitAmount))
+        LabeledContent("残り（推定）", value: amount(code, progress.remaining))
         if let unattributed = progress.unattributed {
-          LabeledContent("内訳に含まれない分", value: UsageStatisticsText.currency(code, unattributed))
+          LabeledContent("内訳に含まれない分", value: amount(code, unattributed))
           Text("予算の判定に使う今月の合計のうち、統計の内訳に入っていない分です（統計を消した・記録しない間に送ったなど）。")
             .font(.footnote).foregroundStyle(.secondary)
         }
         LabeledContent(
           "月末の見込み（目安）",
-          value: progress.projectedMonthEnd.map { UsageStatisticsText.currency(code, $0) }
+          value: progress.projectedMonthEnd.map { amount(code, $0) }
             ?? "3日目から出します")
       } else {
         Text(budgetMessage).foregroundStyle(.secondary)
@@ -85,6 +94,28 @@ struct UsageStatisticsView: View {
     case .unreadable: "推定費用の記録を読み込めませんでした。"
     case .summary: "今月の統計を読めないため、予算の進みを出せません。"
     case .unavailable: "月次予算と単価表を「整形と予算」で設定すると、今月の予算の進みを出します。"
+    }
+  }
+
+  // MARK: - 音声入力の文字数
+
+  @ViewBuilder private var characterCountsSection: some View {
+    Section("音声入力の文字数（過去30日）") {
+      switch dailyCharacterCounts.state {
+      case .loading:
+        ProgressView()
+      case .notRecording:
+        Text("統計を記録しない設定のため、文字数はありません。").foregroundStyle(.secondary)
+      case .failed:
+        Text("文字数を読み込めませんでした。").foregroundStyle(.red)
+      case .recorded(let summary):
+        LabeledContent(
+          "過去30日の合計",
+          value: "\(UsageStatisticsText.number(summary.totalCharacterCount)) 文字")
+        LabeledContent(
+          "今日", value: "\(UsageStatisticsText.number(summary.todayCharacterCount)) 文字")
+        CharacterCountChart(summary: summary)
+      }
     }
   }
 
@@ -142,7 +173,7 @@ struct UsageStatisticsView: View {
       ForEach(lines, id: \.key) { line in
         LabeledContent(line.displayName) {
           VStack(alignment: .trailing, spacing: 2) {
-            Text(Self.costText(line))
+            Text(costText(line))
             Text("\(UsageStatisticsText.number(line.count)) 回").font(.caption)
           }
         }
@@ -151,9 +182,13 @@ struct UsageStatisticsView: View {
   }
 
   /// 金額。Sign in with ChatGPT は「対象外」、単価表がない分はその件数を添える
-  private static func costText(_ line: UsageStatisticsReport.Line) -> String {
+  private func costText(_ line: UsageStatisticsReport.Line) -> String {
     var parts: [String] = []
-    if let costs = UsageStatisticsText.costs(line.costs) { parts.append(costs) }
+    if !line.costs.isEmpty {
+      // 通貨ごとに分け、ドルには円を並べる（足し合わせない）
+      parts.append(
+        line.costs.keys.sorted().map { amount($0, line.costs[$0] ?? 0) }.joined(separator: " / "))
+    }
     if line.notApplicableCount > 0 { parts.append("対象外") }
     if line.unpricedCount > 0 {
       parts.append("単価表がない \(UsageStatisticsText.number(line.unpricedCount)) 回")
@@ -196,9 +231,20 @@ struct UsageStatisticsView: View {
     }
   }
 
+  /// 金額。円での表示がオンで、ドルのときは円を並べる（例：「$0.42（約 ¥63）」）
+  private func amount(_ code: String, _ value: Decimal) -> String {
+    let text = UsageStatisticsText.currency(code, value)
+    guard let yenText = yen?.text(for: value, currencyCode: code) else { return text }
+    return "\(text)（\(yenText)）"
+  }
+
   private func notesSection(_ report: UsageStatisticsReport) -> some View {
     Section {
       Text("推定費用は、記録した時点の単価表とトークン数から計算した推定値です。プロバイダーの請求額ではありません。通貨が違う金額は足し合わせません。")
+      // 円を実際に並べたとき（ドルの推定費用があるとき）だけ書く
+      if let yen, report.costTotals["USD"] != nil {
+        Text("円は表示のための換算です（\(yen.rateText)）。予算の判定と記録はドルで行います。")
+      }
       if !report.priceTableDates.isEmpty {
         Text("計算に使った単価表の更新日：\(report.priceTableDates.map(\.displayText).joined(separator: "、"))")
       }
@@ -249,5 +295,43 @@ private struct CostChart: View {
     let step = report.granularity == .day ? 7 : 3
     return report.buckets.map(\.shortLabel).enumerated().filter { $0.offset % step == 0 }.map(
       \.element)
+  }
+}
+
+/// 音声入力の文字数の日ごとの棒グラフ（過去30日, #298）。VoiceOver では1つの要素として期間と合計を読む
+private struct CharacterCountChart: View {
+  let summary: HomeUsageSummary
+
+  var body: some View {
+    Chart(summary.days, id: \.date) { day in
+      BarMark(
+        x: .value("日", Self.label(day.date)),
+        y: .value("文字数", day.characterCount)
+      )
+    }
+    .chartXAxis {
+      AxisMarks(values: axisLabels) { _ in
+        AxisValueLabel()
+      }
+    }
+    .frame(height: 160)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(
+      "過去30日の音声入力の文字数の棒グラフ、\(summary.days.first.map { Self.label($0.date) } ?? "")〜\(summary.days.last.map { Self.label($0.date) } ?? "")"
+    )
+    .accessibilityValue("合計 \(UsageStatisticsText.number(summary.totalCharacterCount)) 文字")
+  }
+
+  /// 横軸の名前（例：「1/15」）
+  private static func label(_ date: UsageDate) -> String {
+    "\(date.month)/\(date.day)"
+  }
+
+  /// 横軸の名前は7日おきに間引く（最後が今日になるよう、今日から数える）
+  private var axisLabels: [String] {
+    let count = summary.days.count
+    return summary.days.enumerated().filter { (count - 1 - $0.offset) % 7 == 0 }.map {
+      Self.label($0.element.date)
+    }
   }
 }
