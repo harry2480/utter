@@ -121,6 +121,8 @@ struct YenDisplaySettingsView: View {
     }
     .onDisappear(perform: save)
     .onChange(of: enabled) { if loaded { save() } }
+    // 入力のたびに確かめて保存する。正しくないレートは画面を離れる前にその場で知らせる
+    .onChange(of: rateText) { if loaded { save() } }
   }
 
   /// 最新の設定に円での表示だけを書き込む（ほかの画面で変えた項目を上書きしない）。
