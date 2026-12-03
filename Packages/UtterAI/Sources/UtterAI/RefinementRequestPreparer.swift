@@ -12,17 +12,21 @@ public struct RefinementRequestPreparer: Sendable {
   public let styleResolver: AppStyleResolver
   /// 記号の名前を記号にする変換の設定（TXT-05。既定はすべてオン）。英字の読みの変換も全体のオン・オフに従う
   public let spokenSymbols: SpokenSymbolSettings
+  /// 利用者が設定に書いたカスタム指示（#298）。Raw では使わない
+  public let customInstruction: String?
   /// 定義順に重複を除いた辞書語
   private let dictionaryTerms: [String]
 
   public init(
     dictionary: UserDictionary?,
     styleResolver: AppStyleResolver = AppStyleResolver(),
-    spokenSymbols: SpokenSymbolSettings = SpokenSymbolSettings()
+    spokenSymbols: SpokenSymbolSettings = SpokenSymbolSettings(),
+    customInstruction: String? = nil
   ) {
     self.dictionary = dictionary
     self.styleResolver = styleResolver
     self.spokenSymbols = spokenSymbols
+    self.customInstruction = customInstruction
     var seen: Set<String> = []
     dictionaryTerms = (dictionary?.terms ?? []).map(\.spelling).filter { seen.insert($0).inserted }
   }
@@ -74,7 +78,8 @@ public struct RefinementRequestPreparer: Sendable {
       dictionaryTerms: dictionaryTerms,
       protectedTerms: Self.merge(
         symbolTerms: converted.protectedTerms, letterTerms: letters.protectedTerms,
-        in: converted.text))
+        in: converted.text),
+      customInstruction: customInstruction)
   }
 
   /// 記号を含む語と英字を含む語を、本文での出現順に並べる。英字を含む語は、記号を含む語の一部（`.gs` の `gs`）でも入れる。
@@ -89,5 +94,24 @@ public struct RefinementRequestPreparer: Sendable {
       let right = text.range(of: rhs.element)?.lowerBound ?? text.endIndex
       return left != right ? left < right : lhs.offset < rhs.offset
     }.map(\.element)
+  }
+}
+
+// カスタム指示と辞書（利用者が書いた語・置換）をログに出さないよう、文字列表現とリフレクションには件数と文字数だけを出す。
+// `String(reflecting:)` は `description` を使う（`RefinementRequest` と同じ書き方）
+extension RefinementRequestPreparer: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "RefinementRequestPreparer(dictionaryTerms: \(dictionaryTerms.count), replacementRules: \(dictionary?.rules.count ?? 0), customInstructionLength: \(customInstruction?.count ?? 0))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "dictionaryTerms": dictionaryTerms.count,
+        "replacementRules": dictionary?.rules.count ?? 0,
+        "customInstructionLength": customInstruction?.count ?? 0,
+      ]
+    )
   }
 }
