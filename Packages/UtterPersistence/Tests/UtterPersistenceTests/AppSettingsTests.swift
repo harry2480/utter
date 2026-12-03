@@ -1177,4 +1177,29 @@ struct AppSettingsTests {
       ])
     #expect(Set(object.keys) == Set(AppSettings.CodingKeys.allCases.map(\.stringValue)))
   }
+
+  @Test("#298, CTX-03: 文字列表現にカスタム指示とサイト別の上書きのホスト名を含めず、文字数・件数だけを出す")
+  func redactsCustomInstructionAndSiteHosts() throws {
+    let settings = AppSettings(
+      siteStyleOverrides: ["secret-host.example": .polite], customInstruction: "秘密の指示")
+    let outputs = [
+      String(describing: settings),
+      String(reflecting: settings),
+      String(describing: Mirror(reflecting: settings).children.map(\.value)),
+    ]
+    for output in outputs {
+      #expect(!output.contains("秘密"))
+      #expect(!output.contains("secret-host"))
+    }
+    #expect(String(describing: settings).contains("customInstructionLength: 5"))
+    #expect(String(describing: settings).contains("siteStyleOverrides: 1"))
+    // 保存する項目をすべて出す（カスタム指示は文字数の項目として）。項目を足したら文字列表現にも足す
+    let labels = Set(Mirror(reflecting: settings).children.compactMap(\.label))
+    #expect(
+      labels
+        == Set(
+          AppSettings.CodingKeys.allCases.map {
+            $0 == .customInstruction ? "customInstructionLength" : $0.stringValue
+          }))
+  }
 }

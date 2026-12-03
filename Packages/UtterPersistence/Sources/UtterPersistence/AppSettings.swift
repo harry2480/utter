@@ -416,6 +416,70 @@ public struct AppSettings: Hashable, Sendable {
   }
 }
 
+// MARK: - 文字列表現
+
+// カスタム指示（利用者が書いた文）と、サイト別のスタイル上書きのホスト名（閲覧先, CTX-03）をログに出さないよう、
+// 文字列表現とリフレクションでは文字数・件数だけを出す。ほかの項目はそのまま出す（秘密情報の項目は持たない）。
+// `String(reflecting:)` は `description` を使う（`RefinementRequest` と同じ書き方）。保存形式（Codable）は変えない
+extension AppSettings: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    let fields = Self.mirrorChildren(of: self).map { "\($0.label ?? ""): \($0.value)" }
+    return "AppSettings(\(fields.joined(separator: ", ")))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(self, children: Self.mirrorChildren(of: self))
+  }
+
+  private static func mirrorChildren(of settings: AppSettings) -> [Mirror.Child] {
+    [
+      ("version", settings.version),
+      ("maxRecordingDuration", settings.maxRecordingDuration),
+      ("recordingTrigger", settings.recordingTrigger),
+      ("recordingShortcut", settings.recordingShortcut as Any),
+      ("recordingPressWhileProcessing", settings.recordingPressWhileProcessing),
+      ("escapeCancelEnabled", settings.escapeCancelEnabled),
+      ("editModeShortcut", settings.editModeShortcut as Any),
+      ("inputMode", settings.inputMode),
+      ("cloudSpeechRecognitionEnabled", settings.cloudSpeechRecognitionEnabled),
+      ("refinementMode", settings.refinementMode),
+      ("refinementEngine", settings.refinementEngine),
+      ("cloudRefinementProvider", settings.cloudRefinementProvider),
+      ("chatGPTRefinementModel", settings.chatGPTRefinementModel),
+      ("openAIRefinementModel", settings.openAIRefinementModel),
+      ("cloudRefinementFallbackEnabled", settings.cloudRefinementFallbackEnabled),
+      ("appStyleOverrides", settings.appStyleOverrides),
+      ("siteIdentificationAllowed", settings.siteIdentificationAllowed),
+      ("siteStyleOverrides", settings.siteStyleOverrides.count),
+      ("refinementModel", settings.refinementModel),
+      ("priceTable", settings.priceTable),
+      ("monthlyBudget", settings.monthlyBudget as Any),
+      ("consentState", settings.consentState),
+      ("historyEnabled", settings.historyEnabled),
+      ("keyboardHistoryEnabled", settings.keyboardHistoryEnabled),
+      ("customInstructionLength", settings.customInstruction.count),
+      ("yenDisplayEnabled", settings.yenDisplayEnabled),
+      ("yenPerDollar", settings.yenPerDollar as Any),
+      ("historyRetention", settings.historyRetention),
+      ("usageStatisticsEnabled", settings.usageStatisticsEnabled),
+      ("modelRetentionMode", settings.modelRetentionMode),
+      ("performanceRetentionAllowed", settings.performanceRetentionAllowed),
+      ("temporaryAudioRetentionHours", settings.temporaryAudioRetentionHours),
+      ("disabledStyleGroups", settings.disabledStyleGroups),
+      ("hudStyle", settings.hudStyle),
+      ("petEnabled", settings.petEnabled),
+      ("petID", settings.petID),
+      ("petSize", settings.petSize),
+      ("petPlacement", settings.petPlacement),
+      ("petOnlyWhileActive", settings.petOnlyWhileActive),
+      ("petPosition", settings.petPosition as Any),
+      ("spokenSymbolConversionEnabled", settings.spokenSymbolConversionEnabled),
+      ("disabledSpokenSymbols", settings.disabledSpokenSymbols),
+      ("excludedApps", settings.excludedApps),
+    ]
+  }
+}
+
 // MARK: - Codable
 
 extension AppSettings: Codable {
