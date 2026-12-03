@@ -1,4 +1,5 @@
 import Testing
+import UtterEvaluationSets
 import UtterText
 
 @testable import UtterEvaluation
@@ -18,13 +19,7 @@ struct LocalBasicFillerEvaluationTests {
   ) -> [EvaluationSample] {
     let formatter = BasicFormatter(dictionaryTerms: LocalBasicFillerEvaluationSet.dictionaryTerms)
     return samples.map { sample in
-      EvaluationSample(
-        id: sample.id,
-        category: sample.utterance.contains(where: \.isASCII) ? .mixedJapaneseEnglish : .japanese,
-        reference: sample.utterance,
-        terms: sample.keeps.isEmpty ? nil : sample.keeps,
-        refinedOutput: formatter.natural(sample.utterance),
-        fillers: sample.fillers.isEmpty ? nil : sample.fillers)
+      sample.evaluationSample(refinedOutput: formatter.natural(sample.utterance))
     }
   }
 
