@@ -4,16 +4,22 @@
 # 同じ Local.xcconfig・同じ証明書でビルドし続ければ、Accessibility・マイク等の許可（TCC）は再ビルドで外れない
 # （docs/ビルド・配布規約.md「自前ビルド（固定の開発用署名）」）。
 #
-# 使い方: scripts/build-local.sh [-c Release|Debug]
+# 使い方: scripts/build-local.sh [-c Release|Debug] [--install [--install-dir <dir>] [--replace]]
 #   既定は Release（配布物と同じ Hardened Runtime。Debug はデバッガ接続用）。
 #   成果物は build/local/DerivedData/Build/Products/<構成>/utter.app
+#   --install: 成果物を、ビルドフォルダを消しても残る場所（既定は ~/Applications/utter.app）にも入れる。
+#     ビルドフォルダの中のアプリを使っていると、そのフォルダを消したときに許可（TCC）が「許可済み」にならなくなる（#391）。
+#     既にあるアプリは --replace を付けたときだけ置き換える。Bundle ID が違うアプリ（配布版など）と、起動中のアプリは置き換えない
 set -euo pipefail
 
 usage() {
-  echo "使い方: scripts/build-local.sh [-c Release|Debug]" >&2
+  echo "使い方: scripts/build-local.sh [-c Release|Debug] [--install [--install-dir <dir>] [--replace]]" >&2
 }
 
 configuration="Release"
+install=false
+install_dir="$HOME/Applications"
+replace=false
 while (($# > 0)); do
   case "$1" in
     -c | --configuration)
@@ -23,6 +29,23 @@ while (($# > 0)); do
       fi
       configuration="$2"
       shift 2
+      ;;
+    --install)
+      install=true
+      shift
+      ;;
+    --install-dir)
+      if (($# < 2)); then
+        usage
+        exit 2
+      fi
+      install=true
+      install_dir="$2"
+      shift 2
+      ;;
+    --replace)
+      replace=true
+      shift
       ;;
     -h | --help)
       usage
@@ -39,8 +62,47 @@ if [[ "$configuration" != "Release" && "$configuration" != "Debug" ]]; then
   exit 2
 fi
 
+if [[ "$replace" == true && "$install" != true ]]; then
+  echo "--replace は --install と一緒に指定してください。" >&2
+  exit 2
+fi
+
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
+
+# 入れる先の確認（ビルドの前に、すぐ分かる誤りで止める）
+if [[ "$install" == true ]]; then
+  if [[ "$install_dir" != /* ]]; then
+    install_dir="$PWD/$install_dir"
+  fi
+  install_dir="${install_dir%/}"
+  # ビルドフォルダの中に入れると、フォルダを消したときに同じことが起きる
+  case "$install_dir/" in
+    "$repo_root/build/"*)
+      echo "入れる先がビルドフォルダ（build/）の中です。ビルドフォルダの外を指定してください: $install_dir" >&2
+      exit 2
+      ;;
+  esac
+  installed_app="$install_dir/utter.app"
+  if [[ -e "$installed_app" && "$replace" != true ]]; then
+    echo "$installed_app が既にあります。置き換えるときは --replace を付けてください（置き換えずに止めます）。" >&2
+    exit 1
+  fi
+fi
+
+# 入れる先のアプリが起動中か（起動中のアプリを置き換えると、そのアプリの許可が「許可済み」にならなくなる）
+# pgrep -f は正規表現のため、パスの文字（. や + など）をそのまま比べられる grep -F を使う。
+# grep -q が先に終わると pipefail で ps の SIGPIPE が失敗に見えるため、一度変数に受ける
+installed_app_is_running() {
+  local commands
+  commands="$(ps -axo command=)"
+  grep -Fq -- "$installed_app/Contents/MacOS/" <<<"$commands"
+}
+
+if [[ "$install" == true && -e "$installed_app" ]] && installed_app_is_running; then
+  echo "$installed_app が起動中です。utter を終了してから、もう一度実行してください。" >&2
+  exit 1
+fi
 
 local_xcconfig="Config/Local.xcconfig"
 if [[ ! -f "$local_xcconfig" ]]; then
@@ -111,5 +173,43 @@ echo "署名: $authority"
 echo "designated requirement（同じ値なら再ビルドしても許可は外れない）:"
 codesign -d -r- "$app" 2>&1 | sed -n 's/^designated => /  /p'
 
-echo "完了: $app"
-echo "起動: open \"$app\""
+if [[ "$install" != true ]]; then
+  echo "完了: $app"
+  echo "起動: open \"$app\""
+  echo "ビルドフォルダを消しても残る場所に入れるときは --install を付けます（ビルドフォルダの中のアプリを使ったままフォルダを消すと、許可が「許可済み」にならなくなる）。"
+  exit 0
+fi
+
+bundle_id() {
+  /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null || true
+}
+
+echo "==> $installed_app に入れる"
+built_bundle_id="$(bundle_id "$app")"
+if [[ -e "$installed_app" ]]; then
+  existing_bundle_id="$(bundle_id "$installed_app")"
+  if [[ -z "$existing_bundle_id" || "$existing_bundle_id" != "$built_bundle_id" ]]; then
+    echo "$installed_app は別のアプリ（Bundle ID: ${existing_bundle_id:-不明}）のため置き換えません。" >&2
+    echo "配布版の utter などと分けるため、--install-dir で別の場所を指定してください。" >&2
+    exit 1
+  fi
+  # ビルドの間に起動したときのため、置き換える直前にもう一度確かめる
+  if installed_app_is_running; then
+    echo "$installed_app が起動中です。utter を終了してから、もう一度実行してください。" >&2
+    exit 1
+  fi
+fi
+mkdir -p "$install_dir"
+# 同じ場所に写してから入れ替え、途中で失敗しても既存のアプリを壊さない
+staging="$(mktemp -d "$install_dir/.utter-install.XXXXXX")"
+trap 'rm -rf "$staging"' EXIT
+ditto "$app" "$staging/utter.app"
+codesign --verify --strict "$staging/utter.app"
+if [[ -e "$installed_app" ]]; then
+  rm -rf "$installed_app"
+fi
+mv "$staging/utter.app" "$installed_app"
+
+echo "完了: $installed_app"
+echo "起動: open \"$installed_app\""
+echo "許可（TCC）は designated requirement が同じなら引き継がれます。ビルドフォルダの中のアプリを使っていたときは、そちらを終了してから起動してください。"

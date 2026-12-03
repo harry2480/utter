@@ -29,7 +29,9 @@ struct PermissionOnboardingScene: Scene {
         permissions: PermissionOnboardingModel(
           configuration: .phase0Pending,
           access: SystemPermissionAccess(defaults: permissionDefaults),
-          defaults: permissionDefaults),
+          defaults: permissionDefaults,
+          // 起動したときのアプリを覚え、後から移動・削除されたら案内する（#391）
+          launchLocation: .current()),
         speechModel: speechModel, sttEngine: sttEngine,
         store: AppSettingsStore(defaults: .standard), defaults: setupDefaults,
         loadSystemShortcuts: { SystemShortcuts.loadEnabledBindings() },

@@ -284,6 +284,14 @@ private struct PermissionStepSection: View {
   let footer: String
 
   var body: some View {
+    if model.permissions.isLaunchLocationMissing {
+      Section {
+        Label(AppLaunchLocation.missingGuidance, systemImage: "exclamationmark.triangle.fill")
+          .foregroundStyle(.orange)
+      } header: {
+        Text("アプリの場所")
+      }
+    }
     Section {
       let steps = model.permissionSteps(for: step)
       if steps.isEmpty {
