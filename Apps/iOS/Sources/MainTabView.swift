@@ -33,6 +33,8 @@ struct MainTabView: View {
   let history: MainAppInputHistory
   /// 使用量と費用の統計（#297）
   let usageStatistics: UsageStatisticsModel
+  /// 使用量の、音声入力の文字数の推移と過去30日の合計（#298）
+  let dailyCharacterCounts: DailyCharacterCountsModel
   /// 辞書（TXT-03, #298）
   let dictionary: DictionaryScreenModel
   @Environment(\.scenePhase) private var scenePhase
@@ -57,7 +59,9 @@ struct MainTabView: View {
       }
       Tab("使用量", systemImage: "chart.bar", value: Destination.usage) {
         NavigationStack {
-          UsageStatisticsView(statistics: usageStatistics, refinementSettings: refinementSettings)
+          UsageStatisticsView(
+            statistics: usageStatistics, dailyCharacterCounts: dailyCharacterCounts,
+            refinementSettings: refinementSettings)
         }
       }
       Tab("設定", systemImage: "gearshape", value: Destination.settings) {
