@@ -37,24 +37,61 @@ struct HomeRecentHistoryTests {
       securedAt: date)
   }
 
-  @Test("履歴がオフなら読まない（nil）。オンなら新しい順に上限まで、保存期間を過ぎた件は出さない")
+  private func entries(_ result: MainAppInputHistory.RecentEntries) -> [String]? {
+    guard case .loaded(let entries) = result else { return nil }
+    return entries.map(\.text)
+  }
+
+  @Test("履歴がオフなら読まない（disabled）。オンなら新しい順に上限まで")
   func recentEntries() async throws {
     let history = makeHistory()
-    #expect(await history.recentEntries(limit: 10) == nil)
+    #expect(await history.recentEntries(limit: 10) == .disabled)
 
     var settings = settingsStore.load()
     settings.historyEnabled = true
-    settings.historyRetention = .sevenDays
     try settingsStore.save(settings)
-    history.resultSecured(
-      candidate("古い", at: clock.now.addingTimeInterval(-8 * 86_400)), waitsForInsertion: false)
     history.resultSecured(
       candidate("一", at: clock.now.addingTimeInterval(-60)), waitsForInsertion: false)
     history.resultSecured(candidate("二", at: clock.now), waitsForInsertion: false)
 
-    let entries = try #require(await history.recentEntries(limit: 10))
-    #expect(entries.map(\.text) == ["二", "一"])
-    #expect(try #require(await history.recentEntries(limit: 1)).map(\.text) == ["二"])
+    #expect(entries(await history.recentEntries(limit: 10)) == ["二", "一"])
+    #expect(entries(await history.recentEntries(limit: 1)) == ["二"])
+  }
+
+  @Test("保存した後に保存期間を短くすると、読むときに期間を過ぎた件を除く")
+  func filtersExpiredEntriesWhenReading() async throws {
+    let history = makeHistory()
+    var settings = settingsStore.load()
+    settings.historyEnabled = true
+    settings.historyRetention = .ninetyDays
+    try settingsStore.save(settings)
+    history.resultSecured(
+      candidate("古い", at: clock.now.addingTimeInterval(-8 * 86_400)), waitsForInsertion: false)
+    history.resultSecured(candidate("新しい", at: clock.now), waitsForInsertion: false)
+    await history.waitForWrites()
+    #expect(entries(await history.recentEntries(limit: 10)) == ["新しい", "古い"])
+
+    // 保存期間を短くしただけでは消さない（消すのは起動時と次の保存の前）。読むときに除く
+    settings.historyRetention = .sevenDays
+    try settingsStore.save(settings)
+    await history.waitForWrites()
+    #expect(entries(await history.recentEntries(limit: 10)) == ["新しい"])
+  }
+
+  @Test("データベースを開けなければ、空の一覧ではなく読み込みの失敗を返す")
+  func reportsFailure() async throws {
+    struct OpenFailure: Error {}
+    var settings = settingsStore.load()
+    settings.historyEnabled = true
+    try settingsStore.save(settings)
+    let suiteName = temporaryDefaults.suiteName
+    let clock = clock
+    let history = MainAppInputHistory(
+      settingsStore: settingsStore,
+      loadSettings: { AppSettingsStore(defaults: UserDefaults(suiteName: suiteName)!).load() },
+      database: { throw OpenFailure() }, sharedResults: nil, receipts: nil,
+      now: { clock.now })
+    #expect(await history.recentEntries(limit: 10) == .failed)
   }
 
   @Test("入力履歴の画面を開いたままでも、ホームの読み込みは画面の一覧を変えない")

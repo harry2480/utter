@@ -371,13 +371,19 @@ struct HomeHistorySection: View {
   /// 読み直しのきっかけ（引き下げ・前面に戻ったとき）
   let reloadToken: Int
   @State private var entries: [InputHistoryEntry] = []
+  /// 読み込めなかった（空の一覧とは区別し、読み直しを促す）
+  @State private var loadFailed = false
 
   /// ホームに出す件数の上限。続きは入力履歴の画面で見る
   static let maximumCount = 30
 
   var body: some View {
     Group {
-      if !entries.isEmpty {
+      if loadFailed {
+        Text("履歴を読み込めませんでした。下に引いて読み直してください。")
+          .font(.system(size: 13))
+          .foregroundStyle(Color.utterSecondary)
+      } else if !entries.isEmpty {
         VStack(alignment: .leading, spacing: 8) {
           ForEach(Self.grouped(entries), id: \.id) { group in
             UtterSectionLabel(group.title)
@@ -407,7 +413,20 @@ struct HomeHistorySection: View {
       }
     }
     .task(id: reloadToken) {
-      entries = await history.recentEntries(limit: Self.maximumCount) ?? []
+      let result = await history.recentEntries(limit: Self.maximumCount)
+      // 取り消された読み込み（表示を離れた・新しい読み込みが始まった）の結果で、一覧を書き戻さない
+      guard !Task.isCancelled else { return }
+      switch result {
+      case .disabled:
+        entries = []
+        loadFailed = false
+      case .loaded(let loaded):
+        entries = loaded
+        loadFailed = false
+      case .failed:
+        entries = []
+        loadFailed = true
+      }
     }
     .onDisappear {
       // 表示していない間は本文を持たない
