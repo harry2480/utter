@@ -43,6 +43,8 @@ reviews:
     - "!**/*.xcassets/**"
     - "!**/.build/**"
     - "!**/DerivedData/**"
+    # azooKey の上流のコードをそのまま写したもの（scripts/update-azookey.sh で作り直して差分が出ないことを確かめる）。utter 向けの変更は Vendor/azooKey/patches/ に分けてあり、そちらはレビューする
+    - "!Vendor/azooKey/upstream/**"
 knowledge_base:
   code_guidelines:
     enabled: true

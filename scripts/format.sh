@@ -5,7 +5,8 @@ set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-swift_sources="$(git ls-files --cached --others --exclude-standard -- '*.swift')"
+# Vendor/（取り込んだ azooKey）は utter のコード規約の対象外のため整形しない（Vendor/azooKey/UPSTREAM.md）
+swift_sources="$(git ls-files --cached --others --exclude-standard -- '*.swift' ':(exclude)Vendor/**')"
 if [[ -z "$swift_sources" ]]; then
   exit 0
 fi

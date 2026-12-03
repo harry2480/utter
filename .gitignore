@@ -41,3 +41,6 @@ settings.local.json
 
 # カバレッジ（scripts/coverage.sh の出力）
 coverage/
+
+# Vendor のパッケージを単体でビルドしたときにできるもの（依存の版は Apps/iOS/Package.resolved で固定する）
+Vendor/**/Package.resolved

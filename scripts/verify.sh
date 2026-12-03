@@ -8,13 +8,26 @@
 #   macos:          macos-packages と macos-app の両方
 #   macos-packages: format lint・ログ出力の検査・入力欄の ID の読み方の検査・Package の build/test
 #   macos-app:      macOS アプリ・Release の署名設定・shellcheck・actionlint
-#   ios:            iOS の最低バージョンの一致・iOS Simulator 向けのビルド（Package と Apps/iOS・キーボード拡張）
+#   ios:            iOS の最低バージョンの一致・Vendor の送る API の検査・iOS Simulator 向けのビルド（Package と Apps/iOS・キーボード拡張）
+#
+# Vendor/（取り込んだ azooKey, Vendor/azooKey/UPSTREAM.md）は utter のコード規約の対象外で、swift format の lint をしない。
+# 代わりに、送る API がないこと・キーボード拡張に UtterSpeech・UtterAI が入らないことを確かめる（iAC-08, iAC-14）
 set -euo pipefail
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-swift_sources="$(git ls-files --cached --others --exclude-standard -- '*.swift')"
+swift_sources="$(git ls-files --cached --others --exclude-standard -- '*.swift' ':(exclude)Vendor/**')"
+
+# 送る API（iAC-14）。キーボード拡張のソース（Vendor/ を含む）とバイナリに現れないことを確かめる。
+# 通信の状態を見るだけの NWPathMonitor は許す（オフラインの案内に使う）。
+# 画像の読み込み（AsyncImage）・URL からの読み込み（contentsOf: URL(string:)）・http(s) の URL の組み立て・名前でのクラスの取得
+# （NSClassFromString。リンクしていない送る型を実行時に探せる）も、ソースでは送る経路として扱う
+network_source_pattern='URLSession|NSURLConnection|URLRequest|NWConnection|NWListener|NWBrowser|NWMulticastGroup|CFStream|CFSocket|CFHost|WKWebView|SFSafariViewController|getaddrinfo|nw_connection|nw_listener|nw_browser|AsyncImage|contentsOf: *URL\(string|URL\(string: *"https?://|NSClassFromString'
+# URL を開く API。キーボード拡張では、自アプリのスキームで本体アプリを開く HostAppOpener.swift だけが使ってよい（iOS-03）
+open_url_source_pattern='openURL|OpenURLAction'
+open_url_allowed_source='Extensions/iOSKeyboard/Sources/HostAppOpener.swift'
+network_symbol_pattern='URLSession|NSURLConnection|NSURLRequest|NWConnection|NWListener|NWBrowser|NWMulticastGroup|nw_connection|nw_listener|nw_browser|CFStreamCreate|CFReadStreamCreate|CFWriteStreamCreate|CFSocket|CFHost|WKWebView|SFSafariViewController|_getaddrinfo$|_connect$|_sendto$|_sendmsg$'
 
 part="${1:-all}"
 case "$part" in
@@ -218,6 +231,29 @@ if runs ios; then
   done
   echo "iOS ${ios_app_target}（Apps/iOS と ${#ios_packages[@]} Package）"
 
+  echo "==> キーボード拡張と Vendor の送る API の検査（iAC-14）"
+  # 取り込んだコード（Vendor/）とキーボード拡張のソースに、送る API を書いていないこと。バイナリはビルドの後に確かめる
+  network_sources="$(git ls-files --cached --others --exclude-standard -- \
+    'Vendor/*.swift' 'Extensions/iOSKeyboard/*.swift')"
+  if [[ -n "$network_sources" ]]; then
+    found_network_api="$(printf '%s\n' "$network_sources" | tr '\n' '\0' \
+      | xargs -0 grep -HnE "$network_source_pattern" || true)"
+    if [[ -n "$found_network_api" ]]; then
+      echo "キーボード拡張か Vendor/ に送る API があります（iAC-14）:" >&2
+      echo "$found_network_api" >&2
+      exit 1
+    fi
+    # URL を開く API は HostAppOpener.swift の外で使わない。説明のコメント（// で始まる行）は除く
+    found_open_url="$(printf '%s\n' "$network_sources" | grep -vxF "$open_url_allowed_source" | tr '\n' '\0' \
+      | xargs -0 grep -HnE "$open_url_source_pattern" | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true)"
+    if [[ -n "$found_open_url" ]]; then
+      echo "キーボード拡張か Vendor/ が ${open_url_allowed_source} の外で URL を開いています（iOS-03, iAC-14）:" >&2
+      echo "$found_open_url" >&2
+      exit 1
+    fi
+  fi
+  echo "ソースに送る API はありません。"
+
   echo "==> iOS Simulator 向けの署名なしビルド（Package と Apps/iOS・キーボード拡張）"
   available_sdks="$(xcodebuild -showsdks 2>/dev/null || true)"
   if ! grep -q -- '-sdk iphonesimulator' <<<"$available_sdks"; then
@@ -248,6 +284,7 @@ if runs ios; then
       -configuration Debug \
       -destination 'generic/platform=iOS Simulator' \
       -derivedDataPath "$ios_derived_data/App" \
+      -disableAutomaticPackageResolution \
       CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=NO \
       UTTER_APP_GROUP_ENABLED=NO UTTER_HOST_APP_URL_SCHEME= \
       -quiet build
@@ -300,16 +337,55 @@ if runs ios; then
       exit 1
     fi
     # キーボード拡張は UtterCore と UtterPersistence だけに依存する（iAC-08: STT・クラウド AI を持たない）。
-    # Swift のシンボルに UtterSpeech / UtterAI のモジュール名が出ないことを確かめる
-    for binary in "$keyboard_appex"/*; do
-      [[ -f "$binary" && "$(file -b "$binary")" == *Mach-O* ]] || continue
+    # Swift のシンボルに UtterSpeech / UtterAI のモジュール名が出ないことを確かめる。
+    # 拡張の中のすべての Mach-O（入れ子のフレームワークを含む）と、拡張が @rpath で読みうる本体アプリの Frameworks/ をすべて見る
+    keyboard_binaries=0
+    ios_app_frameworks="$ios_derived_data/App/Build/Products/Debug-iphonesimulator/utter.app/Frameworks"
+    keyboard_scan_roots=("$keyboard_appex")
+    [[ -d "$ios_app_frameworks" ]] && keyboard_scan_roots+=("$ios_app_frameworks")
+    while IFS= read -r -d '' binary; do
+      [[ "$(file -b "$binary")" == *Mach-O* ]] || continue
+      [[ "$binary" == "$keyboard_appex"/* ]] && keyboard_binaries=$((keyboard_binaries + 1))
       # grep -q が先に終わると nm が SIGPIPE になり pipefail で見逃すため、出力を受け取ってから調べる
       # モジュールの先頭として現れる形（$s11UtterSpeech / $s7UtterAI）だけを見る（UtterAIProviderID などに一致させない）
       if grep -qE '[$]s(11UtterSpeech|7UtterAI)' <<<"$(nm "$binary" 2>/dev/null || true)"; then
         echo "キーボード拡張に UtterSpeech / UtterAI がリンクされています: $binary" >&2
         exit 1
       fi
-    done
+      # 送る API を参照していないこと（取り込んだ azooKey・変換エンジンとその依存を含む, iAC-14）
+      found_network_symbols="$(grep -E "$network_symbol_pattern" <<<"$(nm -u "$binary" 2>/dev/null || true)" || true)"
+      if [[ -n "$found_network_symbols" ]]; then
+        echo "キーボード拡張のバイナリが送る API を参照しています（iAC-14）: $binary" >&2
+        echo "$found_network_symbols" >&2
+        exit 1
+      fi
+    done < <(find "${keyboard_scan_roots[@]}" -type f -print0)
+    if ((keyboard_binaries == 0)); then
+      echo "キーボード拡張のバイナリが見つかりません: $keyboard_appex" >&2
+      exit 1
+    fi
+    # 文字の面の標準辞書（azooKey, Apache-2.0）が入り、絵文字辞書（LICENSE がない）と Zenzai（llama.cpp・モデル）は入らないこと
+    # （iOS-IME-05・08, D-10）
+    if [[ ! -f "$keyboard_appex/AzooKeyDictionary/louds/charID.chid" || ! -f "$keyboard_appex/AzooKeyDictionary/LICENSE" ]]; then
+      echo "キーボード拡張に azooKey の標準辞書（AzooKeyDictionary と LICENSE）が入っていません。" >&2
+      exit 1
+    fi
+    ios_app_bundle="$ios_derived_data/App/Build/Products/Debug-iphonesimulator/utter.app"
+    unexpected_files="$(find "$ios_app_bundle" \( -iname '*emoji*' -o -iname '*llama*' -o -iname '*zenz*' -o -iname '*.gguf' \) -print)"
+    if [[ -n "$unexpected_files" ]]; then
+      echo "アプリに絵文字辞書・Zenzai のファイルが入っています（iOS-IME-05・08）:" >&2
+      echo "$unexpected_files" >&2
+      exit 1
+    fi
+    # 標準辞書は、変換エンジンの revision が固定するサブモジュールのコミットのもの（Vendor/azooKey/UPSTREAM.md）
+    converter_checkout="$ios_derived_data/App/SourcePackages/checkouts/AzooKeyKanaKanjiConverter"
+    dictionary_commit="$(git -C "$converter_checkout" ls-tree HEAD \
+      Sources/KanaKanjiConverterModuleWithDefaultDictionary/azooKey_dictionary_storage | awk '{print $3}')"
+    if [[ -z "$dictionary_commit" ]] || ! grep -qF "\`$dictionary_commit\`" Vendor/azooKey/UPSTREAM.md; then
+      echo "取得した標準辞書のコミット（${dictionary_commit:-不明}）が Vendor/azooKey/UPSTREAM.md の記録と違います。" >&2
+      exit 1
+    fi
+    echo "キーボード拡張に送る API・UtterSpeech・UtterAI はありません。標準辞書が入っています。"
   fi
 fi
 

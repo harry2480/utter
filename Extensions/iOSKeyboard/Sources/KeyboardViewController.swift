@@ -1,3 +1,5 @@
+import AzooKeyKeyboard
+import KeyboardViews
 import Network
 import SwiftUI
 import UIKit
@@ -86,7 +88,10 @@ final class KeyboardViewController: UIInputViewController {
     StandbySessionStore(groupIdentifier: $0)
   }
 
-  private let keysView = KeyboardKeysView()
+  /// 文字の面（azooKey の画面とかな漢字変換, iOS-IME-01〜03）
+  private lazy var textPane = AzooKeyTextPane(onMic: { [weak self] in self?.tapTextPaneMic() })
+  /// 最後の描画で、音声入力の面にマイクの行を出したか（文字の面のマイクを押したときに録音を始めてよいか）
+  private var offersMicRow = false
   private let noticesLabel = KeyboardViewController.makeLabel()
   private let previewMessageLabel = KeyboardViewController.makeLabel()
   private let previewTextLabel = KeyboardViewController.makeLabel()
@@ -243,6 +248,11 @@ final class KeyboardViewController: UIInputViewController {
       self.appliedPane = nil
       self.applyPane(animated: false)
     }
+    // ライト・ダークが変わったら、文字の面のテーマを選び直す
+    registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
+      (self: KeyboardViewController, _: UITraitCollection) in
+      self.textPane.updateTheme(for: self.traitCollection)
+    }
   }
 
   override func viewWillAppear(_ animated: Bool) {
@@ -254,6 +264,7 @@ final class KeyboardViewController: UIInputViewController {
     showsRecentHistory = false
     // 表示のたびに、話せる入力欄なら音声入力の面から、制限のある入力欄ならキーボードの面から始める（iOS-09）
     pane = currentInputField().restrictions.isEmpty ? .voice : .keys
+    textPane.willAppear(controller: self, hasFullAccess: hasFullAccess)
     applyPane(animated: false)
     startNetworkMonitor()
     startClock()
@@ -264,7 +275,15 @@ final class KeyboardViewController: UIInputViewController {
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
+    // 標準辞書はキーボードを表示した後に読み込む（iOS-PERF-01）
+    textPane.didAppear(textDocumentProxy)
     insertEditedResultIfRequested()
+  }
+
+  override func viewWillDisappear(_ animated: Bool) {
+    // 入力中の文字を確定し、変換の状態を片付ける
+    textPane.willDisappear()
+    super.viewWillDisappear(animated)
   }
 
   override func viewDidDisappear(_ animated: Bool) {
@@ -289,12 +308,24 @@ final class KeyboardViewController: UIInputViewController {
 
   override func viewWillLayoutSubviews() {
     super.viewWillLayoutSubviews()
-    keysView.setGlobeKeyVisible(needsInputModeSwitchKey)
     voiceGlobeButton.isHidden = !needsInputModeSwitchKey
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    // 文字の面の領域が決まってから、azooKey の画面をその大きさに収める
+    textPane.layout(in: paneArea.bounds.size)
+  }
+
+  override func textWillChange(_ textInput: (any UITextInput)?) {
+    super.textWillChange(textInput)
+    textPane.textWillChange(textDocumentProxy)
   }
 
   override func textDidChange(_ textInput: (any UITextInput)?) {
     super.textDidChange(textInput)
+    // 変換の状態を入力欄に合わせる（文脈は変換に使うだけで、保存・記録しない, iOS-IME-02）
+    textPane.textDidChange(textDocumentProxy)
     // 入力欄を移ったとき（制限が変わったとき・別の入力欄になったとき）は、共有結果と履歴を読み直す。
     // 同じ入力欄の文字の変更では読み直さない
     if currentInputField().restrictions != loadedRestrictions
@@ -877,6 +908,16 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
+  /// 文字の面の候補バーのマイク。音声入力の面に移り、マイクの行を出せるときは録音を始める（iOS-IME-01）。
+  /// 出せないとき（待機の状態を使えない・挿入前の結果がある）は、音声入力の面の案内・操作に任せる
+  private func tapTextPaneMic() {
+    guard !isBusy else { return }
+    leaveTextPaneIfNeeded()
+    switchPane(to: .voice)
+    guard offersMicRow else { return }
+    tapMic()
+  }
+
   /// マイクのボタン。待機していれば録音を始め・止め、待機していなければ本体アプリを開く
   private func tapMic() {
     // 制限のある入力欄では録音しない（iOS-09）。押した時点でも確かめる
@@ -1085,7 +1126,10 @@ final class KeyboardViewController: UIInputViewController {
     let needsManualGuide =
       standbyState == .unavailable && (configuration.hostAppURLScheme == nil || hostAppOpenFailed)
     // 挿入前の結果を出している間はマイクの行を隠し、結果の操作だけを出す（入れるか消すと戻る）
-    renderMicRow(standbyState, visible: offersMic && !hasResultToHandle && !showsRecentHistory)
+    offersMicRow = offersMic && !hasResultToHandle && !showsRecentHistory
+    renderMicRow(standbyState, visible: offersMicRow)
+    // 文字の面の候補バーのマイクは、話せる入力欄だけに出す（制限のある入力欄では録音しない, iOS-09）
+    textPane.setMicVisible(currentInputField().restrictions.isEmpty)
     // 待機セッションでは状態を読み直し続けるため「更新」は要らない。読み込みに失敗したときは、案内どおり読み直せるよう出す
     reloadButton.isHidden = offersMic && !previewLoadFailed
     secondaryButtons.isHidden = reloadButton.isHidden
@@ -1118,11 +1162,6 @@ final class KeyboardViewController: UIInputViewController {
     let height = root.heightAnchor.constraint(equalToConstant: 332)
     height.priority = .defaultHigh
     height.isActive = true
-
-    keysView.onText = { [weak self] text in self?.textDocumentProxy.insertText(text) }
-    keysView.onDelete = { [weak self] in self?.textDocumentProxy.deleteBackward() }
-    keysView.globeButton.addTarget(
-      self, action: #selector(handleInputModeList(from:with:)), for: .allTouchEvents)
 
     for (action, button) in actionButtons {
       button.addAction(
@@ -1286,10 +1325,9 @@ final class KeyboardViewController: UIInputViewController {
     paneArea.translatesAutoresizingMaskIntoConstraints = false
     paneArea.clipsToBounds = true
     root.addSubview(paneArea)
-    for view in [voicePane, keysView] as [UIView] {
-      view.translatesAutoresizingMaskIntoConstraints = false
-      paneArea.addSubview(view)
-    }
+    voicePane.translatesAutoresizingMaskIntoConstraints = false
+    paneArea.addSubview(voicePane)
+    textPane.attach(to: self, in: paneArea)
     // 横になぞって面を切り替える（左へ: キーボードの面、右へ: 音声入力の面）
     for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
       let swipe = UISwipeGestureRecognizer(target: self, action: #selector(handlePaneSwipe(_:)))
@@ -1315,10 +1353,6 @@ final class KeyboardViewController: UIInputViewController {
       voicePane.trailingAnchor.constraint(equalTo: paneArea.trailingAnchor, constant: -4),
       voicePane.topAnchor.constraint(equalTo: paneArea.topAnchor),
       voicePane.bottomAnchor.constraint(equalTo: paneArea.bottomAnchor),
-      keysView.leadingAnchor.constraint(equalTo: paneArea.leadingAnchor),
-      keysView.trailingAnchor.constraint(equalTo: paneArea.trailingAnchor),
-      keysView.topAnchor.constraint(equalTo: paneArea.topAnchor),
-      keysView.bottomAnchor.constraint(equalTo: paneArea.bottomAnchor),
       scrollView.leadingAnchor.constraint(equalTo: bandCard.leadingAnchor, constant: 12),
       scrollView.trailingAnchor.constraint(equalTo: bandCard.trailingAnchor, constant: -12),
       scrollTop,
@@ -1489,8 +1523,15 @@ final class KeyboardViewController: UIInputViewController {
   /// 録音中・処理中は面を切り替えない（キーボードを閉じると録音を捨てるため、操作を音声入力の面に留める）
   private func switchPane(to target: Pane) {
     guard target != pane, !paneLocked else { return }
+    leaveTextPaneIfNeeded()
     pane = target
     applyPane(animated: true)
+  }
+
+  /// 文字の面から離れる前に、入力中の文字を今表示しているまま確定する（未確定のまま音声の面に移らない）
+  private func leaveTextPaneIfNeeded() {
+    guard pane == .keys else { return }
+    textPane.commitComposition()
   }
 
   private func applyPane(animated: Bool) {
@@ -1505,7 +1546,7 @@ final class KeyboardViewController: UIInputViewController {
       paneArea.layer.add(transition, forKey: "pane")
     }
     voicePane.isHidden = pane != .voice
-    keysView.isHidden = pane != .keys
+    textPane.view.isHidden = pane != .keys
     Self.stylePaneButton(paneVoiceButton, selected: pane == .voice)
     Self.stylePaneButton(paneKeysButton, selected: pane == .keys)
     paneKeysButton.isEnabled = !paneLocked
@@ -1622,6 +1663,7 @@ final class KeyboardViewController: UIInputViewController {
     }
     paneLocked = showsCard
     if showsCard, pane != .voice {
+      leaveTextPaneIfNeeded()
       pane = .voice
     }
     busyCard.isHidden = !showsCard
@@ -1796,6 +1838,33 @@ extension KeyboardViewController: UIGestureRecognizerDelegate {
     shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
   ) -> Bool {
     gestureRecognizer is UISwipeGestureRecognizer
+  }
+
+  /// 文字の面ではフリック入力と区別できないため、横になぞって面を切り替えない（上の切替か、候補バーのマイクで移る）
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch
+  ) -> Bool {
+    !(gestureRecognizer is UISwipeGestureRecognizer && pane == .keys)
+  }
+}
+
+/// azooKey のつなぎ（Vendor/azooKey の `KeyboardActionManager`）が、キーボードの画面の親に求める操作
+extension KeyboardViewController: KeyboardHostViewController {
+  func makeChangeKeyboardButtonView<Extension: ApplicationSpecificKeyboardViewExtension>(
+    size: CGFloat
+  ) -> ChangeKeyboardButtonView<Extension> {
+    ChangeKeyboardButtonView(selector: #selector(handleInputModeList(from:with:)), size: size)
+  }
+
+  /// カスタムタブの「アプリを開く」は使わない（カスタムタブは後の Issue。他アプリの URL スキームを開かない, iOS-03）
+  func openApp(scheme: String) {}
+
+  func prepareScreenHeight(for component: UpsideComponent?) {
+    textPane.updateHeight(for: component)
+  }
+
+  func updateScreenHeight() {
+    textPane.refreshHeight()
   }
 }
 
