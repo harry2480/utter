@@ -5,21 +5,26 @@
 /// 2. 前後とも日本語の文字（文の端・改行・和文の句読点を含む）のときは、表で `convertsBetweenJapanese` の名前だけ変える
 /// 3. 次のときは変えない
 ///    - 名前に空白なしでカタカナが続く・先立つ（スラッシュメタル、ハッシュタグ）
+///    - 普通の語にもなる名前（`convertsBetweenJapanese` でない名前）が英数字に空白なしで続き、後ろが日本語の文字か文の端（PVCパイプ、3コロン）
 ///    - 直後が「という」「と言う」「って」「の意味」「の読み」「とは」「記号」（スラッシュという記号）
 ///    - 表の `keptPhrases`（大なり小なり）・保護する範囲（呼び出し側が渡す範囲・辞書語・URL・コード）に重なる
 ///    - 設定でオフにした記号
 ///
 /// 空白と全角・半角:
 /// - 変えた記号と、英数字・記号との間の空白は除く（`src / app` → `src/app`）。日本語と接する側の空白は残し、`BasicFormatter` の規則に任せる
-/// - ただし、英字の後の空白に続く `--` は、オプションとみなして前の空白を残す（`npm install --save`）。
-///   `preservesCommands` のときは、英字の後の空白に続く `-` `$` と、直後が英数字でない `.` `~` `/` `*` も、
-///   コマンドの引数の始まりとみなして前の空白を残す（`ls -la`、`echo $HOME`、`cd ../src`、`git add .`。`main.py` は詰める）
+/// - ただし、英字の後の空白に続く `--` は、オプションとみなして前の空白を残す（`npm install --save`）。英字の後の空白に続く `$` も、
+///   変数・金額の始まりとみなして前の空白を残す（`echo $HOME`、`price $5`）。
+///   `preservesCommands` のときは、英字の後の空白に続く `-` と、直後が英数字でない `.` `~` `/` `*` も、
+///   コマンドの引数の始まりとみなして前の空白を残す（`ls -la`、`cd ../src`、`git add .`。`main.py` は詰める）
+/// - 英数字の後のカンマ・セミコロンに英字が続くときは、英文の区切りとみなして後ろの空白を残す（`Hello, world`）。
+///   `preservesCommands` のときは残さない。コロンは語の中でも使う（`a:hover`、`host:path`）ため残さない
 /// - 記号は半角にする。`?` `!` は直前が日本語の文字なら全角にする
 ///
 /// 外部依存はない。発話本文はログ・エラーに出さない。
 public struct SpokenSymbolConverter: Sendable {
   public struct Options: Hashable, Sendable {
-    /// ターミナル向け（CTX-01）。コマンドの引数の始まりに見える記号（`-` `$`、直後が英数字でない `.` `~` `/` `*`）の前の空白を残す
+    /// ターミナル向け（CTX-01）。コマンドの引数の始まりに見える記号（`-`、直後が英数字でない `.` `~` `/` `*`）の前の空白を残し、
+    /// カンマ・セミコロンの後の空白は残さない
     public var preservesCommands: Bool
 
     public init(preservesCommands: Bool = false) {
@@ -211,33 +216,85 @@ extension SpokenSymbolConverter {
   /// 語として話した印（直後に続くとき変えない）
   static let wordUseMarkers = ["という", "と言う", "って", "の意味", "の読み", "とは", "記号"]
 
-  /// 候補ごとに変えるかを決める。隣の候補を変えると変わる判定があるため、変わらなくなるまで繰り返す。
+  /// 候補ごとに変えるかを決める。
+  ///
+  /// 隣の候補を変えると変わる判定があるため、変えた候補から隣へ広げる。右へは左から1回、左へは右から1回走査して広げ、
+  /// 候補の数に比例する回数で決める（変わらなくなるまで全体を繰り返すと、同じ名前が長く続くとき二乗になる）。
   private func decide(_ layout: Layout) -> [Bool] {
+    let candidates = layout.candidates
     let partOfKatakanaWord = Self.partOfKatakanaWord(layout)
-    let eligible = layout.candidates.indices.map {
-      !partOfKatakanaWord[$0] && isEligible(layout.candidates[$0], in: layout)
+    let runs = Self.sameSymbolRuns(layout)
+    let eligible = candidates.indices.map {
+      !partOfKatakanaWord[$0] && isEligible($0, in: layout, runs: runs)
     }
     let isNamesOnly = layout.characters.indices.allSatisfy {
       layout.characters[$0].isWhitespace || layout.owner[$0] != nil
     }
     if isNamesOnly { return eligible }
 
-    var converted = [Bool](repeating: false, count: layout.candidates.count)
-    var changed = true
-    while changed {
-      changed = false
-      for (number, candidate) in layout.candidates.enumerated()
-      where eligible[number] && !converted[number] {
-        let touchesSymbol =
-          isSymbolLike(layout.left(of: candidate), converted: converted, in: layout)
-          || isSymbolLike(layout.right(of: candidate), converted: converted, in: layout)
-        if touchesSymbol || candidate.entry.convertsBetweenJapanese {
-          converted[number] = true
-          changed = true
+    var converted = [Bool](repeating: false, count: candidates.count)
+    // 変えた `?` `!` が全角になるか。左の候補の状態だけで決まるため、変えたときに左から順に求める
+    var fullWidth = [Bool](repeating: false, count: candidates.count)
+    func convert(_ number: Int) {
+      converted[number] = true
+      fullWidth[number] = Self.becomesFullWidth(
+        number, converted: converted, fullWidth: fullWidth, in: layout)
+    }
+    /// 隣の候補 `number` が、変える根拠になるか。全角になる `?` `!` は日本語の文の区切りとして働くため根拠にしない
+    /// （すごいびっくりマーク シャープな音 の「シャープ」を変えない）
+    func isSymbolLike(_ number: Int) -> Bool {
+      guard converted[number] else { return false }
+      let symbol = candidates[number].entry.symbol
+      return !(symbol == .question || symbol == .exclamation) || !fullWidth[number]
+    }
+
+    // 左から: 英数字・記号の文字に接する名前と前後とも日本語でも変える名前を変え、変えた候補から右へ広げる
+    for number in candidates.indices where eligible[number] {
+      let candidate = candidates[number]
+      let left = layout.left(of: candidate)
+      let right = layout.right(of: candidate)
+      var touchesSymbol = candidate.entry.convertsBetweenJapanese
+      for side in [left, right] {
+        if case .character(let character) = side, character.isAlphanumericOrASCIISymbol {
+          touchesSymbol = true
         }
+      }
+      if case .candidate(let previous) = left, isSymbolLike(previous) {
+        touchesSymbol = true
+      }
+      if touchesSymbol { convert(number) }
+    }
+    // 右から: 変えた候補から左へ広げる。左の候補を変えても、右で変えた候補が隣を変える根拠になるかは変わらない
+    // （根拠になる候補は、`?` `!` 以外か、左の候補を変えていなくても半角になる `?` `!` のため）
+    for number in candidates.indices.reversed() where eligible[number] && !converted[number] {
+      if case .candidate(let next) = layout.right(of: candidates[number]), isSymbolLike(next) {
+        convert(number)
       }
     }
     return converted
+  }
+
+  /// 同じ記号の名前が空白だけを挟んで続く並び（C プラス プラス）。候補ごとに、並びの最初と最後の候補の番号
+  private static func sameSymbolRuns(_ layout: Layout) -> [ClosedRange<Int>] {
+    let candidates = layout.candidates
+    var starts = [Int](repeating: 0, count: candidates.count)
+    for number in candidates.indices {
+      if number > 0, case .candidate(let previous) = layout.left(of: candidates[number]),
+        candidates[previous].entry.symbol == candidates[number].entry.symbol
+      {
+        starts[number] = starts[previous]
+      } else {
+        starts[number] = number
+      }
+    }
+    // 並びの最後の候補から、同じ並びの候補へ最後の番号を伝える
+    var runs = starts.indices.map { $0...$0 }
+    for number in candidates.indices.reversed() {
+      let isLastOfRun = number == candidates.count - 1 || starts[number + 1] != starts[number]
+      let end = isLastOfRun ? number : runs[number + 1].upperBound
+      runs[number] = starts[number]...end
+    }
+    return runs
   }
 
   /// カタカナの語の一部（スラッシュメタル、ハッシュタグ）として変えない候補。
@@ -265,8 +322,11 @@ extension SpokenSymbolConverter {
   }
 
   /// 設定・語として話した印・表の条件で、変えてよい候補か。
-  private func isEligible(_ candidate: Candidate, in layout: Layout) -> Bool {
+  private func isEligible(
+    _ number: Int, in layout: Layout, runs: [ClosedRange<Int>]
+  ) -> Bool {
     let characters = layout.characters
+    let candidate = layout.candidates[number]
     guard settings.converts(candidate.entry.symbol) else { return false }
     // 語として話した（スラッシュという記号）
     var next = candidate.end
@@ -277,7 +337,9 @@ extension SpokenSymbolConverter {
     if Self.wordUseMarkers.contains(where: { rest.starts(with: $0) }) {
       return false
     }
-    if Self.isDotCount(candidate, in: layout) {
+    if Self.isDotCount(candidate, in: layout)
+      || Self.isPartOfAlphanumericWord(candidate, in: layout)
+    {
       return false
     }
 
@@ -292,25 +354,34 @@ extension SpokenSymbolConverter {
       return character.isDigit
     case .betweenAlphanumerics:
       // 同じ記号の名前が続く並び（C プラス プラス）は、並びの片側が英数字なら変える
-      let symbol = candidate.entry.symbol
-      var runLength = 1
-      var left = layout.left(of: candidate)
-      while case .candidate(let number) = left, layout.candidates[number].entry.symbol == symbol {
-        runLength += 1
-        left = layout.left(of: layout.candidates[number])
-      }
-      var right = layout.right(of: candidate)
-      while case .candidate(let number) = right, layout.candidates[number].entry.symbol == symbol {
-        runLength += 1
-        right = layout.right(of: layout.candidates[number])
-      }
+      let run = runs[number]
+      let left = layout.left(of: layout.candidates[run.lowerBound])
+      let right = layout.right(of: layout.candidates[run.upperBound])
       func isAlphanumeric(_ side: Layout.Side) -> Bool {
         guard case .character(let character) = side else { return false }
         return character.isASCIIAlphanumericOrDigit
       }
-      return runLength > 1
+      return run.count > 1
         ? isAlphanumeric(left) || isAlphanumeric(right)
         : isAlphanumeric(left) && isAlphanumeric(right)
+    }
+  }
+
+  /// 普通の語にもなる名前（前後とも日本語のときに変えない名前）が、英数字に空白なしで続き、後ろ（空白を除く）が
+  /// 日本語の文字・和文の句読点か文の端（`?` `!` の名前を含む）のときは、英数字と合わせた1つの語（PVCパイプ、4Kシャープ、3コロン）とみなして変えない（#339）。
+  /// 後ろが英数字・記号なら変える（mainドットswift → `main.swift`）
+  private static func isPartOfAlphanumericWord(_ candidate: Candidate, in layout: Layout) -> Bool {
+    guard !candidate.entry.convertsBetweenJapanese, candidate.start > 0,
+      layout.owner[candidate.start - 1] == nil,
+      layout.characters[candidate.start - 1].isASCIIAlphanumericOrDigit
+    else { return false }
+    switch layout.right(of: candidate) {
+    case .boundary: return true
+    case .character(let character): return !character.isAlphanumericOrASCIISymbol
+    // 文末の `?` `!` は文の端と同じに扱う（PVCパイプ はてなマーク）
+    case .candidate(let next):
+      let symbol = layout.candidates[next].entry.symbol
+      return symbol == .question || symbol == .exclamation
     }
   }
 
@@ -326,40 +397,22 @@ extension SpokenSymbolConverter {
   /// 変えた `?` `!` が全角になるか（組み立ての `usesFullWidth` と同じ判定を、候補の並びで行う）。
   /// 直前（空白を除く）が日本語の文字か、変えていない名前の末尾が日本語の文字か、全角になる `?` `!` なら全角。
   /// 変えていない名前は組み立てで文字のまま出るため、組み立てと同じく末尾の文字で決める。
+  /// 直前の変えた `?` `!` が全角になるかは `fullWidth` に求めてあるものを使う。
   private static func becomesFullWidth(
-    _ number: Int, converted: [Bool], in layout: Layout
+    _ number: Int, converted: [Bool], fullWidth: [Bool], in layout: Layout
   ) -> Bool {
-    var current = number
-    while true {
-      switch layout.left(of: layout.candidates[current]) {
-      case .character(let character):
-        return character.isJapaneseLetter
-      case .boundary:
-        return false
-      case .candidate(let previous):
-        guard converted[previous] else {
-          return layout.characters[layout.candidates[previous].end - 1].isJapaneseLetter
-        }
-        let symbol = layout.candidates[previous].entry.symbol
-        guard symbol == .question || symbol == .exclamation else { return false }
-        current = previous
-      }
-    }
-  }
-
-  /// 隣を変える根拠になるか。全角になる `?` `!` は日本語の文の区切りとして働くため、隣を変える根拠にしない
-  /// （すごいびっくりマーク シャープな音 の「シャープ」を変えない）
-  private func isSymbolLike(_ side: Layout.Side, converted: [Bool], in layout: Layout) -> Bool {
-    switch side {
+    switch layout.left(of: layout.candidates[number]) {
     case .character(let character):
-      return character.isAlphanumericOrASCIISymbol
-    case .candidate(let number):
-      guard converted[number] else { return false }
-      let symbol = layout.candidates[number].entry.symbol
-      guard symbol == .question || symbol == .exclamation else { return true }
-      return !Self.becomesFullWidth(number, converted: converted, in: layout)
+      return character.isJapaneseLetter
     case .boundary:
       return false
+    case .candidate(let previous):
+      guard converted[previous] else {
+        return layout.characters[layout.candidates[previous].end - 1].isJapaneseLetter
+      }
+      let symbol = layout.candidates[previous].entry.symbol
+      guard symbol == .question || symbol == .exclamation else { return false }
+      return fullWidth[previous]
     }
   }
 }
@@ -442,6 +495,23 @@ extension SpokenSymbolConverter {
     guard (isSymbol(previous) && isSymbolLike(next)) || (isSymbol(next) && isSymbolLike(previous))
     else { return false }
 
+    // 英文の区切り（Hello, world、first; second）。英数字の後のカンマ・セミコロンに英字が続くときは、後ろの空白を残す。
+    // ターミナルでは引数が分かれる（echo a,b）ため残さない（#339）
+    if !options.preservesCommands, case .symbol(_, let kind) = previous,
+      kind == .comma || kind == .semicolon,
+      case .text(let following) = next, following.isASCII, following.isLetter
+    {
+      var before = index - 2
+      if before >= 0, case .space = tokens[before] {
+        before -= 1
+      }
+      if before >= 0, case .text(let character) = tokens[before],
+        character.isASCIIAlphanumericOrDigit
+      {
+        return false
+      }
+    }
+
     // 英字の後の空白に続く記号が、コマンドの引数の始まりに見えるときは前の空白を残す
     if case .text(let character) = previous, character.isASCII, character.isLetter,
       case .symbol(_, let kind) = next
@@ -464,9 +534,11 @@ extension SpokenSymbolConverter {
       }
       // オプション（--version）
       if kind == .hyphen, isFollowedByHyphen { return false }
+      // 変数・金額（echo $HOME、price $5）。英単語の後に詰めて続く `$` はまれなため、ターミナル以外でも残す（#339）
+      if kind == .dollar { return false }
       if options.preservesCommands {
-        // オプション（ls -la）と変数（echo $HOME）
-        if kind == .hyphen || kind == .dollar { return false }
+        // オプション（ls -la）
+        if kind == .hyphen { return false }
         // パス・ワイルドカードの始まり（cd ../src、cd ~/、git add .、rm *.txt）。直後が英数字なら語の続き（main.py）とみなす
         if Self.pathStartSymbols.contains(kind), !isFollowedByAlphanumeric { return false }
       }
@@ -494,6 +566,7 @@ extension SpokenSymbolConverter {
   /// 変えた記号の前後に続く ASCII の文字（空白を除く）をつなげた語。`?` `!` だけの語は除く。
   private static func terms(around positions: [Int], in output: [Character]) -> [String] {
     var terms: [String] = []
+    var seen: Set<String> = []
     var covered = -1
     for position in positions where position > covered {
       var start = position
@@ -506,7 +579,7 @@ extension SpokenSymbolConverter {
       }
       covered = end - 1
       let term = String(output[start..<end])
-      if !term.allSatisfy({ "?!".contains($0) }), !terms.contains(term) {
+      if !term.allSatisfy({ "?!".contains($0) }), seen.insert(term).inserted {
         terms.append(term)
       }
     }

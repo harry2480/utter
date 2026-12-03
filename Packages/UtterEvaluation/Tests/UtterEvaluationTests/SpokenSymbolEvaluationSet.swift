@@ -18,6 +18,8 @@ struct SpokenSymbolSample: Sendable {
     case command
     /// 日本語の文の中の記号（前後とも日本語・名前だけ・? !）
     case japanese
+    /// 英文の区切り（カンマ・セミコロンの後と、英単語の後の `$` の前の空白, #339）
+    case english
     /// 語のまま残すべき発話
     case keep
   }
@@ -30,7 +32,8 @@ struct SpokenSymbolSample: Sendable {
 }
 
 enum SpokenSymbolEvaluationSet {
-  static let samples: [SpokenSymbolSample] = path + email + code + command + japanese + keep
+  static let samples: [SpokenSymbolSample] =
+    path + email + code + command + japanese + english + keep
 
   static let path: [SpokenSymbolSample] = [
     .init(id: "SP01", kind: .path, utterance: "src スラッシュ app を開いて", expected: "src/app を開いて。"),
@@ -52,6 +55,10 @@ enum SpokenSymbolEvaluationSet {
       expected: "example.com/docs にあります。"),
     .init(
       id: "SP08", kind: .path, utterance: "チルダ スラッシュ Downloads に入れた", expected: "~/Downloads に入れた。"),
+    // 英数字に空白なしで続く名前も、後ろが英数字なら変える（#339）
+    .init(
+      id: "SP09", kind: .path, utterance: "Sourcesスラッシュmainドットswift を開く",
+      expected: "Sources/main.swift を開く。"),
   ]
 
   static let email: [SpokenSymbolSample] = [
@@ -130,6 +137,21 @@ enum SpokenSymbolEvaluationSet {
     .init(id: "SJ07", kind: .japanese, utterance: "OK ビックリマーク", expected: "OK!"),
   ]
 
+  // #339 で足した。カンマ・セミコロンの後の空白と、英単語の後の `$` の前の空白を残す
+  static let english: [SpokenSymbolSample] = [
+    .init(id: "SN01", kind: .english, utterance: "Hello カンマ world", expected: "Hello, world"),
+    .init(
+      id: "SN02", kind: .english, utterance: "first カンマ second セミコロン third",
+      expected: "first, second; third"),
+    .init(
+      id: "SN03", kind: .english, utterance: "red カンマ green カンマ blue の3色にする",
+      expected: "red, green, blue の3色にする。"),
+    .init(
+      id: "SN04", kind: .english, utterance: "echo ドルマーク HOME を実行する",
+      expected: "echo $HOME を実行する。"),
+    .init(id: "SN05", kind: .english, utterance: "price is ドルマーク 5", expected: "price is $5"),
+  ]
+
   static let keep: [SpokenSymbolSample] = [
     .init(id: "SK01", kind: .keep, utterance: "シャープな印象のデザイン"),
     .init(id: "SK02", kind: .keep, utterance: "ドット柄のシャツを着る"),
@@ -159,5 +181,11 @@ enum SpokenSymbolEvaluationSet {
     .init(id: "SK26", kind: .keep, utterance: "あっとまーくの読み方"),
     .init(id: "SK27", kind: .keep, utterance: "落ちるだろう"),
     .init(id: "SK28", kind: .keep, utterance: "1ドットずれる"),
+    // #339 で足した。英数字に空白なしで続き、後ろが日本語か文の端の普通の語
+    .init(id: "SK29", kind: .keep, utterance: "PVCパイプを交換する"),
+    .init(id: "SK30", kind: .keep, utterance: "3コロン"),
+    .init(id: "SK31", kind: .keep, utterance: "4Kシャープのテレビ"),
+    .init(id: "SK32", kind: .keep, utterance: "3Dドット絵を描く"),
+    .init(id: "SK33", kind: .keep, utterance: "USBケーブルとPVCパイプ"),
   ]
 }

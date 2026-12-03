@@ -90,6 +90,58 @@ struct SpokenSymbolConverterTests {
     #expect(convert(text) == expected)
   }
 
+  @Test(
+    "TXT-05, #339: 普通の語にもなる名前が英数字に空白なしで続き、後ろが日本語か文の端なら変えない",
+    arguments: [
+      "PVCパイプを交換する", "PVCパイプ", "PVCパイプ。", "PVCパイプ を交換する", "3コロン", "4Kシャープのテレビ", "3Dドット絵を描く",
+      "Cシャープで書く", "A4カンマ区切り",
+    ])
+  func keepsNameAttachedToAlphanumericWord(_ text: String) {
+    #expect(convert(text) == text)
+    #expect(converter.convert(text).protectedTerms.isEmpty)
+  }
+
+  @Test(
+    "TXT-05, #339: 後ろが ? ! の名前でも文の端と同じに扱い、英数字に続く普通の語は変えない",
+    arguments: [
+      ("これはPVCパイプはてなマーク", "これはPVCパイプ？"), ("PVCパイプ ビックリマーク", "PVCパイプ ！"),
+      ("答えは3コロン ビックリマーク", "答えは3コロン ！"),
+    ])
+  func keepsNameAttachedToAlphanumericWordBeforeSentenceEnd(_ text: String, _ expected: String) {
+    #expect(convert(text) == expected)
+  }
+
+  @Test(
+    "TXT-05, #339: 英数字に空白なしで続く名前も、後ろが英数字・記号か、記号以外の意味で使わない名前なら変える",
+    arguments: [
+      ("mainドットswift", "main.swift"), ("Cプラスプラスで書く", "C++で書く"), ("srcスラッシュ", "src/"),
+      ("aパイプ パイプ b", "a||b"), ("PVC パイプ grep", "PVC|grep"),
+      ("Sourcesスラッシュmainドットswift を開く", "Sources/main.swift を開く"),
+      ("OKビックリマーク", "OK!"),
+      // 英数字との間に空白があるときは今までどおり変える（STT が空白を入れるかは未確認。docs の規則5）
+      ("PVC パイプを交換する", "PVC|を交換する"),
+    ])
+  func convertsNameAttachedToAlphanumericWord(_ text: String, _ expected: String) {
+    #expect(convert(text) == expected)
+  }
+
+  @Test(
+    "TXT-05, #339: 同じ名前が長く続いても、端の英数字から並び全体へ広げる",
+    arguments: [3000])
+  func longRunsOfNames(_ count: Int) {
+    let dots = String(repeating: "ドット ", count: count)
+    let periods = String(repeating: ".", count: count)
+    // 右の端の英数字から左へ広げる
+    #expect(convert("あ " + dots + "b") == "あ " + periods + "b")
+    // 左の端の英数字から右へ広げる
+    #expect(convert("a " + dots + "あ") == "a" + periods + " あ")
+    // 英数字に接しない並びは変えない（前後とも日本語）
+    #expect(convert("あ " + dots + "い") == "あ " + dots + "い")
+    // 英数字に挟まれた C プラス プラス … の並び
+    let pluses = String(repeating: " プラス", count: count)
+    #expect(convert("C" + pluses) == "C" + String(repeating: "+", count: count))
+  }
+
   // MARK: - 空白と全角・半角
 
   @Test(
@@ -97,10 +149,42 @@ struct SpokenSymbolConverterTests {
     arguments: [
       ("src スラッシュ app", "src/app"), ("user アットマーク example ドット com", "user@example.com"),
       ("ドット ドット スラッシュ src", "../src"), ("main アンダーバー test ドット swift を開く", "main_test.swift を開く"),
-      ("東京 スラッシュ 大阪", "東京 / 大阪"), ("a カンマ b カンマ c", "a,b,c"),
+      ("東京 スラッシュ 大阪", "東京 / 大阪"), ("1 カンマ 000", "1,000"),
       ("かっこ開き a かっこ閉じ", "(a)"), ("角かっこ開き 0 角かっこ閉じ", "[0]"), ("波かっこ開き 波かっこ閉じ", "{}"),
     ])
   func spaces(_ text: String, _ expected: String) {
+    #expect(convert(text) == expected)
+  }
+
+  @Test(
+    "TXT-05, #339: 英数字の後のカンマ・セミコロンに英字が続くときは、後ろの空白を残す（コロンとターミナルでは残さない）",
+    arguments: [
+      ("Hello カンマ world", "Hello, world"), ("a カンマ b カンマ c", "a, b, c"),
+      ("first セミコロン second", "first; second"),
+      ("x1 カンマ y1", "x1, y1"), ("a カンマ 1", "a,1"), ("1 カンマ 000", "1,000"), ("a カンマ カンマ b", "a,,b"),
+      ("key コロン value", "key:value"), ("std コロン コロン vector", "std::vector"),
+    ])
+  func spaceAfterCommaInEnglish(_ text: String, _ expected: String) {
+    #expect(convert(text) == expected)
+  }
+
+  @Test("TXT-05, #339: 英文の区切りの空白を残したときは、空白で保護する語を切る")
+  func protectedTermsSplitAtSpaceAfterComma() {
+    let conversion = converter.convert("Hello カンマ world")
+    #expect(conversion.text == "Hello, world")
+    #expect(conversion.protectedTerms == ["Hello,"])
+    let command = SpokenSymbolConverter(options: .init(preservesCommands: true))
+    #expect(command.convert("echo a カンマ b").text == "echo a,b")
+    #expect(command.convert("echo a カンマ b").protectedTerms == ["a,b"])
+  }
+
+  @Test(
+    "TXT-05, #339: 英字の後の空白に続く $ は、ターミナル以外でも前の空白を残す",
+    arguments: [
+      ("echo ドルマーク HOME", "echo $HOME"), ("price ドルマーク 5", "price $5"), ("1 ドルマーク 2", "1$2"),
+      ("ドルマーク HOME", "$HOME"),
+    ])
+  func spaceBeforeDollar(_ text: String, _ expected: String) {
     #expect(convert(text) == expected)
   }
 
