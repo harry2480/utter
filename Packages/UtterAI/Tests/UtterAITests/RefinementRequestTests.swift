@@ -1,5 +1,6 @@
 import Testing
 import UtterCore
+import UtterText
 
 @testable import UtterAI
 
@@ -103,6 +104,31 @@ struct RefinementRequestTests {
     #expect(
       !String(describing: RefinementRequest(text: "本文", mode: .natural, customInstruction: "秘密の指示"))
         .contains("秘密"))
+  }
+
+  @Test("#298: 整形の入力を組み立てる側の文字列表現に、カスタム指示と辞書の語・置換を含めない")
+  func redactsPreparer() throws {
+    let dictionary = try UserDictionary(
+      terms: [DictionaryTerm("社外秘プロジェクト")],
+      rules: [ReplacementRule(pattern: "ひみつのよみ", replacement: "秘密の書き")])
+    let preparer = RefinementRequestPreparer(
+      dictionary: dictionary, customInstruction: "秘密の指示")
+    let outputs = [
+      String(describing: preparer),
+      String(reflecting: preparer),
+      String(describing: Mirror(reflecting: preparer).children.map(\.value)),
+    ]
+    for output in outputs {
+      #expect(!output.contains("秘密"))
+      #expect(!output.contains("社外秘"))
+      #expect(!output.contains("ひみつ"))
+    }
+    #expect(String(describing: preparer).contains("customInstructionLength: 5"))
+    #expect(String(describing: preparer).contains("dictionaryTerms: 1"))
+    #expect(
+      Mirror(reflecting: preparer).children.compactMap(\.label) == [
+        "dictionaryTerms", "replacementRules", "customInstructionLength",
+      ])
   }
 
   @Test("#298: カスタム指示は区切りの中に入れ、整形の規則より優先しないと伝える。なければ入れない")

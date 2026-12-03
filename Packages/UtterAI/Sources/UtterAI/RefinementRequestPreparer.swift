@@ -77,3 +77,22 @@ public struct RefinementRequestPreparer: Sendable {
       customInstruction: customInstruction)
   }
 }
+
+// カスタム指示と辞書（利用者が書いた語・置換）をログに出さないよう、文字列表現とリフレクションには件数と文字数だけを出す。
+// `String(reflecting:)` は `description` を使う（`RefinementRequest` と同じ書き方）
+extension RefinementRequestPreparer: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "RefinementRequestPreparer(dictionaryTerms: \(dictionaryTerms.count), replacementRules: \(dictionary?.rules.count ?? 0), customInstructionLength: \(customInstruction?.count ?? 0))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "dictionaryTerms": dictionaryTerms.count,
+        "replacementRules": dictionary?.rules.count ?? 0,
+        "customInstructionLength": customInstruction?.count ?? 0,
+      ]
+    )
+  }
+}
