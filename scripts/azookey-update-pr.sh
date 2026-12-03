@@ -26,10 +26,9 @@ upstream_repo="azooKey/azooKey"
 upstream_md="Vendor/azooKey/UPSTREAM.md"
 labels="dependencies,loop:human"
 dry_run="${AZOOKEY_UPDATE_DRY_RUN:-0}"
-repo_args=()
-if [[ -n "${GITHUB_REPOSITORY:-}" ]]; then
-  repo_args=(--repo "$GITHUB_REPOSITORY")
-fi
+# 手元では作業コピーのリポジトリを使う。macOS の bash 3.2 は set -u で空の配列を展開できないため、必ず値を入れる
+repository="${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}"
+repo_args=(--repo "$repository")
 
 work_dir="$(mktemp -d)"
 trap 'rm -rf -- "$work_dir"' EXIT
@@ -59,8 +58,16 @@ open_issue() {
 }
 
 # --- 1. タグを決める ---
+# 指定されたタグは、API のパスに入れる前に形を確かめる
+is_release_tag() {
+  [[ "$1" =~ ^v[0-9]+(\.[0-9]+)*$ ]]
+}
 requested_tag="${1:-}"
 if [[ -n "$requested_tag" ]]; then
+  if ! is_release_tag "$requested_tag"; then
+    echo "正式版のタグ（v3.1.1 の形）を指定してください: $requested_tag" >&2
+    exit 1
+  fi
   tag="$requested_tag"
   prerelease="$(gh api "repos/$upstream_repo/releases/tags/$tag" --jq '.prerelease')"
   if [[ "$prerelease" != false ]]; then
@@ -71,7 +78,7 @@ else
   # releases/latest は draft と prerelease を除いた最新のリリースを返す
   tag="$(gh api "repos/$upstream_repo/releases/latest" --jq '.tag_name')"
 fi
-if [[ ! "$tag" =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then
+if ! is_release_tag "$tag"; then
   echo "正式版のタグ（v3.1.1 の形）ではありません: $tag" >&2
   exit 1
 fi
@@ -82,6 +89,12 @@ old_revision="$(recorded '変換エンジンの revision')"
 echo "記録しているタグ: ${old_tag:-不明}、取り込む候補: $tag"
 if [[ "$tag" == "$old_tag" ]]; then
   echo "取り込み済みの版です。何もしません。"
+  exit 0
+fi
+# 古い系統の修正版が後から最新のリリースになっても、前の版へ戻す PR は作らない
+if [[ -n "$old_tag" ]] \
+  && [[ "$(printf '%s\n' "${old_tag#v}" "${tag#v}" | sort -V | tail -n 1)" != "${tag#v}" ]]; then
+  echo "$tag は取り込み済みの $old_tag より古い版です。何もしません。"
   exit 0
 fi
 
@@ -97,8 +110,12 @@ if [[ "$open_prs" != 0 || "$open_issues" != 0 ]]; then
 fi
 
 # --- 2. タグをコミットに解決して作り直す ---
-# commits/<ref> は注釈付きのタグもコミットまで解決する
-commit="$(gh api "repos/$upstream_repo/commits/$tag" --jq '.sha')"
+# タグとして解決する（同じ名前のブランチと取り違えない）。注釈付きのタグは ^{} の行がコミットを指す
+tag_refs="$(git ls-remote --tags "https://github.com/$upstream_repo.git" "refs/tags/$tag" "refs/tags/$tag^{}")"
+commit="$(awk -v ref="refs/tags/$tag^{}" '$2 == ref { print $1 }' <<<"$tag_refs")"
+if [[ -z "$commit" ]]; then
+  commit="$(awk -v ref="refs/tags/$tag" '$2 == ref { print $1 }' <<<"$tag_refs")"
+fi
 if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
   echo "$tag をコミットの SHA に解決できません: $commit" >&2
   exit 1
@@ -203,7 +220,7 @@ git --no-pager log --oneline -1
   echo "- [ ] CI が通る（このワークフローがブランチ \`$branch\` で起動した CI の結果が、この PR のチェックに出る）"
   echo "- [ ] 上流の差分に、新しい通信・入力した文字の出力（\`print\` など）・送る経路がない（\`Vendor/azooKey/upstream/\` の差分と上流の差分を読む）"
   if [[ "$old_revision" != "$new_revision" ]]; then
-    echo "- [ ] 変換エンジンの revision が変わったので、\`THIRD_PARTY_NOTICES.md\`・\`Apps/iOS/Package.resolved\`・\`Vendor/azooKey/UPSTREAM.md\` の標準辞書のコミット・\`Apps/iOS/AzooKeyDictionary-outputs.xcfilelist\` を見直す（\`scripts/verify.sh ios\` が標準辞書のコミットを照らし合わせる）"
+    echo "- [ ] 変換エンジンの revision が変わったので、下の項目を直すまで CI（\`検証（ios）\`）は失敗する見込み。\`THIRD_PARTY_NOTICES.md\`・\`Apps/iOS/Package.resolved\`・\`Vendor/azooKey/UPSTREAM.md\` の標準辞書のコミット・\`Apps/iOS/AzooKeyDictionary-outputs.xcfilelist\` を見直す（\`scripts/verify.sh ios\` が標準辞書のコミットを照らし合わせる）"
   fi
   echo "- [ ] 必要なら実機でキーボードの文字の面（入力・変換・候補）を確かめる"
 } >"$work_dir/pr.md"
@@ -216,7 +233,12 @@ else
   # 閉じた PR のブランチが残っていれば、作り直した内容で上書きする
   git push --quiet --force origin "HEAD:refs/heads/$branch"
   if ! gh pr create "${repo_args[@]}" --base main --head "$branch" --title "$pr_title" \
-    --body-file "$work_dir/pr.md" --label "$labels"; then
+    --body-file "$work_dir/pr.md" --label "$labels" 2>"$work_dir/pr-create.log"; then
+    cat -- "$work_dir/pr-create.log" >&2
+    # 設定で許されていないとき以外（一時的な API の失敗など）は、ワークフローを失敗させて人が気づけるようにする
+    if ! grep -qi 'not permitted to create or approve pull requests' -- "$work_dir/pr-create.log"; then
+      exit 1
+    fi
     # リポジトリの設定（Settings → Actions → General の「Allow GitHub Actions to create and approve pull requests」）が
     # オフだと、GITHUB_TOKEN では PR を作れない。ブランチは push したので、人が PR を作れるよう Issue で案内する
     {
