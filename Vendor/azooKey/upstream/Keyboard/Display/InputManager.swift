@@ -57,6 +57,10 @@ final class InputManager {
             self.kanaKanjiConverter = converter
             self.isDictionaryLoaded = true
             self.dictionaryLoadingTask = nil
+            // utter: 読み込みの間に入れた読みにも、読み込んだ辞書で候補を出し直す
+            if !self.composingText.isEmpty {
+                self.setResult()
+            }
         }
     }
 

@@ -12,7 +12,7 @@ index 2ec0279..d626fb1 100644
  import KeyboardExtensionUtils
  import KeyboardViews
  import OrderedCollections
-@@ -31,7 +30,40 @@ final class InputManager {
+@@ -31,7 +30,44 @@ final class InputManager {
      // TODO: isSelectedはdisplayedTextManagerが持っているべき
      var isSelected = false
      /// かな漢字変換を受け持つ変換器。
@@ -44,6 +44,10 @@ index 2ec0279..d626fb1 100644
 +            self.kanaKanjiConverter = converter
 +            self.isDictionaryLoaded = true
 +            self.dictionaryLoadingTask = nil
++            // utter: 読み込みの間に入れた読みにも、読み込んだ辞書で候補を出し直す
++            if !self.composingText.isEmpty {
++                self.setResult()
++            }
 +        }
 +    }
 +
@@ -54,7 +58,7 @@ index 2ec0279..d626fb1 100644
  
      init() {
          @KeyboardSetting(.liveConversion) var liveConversion
-@@ -103,8 +135,6 @@ final class InputManager {
+@@ -103,8 +139,6 @@ final class InputManager {
      private static let memoryDirectoryURL = (try? FileManager.default.url(for: .libraryDirectory, in: .userDomainMask, appropriateFor: nil, create: false)) ?? sharedContainerURL
      // utter: App Group を使わず、キーボード拡張自身の領域を使う
      private static let sharedContainerURL = SharedStore.containerURL
@@ -63,7 +67,7 @@ index 2ec0279..d626fb1 100644
  
      @MainActor private func getConvertRequestOptions(inputStylePreference: InputStyle? = nil) -> ConvertRequestOptions {
          let requireJapanesePrediction: Bool
-@@ -132,24 +162,8 @@ final class InputManager {
+@@ -132,24 +166,8 @@ final class InputManager {
              providers.append(.typography)
          }
  
@@ -90,7 +94,7 @@ index 2ec0279..d626fb1 100644
  
          return ConvertRequestOptions(
              N_best: 10,
-@@ -240,17 +254,8 @@ final class InputManager {
+@@ -240,17 +258,8 @@ final class InputManager {
          return nil
      }
      /// 置換機
@@ -110,7 +114,7 @@ index 2ec0279..d626fb1 100644
  
      func setTextDocumentProxy(_ proxy: AnyTextDocumentProxy) {
          self.displayedTextManager.setTextDocumentProxy(proxy)
-@@ -925,6 +930,7 @@ final class InputManager {
+@@ -925,6 +934,7 @@ final class InputManager {
      }
  
      @MainActor func importDynamicUserDictionary(_ userDictionary: [DicdataElement]) {
@@ -118,7 +122,7 @@ index 2ec0279..d626fb1 100644
          self.kanaKanjiConverter.importDynamicUserDictionary(userDictionary)
      }
  
-@@ -1013,9 +1019,6 @@ final class InputManager {
+@@ -1013,9 +1023,6 @@ final class InputManager {
                  model.setResults(results.mainResults)
                  model.resetSupplementaryCandidates()
              }
@@ -128,7 +132,7 @@ index 2ec0279..d626fb1 100644
              if liveConversionEnabled, let firstClause = self.liveConversionManager.candidateForCompleteFirstClause() {
                  debug("InputManager.setResult: Complete first clause", firstClause)
                  self.complete(candidate: firstClause)
-@@ -1038,114 +1041,7 @@ struct EmojiTabShortcutCandidate: ResultViewItemData {
+@@ -1038,114 +1045,7 @@ struct EmojiTabShortcutCandidate: ResultViewItemData {
      }
  }
  
