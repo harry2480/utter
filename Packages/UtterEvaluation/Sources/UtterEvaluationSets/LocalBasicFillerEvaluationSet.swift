@@ -1,3 +1,5 @@
+import UtterEvaluation
+
 /// Local Basic のフィラー除去の評価セット（9章, TXT-02, #290）。音声を使わず、STT の出力を模した文を直接整形する。
 ///
 /// - `fillers`: 整形で除くべきフィラー（`EvaluationSample.fillers` と同じ書き方）
@@ -6,8 +8,10 @@
 ///
 /// 発話はすべて架空で、実在の個人情報を含めない。規則と結果は docs/精度評価.md の
 /// 「Local Basic のフィラー除去の評価セット」と一致させる。
-struct LocalBasicFillerSample: Sendable {
-  enum Kind: String, CaseIterable, Sendable {
+/// 自動テスト（`LocalBasicFillerEvaluationTests`）と、クラウド整形で評価する検証用の道具
+/// （`Verification/CloudRefinementEval`, #342）が同じ評価セットを使えるよう、テストではなくライブラリに置く。
+public struct LocalBasicFillerSample: Sendable {
+  public enum Kind: String, CaseIterable, Sendable {
     /// 句読点・空白でフィラーが区切られている
     case punctuated
     /// 句読点のない STT の出力の、文頭・文の途中のフィラー
@@ -20,18 +24,32 @@ struct LocalBasicFillerSample: Sendable {
     case keep
   }
 
-  let id: String
-  let kind: Kind
-  let utterance: String
-  var fillers: [String] = []
-  var keeps: [String] = []
+  public let id: String
+  public let kind: Kind
+  public let utterance: String
+  public var fillers: [String] = []
+  public var keeps: [String] = []
+
+  /// `utter-eval` が読む形（`EvaluationSample`）にする。
+  ///
+  /// 区分は英字を含む発話を日英混在、それ以外を日本語とする。残すべき語は `terms`、フィラーは `fillers` に入れる
+  /// - Parameter refinedOutput: 整形後の結果。未実施なら `nil`
+  public func evaluationSample(refinedOutput: String? = nil) -> EvaluationSample {
+    EvaluationSample(
+      id: id,
+      category: utterance.contains(where: \.isASCII) ? .mixedJapaneseEnglish : .japanese,
+      reference: utterance,
+      terms: keeps.isEmpty ? nil : keeps,
+      refinedOutput: refinedOutput,
+      fillers: fillers.isEmpty ? nil : fillers)
+  }
 }
 
-enum LocalBasicFillerEvaluationSet {
-  static let samples: [LocalBasicFillerSample] =
+public enum LocalBasicFillerEvaluationSet {
+  public static let samples: [LocalBasicFillerSample] =
     punctuated + unpunctuated + consecutive + contextual + keep
 
-  static let punctuated: [LocalBasicFillerSample] = [
+  public static let punctuated: [LocalBasicFillerSample] = [
     .init(id: "FP01", kind: .punctuated, utterance: "えー、明日は三時に集合です", fillers: ["えー"]),
     .init(id: "FP02", kind: .punctuated, utterance: "えーと、資料を送ります", fillers: ["えーと"]),
     .init(id: "FP03", kind: .punctuated, utterance: "明日は、えっと、休みます", fillers: ["えっと"]),
@@ -46,7 +64,7 @@ enum LocalBasicFillerEvaluationSet {
     .init(id: "FP11", kind: .punctuated, utterance: "う～ん、どうかな", fillers: ["う～ん"]),
   ]
 
-  static let unpunctuated: [LocalBasicFillerSample] = [
+  public static let unpunctuated: [LocalBasicFillerSample] = [
     .init(id: "FU01", kind: .unpunctuated, utterance: "えーと明日の会議は延期です", fillers: ["えーと"]),
     .init(id: "FU02", kind: .unpunctuated, utterance: "これはえーとテストです", fillers: ["えーと"]),
     .init(id: "FU03", kind: .unpunctuated, utterance: "会議はえっと三時からです", fillers: ["えっと"]),
@@ -74,7 +92,7 @@ enum LocalBasicFillerEvaluationSet {
     .init(id: "FU18", kind: .unpunctuated, utterance: "確認して えーと 送ります", fillers: ["えーと"]),
   ]
 
-  static let consecutive: [LocalBasicFillerSample] = [
+  public static let consecutive: [LocalBasicFillerSample] = [
     .init(id: "FC01", kind: .consecutive, utterance: "えーとあのー明日は休みです", fillers: ["えーと", "あのー"]),
     .init(id: "FC02", kind: .consecutive, utterance: "えー、あのー、資料を送ります", fillers: ["えー", "あのー"]),
     .init(id: "FC03", kind: .consecutive, utterance: "えーえーと確認します", fillers: ["えー", "えーと"]),
@@ -87,7 +105,7 @@ enum LocalBasicFillerEvaluationSet {
     .init(id: "FC08", kind: .consecutive, utterance: "これはあのえーとテストです", fillers: ["あの", "えーと"]),
   ]
 
-  static let contextual: [LocalBasicFillerSample] = [
+  public static let contextual: [LocalBasicFillerSample] = [
     .init(id: "FX01", kind: .contextual, utterance: "あの、明日の件です", fillers: ["あの"]),
     .init(id: "FX02", kind: .contextual, utterance: "その、資料を送ります", fillers: ["その"]),
     .init(id: "FX03", kind: .contextual, utterance: "まあ、いいでしょう", fillers: ["まあ"]),
@@ -100,7 +118,7 @@ enum LocalBasicFillerEvaluationSet {
     .init(id: "FX10", kind: .contextual, utterance: "えーとあの、来週の予定です", fillers: ["えーと", "あの"]),
   ]
 
-  static let keep: [LocalBasicFillerSample] = [
+  public static let keep: [LocalBasicFillerSample] = [
     .init(id: "FK01", kind: .keep, utterance: "あの人に聞きます", keeps: ["あの人"]),
     .init(id: "FK02", kind: .keep, utterance: "その件は了解です", keeps: ["その件"]),
     .init(id: "FK03", kind: .keep, utterance: "まあまあの出来です", keeps: ["まあまあ"]),
@@ -136,6 +154,6 @@ enum LocalBasicFillerEvaluationSet {
     .init(id: "FK29", kind: .keep, utterance: "えーんと泣いた", keeps: ["えーん"]),
   ]
 
-  /// 辞書語（FK17）
-  static let dictionaryTerms = ["えーと株式会社"]
+  /// 辞書語（FK17）。整形するときは辞書語として渡す
+  public static let dictionaryTerms = ["えーと株式会社"]
 }

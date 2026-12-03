@@ -168,27 +168,6 @@ private struct SettingsFooter: View {
   }
 }
 
-/// 入力欄の下に出す問題の文言
-private struct IssueText: View {
-  let issues: [SettingsIssue]
-
-  var body: some View {
-    ForEach(issues, id: \.self) { issue in
-      Text(issue.message).font(.caption).foregroundStyle(.red)
-    }
-  }
-}
-
-private struct NoticeText: View {
-  let notice: SettingsNotice
-
-  var body: some View {
-    Label(notice.message, systemImage: "info.circle")
-      .font(.caption)
-      .foregroundStyle(.secondary)
-  }
-}
-
 // MARK: - 録音とショートカット
 
 private struct RecordingSettingsTab: View {
@@ -229,58 +208,77 @@ private struct RecordingSettingsTab: View {
   }
 
   var body: some View {
-    Form {
-      Section("録音") {
+    SettingsTabPage {
+      SettingsCardSection(title: "録音") {
         RecordingShortcutRow(model: model)
-        Picker("録音の操作", selection: $model.form.recordingTrigger) {
-          ForEach(ShortcutTriggerMode.allCases, id: \.self) { Text($0.label).tag($0) }
+        UtterCardDivider()
+        UtterSettingRow(title: "録音の操作") {
+          Picker("録音の操作", selection: $model.form.recordingTrigger) {
+            ForEach(ShortcutTriggerMode.allCases, id: \.self) { Text($0.label).tag($0) }
+          }
+          .labelsHidden()
+          .fixedSize()
         }
-        LabeledContent("最大録音時間") {
+        UtterCardDivider()
+        UtterSettingRow(
+          title: "最大録音時間", detail: "1〜60 分。上限に達したら録音を止め、それまでの音声を入力します。"
+        ) {
           HStack {
             TextField("分", text: $model.form.maxRecordingMinutes)
-              .frame(width: 80)
               .multilineTextAlignment(.trailing)
+              .settingsField(width: 80)
             Text("分")
           }
         }
         IssueText(issues: model.issues(in: [.maxRecordingDuration]))
-        Text("1〜60 分。上限に達したら録音を止め、それまでの音声を入力します。")
-          .font(.caption).foregroundStyle(.secondary)
       }
-      Section("録音中・処理中の操作") {
-        Picker("認識・整形の途中でもう一度押したとき", selection: $model.form.pressWhileProcessing) {
-          ForEach(ShortcutPressWhileProcessing.allCases, id: \.self) { Text($0.label).tag($0) }
+      SettingsCardSection(title: "録音中・処理中の操作") {
+        UtterSettingRow(
+          title: "認識・整形の途中でもう一度押したとき",
+          detail: "録音中に押したときは、操作の方式に従って録音を止めます。入力欄への入力が始まった後は取り消しません。"
+        ) {
+          Picker("認識・整形の途中でもう一度押したとき", selection: $model.form.pressWhileProcessing) {
+            ForEach(ShortcutPressWhileProcessing.allCases, id: \.self) { Text($0.label).tag($0) }
+          }
+          .labelsHidden()
+          .fixedSize()
         }
-        Text("録音中に押したときは、操作の方式に従って録音を止めます。入力欄への入力が始まった後は取り消しません。")
-          .font(.caption).foregroundStyle(.secondary)
-        Toggle("Esc でキャンセルする", isOn: $model.form.escapeCancelEnabled)
-        Text(Self.escapeCaption)
-          .font(.caption).foregroundStyle(.secondary)
+        UtterCardDivider()
+        UtterToggleRow(
+          title: "Esc でキャンセルする", detail: Self.escapeCaption,
+          isOn: $model.form.escapeCancelEnabled)
       }
-      Section("Edit Mode（選択テキストを音声の指示で編集）") {
+      SettingsCardSection(title: "Edit Mode（選択テキストを音声の指示で編集）") {
         RecordingShortcutRow(
           model: model, title: "Edit Mode のショートカット", shortcut: \.editModeShortcut,
           issueKinds: [.editModeShortcut, .editModeShortcutSameAsRecording],
           caption: Self.editModeCaption)
       }
-      Section("入力") {
-        Picker("入力モード", selection: $model.form.inputMode) {
-          ForEach(InputMode.allCases, id: \.self) { Text($0.label).tag($0) }
-        }
-        if model.form.inputMode == .realtimeDirect {
-          Text(Self.realtimeDirectCaption)
-            .font(.caption).foregroundStyle(.secondary)
+      SettingsCardSection(title: "入力") {
+        UtterSettingRow(
+          title: "入力モード",
+          detail: model.form.inputMode == .realtimeDirect ? Self.realtimeDirectCaption : nil
+        ) {
+          Picker("入力モード", selection: $model.form.inputMode) {
+            ForEach(InputMode.allCases, id: \.self) { Text($0.label).tag($0) }
+          }
+          .labelsHidden()
+          .fixedSize()
         }
       }
-      Section("HUD") {
-        Picker("HUD の見た目", selection: $model.form.hudStyle) {
-          ForEach(HUDStyle.allCases, id: \.self) { Text($0.label).tag($0) }
+      SettingsCardSection(title: "HUD") {
+        UtterSettingRow(
+          title: "HUD の見た目",
+          detail: "途中の文字（Realtime Preview）は、入力モードが Realtime Preview のときだけ出ます。次に HUD を出すときから変わります。"
+        ) {
+          Picker("HUD の見た目", selection: $model.form.hudStyle) {
+            ForEach(HUDStyle.allCases, id: \.self) { Text($0.label).tag($0) }
+          }
+          .labelsHidden()
+          .fixedSize()
         }
-        Text("途中の文字（Realtime Preview）は、入力モードが Realtime Preview のときだけ出ます。次に HUD を出すときから変わります。")
-          .font(.caption).foregroundStyle(.secondary)
       }
     }
-    .formStyle(.grouped)
   }
 }
 
@@ -312,65 +310,65 @@ private struct RefinementSettingsTab: View {
   ].joined()
 
   var body: some View {
-    Form {
-      Section {
+    SettingsTabPage {
+      SettingsCardSection(title: "処理系") {
         Picker("処理系", selection: $model.form.provider) {
           ForEach(RefinementProviderChoice.allCases) { choice in
             Text(choice.label).tag(choice)
           }
         }
         .pickerStyle(.radioGroup)
-        Text(
+        .labelsHidden()
+        .padding(.vertical, UtterSpacing.small)
+        SettingsCaption(
           "ChatGPT は、ChatGPT プランを使う Sign in with ChatGPT と、OpenAI API キーを使う OpenAI API キー方式を別々に選びます。"
         )
-        .font(.caption).foregroundStyle(.secondary)
         switch model.form.provider {
         case .claude:
-          Text("Claude へは、送信の同意がない間は送信しません。API キーはこのタブの下で、同意は別の画面で設定します。")
-            .font(.caption).foregroundStyle(.secondary)
+          SettingsCaption("Claude へは、送信の同意がない間は送信しません。API キーはこのタブの下で、同意は別の画面で設定します。")
         case .chatGPTSignIn:
-          Text("ChatGPT へは、送信の同意とサインインがそろうまで送信しません。同意は別の画面で設定します。")
-            .font(.caption).foregroundStyle(.secondary)
+          SettingsCaption("ChatGPT へは、送信の同意とサインインがそろうまで送信しません。同意は別の画面で設定します。")
         case .openAIAPIKey:
-          Text("ChatGPT（OpenAI）へは、送信の同意・API キー・モデル名・予算がそろうまで送信しません。同意は別の画面で設定します。")
-            .font(.caption).foregroundStyle(.secondary)
+          SettingsCaption("ChatGPT（OpenAI）へは、送信の同意・API キー・モデル名・予算がそろうまで送信しません。同意は別の画面で設定します。")
         case .localBasic:
           EmptyView()
         }
-      } header: {
-        Text("処理系")
       }
       if model.form.provider == .chatGPTSignIn {
         ChatGPTAccountSection(
           account: chatGPTAccount, modelName: $model.form.chatGPTRefinementModel)
         if model.form.notices.contains(.chatGPTModelNotSelected) {
-          Section {
-            NoticeText(notice: .chatGPTModelNotSelected)
-          }
+          NoticeText(notice: .chatGPTModelNotSelected)
         }
       }
       if model.form.provider == .openAIAPIKey {
-        Section("ChatGPT（OpenAI API キー方式）") {
-          TextField("OpenAI の整形用モデル名", text: $model.form.openAIRefinementModel)
+        SettingsCardSection(title: "ChatGPT（OpenAI API キー方式）", footer: Self.openAIAPIKeyCaption) {
+          UtterSettingRow(title: "OpenAI の整形用モデル名") {
+            TextField("OpenAI の整形用モデル名", text: $model.form.openAIRefinementModel)
+              .settingsField(width: 240)
+          }
           if model.form.notices.contains(.openAIModelNotEntered) {
             NoticeText(notice: .openAIModelNotEntered)
           }
-          Text(Self.openAIAPIKeyCaption)
-            .font(.caption).foregroundStyle(.secondary)
         }
       }
-      Section("Claude") {
-        TextField("Claude の整形用モデル名", text: $model.form.refinementModel)
+      SettingsCardSection(title: "Claude") {
+        UtterSettingRow(
+          title: "Claude の整形用モデル名",
+          detail: "既定は \(AppSettings.defaultRefinementModel)。モデルの廃止・改名に合わせて変更できます。"
+        ) {
+          TextField("Claude の整形用モデル名", text: $model.form.refinementModel)
+            .settingsField(width: 240)
+        }
         IssueText(issues: model.issues(in: [.refinementModelEmpty]))
-        Text("既定は \(AppSettings.defaultRefinementModel)。モデルの廃止・改名に合わせて変更できます。")
-          .font(.caption).foregroundStyle(.secondary)
       }
-      Section("失敗したとき") {
-        Toggle("別のクラウドへ自動で切り替える", isOn: $model.form.cloudRefinementFallbackEnabled)
-          // OpenAI API キー方式を選んでいる間は切り替えないため、操作できなくする（保存値は変えない）
-          .disabled(model.form.provider == .openAIAPIKey)
-        Text(Self.fallbackCaption)
-          .font(.caption).foregroundStyle(.secondary)
+      SettingsCardSection(title: "失敗したとき") {
+        UtterToggleRow(
+          title: "別のクラウドへ自動で切り替える", detail: Self.fallbackCaption,
+          isOn: $model.form.cloudRefinementFallbackEnabled
+        )
+        // OpenAI API キー方式を選んでいる間は切り替えないため、操作できなくする（保存値は変えない）
+        .disabled(model.form.provider == .openAIAPIKey)
       }
       CostSections(model: model)
       APIKeySection(model: apiKey, labels: .claude)
@@ -382,7 +380,6 @@ private struct RefinementSettingsTab: View {
           .onDisappear { openAIAPIKey.fieldDisappeared() }
       }
     }
-    .formStyle(.grouped)
   }
 }
 
@@ -393,30 +390,46 @@ private struct CostSections: View {
   @Bindable var model: SettingsModel
 
   var body: some View {
-    Section("今月の推定費用") {
+    SettingsCardSection(title: "今月の推定費用") {
       EstimatedCostView(state: model.cost)
     }
-    Section("月次予算") {
-      Toggle("月次予算を設定する", isOn: $model.form.budgetEnabled)
+    SettingsCardSection(title: "月次予算") {
+      UtterToggleRow(title: "月次予算を設定する", isOn: $model.form.budgetEnabled)
       if model.form.budgetEnabled {
-        TextField("上限", text: $model.form.budgetLimit)
+        UtterCardDivider()
+        UtterSettingRow(title: "上限") {
+          TextField("上限", text: $model.form.budgetLimit)
+            .settingsField(width: 160)
+        }
         IssueText(issues: model.issues(in: [.budgetLimit]))
       }
-      TextField("通貨（例: USD）", text: $model.form.currencyCode)
+      UtterCardDivider()
+      UtterSettingRow(title: "通貨") {
+        TextField("通貨（例: USD）", text: $model.form.currencyCode)
+          .settingsField(width: 160)
+      }
       IssueText(issues: model.issues(in: [.currencyCode]))
       ForEach(model.form.notices.filter(\.isCostNotice), id: \.self) {
         NoticeText(notice: $0)
       }
     }
-    Section {
+    SettingsCardSection(
+      title: "単価表（100万トークンあたり）",
+      footer: "単価はプロバイダーの公開価格を見て入力し、更新日を合わせて直してください。"
+    ) {
       PriceUpdatedOnRow(model: model)
       IssueText(issues: model.issues(in: [.priceUpdatedOnMissing]))
+      UtterCardDivider()
+      // モデル名・入力・出力の単価を1行に並べるため、共通の設定の行には載せない
       ForEach($model.form.priceRows) { $row in
-        VStack(alignment: .leading) {
-          HStack {
+        VStack(alignment: .leading, spacing: 0) {
+          SettingsPlainRow {
             TextField("モデル名", text: $row.model)
-            TextField("入力", text: $row.inputPerMillionTokens).frame(width: 90)
-            TextField("出力", text: $row.outputPerMillionTokens).frame(width: 90)
+              .textFieldStyle(.roundedBorder)
+            TextField("入力", text: $row.inputPerMillionTokens)
+              .settingsField(width: 90)
+            TextField("出力", text: $row.outputPerMillionTokens)
+              .settingsField(width: 90)
             Button {
               model.form.removePriceRow(id: row.id)
             } label: {
@@ -427,13 +440,11 @@ private struct CostSections: View {
           }
           IssueText(issues: model.issues(forRow: row.id))
         }
+        UtterCardDivider()
       }
-      Button("単価を追加") { model.form.addPriceRow() }
-    } header: {
-      Text("単価表（100万トークンあたり）")
-    } footer: {
-      Text("単価はプロバイダーの公開価格を見て入力し、更新日を合わせて直してください。")
-        .font(.caption).foregroundStyle(.secondary)
+      SettingsPlainRow {
+        Button("単価を追加") { model.form.addPriceRow() }
+      }
     }
   }
 }
@@ -443,18 +454,21 @@ private struct PriceUpdatedOnRow: View {
   private let calendar = Calendar.current
 
   var body: some View {
-    if let day = model.form.priceUpdatedOn, let date = SettingsForm.date(of: day, in: calendar) {
-      HStack {
-        DatePicker(
-          "更新日",
-          selection: Binding(
-            get: { date },
-            set: { model.form.priceUpdatedOn = SettingsForm.calendarDay(of: $0, in: calendar) }),
-          displayedComponents: .date)
-        Button("消す") { model.form.priceUpdatedOn = nil }
-      }
-    } else {
-      LabeledContent("更新日") {
+    UtterSettingRow(title: "更新日") {
+      if let day = model.form.priceUpdatedOn, let date = SettingsForm.date(of: day, in: calendar) {
+        HStack {
+          DatePicker(
+            "更新日",
+            selection: Binding(
+              get: { date },
+              set: { model.form.priceUpdatedOn = SettingsForm.calendarDay(of: $0, in: calendar) }),
+            displayedComponents: .date
+          )
+          .labelsHidden()
+          Button("消す") { model.form.priceUpdatedOn = nil }
+        }
+        .fixedSize()
+      } else {
         Button("今日の日付を入れる") {
           model.form.priceUpdatedOn = SettingsForm.calendarDay(of: Date(), in: calendar)
         }
@@ -469,34 +483,40 @@ private struct EstimatedCostView: View {
   var body: some View {
     switch state {
     case .loading:
-      ProgressView().controlSize(.small)
+      SettingsPlainRow {
+        ProgressView().controlSize(.small)
+      }
     case .summary(let summary):
       let code = summary.currency.code
-      LabeledContent("推定費用（\(summary.month.year)年\(summary.month.month)月）") {
-        Text(summary.estimatedSpent, format: .currency(code: code))
-      }
+      UtterValueRow(
+        title: "推定費用（\(summary.month.year)年\(summary.month.month)月）",
+        value: summary.estimatedSpent.formatted(.currency(code: code)))
       if summary.reserved > 0 {
-        LabeledContent("送信中の見込み") {
-          Text(summary.reserved, format: .currency(code: code))
-        }
+        UtterCardDivider()
+        UtterValueRow(title: "送信中の見込み", value: summary.reserved.formatted(.currency(code: code)))
       }
-      LabeledContent("月次予算") {
-        Text(summary.limitAmount, format: .currency(code: code))
-      }
-      LabeledContent("予算の推定の残り") {
-        Text(summary.estimatedRemaining, format: .currency(code: code))
-      }
-      LabeledContent("計算に使った単価表の更新日") {
-        Text(
+      UtterCardDivider()
+      UtterValueRow(title: "月次予算", value: summary.limitAmount.formatted(.currency(code: code)))
+      UtterCardDivider()
+      UtterValueRow(
+        title: "予算の推定の残り", value: summary.estimatedRemaining.formatted(.currency(code: code)))
+      UtterCardDivider()
+      UtterValueRow(
+        title: "計算に使った単価表の更新日",
+        value:
           "\(String(summary.priceTableUpdatedOn.year))/\(summary.priceTableUpdatedOn.month)/\(summary.priceTableUpdatedOn.day)"
-        )
-      }
-      Text("トークン使用量と単価表から計算した推定値です。プロバイダーの請求額や API クレジットの残高ではありません。")
-        .font(.caption).foregroundStyle(.secondary)
+      )
+      SettingsCaption("トークン使用量と単価表から計算した推定値です。プロバイダーの請求額や API クレジットの残高ではありません。")
     case .unavailable(let reason):
-      Text(Self.message(for: reason)).foregroundStyle(.secondary)
+      SettingsPlainRow {
+        Text(Self.message(for: reason))
+          .foregroundStyle(UtterTheme.windowSecondaryText)
+          .fixedSize(horizontal: false, vertical: true)
+      }
     case .unreadable:
-      Text("推定費用の記録を読み込めませんでした。").foregroundStyle(.red)
+      SettingsPlainRow {
+        Text("推定費用の記録を読み込めませんでした。").foregroundStyle(.red)
+      }
     }
   }
 
@@ -524,33 +544,30 @@ private struct StyleAndDictionarySettingsTab: View {
   let openDictionary: () -> Void
 
   var body: some View {
-    Form {
-      Section {
+    SettingsTabPage {
+      SettingsCardSection(
+        title: "文体",
+        footer: "アプリやサイトごとの書き分け（丁寧・簡潔など）は「アプリ別の設定」タブで選びます。メニューからも切り替えられます。"
+      ) {
         Picker("文体", selection: $model.form.refinementMode) {
           ForEach(RefinementModeSetting.allCases, id: \.self) { Text($0.label).tag($0) }
         }
         .pickerStyle(.radioGroup)
-      } header: {
-        Text("文体")
-      } footer: {
-        Text("アプリやサイトごとの書き分け（丁寧・簡潔など）は「アプリ別の設定」タブで選びます。メニューからも切り替えられます。")
-          .font(.caption).foregroundStyle(.secondary)
+        .labelsHidden()
+        .padding(.vertical, UtterSpacing.small)
       }
       SpokenSymbolSection(
         isEnabled: $model.form.spokenSymbolConversionEnabled,
         disabledSymbols: $model.form.disabledSpokenSymbols)
-      Section {
-        LabeledContent("ユーザー辞書") {
+      SettingsCardSection(
+        title: "辞書",
+        footer: "辞書の置換は整形の前にこの Mac で行います。クラウドで整形するときは、辞書の語を整形の手がかりとして送ります。"
+      ) {
+        UtterSettingRow(title: "ユーザー辞書") {
           Button("辞書を編集…", action: openDictionary)
         }
-      } header: {
-        Text("辞書")
-      } footer: {
-        Text("辞書の置換は整形の前にこの Mac で行います。クラウドで整形するときは、辞書の語を整形の手がかりとして送ります。")
-          .font(.caption).foregroundStyle(.secondary)
       }
     }
-    .formStyle(.grouped)
   }
 }
 
@@ -566,26 +583,33 @@ private struct SpokenSymbolSection: View {
   ].joined()
 
   var body: some View {
-    Section {
-      Toggle("話した記号の名前を記号にする", isOn: $isEnabled)
+    SettingsCardSection(title: "記号の名前", footer: Self.caption) {
+      UtterToggleRow(title: "話した記号の名前を記号にする", isOn: $isEnabled)
+      UtterCardDivider()
       DisclosureGroup("記号ごとのオン・オフ") {
+        // 記号は等幅で見せるため、共通のトグルの行（名前は本文の書体）ではなく、名前を2行で出すスイッチにする
         ForEach(SpokenSymbolTable.builtIn.symbolSummaries) { summary in
           Toggle(isOn: binding(for: summary.symbol)) {
             VStack(alignment: .leading) {
               Text(summary.outputs.map(String.init).joined(separator: " "))
                 .font(.body.monospaced())
+                .foregroundStyle(UtterTheme.windowText)
               Text(summary.names.joined(separator: "・"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(UtterTypography.caption)
+                .foregroundStyle(UtterTheme.windowSecondaryText)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
           }
+          .toggleStyle(.switch)
+          .tint(UtterTheme.windowAccent)
+          .padding(.vertical, UtterSpacing.extraSmall)
         }
       }
+      .foregroundStyle(UtterTheme.windowText)
+      .padding(.vertical, UtterSpacing.small)
+      // 文字の色を固定しているため、共通の行と同じく、操作できないときは自前で淡くする
+      .opacity(isEnabled ? 1 : 0.5)
       .disabled(!isEnabled)
-    } header: {
-      Text("記号の名前")
-    } footer: {
-      Text(Self.caption)
-        .font(.caption).foregroundStyle(.secondary)
     }
   }
 
@@ -609,22 +633,25 @@ private struct AppSpecificSettingsTab: View {
   @Bindable var model: SettingsModel
 
   var body: some View {
-    Form {
+    SettingsTabPage {
       StyleSections(model: model)
       ExcludedAppsSection(model: model)
     }
-    .formStyle(.grouped)
   }
 }
 
 // MARK: - スタイル
 
-/// アプリ別・サイト別のスタイルの上書きと既定の対応表（CTX-01, CTX-02）
+/// アプリ別・サイト別のスタイルの上書きと既定の対応表（CTX-01, CTX-02）。
+/// 上書きの行は入力欄・スタイルの選択・削除のボタンを1行に並べるため、共通の設定の行には載せず、カードの中に置く
 private struct StyleSections: View {
   @Bindable var model: SettingsModel
 
   var body: some View {
-    Section {
+    SettingsCardSection(
+      title: "アプリ別の上書き",
+      footer: "上書きがないアプリは、下の既定の対応表から自動で選び、どれにも当たらなければ標準にします。"
+    ) {
       ForEach($model.form.appStyleRows) { $row in
         StyleOverrideRowView(
           placeholder: "bundle ID（例: com.apple.mail）", row: $row,
@@ -632,18 +659,18 @@ private struct StyleSections: View {
         ) {
           model.form.removeAppStyleRow(id: row.id)
         }
+        UtterCardDivider()
       }
-      Button("アプリを追加") { model.form.addAppStyleRow() }
-    } header: {
-      Text("アプリ別の上書き")
-    } footer: {
-      Text("上書きがないアプリは、下の既定の対応表から自動で選び、どれにも当たらなければ標準にします。")
-        .font(.caption).foregroundStyle(.secondary)
+      SettingsPlainRow {
+        Button("アプリを追加") { model.form.addAppStyleRow() }
+      }
     }
-    Section {
-      Toggle("Web サイト単位でスタイルを選ぶことを許可する", isOn: $model.form.siteIdentificationAllowed)
-      Text("許可すると、前面のブラウザで表示中のサイトのホスト名を読みます。ホスト名・URL はクラウドへ送りません。許可を外しても一覧は残ります。")
-        .font(.caption).foregroundStyle(.secondary)
+    SettingsCardSection(title: "サイト別の上書き") {
+      UtterToggleRow(
+        title: "Web サイト単位でスタイルを選ぶことを許可する",
+        detail: "許可すると、前面のブラウザで表示中のサイトのホスト名を読みます。ホスト名・URL はクラウドへ送りません。許可を外しても一覧は残ります。",
+        isOn: $model.form.siteIdentificationAllowed)
+      UtterCardDivider()
       ForEach($model.form.siteStyleRows) { $row in
         StyleOverrideRowView(
           placeholder: "サイト（例: mail.example.com）", row: $row,
@@ -651,22 +678,23 @@ private struct StyleSections: View {
         ) {
           model.form.removeSiteStyleRow(id: row.id)
         }
+        UtterCardDivider()
       }
-      Button("サイトを追加") { model.form.addSiteStyleRow() }
-    } header: {
-      Text("サイト別の上書き")
+      SettingsPlainRow {
+        Button("サイトを追加") { model.form.addSiteStyleRow() }
+      }
     }
-    Section {
+    SettingsCardSection(
+      title: "既定の対応表",
+      footer: "区分（チャット・メール・コード・ターミナル・文書）ごとのオン/オフは、本体ウィンドウの「スタイル」で切り替えます。"
+    ) {
       DisclosureGroup("アプリごとの既定のスタイル（\(AppStyleResolver.builtInStyles.count) 件）") {
         ForEach(AppStyleResolver.builtInStyles.sorted(by: { $0.key < $1.key }), id: \.key) {
-          LabeledContent($0.key, value: $0.value.label)
+          UtterValueRow(title: $0.key, value: $0.value.label)
         }
       }
-    } header: {
-      Text("既定の対応表")
-    } footer: {
-      Text("区分（チャット・メール・コード・ターミナル・文書）ごとのオン/オフは、本体ウィンドウの「スタイル」で切り替えます。")
-        .font(.caption).foregroundStyle(.secondary)
+      .foregroundStyle(UtterTheme.windowText)
+      .padding(.vertical, UtterSpacing.small)
     }
   }
 }
@@ -678,9 +706,10 @@ private struct StyleOverrideRowView: View {
   let onRemove: () -> Void
 
   var body: some View {
-    VStack(alignment: .leading) {
-      HStack {
+    VStack(alignment: .leading, spacing: 0) {
+      SettingsPlainRow {
         TextField(placeholder, text: $row.key)
+          .textFieldStyle(.roundedBorder)
         Picker("スタイル", selection: $row.style) {
           ForEach(RefinementStyle.allCases, id: \.self) { Text($0.label).tag($0) }
         }
@@ -699,23 +728,30 @@ private struct StyleOverrideRowView: View {
 
 // MARK: - 除外アプリ
 
-/// 除外アプリの一覧（7章, AC-12）
+/// 除外アプリの一覧（7章, AC-12）。行は入力欄・アプリ名・削除のボタンを並べるため、共通の設定の行には載せず、カードの中に置く
 private struct ExcludedAppsSection: View {
   @Bindable var model: SettingsModel
   /// 「起動中のアプリから追加」の候補。タブを開いたとき・一覧を変えたとき・アプリの起動と終了で読み直す
   @State private var candidates: [ExcludedAppCandidate] = []
 
   var body: some View {
-    Section {
+    SettingsCardSection(
+      title: "除外アプリ",
+      footer: "ここに追加したアプリへの入力では、録音・クラウドへの送信・入力履歴への保存をしません。追加・削除は「保存」で反映します。"
+    ) {
       ForEach($model.form.excludedAppRows) { $row in
         ExcludedAppRowView(row: $row, issues: model.issues(forRow: row.id)) {
           model.form.removeExcludedAppRow(id: row.id)
         }
+        UtterCardDivider()
       }
       if model.form.excludedAppRows.isEmpty {
-        Text("除外アプリはありません。").foregroundStyle(.secondary)
+        SettingsPlainRow {
+          Text("除外アプリはありません。").foregroundStyle(UtterTheme.windowSecondaryText)
+        }
+        UtterCardDivider()
       }
-      HStack {
+      SettingsPlainRow {
         Button("bundle ID で追加") { model.form.addExcludedAppRow() }
         Menu("起動中のアプリから追加") {
           if candidates.isEmpty {
@@ -729,11 +765,6 @@ private struct ExcludedAppsSection: View {
         }
         .fixedSize()
       }
-    } header: {
-      Text("除外アプリ")
-    } footer: {
-      Text("ここに追加したアプリへの入力では、録音・クラウドへの送信・入力履歴への保存をしません。追加・削除は「保存」で反映します。")
-        .font(.caption).foregroundStyle(.secondary)
     }
     .onAppear(perform: reloadCandidates)
     // 入力の1文字ごとではなく、一覧に入っているアプリが変わったときだけ読み直す
@@ -775,11 +806,12 @@ private struct ExcludedAppRowView: View {
   @State private var appName: String?
 
   var body: some View {
-    VStack(alignment: .leading) {
-      HStack {
+    VStack(alignment: .leading, spacing: 0) {
+      SettingsPlainRow {
         TextField("bundle ID（例: com.example.app）", text: $row.bundleID)
+          .textFieldStyle(.roundedBorder)
         if let appName {
-          Text(appName).foregroundStyle(.secondary).lineLimit(1)
+          Text(appName).foregroundStyle(UtterTheme.windowSecondaryText).lineLimit(1)
         }
         Button(action: onRemove) {
           Image(systemName: "minus.circle")

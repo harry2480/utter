@@ -6,7 +6,7 @@
 #
 # 引数で一部だけを実行できる（CI は macos-packages・macos-app・ios を別のジョブで並列に動かす。省略時は all）
 #   macos:          macos-packages と macos-app の両方
-#   macos-packages: format lint・ログ出力の検査・Package の build/test
+#   macos-packages: format lint・ログ出力の検査・入力欄の ID の読み方の検査・Package の build/test
 #   macos-app:      macOS アプリ・Release の署名設定・shellcheck・actionlint
 #   ios:            iOS の最低バージョンの一致・Vendor の送る API の検査・iOS Simulator 向けのビルド（Package と Apps/iOS・キーボード拡張）
 #
@@ -67,6 +67,9 @@ if runs macos-packages; then
 
   echo "==> ログ出力の検査（iAC-10）"
   scripts/check-logging.sh
+
+  echo "==> キーボードの入力欄の ID の読み方の検査（#387）"
+  scripts/check-keyboard-proxy.sh
 
   echo "==> Swift Package build / test"
   if (( ${#packages[@]} == 0 )); then

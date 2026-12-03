@@ -46,6 +46,10 @@ struct UtterApp: App {
   private let history: MainAppInputHistory
   /// 設定の「使用量と費用」の統計（AI-08, #297）
   private let usageStatistics: UsageStatisticsModel
+  /// 使用量の、音声入力の文字数の推移と過去30日の合計（AI-08, #298）
+  private let dailyCharacterCounts: DailyCharacterCountsModel
+  /// 辞書（TXT-03, #298）。辞書のタブと録音の整形で同じデータベースを使う
+  private let dictionary: DictionaryScreenModel
 
   init() {
     let speechEngine = Self.speechEngine()
@@ -72,7 +76,10 @@ struct UtterApp: App {
     let usage = UsageEventRecorder(
       isEnabled: { AppSettingsStore(defaults: .standard).load().usageStatisticsEnabled },
       database: { try database.database() }, calendar: statisticsCalendar)
+    dictionary = DictionaryScreenModel(database: { try database.database() })
     usageStatistics = UsageStatisticsModel.standard(
+      database: { try database.database() }, calendar: statisticsCalendar)
+    dailyCharacterCounts = DailyCharacterCountsModel.standard(
       database: { try database.database() }, calendar: statisticsCalendar)
     // 13 か月より古い統計を起動時に消す（記録の前にも消す）
     usage.removeExpired()
@@ -134,6 +141,13 @@ struct UtterApp: App {
           isEnabled: settings.spokenSymbolConversionEnabled,
           disabledSymbolNames: settings.disabledSpokenSymbols)
       },
+      // 辞書の置換・辞書語（TXT-03, #298）。整形のたびにメインスレッドの外で読む
+      dictionary: {
+        await Task.detached { DictionaryScreenModel.load(database: { try database.database() }) }
+          .value
+      },
+      // カスタム指示（#298）。整形のたびに読む
+      customInstruction: { settingsStore.load().customInstruction },
       cloudRefinement: cloudRefinement,
       cloudRevision: cloudRevision, cloudCompose: cloudCompose,
       refinementMode: home.style, storage: storage, copier: PasteboardCopier(),
@@ -185,12 +199,13 @@ struct UtterApp: App {
 
   var body: some Scene {
     WindowGroup {
-      RecordingView(
+      MainTabView(
         model: model, home: home, refinementSettings: refinementSettings,
         consentSettings: consentSettings,
         claudeAPIKeySettings: claudeAPIKeySettings, speechEngine: speechEngine,
         speechModel: speechModel, hostAppStatus: hostAppStatus, standby: standby, setup: setup,
-        signingExpiry: signingExpiry, history: history, usageStatistics: usageStatistics
+        signingExpiry: signingExpiry, history: history, usageStatistics: usageStatistics,
+        dailyCharacterCounts: dailyCharacterCounts, dictionary: dictionary
       )
       .onOpenURL { url in openedByURL(url) }
       .sheet(item: $editingResult) { editing in

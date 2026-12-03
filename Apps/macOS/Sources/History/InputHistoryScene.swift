@@ -7,11 +7,13 @@ struct InputHistoryScene: Scene {
 
   @State private var models: InputHistoryModelProvider
 
-  init(database: AppDatabaseProvider) {
+  /// - Parameter onHistoryChanged: 履歴・履歴の設定を変えうる操作を終えるたびに呼ぶ（ホームの最近の入力の読み直し, #328）
+  init(database: AppDatabaseProvider, onHistoryChanged: @escaping @MainActor () -> Void = {}) {
     // 設定の保存先。履歴への記録も同じ保存先を読む（無効化は設定を先に書いてから削除するため）
     let settingsStore = AppSettingsStore(defaults: .standard)
     _models = State(
-      initialValue: InputHistoryModelProvider(database: database, settingsStore: settingsStore))
+      initialValue: InputHistoryModelProvider(
+        database: database, settingsStore: settingsStore, onHistoryChanged: onHistoryChanged))
   }
 
   var body: some Scene {

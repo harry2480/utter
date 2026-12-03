@@ -268,7 +268,8 @@ struct SetupView: View {
 }
 
 extension SetupStep {
-  fileprivate var title: String {
+  /// 手順の名前。ホームの「準備があと N つ」のカードでも使う（#298）
+  var title: String {
     switch self {
     case .addKeyboard: "キーボードを追加"
     case .fullAccess: "フルアクセスを許可"

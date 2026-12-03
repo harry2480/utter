@@ -1,8 +1,9 @@
+import Foundation
 import UtterCore
 
 /// 整形プロバイダーへの入力。
 ///
-/// 持てるのは STT テキスト・整形モード・スタイル区分・辞書語と、本文の中の保護する語だけで、
+/// 持てるのは STT テキスト・整形モード・スタイル区分・辞書語・利用者が書いたカスタム指示と、本文の中の保護する語だけで、
 /// ウィンドウタイトル・入力欄の既存本文・URL などの文脈は持たない（CTX-03）。
 /// プロパティを足す場合は CTX-03 に照らして可否を判断し、`RefinementRequestTests` のサイズ検査も更新する。
 public struct RefinementRequest: Hashable, Sendable {
@@ -15,19 +16,34 @@ public struct RefinementRequest: Hashable, Sendable {
   /// 記号の名前の変換で記号を含むようになった語（TXT-05。`src/app` など）。`text` の一部で、新しい文脈ではない。
   /// プロンプトには入れず、Local Basic の保護と応答の検証（TXT-02）にだけ使う
   public let protectedTerms: [String]
+  /// 利用者が設定に書いたカスタム指示（書式・トーン・句読点の好み, #298）。書き方の希望としてだけ扱い、整形の規則より優先しない。
+  /// 前後の空白を除いて空なら `nil`。`maximumCustomInstructionLength` 文字を超える分は切る
+  public let customInstruction: String?
+
+  /// カスタム指示の長さの上限（文字数）
+  public static let maximumCustomInstructionLength = 500
 
   public init(
     text: String,
     mode: RefinementMode,
     style: RefinementStyle = .standard,
     dictionaryTerms: [String] = [],
-    protectedTerms: [String] = []
+    protectedTerms: [String] = [],
+    customInstruction: String? = nil
   ) {
     self.text = text
     self.mode = mode
     self.style = style
     self.dictionaryTerms = dictionaryTerms
     self.protectedTerms = protectedTerms
+    self.customInstruction = Self.normalizedInstruction(customInstruction)
+  }
+
+  static func normalizedInstruction(_ instruction: String?) -> String? {
+    guard let trimmed = instruction?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !trimmed.isEmpty
+    else { return nil }
+    return String(trimmed.prefix(maximumCustomInstructionLength))
   }
 
   /// 保護対象として扱う語（辞書語と、記号を含むようになった語）
@@ -39,7 +55,7 @@ public struct RefinementRequest: Hashable, Sendable {
 // 発話本文と辞書語をログに出さないよう、文字列表現とリフレクションには件数と文字数だけを出す。
 extension RefinementRequest: CustomStringConvertible, CustomReflectable {
   public var description: String {
-    "RefinementRequest(mode: \(mode), style: \(style), length: \(text.count), dictionaryTerms: \(dictionaryTerms.count), protectedTerms: \(protectedTerms.count))"
+    "RefinementRequest(mode: \(mode), style: \(style), length: \(text.count), dictionaryTerms: \(dictionaryTerms.count), protectedTerms: \(protectedTerms.count), customInstructionLength: \(customInstruction?.count ?? 0))"
   }
 
   public var customMirror: Mirror {
@@ -48,6 +64,7 @@ extension RefinementRequest: CustomStringConvertible, CustomReflectable {
       children: [
         "mode": mode, "style": style, "length": text.count,
         "dictionaryTerms": dictionaryTerms.count, "protectedTerms": protectedTerms.count,
+        "customInstructionLength": customInstruction?.count ?? 0,
       ]
     )
   }

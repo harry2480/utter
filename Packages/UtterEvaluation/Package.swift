@@ -9,6 +9,8 @@ let package = Package(
   products: [
     .library(name: "UtterEvaluation", targets: ["UtterEvaluation"]),
     .executable(name: "utter-eval", targets: ["utter-eval"]),
+    // 評価セット（Local Basic のフィラー除去）。自動テストと Verification/CloudRefinementEval（#342）が使う
+    .library(name: "UtterEvaluationSets", targets: ["UtterEvaluationSets"]),
   ],
   // Local Basic のフィラー除去と話した記号の名前の変換の評価セット（テストだけ）で BasicFormatter・SpokenSymbolConverter を使う
   dependencies: [
@@ -17,9 +19,13 @@ let package = Package(
   targets: [
     .target(name: "UtterEvaluation"),
     .executableTarget(name: "utter-eval", dependencies: ["UtterEvaluation"]),
+    .target(name: "UtterEvaluationSets", dependencies: ["UtterEvaluation"]),
     .testTarget(
       name: "UtterEvaluationTests",
-      dependencies: ["UtterEvaluation", .product(name: "UtterText", package: "UtterText")]),
+      dependencies: [
+        "UtterEvaluation", "UtterEvaluationSets",
+        .product(name: "UtterText", package: "UtterText"),
+      ]),
   ],
   swiftLanguageModes: [.v6]
 )

@@ -7,9 +7,16 @@ import UtteriOSKit
 /// 待機を始めると、キーボードのマイクの操作で本体アプリへ移らずに録音できる。待機中もマイクは合図まで
 /// ミュートされ、無操作が続くと自動で終わる。
 struct StandbySection: View {
+  /// 出す部分（#298）。ホームは待機の状態、設定の「キーボード」は設定の行
+  enum Part {
+    case status
+    case settings
+  }
+
   let driver: StandbyDriver
   /// 本体アプリで録音中（または認識中）か。待機は録音が済んでから始める
   let isRecording: Bool
+  let part: Part
   @State private var insertionMode: StandbyInsertionMode
   @State private var idleTimeoutMinutes: Int
   @State private var keepsRecording: Bool
@@ -18,9 +25,10 @@ struct StandbySection: View {
   private static let maxCaptureMinutes = Int(
     StandbySessionConfiguration.defaultMaxCaptureDuration.components.seconds / 60)
 
-  init(driver: StandbyDriver, isRecording: Bool) {
+  init(driver: StandbyDriver, isRecording: Bool, part: Part) {
     self.driver = driver
     self.isRecording = isRecording
+    self.part = part
     let preferences = StandbyPreferences()
     _insertionMode = State(initialValue: preferences.insertionMode)
     _idleTimeoutMinutes = State(initialValue: preferences.idleTimeoutMinutes)
@@ -28,9 +36,26 @@ struct StandbySection: View {
   }
 
   var body: some View {
-    VStack(spacing: 20) {
-      statusCard
-      settingsCard
+    Group {
+      switch part {
+      case .status: statusCard
+      case .settings: settingsCard
+      }
+    }
+    // ホームと設定は別のタブで、UserDefaults の変更は SwiftUI が見ていないため、表示されるたびに読み直す
+    // （設定のタブで変えた値をホームの説明に出す）
+    .onAppear(perform: reloadPreferences)
+  }
+
+  /// 保存した値を読み直す。値が変わらなければ書き戻さない
+  private func reloadPreferences() {
+    let preferences = StandbyPreferences()
+    if insertionMode != preferences.insertionMode { insertionMode = preferences.insertionMode }
+    if idleTimeoutMinutes != preferences.idleTimeoutMinutes {
+      idleTimeoutMinutes = preferences.idleTimeoutMinutes
+    }
+    if keepsRecording != preferences.keepsRecordingWhenKeyboardCloses {
+      keepsRecording = preferences.keepsRecordingWhenKeyboardCloses
     }
   }
 
@@ -107,14 +132,14 @@ struct StandbySection: View {
   /// 停止後の挿入のしかたと、無操作で終えるまでの時間
   private var settingsCard: some View {
     VStack(alignment: .leading, spacing: 8) {
-      UtterSectionLabel("キーボードで録音")
+      UtterSectionLabel("キーボード")
       VStack(spacing: 0) {
         HStack {
-          Text("入れ方").foregroundStyle(Color.utterText)
+          Text("止めたら").foregroundStyle(Color.utterText)
           Spacer()
           Picker("停止後の挿入", selection: $insertionMode) {
-            Text("止めたら自動で挿入").tag(StandbyInsertionMode.automatic)
-            Text("確かめてから挿入").tag(StandbyInsertionMode.preview)
+            Text("自動で入れる").tag(StandbyInsertionMode.automatic)
+            Text("確かめて入れる").tag(StandbyInsertionMode.preview)
           }
           .labelsHidden()
           .onChange(of: insertionMode) { _, mode in preferences.insertionMode = mode }
@@ -123,7 +148,7 @@ struct StandbySection: View {
         .padding(.horizontal, 16)
         Divider().overlay(Color.utterLine)
         HStack {
-          Text("無操作で終える").foregroundStyle(Color.utterText)
+          Text("待機を終えるまで").foregroundStyle(Color.utterText)
           Spacer()
           Picker("無操作で終える", selection: $idleTimeoutMinutes) {
             ForEach(StandbyPreferences.idleTimeoutChoices, id: \.self) { minutes in
