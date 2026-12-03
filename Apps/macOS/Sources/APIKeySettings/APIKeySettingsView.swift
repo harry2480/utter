@@ -28,26 +28,40 @@ struct APIKeyLabels {
     deletionMessage: "削除するとクラウド音声認識と、ChatGPT（OpenAI API キー方式）による整形は使えなくなります。")
 }
 
-/// 1つのキーの状態・入力・保存・削除
+/// 1つのキーの状態・入力・保存・削除。見出し・カード・設定の行は設定のタブと同じ共通部品で出す（#336）
 struct APIKeySection: View {
   @Bindable var model: APIKeySettingsModel
   let labels: APIKeyLabels
   @State private var isConfirmingDeletion = false
 
   var body: some View {
-    Section {
-      LabeledContent("状態") {
+    SettingsCardSection(
+      title: labels.title,
+      footer: [
+        "キーはこの Mac の Keychain にだけ保存し、iCloud で同期しません。保存したキーは表示しません。",
+        "キーはこの欄の「保存」ですぐに保存します（画面の下の「保存」とは別です）。",
+      ].joined(separator: "\n")
+    ) {
+      UtterSettingRow(title: "状態") {
         Text(statusText)
-          .foregroundStyle(model.status == .saved ? .primary : .secondary)
+          .foregroundStyle(
+            model.status == .saved ? UtterTheme.windowText : UtterTheme.windowSecondaryText)
       }
-      SecureField("API キー", text: $model.input, prompt: Text(labels.placeholder))
-        .autocorrectionDisabled()
-        .onSubmit(save)
-      HStack {
+      UtterCardDivider()
+      UtterSettingRow(title: "API キー") {
+        SecureField("API キー", text: $model.input, prompt: Text(labels.placeholder))
+          .labelsHidden()
+          .autocorrectionDisabled()
+          .onSubmit(save)
+          .settingsField(width: 280)
+      }
+      // 結果の文言と削除・保存のボタンを1行に並べるため、共通の設定の行には載せない
+      SettingsPlainRow {
         if let feedbackText {
           Text(feedbackText)
             .font(.callout)
-            .foregroundStyle(isFailure ? .red : .secondary)
+            .foregroundStyle(isFailure ? Color.red : UtterTheme.windowSecondaryText)
+            .fixedSize(horizontal: false, vertical: true)
         }
         Spacer()
         Button("削除…", role: .destructive) { isConfirmingDeletion = true }
@@ -55,15 +69,6 @@ struct APIKeySection: View {
         Button("保存", action: save)
           .disabled(!model.canSave)
       }
-    } header: {
-      Text(labels.title)
-    } footer: {
-      VStack(alignment: .leading, spacing: 4) {
-        Text("キーはこの Mac の Keychain にだけ保存し、iCloud で同期しません。保存したキーは表示しません。")
-        Text("キーはこの欄の「保存」ですぐに保存します（画面の下の「保存」とは別です）。")
-      }
-      .font(.footnote)
-      .foregroundStyle(.secondary)
     }
     .confirmationDialog(
       "\(labels.title)を削除しますか？", isPresented: $isConfirmingDeletion

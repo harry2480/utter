@@ -4,6 +4,7 @@ import SwiftUI
 import UtterCore
 
 /// 設定画面の「ショートカット」の行（REC-01, REC-02, AC-14）。現在の割当と、「記録」「解除」のボタンを出す。
+/// 共通の設定の行（`UtterSettingRow`）に載せ、説明は行の補足、保存時の問題は行の下に出す（#334）。
 ///
 /// 録音ショートカットと Edit Mode のショートカットで共有する。どの項目を編集するかは `shortcut` で選ぶ。
 /// 記録した組み合わせは `SettingsForm` の `shortcut` の項目に入れるだけで、ほかの項目と同じ「保存」で保存する。
@@ -18,17 +19,18 @@ struct RecordingShortcutRow: View {
   var shortcut: WritableKeyPath<SettingsForm, KeyCombination?> = \.recordingShortcut
   /// この行の下に出す保存時の問題
   var issueKinds: Set<SettingsIssue> = [.recordingShortcut]
-  /// 行の下に出す説明
+  /// 行の補足に出す説明
   var caption =
     "Command・Option・Control のいずれかを含む組み合わせか、F1〜F20 を割り当てられます。変更は「保存」で反映します。"
   @State private var recording = ShortcutRecordingMonitor()
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      LabeledContent(title) {
+    VStack(alignment: .leading, spacing: 0) {
+      UtterSettingRow(title: title, detail: caption) {
         HStack {
           Text(shortcutText)
-            .foregroundStyle(recording.isRecording ? Color.secondary : Color.primary)
+            .foregroundStyle(
+              recording.isRecording ? UtterTheme.windowSecondaryText : UtterTheme.windowText)
           if recording.isRecording {
             Button("取り消す") { recording.stop() }
           } else {
@@ -44,15 +46,12 @@ struct RecordingShortcutRow: View {
               .disabled(model.form[keyPath: shortcut] == nil)
           }
         }
+        .fixedSize()
       }
       if let issue = recording.issue {
-        Text(issue.message).font(.caption).foregroundStyle(.red)
+        SettingsErrorText(issue.message)
       }
-      ForEach(model.issues(in: issueKinds), id: \.self) { issue in
-        Text(issue.message).font(.caption).foregroundStyle(.red)
-      }
-      Text(caption)
-        .font(.caption).foregroundStyle(.secondary)
+      IssueText(issues: model.issues(in: issueKinds))
     }
     // ウインドウを閉じた・タブを移ったときに、記録中のモニターを外す
     .onDisappear { recording.stop() }
