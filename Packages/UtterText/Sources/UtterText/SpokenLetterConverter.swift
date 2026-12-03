@@ -123,13 +123,13 @@ extension SpokenLetterConverter {
     let dotConverts = settings.converts(.dot)
     var segments: [Segment] = []
     var dotStart: Int?
-    if dotConverts {
-      switch precedingDot(before: run.lowerBound, in: characters, protected: protected) {
-      case .none: dotStart = nil
-      case .extensionStart(let start): dotStart = start
-      // 拡張子の起点にしない「ドット」の後のかたまりは、略語としても変えない（人がどっとエーティーエム → `.ATM` にしない）
-      case .blocked: return []
-      }
+    switch precedingDot(before: run.lowerBound, in: characters, protected: protected) {
+    case .none: dotStart = nil
+    // ドットの変換がオフなら拡張子にはしない（後ろのかたまりは、独立した略語としてなら変える）
+    case .extensionStart(let start): dotStart = dotConverts ? start : nil
+    // 拡張子の起点にしない「ドット」の後のかたまりは、略語としても変えない（人がどっとエーティーエム → `.ATM` にしない）。
+    // ドットの変換がオフでも同じ（人がどっとATM にしない）
+    case .blocked: return []
     }
     var segmentStart = run.lowerBound
     var position = run.lowerBound
@@ -311,7 +311,9 @@ extension SpokenLetterConverter {
         .reduce(0) { $0 + $1.letters.count - $1.range.count }
     }
     let ranges = preservedRanges.compactMap { range -> Range<String.Index>? in
-      guard range.lowerBound >= text.startIndex, range.upperBound <= text.endIndex else {
+      // 空の範囲は保護する位置を作らず、変換で短くなった本文の外を指しうるので捨てる
+      guard !range.isEmpty, range.lowerBound >= text.startIndex, range.upperBound <= text.endIndex
+      else {
         return nil
       }
       let lower = newOffset(text.distance(from: text.startIndex, to: range.lowerBound))

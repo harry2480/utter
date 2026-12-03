@@ -173,6 +173,17 @@ struct SpokenLetterConverterTests {
 
     let dotOff = SpokenSymbolSettings(disabledSymbols: [.dot])
     #expect(convert("エーダブリューエス ドットジーエス", settings: dotOff) == "AWS ドットジーエス")
+    // 拡張子の起点にしない「どっと」の後は、ドットだけオフでも略語として変えない
+    #expect(convert("人がどっとエーティーエムに並ぶ", settings: dotOff) == "人がどっとエーティーエムに並ぶ")
+  }
+
+  @Test("TXT-05: 空の保護範囲は捨て、変換後の本文の外を指す範囲を返さない")
+  func dropsEmptyPreservedRanges() {
+    let text = "エーダブリューエス"
+    let empty = text.index(text.startIndex, offsetBy: 8)..<text.index(text.startIndex, offsetBy: 8)
+    let result = converter.convert(text, preserving: [empty])
+    #expect(result.text == "AWS")
+    #expect(result.preservedRanges.isEmpty)
   }
 
   // MARK: - 保護対象・文字列表現
