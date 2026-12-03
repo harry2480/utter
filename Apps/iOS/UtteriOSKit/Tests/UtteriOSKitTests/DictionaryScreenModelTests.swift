@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import UtterAI
 import UtterCore
@@ -45,6 +46,79 @@ struct DictionaryScreenModelTests {
     #expect(!(await model.addRule(pattern: "あーるえぬ", replacement: "React Native")))
     await model.removeRule(pattern: "あーるえぬ")
     #expect(model.rules.isEmpty)
+  }
+
+  /// 最初の1回だけ開けないデータベース
+  private final class FailingOnce: Sendable {
+    struct OpenFailure: Error {}
+    private let failed = Mutex(false)
+    private let database: UtterDatabase
+
+    init(_ database: UtterDatabase) {
+      self.database = database
+    }
+
+    func open() throws -> UtterDatabase {
+      let shouldFail = failed.withLock { failed in
+        defer { failed = true }
+        return !failed
+      }
+      if shouldFail { throw OpenFailure() }
+      return database
+    }
+  }
+
+  @Test("読み込みに失敗した後、読み込めたら読み込みの失敗の表示を消す")
+  func clearsLoadErrorAfterSuccessfulLoad() async {
+    let opener = FailingOnce(database)
+    let model = DictionaryScreenModel(database: { try opener.open() })
+    await model.load()
+    #expect(model.errorMessage == DictionaryScreenModel.loadFailureMessage)
+    #expect(!model.isLoaded)
+    await model.load()
+    #expect(model.errorMessage == nil)
+    #expect(model.isLoaded)
+  }
+
+  @Test("読み込めても、ほかの操作の失敗の表示は消さない")
+  func keepsOperationErrorOnLoad() async {
+    let model = model()
+    await model.load()
+    #expect(!(await model.addTerm("  ")))
+    let message = model.errorMessage
+    #expect(message != nil)
+    await model.load()
+    #expect(model.errorMessage == message)
+  }
+
+  @Test("読み込みに失敗していても、保存済みと同じ読みの置換は上書きせずに断る")
+  func rejectsRuleConflictingWithStoredRule() async throws {
+    try DictionaryStore(database: database).saveRule(
+      StoredReplacementRule(pattern: "あーるえぬ", replacement: "RN"))
+    let opener = FailingOnce(database)
+    let model = DictionaryScreenModel(database: { try opener.open() })
+    await model.load()
+    #expect(model.rules.isEmpty)
+
+    #expect(!(await model.addRule(pattern: "あーるえぬ", replacement: "React Native")))
+    #expect(model.errorMessage == DictionaryScreenModel.conflictingRuleMessage)
+    #expect(
+      try DictionaryStore(database: database).contents().rules == [
+        StoredReplacementRule(pattern: "あーるえぬ", replacement: "RN")
+      ])
+    // 断った後に読み直し、ぶつかった保存済みの置換を出す
+    #expect(model.rules.map(\.replacement) == ["RN"])
+  }
+
+  @Test("画面を読み込んだ後にほかで保存された同じ読みの置換も、上書きせずに断る")
+  func rejectsRuleSavedAfterLoad() async throws {
+    let model = model()
+    await model.load()
+    try DictionaryStore(database: database).saveRule(
+      StoredReplacementRule(pattern: "あーるえぬ", replacement: "RN"))
+    #expect(!(await model.addRule(pattern: "あーるえぬ", replacement: "React Native")))
+    #expect(
+      try DictionaryStore(database: database).contents().rules.map(\.replacement) == ["RN"])
   }
 
   @Test("保存した辞書を録音の整形に使う形で読める")

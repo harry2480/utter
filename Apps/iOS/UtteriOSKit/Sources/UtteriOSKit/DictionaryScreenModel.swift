@@ -24,6 +24,16 @@ public final class DictionaryScreenModel {
   /// 読み込みを重ねたとき、最後に始めた読み込みの結果だけを反映するための番号
   private var loadGeneration = 0
 
+  /// 読み込みの失敗の文言。読み込めたら消す（ほかの操作の失敗は消さない）
+  static let loadFailureMessage = "辞書を読み込めませんでした。"
+  /// 保存済みの置換とぶつかるときの文言
+  static let conflictingRuleMessage = "ほかの置換とぶつかるため、足せません。"
+
+  /// 保存済みの内容とぶつかるため保存しなかった
+  private struct Rejection: Error {
+    let message: String
+  }
+
   /// - Parameter database: 辞書を保存するデータベース（推定費用・統計と同じ接続）
   public init(database: @escaping @Sendable () throws -> UtterDatabase) {
     self.database = database
@@ -43,9 +53,10 @@ public final class DictionaryScreenModel {
       terms = contents.terms
       rules = contents.rules
       isLoaded = true
+      if errorMessage == Self.loadFailureMessage { errorMessage = nil }
     } catch {
       guard generation == loadGeneration else { return }
-      errorMessage = "辞書を読み込めませんでした。"
+      errorMessage = Self.loadFailureMessage
     }
   }
 
@@ -72,7 +83,10 @@ public final class DictionaryScreenModel {
     await perform("辞書語を消せませんでした。") { try $0.removeTerm(spelling) }
   }
 
-  /// 置換を足す。読みが空・ほかの置換とぶつかる（同じ読みなど）ときは足さない
+  /// 置換を足す。読みが空・ほかの置換とぶつかる（同じ読みなど）ときは足さない。
+  ///
+  /// ぶつかるかは、画面に出している一覧ではなく、保存する直前に読んだ保存済みの内容で決める
+  /// （読み込みに失敗していても、保存済みの同じ読みの置換を黙って上書きしない。`saveRule` は同じ読みを上書きするため）
   /// - Returns: 足したら `true`
   @discardableResult
   public func addRule(pattern: String, replacement: String) async -> Bool {
@@ -80,16 +94,20 @@ public final class DictionaryScreenModel {
     let rule = StoredReplacementRule(
       pattern: pattern.trimmingCharacters(in: .whitespacesAndNewlines),
       replacement: replacement.trimmingCharacters(in: .whitespacesAndNewlines))
-    do {
-      _ = try Self.dictionary(from: (terms, rules + [rule]))
-    } catch UserDictionaryError.emptyPattern {
+    guard !rule.pattern.isEmpty else {
       errorMessage = "読みを入力してください。"
       return false
-    } catch {
-      errorMessage = "ほかの置換とぶつかるため、足せません。"
-      return false
     }
-    return await perform("置換を保存できませんでした。") { try $0.saveRule(rule) }
+    let conflict = Self.conflictingRuleMessage
+    return await perform("置換を保存できませんでした。") { store in
+      let stored = try store.contents()
+      do {
+        _ = try Self.dictionary(from: (stored.terms, stored.rules + [rule]))
+      } catch {
+        throw Rejection(message: conflict)
+      }
+      try store.saveRule(rule)
+    }
   }
 
   /// 置換を消す
@@ -106,6 +124,11 @@ public final class DictionaryScreenModel {
     let database = database
     do {
       try await Task.detached { try body(DictionaryStore(database: database())) }.value
+    } catch let rejection as Rejection {
+      errorMessage = rejection.message
+      // 画面の一覧が古いとぶつかった理由が見えないため、保存済みの内容を読み直す
+      await load()
+      return false
     } catch {
       errorMessage = failure
       return false
