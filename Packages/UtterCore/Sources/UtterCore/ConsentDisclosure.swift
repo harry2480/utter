@@ -21,7 +21,7 @@ public struct ConsentDisclosure: Hashable, Sendable {
     switch scope {
     case .transmission(.textRefinement(let provider)):
       title = "\(Self.name(of: provider)) による文章整形"
-      content = "音声認識したテキストと、整形のモード・スタイル区分・辞書語"
+      content = "音声認識したテキストと、整形のモード・スタイル区分・辞書語・カスタム指示（設定したとき）"
       destination = Self.destination(of: provider)
       notSent = ["音声"] + Self.contextNotSent
       note = "文体が「そのまま」のときと Local Basic では送信しません。"

@@ -44,6 +44,25 @@ struct InputHistoryRecorderTests {
     #expect(try entries().map(\.sessionID) == [session])
   }
 
+  @Test("#328: 録音で保存したときだけ知らせ、保存しなかったときは知らせない")
+  func notifiesOnlyWhenSaved() async throws {
+    let store = AppSettingsStore(defaults: suite.defaults)
+    try store.save(AppSettings(historyEnabled: true, excludedApps: ["com.example.excluded"]))
+    let database = database
+    var notified = 0
+    let recorder = InputHistoryRecorder(
+      settingsStore: store, historyEnabled: { true }, database: { database },
+      now: { RefinementSettings.now }, didSave: { notified += 1 })
+
+    await recorder.record("本文", session: SessionID(), sensitivity: { Self.safeInput })
+    #expect(notified == 1)
+
+    let excluded = SensitiveInputContext(
+      secureField: .off, secureEventInput: .off, app: "com.example.excluded")
+    await recorder.record("本文", session: SessionID(), sensitivity: { excluded })
+    #expect(notified == 1)
+  }
+
   @Test("7章: 履歴が無効（既定）なら保存しない")
   func skipsWhenDisabled() async throws {
     let outcome = try await recorder(enabled: false).save(
