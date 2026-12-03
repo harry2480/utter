@@ -152,13 +152,15 @@ struct ChatGPTAccountSection: View {
             }
           }
           .labelsHidden()
+          // モデル名の長さに上限はないため、Picker の幅を抑えて読み込むボタンを行の中に残す
+          .frame(maxWidth: 220)
           if account.activity == .loadingModels {
             ProgressView().controlSize(.small)
           }
           Button("モデルの一覧を読み込む") { Task { await account.loadModels() } }
             .disabled(account.activity != .idle)
+            .fixedSize()
         }
-        .fixedSize()
       }
     }
   }
