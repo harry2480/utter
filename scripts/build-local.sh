@@ -221,8 +221,31 @@ if [[ "$install" != true ]]; then
 fi
 
 echo "==> $installed_app に入れる"
+mkdir -p "$install_dir"
+# 同じ入れる先への同時の実行を止める（最後の確認から入れ替えまでの間に、ほかの実行が入れないようにする）
+lock_dir="$install_dir/.utter-install.lock"
+if ! mkdir "$lock_dir" 2>/dev/null; then
+  echo "ほかの scripts/build-local.sh が $install_dir に入れています。終わってから、もう一度実行してください。" >&2
+  echo "（ほかに実行していないときは、残っている $lock_dir を消してください）" >&2
+  exit 1
+fi
+staging=""
+keep_staging=false
+cleanup() {
+  if [[ -n "$staging" && "$keep_staging" != true ]]; then
+    rm -rf "$staging"
+  fi
+  rmdir "$lock_dir" 2>/dev/null || true
+}
+trap cleanup EXIT
+
 built_bundle_id="$(bundle_id "$app")"
 if [[ -e "$installed_app" ]]; then
+  # ビルドの間にほかの実行が入れたときも、--replace がなければ置き換えない
+  if [[ "$replace" != true ]]; then
+    echo "$installed_app が既にあります。置き換えるときは --replace を付けてください（置き換えずに止めます）。" >&2
+    exit 1
+  fi
   existing_bundle_id="$(bundle_id "$installed_app")"
   if [[ -z "$existing_bundle_id" || "$existing_bundle_id" != "$built_bundle_id" ]]; then
     echo "$installed_app は別のアプリ（Bundle ID: ${existing_bundle_id:-不明}）のため置き換えません。" >&2
@@ -235,10 +258,9 @@ if [[ -e "$installed_app" ]]; then
     exit 1
   fi
 fi
-mkdir -p "$install_dir"
-# 同じフォルダに写してから入れ替える。既存のアプリは消さずに退避し、入れ替えに失敗したら戻す（退避したものは最後に消す）
+# 同じフォルダに写してから入れ替える。既存のアプリは消さずに退避し、入れ替えに失敗したら戻す。
+# 退避したものは、入れ替えか戻すことに成功したときだけ消す（戻せなかったときは残して場所を示す）
 staging="$(mktemp -d "$install_dir/.utter-install.XXXXXX")"
-trap 'rm -rf "$staging"' EXIT
 ditto "$app" "$staging/utter.app"
 codesign --verify --strict "$staging/utter.app"
 if [[ -e "$installed_app" ]]; then
@@ -246,9 +268,16 @@ if [[ -e "$installed_app" ]]; then
 fi
 if ! mv "$staging/utter.app" "$installed_app"; then
   if [[ -e "$staging/previous.app" ]]; then
-    mv "$staging/previous.app" "$installed_app"
+    if ! mv "$staging/previous.app" "$installed_app"; then
+      keep_staging=true
+      echo "$installed_app に入れられず、既存のアプリも元に戻せませんでした。" >&2
+      echo "既存のアプリは $staging/previous.app に残しています。$installed_app に移して戻してください。" >&2
+      exit 1
+    fi
+    echo "$installed_app に入れられませんでした。既存のアプリは元に戻しました。" >&2
+  else
+    echo "$installed_app に入れられませんでした。" >&2
   fi
-  echo "$installed_app に入れられませんでした。既存のアプリは元に戻しました。" >&2
   exit 1
 fi
 

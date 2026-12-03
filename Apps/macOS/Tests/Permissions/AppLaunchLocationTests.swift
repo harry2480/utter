@@ -138,10 +138,12 @@ struct AppLaunchLocationTests {
     AppLaunchLocation.fileIdentity(atPath: path)
   }
 
-  @Test("PERM-02 / #391: 案内に再起動と、一覧から削除して追加し直す直し方がある")
+  @Test("PERM-02 / #391: 案内に再起動と、権限ごとの直し方（一覧からの削除と追加・マイクのオフとオン）がある")
   func guidanceText() {
     #expect(AppLaunchLocation.missingGuidance.contains("起動し直して"))
-    #expect(AppLaunchLocation.missingGuidance.contains("追加し直して"))
+    #expect(AppLaunchLocation.missingGuidance.contains("アクセシビリティ・入力監視は"))
+    #expect(AppLaunchLocation.missingGuidance.contains("追加し直し"))
+    #expect(AppLaunchLocation.missingGuidance.contains("マイクはオフにしてからオンにし直して"))
   }
 }
 
