@@ -47,7 +47,7 @@ struct OutputLocationTests {
     }
   }
 
-  @Test("リポジトリの中を指すシンボリックリンク・大文字小文字の違い・.. を解決して拒否する")
+  @Test("リポジトリの中を指すシンボリックリンク・.. を解決して拒否し、大文字小文字の違いを同じとみなす")
   func resolvesPaths() throws {
     let directory = try makeTemporaryDirectory()
     let repository = try makeTemporaryDirectory()
@@ -58,11 +58,10 @@ struct OutputLocationTests {
       try OutputLocation.validate(
         "link/result.json", currentDirectory: directory.path, repositoryRoots: [repository])
     }
-    #expect(throws: OutputLocationError.insideRepository) {
-      try OutputLocation.validate(
-        repository.path.uppercased() + "/result.json", currentDirectory: "/",
-        repositoryRoots: [repository])
-    }
+    // 大文字小文字の違いは、実在しないパスにならないよう比較の関数で確かめる（大文字小文字を区別するボリュームでも通るため）
+    #expect(
+      OutputLocation.isSame(
+        URL(fileURLWithPath: repository.path.uppercased() + "/result.json"), orInside: repository))
     #expect(throws: OutputLocationError.insideRepository) {
       try OutputLocation.validate(
         "../\(repository.lastPathComponent)/result.json", currentDirectory: directory.path,
@@ -96,6 +95,27 @@ struct OutputLocationTests {
         try OutputLocation.validate(path, currentDirectory: directory.path, repositoryRoots: [])
       }
     }
+  }
+
+  @Test("検査の後に親ディレクトリがリポジトリの中へのリンクに置き換えられても、リポジトリの中には書かない")
+  func rejectsParentReplacedAfterValidation() throws {
+    let directory = try makeTemporaryDirectory()
+    let repository = try makeTemporaryDirectory()
+    let parent = directory.appending(path: "out", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: false)
+    let destination = try OutputLocation.validate(
+      "out/result.json", currentDirectory: directory.path, repositoryRoots: [repository])
+
+    try FileManager.default.removeItem(at: parent)
+    try FileManager.default.createSymbolicLink(at: parent, withDestinationURL: repository)
+
+    #expect(throws: OutputLocationError.insideRepository) {
+      try OutputLocation.publish(Data("[]".utf8), to: destination, repositoryRoots: [repository])
+    }
+    #expect(throws: OutputLocationError.insideRepository) {
+      try OutputLocation.writeNew(Data("[]".utf8), to: destination, repositoryRoots: [repository])
+    }
+    #expect(try contents(of: repository) == [])
   }
 
   @Test("所有者だけが読み書きできるファイルとして新しく書き、既にあれば書かない")

@@ -57,6 +57,29 @@ struct EvalRunnerTests {
     #expect(await provider.callCount == 3)
   }
 
+  @Test("送った後に中断されたら、送った失敗として推定費用ごと記録し、残りは送らない")
+  func cancelledAfterSend() async throws {
+    let provider = StubAIProvider(
+      behavior: .respond("明日の会議は延期です。", usage: TokenUsage(inputTokens: 200, outputTokens: 30)))
+    await provider.holdResponses()
+    let runner = try runner(provider)
+    let plan = try plan()
+    let task = Task { await runner.run(plan) }
+    while await provider.callCount == 0 {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    task.cancel()
+    let records = await task.value
+    await provider.releaseResponses()
+
+    #expect(
+      records.map(\.status) == [
+        .providerFailed(.cancelled), .notSent(.stoppedAfterFailure), .notSent(.stoppedAfterFailure),
+      ])
+    #expect(records[0].recordedCost != nil)
+    #expect(await provider.callCount == 1)
+  }
+
   @Test("通信の失敗は送った失敗として記録し、次の発話は送る")
   func providerFailed() async throws {
     let provider = StubAIProvider(behavior: .fail(.networkUnavailable))

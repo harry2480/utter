@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import UtterAI
 import UtterCore
 import UtterEvaluation
@@ -61,12 +62,22 @@ public struct EvalRunner: Sendable {
       } else if let request = item.request, let expectedUsage = item.expectedUsage {
         let budget = RefinementBudget(
           guard: budgetGuard, model: model, expectedUsage: expectedUsage, month: month)
+        // 送った後に中断されたときも、台帳に記録した費用を結果に残すため、送信の報告を受け取っておく
+        let sent = SendReportBox()
         do throws(CancellationError) {
           let outcome = try await router.refine(
-            request, consent: { consent }, budget: budget, sensitivity: { sensitivity })
+            request, consent: { consent }, budget: budget, sensitivity: { sensitivity },
+            didSend: { report in sent.report.withLock { $0 = report } })
           record = EvalRecord(sample: item.sample, outcome: outcome)
         } catch {
-          record = EvalRecord(sample: item.sample, status: .notSent(.cancelled))
+          if let report = sent.report.withLock({ $0 }) {
+            // 送った後の中断：課金されている可能性があるため、送って失敗した件として費用ごと残す
+            record = EvalRecord(
+              sample: item.sample, status: .providerFailed(.cancelled), usage: report.usage,
+              recordedCost: report.recordedCost?.cost)
+          } else {
+            record = EvalRecord(sample: item.sample, status: .notSent(.cancelled))
+          }
         }
         if case .providerFailed = record.status {
           consecutiveFailures += 1
@@ -95,11 +106,14 @@ public struct EvalRecord: Hashable, Sendable {
   /// 予算の台帳に記録した推定費用（課金されている可能性がある失敗を含む）
   public let recordedCost: EstimatedCost?
 
-  init(sample: EvaluationSample, status: EvalStatus) {
+  init(
+    sample: EvaluationSample, status: EvalStatus, usage: TokenUsage? = nil,
+    recordedCost: EstimatedCost? = nil
+  ) {
     self.sample = sample.replacingRefinement(with: nil)
     self.status = status
-    usage = nil
-    recordedCost = nil
+    self.usage = usage
+    self.recordedCost = recordedCost
   }
 
   init(sample: EvaluationSample, outcome: RefinementOutcome) {
@@ -145,7 +159,7 @@ public enum EvalStatus: Hashable, Sendable {
   var stopsRemaining: Bool {
     switch self {
     case .providerFailed(.authenticationExpired), .providerFailed(.quotaExceeded),
-      .notSent(.budgetExceeded), .notSent(.cancelled):
+      .providerFailed(.cancelled), .notSent(.budgetExceeded), .notSent(.cancelled):
       true
     default:
       false
@@ -187,4 +201,9 @@ public enum NotSentReason: String, Hashable, Sendable {
   case consentNotGranted
   case sensitiveInputSuppressed
   case rawMode
+}
+
+/// `RefinementRouter.refine` の送信の報告を、中断の例外の後でも読めるよう預かる
+private final class SendReportBox: Sendable {
+  let report = Mutex<CloudSendReport?>(nil)
 }

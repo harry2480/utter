@@ -211,9 +211,14 @@ public struct CloudRefinementEvalCommand: Sendable {
       (summary.lines(currency: options.currency) + [
         "書き出し: \(written.path)",
         "refinedOutput は検証を通った発話だけに書きました。検証で弾かれた・送れなかった発話は除去成功率の分母に入らないため、上の件数も記録してください。",
-        "集計: swift run --package-path Packages/UtterEvaluation utter-eval \(written.path)",
+        "集計: swift run --package-path Packages/UtterEvaluation utter-eval \(Self.shellQuoted(written.path))",
       ]).joined(separator: "\n") + "\n")
     return ExitCode.success
+  }
+
+  /// 貼り付けて実行できるよう、シェルの1つの引数として単一引用符で囲む（中の単一引用符は `'\\''` にする）
+  static func shellQuoted(_ value: String) -> String {
+    "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
   }
 
   private func planLines(

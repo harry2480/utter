@@ -61,15 +61,18 @@ public enum OutputLocation {
   /// 検査済みの書き出し先に、結果を丸ごと書いてから名前を付ける。
   ///
   /// 同じディレクトリに所有者だけが読み書きできる一時ファイル（`O_EXCL | O_NOFOLLOW`、権限 600）を書き、
-  /// 書き終えてから `link(2)` で目的の名前を付ける。目的の名前が既にあれば失敗し、上書きしない。
+  /// 書き終えてから `linkat(2)` で目的の名前を付ける。目的の名前が既にあれば失敗し、上書きしない。
   /// 途中までのファイルを目的の名前で残さない。一時ファイルは成功しても失敗しても消す。
-  public static func publish(_ data: Data, to destination: URL) throws(OutputLocationError) {
-    let temporary = destination.deletingLastPathComponent().appending(
-      path: ".\(destination.lastPathComponent).tmp-\(UUID().uuidString)",
-      directoryHint: .notDirectory)
-    try writeNew(data, to: temporary)
-    defer { unlink(temporary.path) }
-    guard link(temporary.path, destination.path) == 0 else {
+  /// 親ディレクトリは開いた記述子で固定し、検査の後に置き換えられても、その記述子を基準に作る（`openParent`）。
+  public static func publish(
+    _ data: Data, to destination: URL, repositoryRoots: [URL] = [buildRepositoryRoot]
+  ) throws(OutputLocationError) {
+    let parent = try openParent(of: destination, repositoryRoots: repositoryRoots)
+    defer { close(parent) }
+    let temporary = ".\(destination.lastPathComponent).tmp-\(UUID().uuidString)"
+    try writeNew(data, in: parent, name: temporary)
+    defer { unlinkat(parent, temporary, 0) }
+    guard linkat(parent, temporary, parent, destination.lastPathComponent, 0) == 0 else {
       throw errno == EEXIST ? .alreadyExists : .cannotWrite(code: errno)
     }
   }
@@ -77,8 +80,59 @@ public enum OutputLocation {
   /// 所有者だけが読み書きできる新しいファイルとして書く（`O_EXCL | O_NOFOLLOW`、権限 600）。
   ///
   /// 既にある（検査の後に作られた）ファイルやシンボリックリンクには書かない。書き込みに失敗したら、作ったファイルを消す。
-  public static func writeNew(_ data: Data, to destination: URL) throws(OutputLocationError) {
-    let descriptor = open(destination.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+  /// 親ディレクトリは開いた記述子で固定する（`openParent`）。
+  public static func writeNew(
+    _ data: Data, to destination: URL, repositoryRoots: [URL] = [buildRepositoryRoot]
+  ) throws(OutputLocationError) {
+    let parent = try openParent(of: destination, repositoryRoots: repositoryRoots)
+    defer { close(parent) }
+    try writeNew(data, in: parent, name: destination.lastPathComponent)
+  }
+
+  /// 書き出し先の親ディレクトリを開き、開いたディレクトリの実際の場所がリポジトリの外かを検査し直す。
+  ///
+  /// `validate` の後に親（やその上）がリポジトリの中へのシンボリックリンクに置き換えられても、
+  /// 開いた記述子が指す場所で判定する。以後の作成・名前付け・削除はこの記述子を基準に行う（`openat` など）ため、
+  /// 検査した後にパスが置き換えられても、検査したディレクトリの外には書かない。
+  /// - Returns: 親ディレクトリの記述子。呼び出し側で `close` する
+  static func openParent(
+    of destination: URL, repositoryRoots: [URL]
+  ) throws(OutputLocationError) -> Int32 {
+    let descriptor = open(
+      destination.deletingLastPathComponent().path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    guard descriptor >= 0 else {
+      throw errno == ENOENT || errno == ENOTDIR
+        ? .parentDirectoryMissing : .cannotWrite(code: errno)
+    }
+    var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+    guard fcntl(descriptor, F_GETPATH, &buffer) == 0 else {
+      let code = errno
+      close(descriptor)
+      throw .cannotWrite(code: code)
+    }
+    let opened = URL(
+      fileURLWithPath: String(
+        decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self),
+      isDirectory: true
+    ).standardizedFileURL
+    let insideRepository =
+      repositoryRoots.contains {
+        isSame(opened, orInside: $0.resolvingSymlinksInPath().standardizedFileURL)
+      }
+      || containsGitWorkTree(opened)
+    guard !insideRepository else {
+      close(descriptor)
+      throw .insideRepository
+    }
+    return descriptor
+  }
+
+  /// 開いた親ディレクトリの中に、所有者だけが読み書きできる新しいファイルとして書く
+  private static func writeNew(
+    _ data: Data, in parent: Int32, name: String
+  ) throws(OutputLocationError) {
+    let descriptor = openat(
+      parent, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
     guard descriptor >= 0 else {
       throw errno == EEXIST ? .alreadyExists : .cannotWrite(code: errno)
     }
@@ -87,7 +141,7 @@ public enum OutputLocation {
       try handle.write(contentsOf: data)
       try handle.close()
     } catch {
-      unlink(destination.path)
+      unlinkat(parent, name, 0)
       throw .cannotWrite(code: Int32((error as NSError).code))
     }
   }
@@ -109,7 +163,7 @@ public enum OutputLocation {
     do throws(OutputLocationError) {
       let destination = try validate(
         path, currentDirectory: currentDirectory, repositoryRoots: repositoryRoots)
-      try publish(data, to: destination)
+      try publish(data, to: destination, repositoryRoots: repositoryRoots)
       return .written(destination)
     } catch {
       failure = error
@@ -125,7 +179,7 @@ public enum OutputLocation {
       do throws(OutputLocationError) {
         let partial = try validate(
           candidate, currentDirectory: currentDirectory, repositoryRoots: repositoryRoots)
-        try writeNew(data, to: partial)
+        try writeNew(data, to: partial, repositoryRoots: repositoryRoots)
         return .savedElsewhere(partial, reason: failure)
       } catch {
         lastError = error

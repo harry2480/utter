@@ -256,4 +256,12 @@ struct CloudRefinementEvalCommandTests {
     #expect(code == CloudRefinementEvalCommand.ExitCode.cannotCreate)
     #expect(harness.transport.receivedRequests.isEmpty)
   }
+
+  @Test("集計のコマンドに出すパスは、空白や単一引用符を含んでもシェルの1つの引数になるよう引用する")
+  func quotesPathForShell() {
+    #expect(
+      CloudRefinementEvalCommand.shellQuoted("/out/Cloud Results/r.json")
+        == "'/out/Cloud Results/r.json'")
+    #expect(CloudRefinementEvalCommand.shellQuoted("/out/it's.json") == "'/out/it'\\''s.json'")
+  }
 }
