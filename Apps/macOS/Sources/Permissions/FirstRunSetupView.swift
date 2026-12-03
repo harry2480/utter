@@ -298,7 +298,9 @@ private struct PermissionStepSection: View {
         Text("この構成では、この権限は要りません。")
       }
       ForEach(steps, id: \.permission) { permissionStep in
-        PermissionStepRow(step: permissionStep) {
+        PermissionStepRow(
+          step: permissionStep, isLaunchLocationMissing: model.permissions.isLaunchLocationMissing
+        ) {
           Task { await model.permissions.perform(permissionStep) }
         }
         .disabled(model.permissions.isPerforming)
@@ -314,6 +316,8 @@ private struct PermissionStepSection: View {
 /// 権限1つの行。許可されていなければ、要求・システム設定を開くボタンを出す
 private struct PermissionStepRow: View {
   let step: PermissionOnboardingStep
+  /// 起動したアプリがその場所からなくなったか（#391）。許可されていないと見えても、OS が確かめられないだけのことがある
+  let isLaunchLocationMissing: Bool
   let action: () -> Void
 
   var body: some View {
@@ -347,6 +351,9 @@ private struct PermissionStepRow: View {
 
   private var note: String? {
     guard case .needed(let action, let wasRevoked) = step.state else { return nil }
+    if isLaunchLocationMissing, action != .notChangeableByUser {
+      return "許可していても、アプリの場所がなくなったため確かめられません。utter を起動し直してください。"
+    }
     let revoked = wasRevoked ? "許可が取り消されました。" : ""
     return switch action {
     case .requestFromSystem: wasRevoked ? revoked : nil
@@ -477,7 +484,9 @@ private struct ShortcutStepSection: View {
           .foregroundStyle(isAvailable ? Color.secondary : Color.orange)
       }
       ForEach(model.permissionSteps(for: .shortcut), id: \.permission) { permissionStep in
-        PermissionStepRow(step: permissionStep) {
+        PermissionStepRow(
+          step: permissionStep, isLaunchLocationMissing: model.permissions.isLaunchLocationMissing
+        ) {
           Task { await model.permissions.perform(permissionStep) }
         }
         .disabled(model.permissions.isPerforming)

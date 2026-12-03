@@ -18,12 +18,13 @@ final class StubFileIdentities: Sendable {
 }
 
 extension AppLaunchLocation {
+  /// `stub()` の既定のアプリの実体
+  static let stubIdentity = FileIdentity(volume: 1, file: 100)
+
   /// 起動した場所にアプリがあり続けるもの（テスト用）
   static func stub(
     bundlePath: String = "/Applications/utter.app",
-    files: StubFileIdentities = StubFileIdentities([
-      "/Applications/utter.app": FileIdentity(volume: 1, file: 100)
-    ])
+    files: StubFileIdentities = StubFileIdentities(["/Applications/utter.app": stubIdentity])
   ) -> AppLaunchLocation {
     AppLaunchLocation(bundlePath: bundlePath) { files[$0] }
   }
@@ -34,7 +35,7 @@ struct AppLaunchLocationTests {
   private let path = "/Users/me/Applications/utter.app"
   private let launched = AppLaunchLocation.FileIdentity(volume: 1, file: 100)
 
-  @Test("#391: 起動した場所に同じアプリがあれば、なくなったとはしない")
+  @Test("PERM-02 / #391: 起動した場所に同じアプリがあれば、なくなったとはしない")
   func presentWhenUnchanged() {
     let files = StubFileIdentities([path: launched])
     let location = AppLaunchLocation.stub(bundlePath: path, files: files)
@@ -42,7 +43,7 @@ struct AppLaunchLocationTests {
     #expect(!location.isMissing)
   }
 
-  @Test("#391: 起動した後にアプリが移動・削除されたら、なくなったとする")
+  @Test("PERM-02 / #391: 起動した後にアプリが移動・削除されたら、なくなったとする")
   func missingWhenRemoved() {
     let files = StubFileIdentities([path: launched])
     let location = AppLaunchLocation.stub(bundlePath: path, files: files)
@@ -52,7 +53,7 @@ struct AppLaunchLocationTests {
     #expect(location.isMissing)
   }
 
-  @Test("#391: 同じパスに別のアプリが作り直されたら（ビルドフォルダを消して再ビルドした等）、なくなったとする")
+  @Test("PERM-02 / #391: 同じパスに別のアプリが作り直されたら（ビルドフォルダを消して再ビルドした等）、なくなったとする")
   func missingWhenReplacedAtSamePath() {
     let files = StubFileIdentities([path: launched])
     let location = AppLaunchLocation.stub(bundlePath: path, files: files)
@@ -62,12 +63,21 @@ struct AppLaunchLocationTests {
     #expect(location.isMissing)
   }
 
+  @Test("PERM-02 / #391: アプリを残したまま実行ファイルが差し替わったら（同じ場所に再ビルドした等）、なくなったとする")
+  func missingWhenExecutableReplaced() {
+    let executable = path + "/Contents/MacOS/utter"
+    let launchedExecutable = AppLaunchLocation.FileIdentity(volume: 1, file: 101)
+    let files = StubFileIdentities([path: launched, executable: launchedExecutable])
+    let location = AppLaunchLocation(bundlePath: path, executablePath: executable) { files[$0] }
+
+    files[executable] = AppLaunchLocation.FileIdentity(volume: 1, file: 300)
+
+    #expect(location.isMissing)
+  }
+
   @Test(
-    "#391: ゴミ箱の中から起動しているときは、なくなったとする",
-    arguments: [
-      "/Users/me/.Trash/build/local/DerivedData/Build/Products/Release/utter.app",
-      "/Volumes/Work/.Trashes/501/utter.app",
-    ])
+    "PERM-02 / #391: ゴミ箱の中から起動しているときは、なくなったとする",
+    arguments: ["/Users/me/.Trash/build/utter.app", "/Volumes/Work/.Trashes/501/utter.app"])
   func missingWhenInTrash(trashed: String) {
     let files = StubFileIdentities([trashed: launched])
     let location = AppLaunchLocation.stub(bundlePath: trashed, files: files)
@@ -76,12 +86,8 @@ struct AppLaunchLocationTests {
   }
 
   @Test(
-    "#391: ゴミ箱に似た名前のフォルダは、ゴミ箱とはしない",
-    arguments: [
-      "/Users/me/Trash/utter.app",
-      "/Users/me/.TrashBackup/utter.app",
-      "/Users/me/Applications/.Trash.app",
-    ])
+    "PERM-02 / #391: ゴミ箱に似た名前のフォルダは、ゴミ箱とはしない",
+    arguments: ["/Users/me/Trash/utter.app", "/Users/me/.TrashOld/utter.app", "/Users/.Trash.app"])
   func notTrashForSimilarNames(path: String) {
     let files = StubFileIdentities([path: launched])
     let location = AppLaunchLocation.stub(bundlePath: path, files: files)
@@ -89,7 +95,7 @@ struct AppLaunchLocationTests {
     #expect(!location.isMissing)
   }
 
-  @Test("#391: ゴミ箱の中から起動していれば、起動したときに実体を取れなくてもなくなったとする")
+  @Test("PERM-02 / #391: ゴミ箱の中から起動していれば、起動したときに実体を取れなくてもなくなったとする")
   func missingInTrashWithoutLaunchIdentity() {
     let location = AppLaunchLocation.stub(
       bundlePath: "/Users/me/.Trash/utter.app", files: StubFileIdentities())
@@ -97,7 +103,7 @@ struct AppLaunchLocationTests {
     #expect(location.isMissing)
   }
 
-  @Test("#391: 起動したときに実体を取れなければ、確かめない（なくなったとはしない）")
+  @Test("PERM-02 / #391: 起動したときに実体を取れなければ、確かめない（なくなったとはしない）")
   func notCheckedWithoutLaunchIdentity() {
     let files = StubFileIdentities()
     let location = AppLaunchLocation.stub(bundlePath: path, files: files)
@@ -107,29 +113,32 @@ struct AppLaunchLocationTests {
     #expect(!location.isMissing)
   }
 
-  @Test("#391: 実際のファイルで、移動したら・同じパスに作り直したらなくなったとする")
+  @Test("PERM-02 / #391: 実際のファイルで、移動したら・同じパスに作り直したらなくなったとする")
   func realFileSystem() throws {
-    let directory = FileManager.default.temporaryDirectory
-      .appending(path: "AppLaunchLocationTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+    let root = FileManager.default.temporaryDirectory
+    let name = "AppLaunchLocationTests-\(UUID().uuidString)"
+    let directory = root.appending(path: name, directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let app = directory.appending(path: "utter.app", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: app, withIntermediateDirectories: false)
 
-    let location = AppLaunchLocation(bundlePath: app.path) {
-      AppLaunchLocation.fileIdentity(atPath: $0)
-    }
+    let location = AppLaunchLocation(bundlePath: app.path) { Self.identity(atPath: $0) }
     #expect(!location.isMissing)
 
-    try FileManager.default.moveItem(
-      at: app, to: directory.appending(path: "moved.app", directoryHint: .isDirectory))
+    let moved = directory.appending(path: "moved.app", directoryHint: .isDirectory)
+    try FileManager.default.moveItem(at: app, to: moved)
     #expect(location.isMissing)
 
     try FileManager.default.createDirectory(at: app, withIntermediateDirectories: false)
     #expect(location.isMissing)
   }
 
-  @Test("#391: 案内に再起動と、一覧から削除して追加し直す直し方がある")
+  private static func identity(atPath path: String) -> AppLaunchLocation.FileIdentity? {
+    AppLaunchLocation.fileIdentity(atPath: path)
+  }
+
+  @Test("PERM-02 / #391: 案内に再起動と、一覧から削除して追加し直す直し方がある")
   func guidanceText() {
     #expect(AppLaunchLocation.missingGuidance.contains("起動し直して"))
     #expect(AppLaunchLocation.missingGuidance.contains("追加し直して"))
@@ -161,7 +170,7 @@ struct PermissionOnboardingLaunchLocationTests {
     model.onboarding.steps.first { $0.permission == .accessibility }?.state
   }
 
-  @Test("#391: アプリが起動した場所にあれば案内を出さず、許可の取り消しはこれまでどおり示す")
+  @Test("PERM-02 / #391: アプリが起動した場所にあれば案内を出さず、許可の取り消しはこれまでどおり示す")
   func revokedWhilePresent() {
     let access = StubPermissionAccess(PermissionSnapshot([.accessibility: .granted]))
     let files = StubFileIdentities([path: AppLaunchLocation.FileIdentity(volume: 1, file: 1)])
@@ -175,7 +184,7 @@ struct PermissionOnboardingLaunchLocationTests {
     #expect(accessibilityState(model) == .needed(.openSystemSettings, wasRevoked: true))
   }
 
-  @Test("#391: アプリがなくなったら案内を出し、許可されていないことを「取り消された」とは示さない")
+  @Test("PERM-02 / #391: アプリがなくなったら案内を出し、許可されていないことを「取り消された」とは示さない")
   func missingSuppressesRevoked() {
     let access = StubPermissionAccess(PermissionSnapshot([.accessibility: .granted]))
     let files = StubFileIdentities([path: AppLaunchLocation.FileIdentity(volume: 1, file: 1)])

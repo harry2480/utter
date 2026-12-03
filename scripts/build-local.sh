@@ -67,19 +67,44 @@ if [[ "$replace" == true && "$install" != true ]]; then
   exit 2
 fi
 
-repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+# 相対パスの --install-dir は、呼び出した場所を基準にする（下で cd する前に絶対パスにする）
+if [[ "$install" == true ]]; then
+  if [[ -z "$install_dir" ]]; then
+    echo "--install-dir に入れる先のフォルダを指定してください。" >&2
+    exit 2
+  fi
+  if [[ "$install_dir" != /* ]]; then
+    install_dir="$PWD/$install_dir"
+  fi
+fi
+
+# パスの実体（シンボリックリンクと . / .. を解決したもの）。まだないフォルダは、ある親までを解決して残りを付ける
+physical_path() {
+  local existing="$1" rest=""
+  while [[ ! -d "$existing" ]]; do
+    rest="/$(basename -- "$existing")$rest"
+    existing="$(dirname -- "$existing")"
+  done
+  printf '%s%s\n' "$(cd -- "$existing" && pwd -P)" "$rest"
+}
+
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$repo_root"
 
 # 入れる先の確認（ビルドの前に、すぐ分かる誤りで止める）
 if [[ "$install" == true ]]; then
-  if [[ "$install_dir" != /* ]]; then
-    install_dir="$PWD/$install_dir"
-  fi
+  install_dir="$(physical_path "$install_dir")"
   install_dir="${install_dir%/}"
-  # ビルドフォルダの中に入れると、フォルダを消したときに同じことが起きる
+  # リポジトリの中（build/ など）に入れると、ビルドフォルダを消したとき・git clean のときに同じことが起きる
   case "$install_dir/" in
-    "$repo_root/build/"*)
-      echo "入れる先がビルドフォルダ（build/）の中です。ビルドフォルダの外を指定してください: $install_dir" >&2
+    "$repo_root/"*)
+      echo "入れる先がリポジトリの中です。リポジトリの外を指定してください: $install_dir" >&2
+      exit 2
+      ;;
+  esac
+  case "$install_dir" in
+    */../* | */.. | */./* | */.)
+      echo "入れる先の . や .. を解決できませんでした。ある場所からの絶対パスで指定してください: $install_dir" >&2
       exit 2
       ;;
   esac
@@ -90,12 +115,13 @@ if [[ "$install" == true ]]; then
   fi
 fi
 
-# 入れる先のアプリが起動中か（起動中のアプリを置き換えると、そのアプリの許可が「許可済み」にならなくなる）
+# 入れる先のアプリが起動中か（起動中のアプリを置き換えると、そのアプリの許可が「許可済み」にならなくなる）。
+# installed_app は実体のパスで、ps の実行ファイルのパスも実体のため、そのまま比べられる。
 # pgrep -f は正規表現のため、パスの文字（. や + など）をそのまま比べられる grep -F を使う。
 # grep -q が先に終わると pipefail で ps の SIGPIPE が失敗に見えるため、一度変数に受ける
 installed_app_is_running() {
   local commands
-  commands="$(ps -axo command=)"
+  commands="$(ps -axww -o command=)"
   grep -Fq -- "$installed_app/Contents/MacOS/" <<<"$commands"
 }
 
@@ -127,6 +153,20 @@ fi
 if [[ -z "$bundle_prefix" || "$bundle_prefix" == "com.example.yourname.utter" || "$bundle_prefix" == "invalid.utter" ]]; then
   echo "$local_xcconfig の UTTER_BUNDLE_ID_PREFIX に、他人と重ならない逆ドメインを書いてください（例: io.github.<GitHub ユーザー名>.utter）。" >&2
   exit 1
+fi
+
+bundle_id() {
+  /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null || true
+}
+
+# 既にあるアプリが別のアプリ（配布版の utter など）なら、ビルドの前に止める。ビルドの後にも成果物の Bundle ID で確かめ直す
+if [[ "$install" == true && -e "$installed_app" ]]; then
+  existing_bundle_id="$(bundle_id "$installed_app")"
+  if [[ "$existing_bundle_id" != "$bundle_prefix.mac" ]]; then
+    echo "$installed_app は別のアプリ（Bundle ID: ${existing_bundle_id:-不明}）のため置き換えません。" >&2
+    echo "配布版の utter などと分けるため、--install-dir で別の場所を指定してください。" >&2
+    exit 1
+  fi
 fi
 
 if ! command -v xcodegen >/dev/null 2>&1; then
@@ -180,10 +220,6 @@ if [[ "$install" != true ]]; then
   exit 0
 fi
 
-bundle_id() {
-  /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null || true
-}
-
 echo "==> $installed_app に入れる"
 built_bundle_id="$(bundle_id "$app")"
 if [[ -e "$installed_app" ]]; then
@@ -200,15 +236,21 @@ if [[ -e "$installed_app" ]]; then
   fi
 fi
 mkdir -p "$install_dir"
-# 同じ場所に写してから入れ替え、途中で失敗しても既存のアプリを壊さない
+# 同じフォルダに写してから入れ替える。既存のアプリは消さずに退避し、入れ替えに失敗したら戻す（退避したものは最後に消す）
 staging="$(mktemp -d "$install_dir/.utter-install.XXXXXX")"
 trap 'rm -rf "$staging"' EXIT
 ditto "$app" "$staging/utter.app"
 codesign --verify --strict "$staging/utter.app"
 if [[ -e "$installed_app" ]]; then
-  rm -rf "$installed_app"
+  mv "$installed_app" "$staging/previous.app"
 fi
-mv "$staging/utter.app" "$installed_app"
+if ! mv "$staging/utter.app" "$installed_app"; then
+  if [[ -e "$staging/previous.app" ]]; then
+    mv "$staging/previous.app" "$installed_app"
+  fi
+  echo "$installed_app に入れられませんでした。既存のアプリは元に戻しました。" >&2
+  exit 1
+fi
 
 echo "完了: $installed_app"
 echo "起動: open \"$installed_app\""

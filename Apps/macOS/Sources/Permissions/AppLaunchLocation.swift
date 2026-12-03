@@ -17,28 +17,35 @@ struct AppLaunchLocation: Sendable {
 
   /// 起動したときのアプリのパス
   private let bundlePath: String
-  /// 起動したときのアプリの実体。取れなかったときは `nil`（そのときは確かめない）
-  private let launchIdentity: FileIdentity?
+  /// 起動したときのアプリ（.app）と実行ファイルのパスごとの実体。実体を取れなかったパスは含めない（確かめない）
+  private let launchIdentities: [String: FileIdentity]
   private let identity: @Sendable (String) -> FileIdentity?
 
   /// - Parameters:
   ///   - bundlePath: 起動したアプリ（.app）のパス
+  ///   - executablePath: 起動した実行ファイルのパス。.app を残したまま実行ファイルだけが差し替わった（同じ場所に再ビルドした）ことの検出に使う
   ///   - identity: パスにあるファイルの実体。なければ `nil`。ここで起動したときの値を取る
-  init(bundlePath: String, identity: @escaping @Sendable (String) -> FileIdentity?) {
+  init(
+    bundlePath: String, executablePath: String? = nil,
+    identity: @escaping @Sendable (String) -> FileIdentity?
+  ) {
     self.bundlePath = bundlePath
     self.identity = identity
-    launchIdentity = identity(bundlePath)
+    var identities: [String: FileIdentity] = [:]
+    for path in [bundlePath] + (executablePath.map { [$0] } ?? []) {
+      identities[path] = identity(path)
+    }
+    launchIdentities = identities
   }
 
   /// 起動したアプリが、その場所からなくなったか。
   ///
   /// - パスにもうない（移動・削除された）
-  /// - 同じパスに別のアプリがある（ビルドフォルダを消して再ビルドした、など）
+  /// - 同じパスに別のアプリ・別の実行ファイルがある（ビルドフォルダを消して再ビルドした、同じ場所に再ビルドした、など）
   /// - ゴミ箱の中から起動している
   var isMissing: Bool {
     if Self.isInTrash(bundlePath) { return true }
-    guard let launchIdentity else { return false }
-    return identity(bundlePath) != launchIdentity
+    return launchIdentities.contains { identity($0.key) != $0.value }
   }
 
   /// 権限の画面に出す案内。パスは含めない
@@ -57,7 +64,9 @@ struct AppLaunchLocation: Sendable {
 extension AppLaunchLocation {
   /// 実行中のアプリ（`Bundle.main`）で確かめる。アプリの起動時に作る
   static func current() -> AppLaunchLocation {
-    AppLaunchLocation(bundlePath: Bundle.main.bundlePath) { fileIdentity(atPath: $0) }
+    AppLaunchLocation(
+      bundlePath: Bundle.main.bundlePath, executablePath: Bundle.main.executablePath
+    ) { fileIdentity(atPath: $0) }
   }
 
   /// パスにあるファイルの実体。シンボリックリンクはたどらない
