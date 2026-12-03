@@ -46,6 +46,10 @@ struct HomeScreen: View {
     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
       Task { await models.recentInputs.reload() }
     }
+    // 開いたまま録音で入力履歴に保存されたら読み直す
+    .onReceive(NotificationCenter.default.publisher(for: .utterInputHistorySaved)) { _ in
+      Task { await models.recentInputs.reload() }
+    }
     // 画面を離れたら最近の入力の本文を手放す
     .onDisappear { models.recentInputs.close() }
   }
