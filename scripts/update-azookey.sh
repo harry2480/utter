@@ -92,7 +92,7 @@ shopt -s nullglob
 for patch in "$vendor_dir"/patches/*.patch; do
   echo "--> $(basename -- "$patch")"
   if ! git -C "$staging_dir" apply --whitespace=nowarn -- "$patch"; then
-    echo "パッチが当たりません: $patch（upstream/ は書き換えていません）" >&2
+    echo "パッチが当たりません: Vendor/azooKey/patches/$(basename -- "$patch")（upstream/ は書き換えていません）" >&2
     exit 1
   fi
 done
@@ -103,11 +103,13 @@ mv -- "$staging_dir" "$vendor_dir/upstream"
 mv -- "$work_dir/LICENSE" "$vendor_dir/LICENSE"
 upstream_md="$vendor_dir/UPSTREAM.md"
 if [[ -f "$upstream_md" ]]; then
-  sed -i '' -E \
+  # sed -i は macOS（BSD）と ubuntu（GNU, GitHub Actions）で書き方が違うため、書き出してから置き換える
+  sed -E \
     -e "s/^(- タグ：)\`[^\`]*\`/\1\`$tag\`/" \
     -e "s/^(- コミット：)\`[0-9a-f]*\`/\1\`$commit\`/" \
     -e "s/^(- 変換エンジンの revision：)\`[0-9a-f]*\`/\1\`$converter_revision\`/" \
-    "$upstream_md"
+    "$upstream_md" >"$work_dir/UPSTREAM.md"
+  mv -- "$work_dir/UPSTREAM.md" "$upstream_md"
 fi
 
 echo "完了しました。git diff -- Vendor/azooKey で変更を確かめてください。"

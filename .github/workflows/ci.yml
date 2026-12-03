@@ -7,6 +7,9 @@ on:
     branches: [main]
   pull_request:
     branches: ['**']
+  # azooKey の取り込み（azookey-update.yml）が作った PR のブランチで起動する。GITHUB_TOKEN で作った PR・push では
+  # pull_request の契機で動かないため。結果は同じコミットのチェックとして PR に出る。差分の基準がないので常に検証する
+  workflow_dispatch:
 
 permissions:
   contents: read

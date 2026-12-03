@@ -1,0 +1,42 @@
+name: azooKey の取り込み
+
+# azooKey の新しい正式版が出たら、取り込みの PR を作る（iOS-IME-09）。自動ではマージしない。
+# 上流のコードはビルドも実行もしない（scripts/update-azookey.sh が取得して写し、パッチを当てるだけ）。
+# 処理は scripts/azookey-update-pr.sh。手元でも AZOOKEY_UPDATE_DRY_RUN=1 で同じ判定を試せる
+on:
+  schedule:
+    # 毎週月曜 9:00 JST（0:00 UTC）
+    - cron: '0 0 * * 1'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 取り込むタグ（例 v3.1.1）。空なら prerelease でない最新版
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: 新しい正式版の確認と取り込み
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: 取り込みの PR か理由の Issue を作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: scripts/azookey-update-pr.sh "$TAG"
