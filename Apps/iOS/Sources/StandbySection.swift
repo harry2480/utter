@@ -36,9 +36,26 @@ struct StandbySection: View {
   }
 
   var body: some View {
-    switch part {
-    case .status: statusCard
-    case .settings: settingsCard
+    Group {
+      switch part {
+      case .status: statusCard
+      case .settings: settingsCard
+      }
+    }
+    // ホームと設定は別のタブで、UserDefaults の変更は SwiftUI が見ていないため、表示されるたびに読み直す
+    // （設定のタブで変えた値をホームの説明に出す）
+    .onAppear(perform: reloadPreferences)
+  }
+
+  /// 保存した値を読み直す。値が変わらなければ書き戻さない
+  private func reloadPreferences() {
+    let preferences = StandbyPreferences()
+    if insertionMode != preferences.insertionMode { insertionMode = preferences.insertionMode }
+    if idleTimeoutMinutes != preferences.idleTimeoutMinutes {
+      idleTimeoutMinutes = preferences.idleTimeoutMinutes
+    }
+    if keepsRecording != preferences.keepsRecordingWhenKeyboardCloses {
+      keepsRecording = preferences.keepsRecordingWhenKeyboardCloses
     }
   }
 
@@ -71,8 +88,7 @@ struct StandbySection: View {
         Button("待機を始める") { Task { await driver.start() } }
           .buttonStyle(UtterFilledButtonStyle(height: 56))
           .disabled(isRecording)
-        // 設定のタブで変えた値を出すため、表示のたびに読む（ホームと設定で別の画面のため）
-        Text("何もしないまま \(StandbyPreferences().idleTimeoutMinutes) 分たつと、自動で終わります。")
+        Text("何もしないまま \(idleTimeoutMinutes) 分たつと、自動で終わります。")
           .font(.system(size: 13))
           .lineSpacing(3)
           .foregroundStyle(Color.utterSecondary)
@@ -92,7 +108,7 @@ struct StandbySection: View {
       step(2, "utter キーボードの「話す」を押す")
       step(
         3,
-        StandbyPreferences().insertionMode == .preview
+        insertionMode == .preview
           ? "話し終えたら止める。確かめて「カーソルの位置に入れる」を押す" : "話し終えたら止める。文章が自動で入る")
     }
   }
