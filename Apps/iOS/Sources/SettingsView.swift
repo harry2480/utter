@@ -123,12 +123,14 @@ struct YenDisplaySettingsView: View {
     .onChange(of: enabled) { if loaded { save() } }
   }
 
-  /// 最新の設定に円での表示だけを書き込む（ほかの画面で変えた項目を上書きしない）
+  /// 最新の設定に円での表示だけを書き込む（ほかの画面で変えた項目を上書きしない）。
+  /// レートが正しくなければレートは書かず（保存済みの値を残す）、オン・オフだけを保存して、直すよう出す
   private func save() {
     let store = AppSettingsStore(defaults: .standard)
     var settings = store.load()
     settings.yenDisplayEnabled = enabled
     let trimmed = rateText.trimmingCharacters(in: .whitespaces)
+    var rateIssue: String?
     if trimmed.isEmpty {
       settings.yenPerDollar = nil
     } else if trimmed.wholeMatch(of: /[0-9]+(\.[0-9]+)?/) != nil,
@@ -136,11 +138,11 @@ struct YenDisplaySettingsView: View {
     {
       settings.yenPerDollar = rate
     } else {
-      issue = "レートは 0 より大きい数で入力してください。"
-      return
+      rateIssue = "レートは 0 より大きい数で入力してください。"
     }
     issue =
-      enabled && settings.yenPerDollar == nil ? "レートを入力すると、円を並べて表示します。" : nil
+      rateIssue
+      ?? (enabled && settings.yenPerDollar == nil ? "レートを入力すると、円を並べて表示します。" : nil)
     do {
       try store.save(settings)
     } catch {
