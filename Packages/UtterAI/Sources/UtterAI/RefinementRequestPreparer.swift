@@ -12,17 +12,21 @@ public struct RefinementRequestPreparer: Sendable {
   public let styleResolver: AppStyleResolver
   /// 記号の名前を記号にする変換の設定（TXT-05。既定はすべてオン）
   public let spokenSymbols: SpokenSymbolSettings
+  /// 利用者が設定に書いたカスタム指示（#298）。Raw では使わない
+  public let customInstruction: String?
   /// 定義順に重複を除いた辞書語
   private let dictionaryTerms: [String]
 
   public init(
     dictionary: UserDictionary?,
     styleResolver: AppStyleResolver = AppStyleResolver(),
-    spokenSymbols: SpokenSymbolSettings = SpokenSymbolSettings()
+    spokenSymbols: SpokenSymbolSettings = SpokenSymbolSettings(),
+    customInstruction: String? = nil
   ) {
     self.dictionary = dictionary
     self.styleResolver = styleResolver
     self.spokenSymbols = spokenSymbols
+    self.customInstruction = customInstruction
     var seen: Set<String> = []
     dictionaryTerms = (dictionary?.terms ?? []).map(\.spelling).filter { seen.insert($0).inserted }
   }
@@ -69,6 +73,26 @@ public struct RefinementRequestPreparer: Sendable {
       mode: mode,
       style: style,
       dictionaryTerms: dictionaryTerms,
-      protectedTerms: converted.protectedTerms)
+      protectedTerms: converted.protectedTerms,
+      customInstruction: customInstruction)
+  }
+}
+
+// カスタム指示と辞書（利用者が書いた語・置換）をログに出さないよう、文字列表現とリフレクションには件数と文字数だけを出す。
+// `String(reflecting:)` は `description` を使う（`RefinementRequest` と同じ書き方）
+extension RefinementRequestPreparer: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "RefinementRequestPreparer(dictionaryTerms: \(dictionaryTerms.count), replacementRules: \(dictionary?.rules.count ?? 0), customInstructionLength: \(customInstruction?.count ?? 0))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "dictionaryTerms": dictionaryTerms.count,
+        "replacementRules": dictionary?.rules.count ?? 0,
+        "customInstructionLength": customInstruction?.count ?? 0,
+      ]
+    )
   }
 }
