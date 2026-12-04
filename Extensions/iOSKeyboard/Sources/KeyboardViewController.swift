@@ -68,6 +68,10 @@ final class KeyboardViewController: UIInputViewController {
   private lazy var inputSettingsStore = configuration.appGroupID.flatMap {
     KeyboardInputSettingsStore(groupIdentifier: $0)
   }
+  /// 本体アプリで作ったカスタムタブと着せ替え（iOS-IME-06, #284）。読むだけ。App Group を設定したビルドだけ
+  private lazy var customizationStore = configuration.appGroupID.flatMap {
+    KeyboardCustomizationStore(groupIdentifier: $0)
+  }
   /// 本体アプリの辞書の、読みのある語（iOS-IME-05, #285）。読むだけ。App Group を設定したビルドだけ
   private lazy var userDictionaryStore = configuration.appGroupID.flatMap {
     KeyboardUserDictionaryStore(groupIdentifier: $0)
@@ -277,7 +281,9 @@ final class KeyboardViewController: UIInputViewController {
     textPane.willAppear(
       controller: self, hasFullAccess: hasFullAccess,
       userWords: AzooKeyInputSettings.userWords(
-        store: userDictionaryStore, hasFullAccess: hasFullAccess))
+        store: userDictionaryStore, hasFullAccess: hasFullAccess),
+      customTheme: AzooKeyCustomization.apply(
+        store: customizationStore, hasFullAccess: hasFullAccess))
     applyPane(animated: false)
     startNetworkMonitor()
     startClock()

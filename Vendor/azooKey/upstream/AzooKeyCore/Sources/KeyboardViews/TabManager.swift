@@ -153,6 +153,13 @@ public struct TabManager {
         switch lastTab {
         case .none:
             self.moveTab(to: .user_dependent(.japanese), variableStates: variableStates)
+        case let .existential(.custard(custard)):
+            // utter: カスタムタブは本体アプリで直す・消すことがあるため、表示し直すたびに保存先から読み直す。なくなっていれば日本語のタブに戻す（iOS-IME-06）
+            if let reloaded = try? config.custardManager.custard(identifier: custard.identifier) {
+                self.moveTab(to: KeyboardTab.ExistentialTab.custard(reloaded), variableStates: variableStates)
+            } else {
+                self.moveTab(to: KeyboardTab.user_dependent(.japanese), variableStates: variableStates)
+            }
         case let .existential(tab):
             self.moveTab(to: tab, variableStates: variableStates)
         case let .user_dependent(tab):

@@ -39,6 +39,8 @@ struct MainTabView: View {
   let dictionary: DictionaryScreenModel
   /// キーボードの文字入力の設定（iOS-IME-04・07, #283）
   let keyboardInput: KeyboardInputSettingsModel
+  /// キーボードのカスタムタブと着せ替え（iOS-IME-06, #284）
+  let keyboardCustomization: KeyboardCustomizationModel
   @Environment(\.scenePhase) private var scenePhase
   @State private var selection = Destination.home
   @State private var isShowingSetup = false
@@ -71,6 +73,7 @@ struct MainTabView: View {
           refinementSettings: refinementSettings, consentSettings: consentSettings,
           claudeAPIKeySettings: claudeAPIKeySettings, speechEngine: speechEngine,
           speechModel: speechModel, history: history, keyboardInput: keyboardInput,
+          keyboardCustomization: keyboardCustomization,
           standby: standby,
           isRecording: !model.canStartRecording, signingExpiry: signingExpiry,
           restartSetup: {
