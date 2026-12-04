@@ -4,7 +4,8 @@ import UtteriOSKit
 
 /// 「辞書」のタブ（TXT-03, #298）。「辞書」と「置換」を切り替え、右下の＋で足す。
 ///
-/// 辞書語は Claude への整形に添える（CTX-03 の範囲）。置換は端末の中で、整形の前に行う
+/// 辞書語は Claude への整形に添える（CTX-03 の範囲）。読み（ひらがな）を付けた辞書語は、キーボードの変換の候補にも出す
+/// （iOS-IME-05, #285）。辞書語を押すと直せる。置換は端末の中で、整形の前に行う
 struct DictionaryTab: View {
   let model: DictionaryScreenModel
 
@@ -14,6 +15,8 @@ struct DictionaryTab: View {
 
   @State private var kind = Kind.terms
   @State private var isAdding = false
+  /// 直している辞書語
+  @State private var editingTerm: StoredDictionaryTerm?
   @AppStorage("dictionaryHintDismissed") private var hintDismissed = false
 
   var body: some View {
@@ -72,6 +75,9 @@ struct DictionaryTab: View {
       .sheet(isPresented: $isAdding) {
         DictionaryAddSheet(model: model, kind: kind)
       }
+      .sheet(item: $editingTerm) { term in
+        DictionaryAddSheet(model: model, kind: .terms, editing: term)
+      }
       .task { await model.load() }
     }
   }
@@ -88,15 +94,27 @@ struct DictionaryTab: View {
       if model.isLoaded, model.terms.isEmpty {
         Text("まだ辞書語はありません。").foregroundStyle(Color.utterSecondary)
       }
-      ForEach(model.terms, id: \.self) { term in
-        Text(term)
+      ForEach(model.termEntries, id: \.spelling) { term in
+        Button {
+          editingTerm = term
+        } label: {
+          VStack(alignment: .leading, spacing: 2) {
+            Text(term.spelling).foregroundStyle(Color.utterText)
+            if let reading = term.reading {
+              Text(reading).font(.footnote).foregroundStyle(Color.utterSecondary)
+            }
+          }
+        }
+        .accessibilityHint("押すと直せます")
       }
       .onDelete { offsets in
         let removed = offsets.map { model.terms[$0] }
         Task { for term in removed { await model.removeTerm(term) } }
       }
     } footer: {
-      Text("これらの語を入力したとおりに書きます。辞書語は Claude への整形に添えます。")
+      Text(
+        "これらの語を入力したとおりに書きます。辞書語は Claude への整形に添えます。読みを付けた語は、キーボードで読みを入れたときの変換の候補にも出ます（キーボードのフルアクセスがオンのとき）。"
+      )
     }
   }
 
@@ -124,12 +142,14 @@ struct DictionaryTab: View {
   }
 }
 
-/// 辞書語・置換を足すシート
+/// 辞書語・置換を足すシート。`editing` を渡すと、その辞書語を直す
 private struct DictionaryAddSheet: View {
   let model: DictionaryScreenModel
   let kind: DictionaryTab.Kind
+  var editing: StoredDictionaryTerm?
   @Environment(\.dismiss) private var dismiss
   @State private var term = ""
+  @State private var reading = ""
   @State private var pattern = ""
   @State private var replacement = ""
 
@@ -141,6 +161,13 @@ private struct DictionaryAddSheet: View {
           TextField("語（例: Claude Code）", text: $term)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
+          Section {
+            TextField("読み（ひらがな、任意。例: くろーどこーど）", text: $reading)
+              .textInputAutocapitalization(.never)
+              .autocorrectionDisabled()
+          } footer: {
+            Text("読みを付けると、キーボードでその読みを入れたときに変換の候補に出ます。")
+          }
         case .replacements:
           TextField("読み（話した言い方）", text: $pattern)
             .textInputAutocapitalization(.never)
@@ -151,22 +178,32 @@ private struct DictionaryAddSheet: View {
           Text(error).foregroundStyle(.red)
         }
       }
-      .navigationTitle(kind == .terms ? "辞書語を足す" : "置換を足す")
+      .navigationTitle(editing != nil ? "辞書語を直す" : kind == .terms ? "辞書語を足す" : "置換を足す")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("やめる") { dismiss() }
         }
         ToolbarItem(placement: .confirmationAction) {
-          Button("足す") {
+          Button(editing != nil ? "保存" : "足す") {
             Task {
-              let added =
-                kind == .terms
-                ? await model.addTerm(term)
-                : await model.addRule(pattern: pattern, replacement: replacement)
-              if added { dismiss() }
+              let saved =
+                if let editing {
+                  await model.updateTerm(editing.spelling, spelling: term, reading: reading)
+                } else if kind == .terms {
+                  await model.addTerm(term, reading: reading)
+                } else {
+                  await model.addRule(pattern: pattern, replacement: replacement)
+                }
+              if saved { dismiss() }
             }
           }
+        }
+      }
+      .onAppear {
+        if let editing {
+          term = editing.spelling
+          reading = editing.reading ?? ""
         }
       }
     }

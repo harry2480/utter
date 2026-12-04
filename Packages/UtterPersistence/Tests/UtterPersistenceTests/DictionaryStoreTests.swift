@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 
 @testable import UtterPersistence
@@ -22,6 +23,59 @@ struct DictionaryStoreTests {
     try store.removeTerm("missing")
 
     #expect(try store.terms() == ["utter"])
+  }
+
+  @Test("iOS-IME-05: 辞書語に読みを付けて保存でき、読みのない語と並べて読める")
+  func termsWithReadings() throws {
+    try store.addTerm("Claude Code", reading: "くろーどこーど")
+    try store.addTerm("utter")
+    try store.addTerm("空読み", reading: "")
+    #expect(
+      try store.termEntries() == [
+        StoredDictionaryTerm(spelling: "Claude Code", reading: "くろーどこーど"),
+        StoredDictionaryTerm(spelling: "utter"),
+        StoredDictionaryTerm(spelling: "空読み"),
+      ])
+    #expect(try store.terms() == ["Claude Code", "utter", "空読み"])
+    #expect(
+      try store.contentsWithReadings().terms.map(\.spelling) == ["Claude Code", "utter", "空読み"])
+  }
+
+  @Test("iOS-IME-05: 辞書語の表記と読みを直しても並びの位置は変わらない。ほかの語と同じ表記・ない語は直さない")
+  func updatesTermInPlace() throws {
+    try store.addTerm("Claude")
+    try store.addTerm("utter")
+    try store.updateTerm("Claude", spelling: "Claude Code", reading: "くろーどこーど")
+    #expect(
+      try store.termEntries() == [
+        StoredDictionaryTerm(spelling: "Claude Code", reading: "くろーどこーど"),
+        StoredDictionaryTerm(spelling: "utter"),
+      ])
+    try store.updateTerm("Claude Code", spelling: "Claude Code", reading: nil)
+    #expect(try store.termEntries().first == StoredDictionaryTerm(spelling: "Claude Code"))
+    #expect(throws: DictionaryStoreError.duplicateSpelling) {
+      try store.updateTerm("utter", spelling: "Claude Code", reading: nil)
+    }
+    #expect(throws: DictionaryStoreError.termNotFound) {
+      try store.updateTerm("missing", spelling: "new", reading: nil)
+    }
+    #expect(throws: DictionaryStoreError.emptySpelling) {
+      try store.updateTerm("utter", spelling: "", reading: nil)
+    }
+    #expect(try store.terms() == ["Claude Code", "utter"])
+  }
+
+  @Test("iOS-IME-05: 辞書の編集画面で保存し直しても（読みを扱わない macOS）、残った語の読みを消さない")
+  func replaceAllKeepsReadings() throws {
+    try store.addTerm("Claude Code", reading: "くろーどこーど")
+    try store.addTerm("utter", reading: "あったー")
+    try store.replaceAll(terms: ["utter", "Claude Code", "new"], rules: [])
+    #expect(
+      try store.termEntries() == [
+        StoredDictionaryTerm(spelling: "utter", reading: "あったー"),
+        StoredDictionaryTerm(spelling: "Claude Code", reading: "くろーどこーど"),
+        StoredDictionaryTerm(spelling: "new"),
+      ])
   }
 
   @Test("TXT-03: 空の辞書語・空のパターンは保存しない")
@@ -281,6 +335,22 @@ struct UtterDatabaseTests {
         == Decimal(string: "1.25"))
   }
 
+  @Test("iOS-IME-05: 読みの列を足す前（v4）に保存した辞書語を、移行の後も読みなしで読める")
+  func migratesTermsWithoutReadings() throws {
+    let url = directory.url.appendingPathComponent("utter.sqlite")
+    try FileManager.default.createDirectory(at: directory.url, withIntermediateDirectories: true)
+    do {
+      let queue = try DatabaseQueue(path: url.path)
+      try UtterDatabase.migrator.migrate(queue, upTo: "v4")
+      try queue.write { db in
+        try db.execute(sql: "INSERT INTO dictionaryTerm (spelling) VALUES ('utter')")
+      }
+    }
+    let migrated = DictionaryStore(database: try UtterDatabase.open(at: url))
+    #expect(try migrated.termEntries() == [StoredDictionaryTerm(spelling: "utter")])
+    #expect(try migrated.terms() == ["utter"])
+  }
+
   @Test("TXT-03, AI-05: スキーマ移行は版ごとに一度だけ適用され、開き直しても再適用しない")
   func appliesMigrationsOnce() throws {
     let url = directory.url.appendingPathComponent("utter.sqlite")
@@ -290,7 +360,7 @@ struct UtterDatabaseTests {
     let applied = try second.writer.read { db in
       try UtterDatabase.migrator.appliedMigrations(db)
     }
-    #expect(applied == ["v1", "v2", "v3", "v4"])
+    #expect(applied == ["v1", "v2", "v3", "v4", "v5"])
     #expect(try first.writer.read { db in try UtterDatabase.migrator.hasCompletedMigrations(db) })
   }
 }

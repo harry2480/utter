@@ -22,6 +22,39 @@ struct DictionaryEditorTests {
     #expect(editor.dictionary.terms == editor.terms)
   }
 
+  @Test("iOS-IME-05: 辞書語に読み（ひらがな）を付けられる。ひらがなでない読みは拒否し、読みが違っても同じ表記は重複にする")
+  mutating func editsReadings() throws {
+    try editor.addTerm("Claude Code", reading: " くろーどこーど ")
+    try editor.addTerm("utter", reading: "")
+    #expect(editor.terms.map(\.reading) == ["くろーどこーど", nil])
+    #expect(throws: DictionaryEditError.invalidReading) {
+      try editor.addTerm("GRDB", reading: "ジーアールディービー")
+    }
+    #expect(throws: DictionaryEditError.duplicateSpelling(existingIndex: 0)) {
+      try editor.addTerm("Claude Code", reading: "くろーど")
+    }
+    try editor.updateTerm(at: 1, to: "utter", reading: "あったー")
+    #expect(editor.terms.map(\.reading) == ["くろーどこーど", "あったー"])
+    // 整形での扱い（保護対象）は表記だけで決まる
+    #expect(
+      Set(editor.dictionary.protectedSpanExtractor.dictionaryTerms) == ["Claude Code", "utter"])
+  }
+
+  @Test("iOS-IME-05: 読みはひらがな・長音符・踊り字だけを受け付ける")
+  func validatesReadings() {
+    #expect(DictionaryTerm.isValidReading("くろーどこーど"))
+    #expect(DictionaryTerm.isValidReading("ぁゖゝゞ"))
+    #expect(!DictionaryTerm.isValidReading(""))
+    #expect(!DictionaryTerm.isValidReading("クロード"))
+    #expect(!DictionaryTerm.isValidReading("くろ ど"))
+    #expect(!DictionaryTerm.isValidReading("claude"))
+    #expect(!DictionaryTerm.isValidReading("黒"))
+    #expect(throws: UserDictionaryError.invalidReading) {
+      try DictionaryTerm("Claude", reading: "クロード")
+    }
+    #expect((try? DictionaryTerm("Claude", reading: ""))?.reading == nil)
+  }
+
   @Test("TXT-03: 辞書語は空と重複を拒否し、失敗した編集は何も変えない")
   mutating func rejectsInvalidTerms() throws {
     try editor.addTerm("Claude")

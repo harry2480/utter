@@ -121,6 +121,84 @@ struct DictionaryScreenModelTests {
       try DictionaryStore(database: database).contents().rules.map(\.replacement) == ["RN"])
   }
 
+  @Test("辞書語に読みを付けて足し・直せる。ひらがなでない読み・ほかの語と同じ表記は保存しない")
+  func termsWithReadings() async throws {
+    let model = model()
+    await model.load()
+    #expect(await model.addTerm("Claude Code", reading: " くろーどこーど "))
+    #expect(await model.addTerm("utter"))
+    #expect(!(await model.addTerm("GRDB", reading: "ジーアールディービー")))
+    #expect(model.errorMessage == DictionaryScreenModel.invalidReadingMessage)
+    #expect(
+      model.termEntries == [
+        StoredDictionaryTerm(spelling: "Claude Code", reading: "くろーどこーど"),
+        StoredDictionaryTerm(spelling: "utter"),
+      ])
+    #expect(await model.updateTerm("utter", spelling: " utter ", reading: "あったー"))
+    #expect(!(await model.updateTerm("utter", spelling: "Claude Code", reading: "")))
+    #expect(!(await model.updateTerm("utter", spelling: "utter", reading: "ab")))
+    #expect(await model.updateTerm("Claude Code", spelling: "Claude", reading: ""))
+    #expect(
+      model.termEntries == [
+        StoredDictionaryTerm(spelling: "Claude"),
+        StoredDictionaryTerm(spelling: "utter", reading: "あったー"),
+      ])
+  }
+
+  @Test("読み込むたびに、読みのある語の読みと表記だけをキーボードに書き出す")
+  func exportsTermsWithReadingsToKeyboard() async throws {
+    let directory = TemporaryDirectory()
+    let keyboard = KeyboardUserDictionaryStore(directory: directory.url, fileProtection: .none)
+    let database = database
+    let model = DictionaryScreenModel(database: { database }, keyboardDictionary: keyboard)
+    await model.load()
+    #expect(try keyboard.load().isEmpty)
+    await model.addTerm("Claude Code", reading: "くろーどこーど")
+    await model.addTerm("utter")
+    await model.addRule(pattern: "あーるえぬ", replacement: "RN")
+    await model.waitForKeyboardExport()
+    #expect(
+      try keyboard.load() == [
+        KeyboardUserDictionaryEntry(reading: "くろーどこーど", spelling: "Claude Code")
+      ])
+    await model.removeTerm("Claude Code")
+    await model.waitForKeyboardExport()
+    #expect(try keyboard.load().isEmpty)
+  }
+
+  @Test("読み込みを重ねても、キーボードには最後に読んだ内容を書く")
+  func exportsLatestContentsWhenLoadsOverlap() async throws {
+    let directory = TemporaryDirectory()
+    let keyboard = KeyboardUserDictionaryStore(directory: directory.url, fileProtection: .none)
+    let database = database
+    try DictionaryStore(database: database).addTerm("Claude Code", reading: "くろーどこーど")
+    let model = DictionaryScreenModel(database: { database }, keyboardDictionary: keyboard)
+    async let first: Void = model.load()
+    try DictionaryStore(database: database).removeTerm("Claude Code")
+    async let second: Void = model.load()
+    _ = await (first, second)
+    await model.load()
+    await model.waitForKeyboardExport()
+    #expect(try keyboard.load().isEmpty)
+  }
+
+  @Test("画面の一覧が古くても、保存済みの語に読みを付けて足したことにしない。NFD の読みは NFC にそろえ、空の読みは消す")
+  func rejectsReadingForExistingTermAndNormalizes() async throws {
+    let database = database
+    try DictionaryStore(database: database).addTerm("Claude")
+    let model = model()
+    // 読み込む前（一覧が空）に足す
+    #expect(!(await model.addTerm("Claude", reading: "くろーど")))
+    #expect(model.errorMessage == "同じ語がすでにあります。")
+    // 「か」＋結合用濁点（NFD）
+    #expect(await model.addTerm("画", reading: "\u{304B}\u{3099}"))
+    #expect(model.termEntries.last == StoredDictionaryTerm(spelling: "画", reading: "が"))
+    #expect(await model.updateTerm("画", spelling: "画", reading: " "))
+    #expect(
+      try DictionaryStore(database: database).termEntries().last
+        == StoredDictionaryTerm(spelling: "画"))
+  }
+
   @Test("保存した辞書を録音の整形に使う形で読める")
   func loadsForRefinement() async throws {
     let model = model()

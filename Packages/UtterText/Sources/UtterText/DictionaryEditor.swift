@@ -22,15 +22,22 @@ public struct DictionaryEditor: Hashable, Sendable {
   public var rules: [ReplacementRule] { dictionary.rules }
 
   /// 辞書語を末尾に追加する
-  public mutating func addTerm(_ spelling: String) throws(DictionaryEditError) {
-    try replaceTerms(with: terms + [try Self.term(spelling)], editedIndex: terms.count)
+  /// - Parameter reading: 読み（ひらがな）。`nil` か空白だけなら読みなし
+  public mutating func addTerm(
+    _ spelling: String, reading: String? = nil
+  ) throws(DictionaryEditError) {
+    try replaceTerms(
+      with: terms + [try Self.term(spelling, reading: reading)], editedIndex: terms.count)
   }
 
   /// `index` の辞書語を書き換える
-  public mutating func updateTerm(at index: Int, to spelling: String) throws(DictionaryEditError) {
+  /// - Parameter reading: 読み（ひらがな）。`nil` か空白だけなら読みなし
+  public mutating func updateTerm(
+    at index: Int, to spelling: String, reading: String? = nil
+  ) throws(DictionaryEditError) {
     guard terms.indices.contains(index) else { throw .indexOutOfRange }
     var updated = terms
-    updated[index] = try Self.term(spelling)
+    updated[index] = try Self.term(spelling, reading: reading)
     try replaceTerms(with: updated, editedIndex: index)
   }
 
@@ -74,7 +81,7 @@ public struct DictionaryEditor: Hashable, Sendable {
   ) throws(DictionaryEditError) {
     if let editedIndex,
       let existing = updated.indices.first(where: {
-        $0 != editedIndex && updated[$0] == updated[editedIndex]
+        $0 != editedIndex && updated[$0].spelling == updated[editedIndex].spelling
       })
     {
       throw .duplicateSpelling(existingIndex: existing)
@@ -98,16 +105,23 @@ public struct DictionaryEditor: Hashable, Sendable {
       case .conflictingRules(let first, let second):
         throw .duplicatePattern(existingIndex: first == editedRuleIndex ? second : first)
       case .emptySpelling: throw .emptySpelling
+      case .invalidReading: throw .invalidReading
       case .emptyPattern: throw .emptyPattern
       }
     }
   }
 
-  private static func term(_ spelling: String) throws(DictionaryEditError) -> DictionaryTerm {
+  private static func term(
+    _ spelling: String, reading: String?
+  ) throws(DictionaryEditError) -> DictionaryTerm {
     do {
-      return try DictionaryTerm(spelling.trimmedAndNormalized)
+      return try DictionaryTerm(
+        spelling.trimmedAndNormalized, reading: reading?.trimmedAndNormalized)
     } catch {
-      throw .emptySpelling
+      switch error {
+      case .invalidReading: throw .invalidReading
+      default: throw .emptySpelling
+      }
     }
   }
 
@@ -135,7 +149,9 @@ extension String {
 public enum DictionaryEditError: Error, Hashable, Sendable {
   /// 辞書語が空（空白・改行だけを含む）
   case emptySpelling
-  /// 同じ辞書語が `existingIndex` にある
+  /// 読みにひらがな以外の文字がある
+  case invalidReading
+  /// 同じ辞書語（表記）が `existingIndex` にある
   case duplicateSpelling(existingIndex: Int)
   /// パターンが空（空白・改行だけを含む）
   case emptyPattern

@@ -19,13 +19,42 @@ public struct DictionaryStore: Sendable {
     try database.writer.read(Self.fetchTerms)
   }
 
-  /// 辞書語を追加する。すでにあれば何もしない
-  public func addTerm(_ spelling: String) throws {
+  /// 追加した順の辞書語と読み（iOS-IME-05）
+  public func termEntries() throws -> [StoredDictionaryTerm] {
+    try database.writer.read(Self.fetchTermEntries)
+  }
+
+  /// 辞書語を追加する。すでにあれば何もしない（読みを付けて足そうとしたときは、読みを黙って捨てないよう `.duplicateSpelling`）
+  /// - Parameter reading: 読み。`nil` か空なら読みなし。検証は呼び出し側（UtterText の `DictionaryTerm`）で行う
+  public func addTerm(_ spelling: String, reading: String? = nil) throws {
     guard !spelling.isEmpty else { throw DictionaryStoreError.emptySpelling }
     try database.writer.write { db in
       try db.execute(
-        sql: "INSERT INTO dictionaryTerm (spelling) VALUES (?) ON CONFLICT(spelling) DO NOTHING",
-        arguments: [spelling.normalized])
+        sql: """
+          INSERT INTO dictionaryTerm (spelling, reading) VALUES (?, ?)
+          ON CONFLICT(spelling) DO NOTHING
+          """,
+        arguments: [spelling.normalized, reading.storedReading])
+      if db.changesCount == 0, reading.storedReading != nil {
+        throw DictionaryStoreError.duplicateSpelling
+      }
+    }
+  }
+
+  /// 辞書語 `original` の表記と読みを書き換える。追加した順の位置は変えない（iOS の辞書の編集, iOS-IME-05）
+  /// - Throws: `original` がなければ `.termNotFound`、ほかの辞書語と同じ表記になるなら `.duplicateSpelling`
+  public func updateTerm(_ original: String, spelling: String, reading: String?) throws {
+    guard !spelling.isEmpty else { throw DictionaryStoreError.emptySpelling }
+    try database.writer.write { db in
+      let others =
+        try Int.fetchOne(
+          db, sql: "SELECT COUNT(*) FROM dictionaryTerm WHERE spelling = ? AND spelling <> ?",
+          arguments: [spelling.normalized, original.normalized]) ?? 0
+      guard others == 0 else { throw DictionaryStoreError.duplicateSpelling }
+      try db.execute(
+        sql: "UPDATE dictionaryTerm SET spelling = ?, reading = ? WHERE spelling = ?",
+        arguments: [spelling.normalized, reading.storedReading, original.normalized])
+      guard db.changesCount > 0 else { throw DictionaryStoreError.termNotFound }
     }
   }
 
@@ -49,8 +78,23 @@ public struct DictionaryStore: Sendable {
     }
   }
 
+  /// 辞書語（読みを含む）と置換ルールを、同じ時点の内容として読み出す（1つの読み取りで行う）
+  public func contentsWithReadings() throws -> (
+    terms: [StoredDictionaryTerm], rules: [StoredReplacementRule]
+  ) {
+    try database.writer.read { db in
+      (try Self.fetchTermEntries(db), try Self.fetchRules(db))
+    }
+  }
+
   private static func fetchTerms(_ db: Database) throws -> [String] {
     try String.fetchAll(db, sql: "SELECT spelling FROM dictionaryTerm ORDER BY id")
+  }
+
+  private static func fetchTermEntries(_ db: Database) throws -> [StoredDictionaryTerm] {
+    try Row.fetchAll(db, sql: "SELECT spelling, reading FROM dictionaryTerm ORDER BY id").map {
+      StoredDictionaryTerm(spelling: $0["spelling"], reading: $0["reading"])
+    }
   }
 
   private static func fetchRules(_ db: Database) throws -> [StoredReplacementRule] {
@@ -87,17 +131,25 @@ public struct DictionaryStore: Sendable {
   /// 辞書語と置換ルールを、渡した内容と順序に置き換える（辞書の編集画面の保存, TXT-03）。
   ///
   /// 1つのトランザクションで行い、失敗したら保存済みの内容を変えない。空の辞書語・パターンがあれば何も保存せずに失敗する。
-  /// 重複する辞書語は最初のものだけを、同じパターンのルールは最初の位置に最後の内容を残す（`addTerm` / `saveRule` と同じ扱い）
+  /// 重複する辞書語は最初のものだけを、同じパターンのルールは最初の位置に最後の内容を残す（`addTerm` / `saveRule` と同じ扱い）。
+  /// 辞書語の読みは、同じ表記の語が保存済みならその読みを残す（読みを扱わない macOS の画面で保存しても、読みを消さない）
   public func replaceAll(terms: [String], rules: [StoredReplacementRule]) throws {
     if terms.contains(where: \.isEmpty) { throw DictionaryStoreError.emptySpelling }
     if rules.contains(where: \.pattern.isEmpty) { throw DictionaryStoreError.emptyPattern }
     try database.writer.write { db in
+      let readings = Dictionary(
+        try Self.fetchTermEntries(db).compactMap { entry in
+          entry.reading.map { (entry.spelling, $0) }
+        }, uniquingKeysWith: { first, _ in first })
       try db.execute(sql: "DELETE FROM dictionaryTerm")
       try db.execute(sql: "DELETE FROM replacementRule")
       for spelling in terms {
         try db.execute(
-          sql: "INSERT INTO dictionaryTerm (spelling) VALUES (?) ON CONFLICT(spelling) DO NOTHING",
-          arguments: [spelling.normalized])
+          sql: """
+            INSERT INTO dictionaryTerm (spelling, reading) VALUES (?, ?)
+            ON CONFLICT(spelling) DO NOTHING
+            """,
+          arguments: [spelling.normalized, readings[spelling.normalized]])
       }
       for rule in rules {
         try db.execute(
@@ -120,6 +172,20 @@ public struct DictionaryStore: Sendable {
   }
 }
 
+/// 保存された辞書語と読み（TXT-03, iOS-IME-05）
+public struct StoredDictionaryTerm: Hashable, Sendable, Identifiable {
+  public let spelling: String
+  /// 表記（辞書語の中で重ならない）
+  public var id: String { spelling }
+  /// 読み（ひらがな）。ないときは `nil`
+  public let reading: String?
+
+  public init(spelling: String, reading: String? = nil) {
+    self.spelling = spelling
+    self.reading = reading
+  }
+}
+
 /// 保存された用語置換ルール（TXT-03）。UtterText の `ReplacementRule` と同じ項目を持つ
 public struct StoredReplacementRule: Hashable, Sendable {
   public let pattern: String
@@ -138,8 +204,20 @@ extension String {
   fileprivate var normalized: String { precomposedStringWithCanonicalMapping }
 }
 
+extension String? {
+  /// 保存する読み。空なら読みなし（NULL）
+  fileprivate var storedReading: String? {
+    guard let self, !self.isEmpty else { return nil }
+    return self.precomposedStringWithCanonicalMapping
+  }
+}
+
 /// 辞書の保存エラー。利用者の入力は含めない
 public enum DictionaryStoreError: Error, Hashable, Sendable {
   case emptySpelling
   case emptyPattern
+  /// ほかの辞書語と同じ表記になる
+  case duplicateSpelling
+  /// 書き換える辞書語がない
+  case termNotFound
 }
