@@ -42,6 +42,7 @@ final class ShortcutCoordinator {
   ///   - tapFactory: イベントタップの作成。テストは Stub を渡す
   ///   - permissions: イベントタップの権限の確認。テストは Stub を渡す
   ///   - systemShortcuts: 競合を検出する相手（有効なシステムのショートカット）。テストは固定の一覧を渡す
+  ///   - isRecordingShortcut: 設定画面・初回セットアップでショートカットを記録している最中か。記録中は録音を始めない
   init(
     setting: GlobalShortcutSetting?,
     registrar: any HotKeyRegistering,
@@ -50,7 +51,8 @@ final class ShortcutCoordinator {
     onKeyHintsChange: @escaping @MainActor (HUDKeyHints) -> Void = { _ in },
     tapFactory: any KeyEventTapFactory = CGKeyEventTapFactory(),
     permissions: any EventTapPermissionChecking = SystemEventTapPermissions(),
-    systemShortcuts: @escaping () -> [ShortcutBinding] = SystemShortcuts.loadEnabledBindings
+    systemShortcuts: @escaping () -> [ShortcutBinding] = SystemShortcuts.loadEnabledBindings,
+    isRecordingShortcut: @escaping @MainActor () -> Bool = { ShortcutRecordingActivity.isActive }
   ) {
     self.onKeyHintsChange = onKeyHintsChange
     let debugSetting = Self.debugSetting()
@@ -62,7 +64,12 @@ final class ShortcutCoordinator {
       capabilities: Self.capabilities(),
       systemShortcuts: systemShortcuts,
       currentPhase: currentPhase,
-      perform: perform
+      perform: { command in
+        // 記録中に同じキーを押しても録音を始めない（記録と録音が同時に起きないように, #390）。
+        // 止める・キャンセルする操作は通す
+        if command == .startRecording, isRecordingShortcut() { return }
+        perform(command)
+      }
     )
     self.controller = controller
     controller.onStatusChange = { [weak self] in self?.syncStatus() }

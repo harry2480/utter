@@ -38,6 +38,9 @@ struct ShortcutRecorder: Sendable {
   private var pressedModifiers: ShortcutModifiers = []
   /// 最後に通常のキーを押してから押した修飾キーの物理キー（左右の区別）。修飾キー単独の記録に使う
   private var pressedKeys: Set<ModifierOnlyKey> = []
+  /// 修飾キーを押したまま通常のキーを押した後、すべての修飾キーが離れるのを待っているか。
+  /// 待っている間の修飾キーの変化は単独の判定に使わない（残りの修飾キーを離したことを、単独で押して離したと取り違えない）
+  private var awaitingAllReleased = false
 
   /// - Parameters:
   ///   - systemShortcuts: 競合を検出する相手（有効なシステムのショートカット）
@@ -54,6 +57,7 @@ struct ShortcutRecorder: Sendable {
     case .keyDown(let keyCode, let modifiers):
       pressedModifiers = []
       pressedKeys = []
+      awaitingAllReleased = !modifiers.isEmpty
       if Int(keyCode) == kVK_Escape, modifiers.isEmpty {
         return .cancelled
       }
@@ -65,6 +69,11 @@ struct ShortcutRecorder: Sendable {
         return outcome(for: combination)
       }
     case .flagsChanged(let keyCode, let modifiers):
+      if awaitingAllReleased {
+        // すべて離れたら、次の押下から受け付け直す
+        awaitingAllReleased = !modifiers.isEmpty
+        return nil
+      }
       guard modifiers.isEmpty else {
         pressedModifiers.formUnion(modifiers)
         if let key = ModifierOnlyKey(keyCode: Int(keyCode)) {

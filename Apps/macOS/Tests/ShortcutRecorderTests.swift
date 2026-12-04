@@ -106,6 +106,24 @@ struct ShortcutRecorderTests {
     #expect(recorder.handle(flags(kVK_RightOption, [])) == .rejected(.multipleModifiers))
   }
 
+  @Test("REC-02, #390: 修飾キーを押したまま通常のキーを押した後は、すべて離すまで修飾キー単独として記録しない")
+  func modifiersHeldThroughKeyDownAreNotRecorded() {
+    var recorder = ShortcutRecorder(systemShortcuts: [], modifierOnlyMode: .toggle)
+
+    #expect(recorder.handle(flags(kVK_Shift, .shift)) == nil)
+    #expect(recorder.handle(flags(kVK_RightShift, .shift)) == nil)
+    // 割り当てられない組み合わせ（拒否しても記録は続く）
+    #expect(recorder.handle(down(kVK_ANSI_A, .shift)) == .rejected(.missingModifier))
+    // 左 Shift を離しても右 Shift が残る。残りを離したことを、右 Shift の単独とは取らない
+    #expect(recorder.handle(flags(kVK_Shift, .shift)) == nil)
+    #expect(recorder.handle(flags(kVK_RightShift, [])) == nil)
+
+    // すべて離れた後の新しい押下と解放は受け付ける
+    let rightShift = ModifierOnlyKey.rightShift
+    #expect(recorder.handle(flags(rightShift.keyCode, .shift)) == nil)
+    #expect(recorder.handle(flags(rightShift.keyCode, [])) == .recorded(rightShift.combination))
+  }
+
   @Test("REC-02, #390: 対応表にないキー（Caps Lock）の flagsChanged は、修飾キー単独の記録を妨げない")
   func capsLockDoesNotInterfere() {
     var recorder = ShortcutRecorder(systemShortcuts: [], modifierOnlyMode: .toggle)

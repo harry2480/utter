@@ -95,6 +95,8 @@ final class ShortcutRecordingMonitor {
   @ObservationIgnored private var windowNumber: Int?
   /// 記録を始めたウインドウがキーウインドウでなくなった通知の登録
   @ObservationIgnored private var resignKeyObserver: (any NSObjectProtocol)?
+  /// 記録中として数えているか（`ShortcutRecordingActivity`）
+  @ObservationIgnored private var countsAsActive = false
 
   /// 記録を始める。割り当てられる組み合わせを受け取ったら `onRecord` を呼んで記録を終える。
   /// - Parameters:
@@ -111,6 +113,8 @@ final class ShortcutRecordingMonitor {
     self.onRecord = onRecord
     windowNumber = window?.windowNumber
     isRecording = true
+    ShortcutRecordingActivity.begin()
+    countsAsActive = true
     if let window {
       resignKeyObserver = NotificationCenter.default.addObserver(
         forName: NSWindow.didResignKeyNotification, object: window, queue: .main
@@ -164,6 +168,10 @@ final class ShortcutRecordingMonitor {
     onRecord = nil
     isRecording = false
     issue = nil
+    if countsAsActive {
+      ShortcutRecordingActivity.end()
+      countsAsActive = false
+    }
   }
 
   isolated deinit {
@@ -172,6 +180,9 @@ final class ShortcutRecordingMonitor {
     }
     if let resignKeyObserver {
       NotificationCenter.default.removeObserver(resignKeyObserver)
+    }
+    if countsAsActive {
+      ShortcutRecordingActivity.end()
     }
   }
 
@@ -196,5 +207,25 @@ final class ShortcutRecordingMonitor {
     case .rejected(let reason):
       issue = reason
     }
+  }
+}
+
+/// 設定画面・初回セットアップで録音ショートカットを記録している最中か（#390）。
+///
+/// 記録中に、保存済みの録音ショートカット（右 Option 等）と同じキーを押すと、記録と録音の開始が同時に起きるため、
+/// `ShortcutCoordinator` は記録中に録音を始めない。記録中のモニター（`ShortcutRecordingMonitor`）の数を数える。
+@MainActor
+enum ShortcutRecordingActivity {
+  private static var activeCount = 0
+
+  /// 記録中のモニターが1つ以上あるか
+  static var isActive: Bool { activeCount > 0 }
+
+  static func begin() {
+    activeCount += 1
+  }
+
+  static func end() {
+    activeCount = max(0, activeCount - 1)
   }
 }
