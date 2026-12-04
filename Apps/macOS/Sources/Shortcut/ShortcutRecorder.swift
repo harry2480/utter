@@ -5,7 +5,8 @@ import UtterCore
 /// 設定画面で録音ショートカットを記録するときの、キー入力の解釈（REC-01, REC-02）。
 ///
 /// 「記録」を押した後の次のキー入力を `KeyCombination` にする。受け付けるのは、RegisterEventHotKey で登録できる
-/// 通常のキーの組み合わせだけ（`CarbonHotKeySpec`）。修飾キー単独と Fn を含む組み合わせは #51 の判定まで扱わない。
+/// 通常のキーの組み合わせ（`CarbonHotKeySpec`）と、録音ショートカットに限り修飾キー1つの単独（右 Option 等。左右を区別する, #390）。
+/// Fn を含む組み合わせと Fn 単独は扱わない（Fn 単独でシステム側の動作が一緒に起きるかを確かめていないため）。
 /// 修飾キーなしの Esc は記録の取り消しに使う。
 ///
 /// OS のイベントは受け取らない純粋な値型で、画面（`NSEvent` のローカルモニター）が `Event` にして渡す。
@@ -15,8 +16,8 @@ struct ShortcutRecorder: Sendable {
   enum Event: Hashable, Sendable {
     /// 修飾キー以外のキーの押下（`NSEvent.keyCode` と、そのとき押されている修飾キー）。キーリピートは渡さない
     case keyDown(keyCode: UInt16, modifiers: ShortcutModifiers)
-    /// 修飾キーの押下・解放（変化した後に押されている修飾キー）
-    case flagsChanged(modifiers: ShortcutModifiers)
+    /// 修飾キーの押下・解放（変化したキーの `NSEvent.keyCode` と、変化した後に押されている修飾キー）
+    case flagsChanged(keyCode: UInt16, modifiers: ShortcutModifiers)
   }
 
   /// キー入力の結果
@@ -31,11 +32,30 @@ struct ShortcutRecorder: Sendable {
 
   /// 競合を検出する相手（有効なシステムのショートカット）。記録を始めるときに取得する
   let systemShortcuts: [ShortcutBinding]
+  /// 修飾キー単独を受け付けるときの録音の操作方式（競合の判定に使う）。`nil` なら受け付けない（Edit Mode のショートカット）
+  let modifierOnlyMode: ShortcutTriggerMode?
   /// 最後に通常のキーを押してから、同時に押された修飾キー。修飾キーだけを押して離したことの判定に使う
   private var pressedModifiers: ShortcutModifiers = []
+  /// 最後に通常のキーを押してから押した修飾キーの物理キー（左右の区別）。修飾キー単独の記録に使う
+  private var pressedKeys: Set<ModifierOnlyKey> = []
+  /// 修飾キーを押したまま通常のキーを押した後（または記録を始めたときに修飾キーが押されていたとき）、
+  /// すべての修飾キーが離れるのを待っているか。
+  /// 待っている間の修飾キーの変化は単独の判定に使わない（残りの修飾キーを離したことを、単独で押して離したと取り違えない）
+  private var awaitingAllReleased = false
 
-  init(systemShortcuts: [ShortcutBinding]) {
+  /// - Parameters:
+  ///   - systemShortcuts: 競合を検出する相手（有効なシステムのショートカット）
+  ///   - modifierOnlyMode: 修飾キー単独を受け付けるときの録音の操作方式。録音ショートカットなら設定中の操作方式を渡す。
+  ///     Edit Mode のショートカットは修飾キー単独を扱わないため `nil`
+  ///   - heldModifiers: 記録を始めたときに押されている修飾キー。押されていれば、すべて離すまで修飾キー単独として扱わない
+  ///     （記録の前から押していたキーを離したことを、押して離したと取り違えない）
+  init(
+    systemShortcuts: [ShortcutBinding], modifierOnlyMode: ShortcutTriggerMode? = nil,
+    heldModifiers: ShortcutModifiers = []
+  ) {
     self.systemShortcuts = systemShortcuts
+    self.modifierOnlyMode = modifierOnlyMode
+    awaitingAllReleased = !heldModifiers.isEmpty
   }
 
   /// キー入力を1つ受け取る。結果がまだ決まらない（修飾キーを押している途中）なら `nil`。
@@ -43,6 +63,8 @@ struct ShortcutRecorder: Sendable {
     switch event {
     case .keyDown(let keyCode, let modifiers):
       pressedModifiers = []
+      pressedKeys = []
+      awaitingAllReleased = !modifiers.isEmpty
       if Int(keyCode) == kVK_Escape, modifiers.isEmpty {
         return .cancelled
       }
@@ -51,22 +73,45 @@ struct ShortcutRecorder: Sendable {
       case .failure(let issue):
         return .rejected(issue)
       case .success(let combination):
-        if let issue = Self.issue(for: combination, systemShortcuts: systemShortcuts) {
-          return .rejected(issue)
-        }
-        return .recorded(combination)
+        return outcome(for: combination)
       }
-    case .flagsChanged(let modifiers):
+    case .flagsChanged(let keyCode, let modifiers):
+      if awaitingAllReleased {
+        // すべて離れたら、次の押下から受け付け直す
+        awaitingAllReleased = !modifiers.isEmpty
+        return nil
+      }
       guard modifiers.isEmpty else {
         pressedModifiers.formUnion(modifiers)
+        if let key = ModifierOnlyKey(keyCode: Int(keyCode)) {
+          pressedKeys.insert(key)
+        }
         return nil
       }
       // 通常のキーを挟まずにすべての修飾キーを離した
       let released = pressedModifiers
+      let keys = pressedKeys
       pressedModifiers = []
+      pressedKeys = []
       guard !released.isEmpty else { return nil }
-      return .rejected(released.contains(.function) ? .functionModifier : .modifierOnly)
+      if released.contains(.function) { return .rejected(.functionModifier) }
+      guard modifierOnlyMode != nil else { return .rejected(.modifierOnly) }
+      // 修飾キー単独は1つだけ。左右を含めて押したキーを決められなければ受け付けない
+      guard keys.count == 1, let key = keys.first, key.modifier == released else {
+        return .rejected(.multipleModifiers)
+      }
+      return outcome(for: key.combination)
     }
+  }
+
+  /// 組み合わせを割り当てられれば記録を終え、割り当てられなければ理由を返す
+  private func outcome(for combination: KeyCombination) -> Outcome {
+    if let issue = Self.issue(
+      for: combination, systemShortcuts: systemShortcuts, modifierOnlyMode: modifierOnlyMode)
+    {
+      return .rejected(issue)
+    }
+    return .recorded(combination)
   }
 
   // MARK: - 変換と判定
@@ -91,16 +136,40 @@ struct ShortcutRecorder: Sendable {
   ///
   /// 登録時（`GlobalShortcutController`）と同じく、RegisterEventHotKey で扱えるか（`CarbonHotKeySpec`）と、
   /// Esc の予約・システムのショートカットとの競合（`ShortcutValidator`）を確かめる。
+  /// 修飾キー単独は `modifierOnlyMode` があるときだけ受け付け、その操作方式で実際に起きる競合だけを見る
+  /// （Toggle は他のキーを挟まずに離したときだけ反応するため、その修飾キーを含むショートカットとの重なりを除く）。
   /// 他アプリが独自に処理するショートカットは検出できない。
-  static func issue(for combination: KeyCombination, systemShortcuts: [ShortcutBinding])
-    -> ShortcutRecordingIssue?
-  {
+  /// - Parameter modifierOnlyMode: 修飾キー単独を受け付けるときの録音の操作方式。`nil` なら修飾キー単独を受け付けない
+  static func issue(
+    for combination: KeyCombination, systemShortcuts: [ShortcutBinding],
+    modifierOnlyMode: ShortcutTriggerMode? = nil
+  ) -> ShortcutRecordingIssue? {
+    if combination.isModifierOnly {
+      return modifierOnlyIssue(
+        for: combination, systemShortcuts: systemShortcuts, mode: modifierOnlyMode)
+    }
     if case .failure(let issue) = CarbonHotKeySpec.make(for: combination) {
       return ShortcutRecordingIssue(issue)
     }
     let issues = ShortcutValidator(capabilities: .keyCombinationsOnly).issues(
       for: combination, bindingID: GlobalShortcutController.recordBindingID,
       registered: systemShortcuts)
+    return issues.first.map { ShortcutRecordingIssue($0) }
+  }
+
+  private static func modifierOnlyIssue(
+    for combination: KeyCombination, systemShortcuts: [ShortcutBinding],
+    mode: ShortcutTriggerMode?
+  ) -> ShortcutRecordingIssue? {
+    if combination.modifiers.contains(.function) { return .functionModifier }
+    guard let mode else { return .modifierOnly }
+    // 修飾キー1つで、左右を決めたものだけ（右 Option 等）
+    guard let key = ModifierOnlyKey(combination: combination) else { return .multipleModifiers }
+    let issues = GlobalShortcutController.applicableIssues(
+      ShortcutValidator(capabilities: .modifierOnlyKeys).issues(
+        for: combination, bindingID: GlobalShortcutController.recordBindingID,
+        registered: systemShortcuts),
+      for: GlobalShortcutSetting(modifierKey: key, mode: mode))
     return issues.first.map { ShortcutRecordingIssue($0) }
   }
 
@@ -125,12 +194,16 @@ struct ShortcutRecorder: Sendable {
 
   /// 記録中に出す案内
   static let promptText = "割り当てるキーを押してください（Esc で取り消し）"
+  /// 修飾キー単独も受け付けるときの記録中の案内
+  static let modifierOnlyPromptText = "割り当てるキーを押すか、修飾キー1つを押して離してください（Esc で取り消し）"
 }
 
 /// 記録したキー入力を録音ショートカットにできない理由（REC-01, REC-02）。利用者の入力したキーは含めない。
 enum ShortcutRecordingIssue: Error, Hashable, Sendable {
-  /// 修飾キーだけを押して離した（#51 の判定待ち）
+  /// 修飾キーだけを押して離した。修飾キー単独を扱わない割当（Edit Mode のショートカット）
   case modifierOnly
+  /// 修飾キー単独で、修飾キーを2つ以上押した・左右を決められない（#390）
+  case multipleModifiers
   /// Fn / 地球儀キーを含む
   case functionModifier
   /// 対応表にないキー
@@ -141,6 +214,8 @@ enum ShortcutRecordingIssue: Error, Hashable, Sendable {
   case reservedForCancel
   /// 有効なシステムのショートカットと重なる
   case conflictsWithSystemShortcut
+  /// 修飾キー単独の Push-to-talk で、その修飾キーを含むシステムのショートカットと重なる（#390）
+  case modifierOverlapsSystemShortcut
 
   init(_ issue: HotKeySpecIssue) {
     switch issue {
@@ -155,7 +230,8 @@ enum ShortcutRecordingIssue: Error, Hashable, Sendable {
     switch issue {
     case .modifierOnlyUnsupported: self = .modifierOnly
     case .reservedForCancel: self = .reservedForCancel
-    case .conflict: self = .conflictsWithSystemShortcut
+    case .conflict(_, .identical): self = .conflictsWithSystemShortcut
+    case .conflict(_, .modifierOverlap): self = .modifierOverlapsSystemShortcut
     }
   }
 
@@ -164,6 +240,8 @@ enum ShortcutRecordingIssue: Error, Hashable, Sendable {
     switch self {
     case .modifierOnly:
       "修飾キーだけでは割り当てられません。修飾キーを押しながらほかのキーを押してください。"
+    case .multipleModifiers:
+      "修飾キーだけで割り当てるときは、右 Option などの修飾キーを1つだけ押して離してください。"
     case .functionModifier:
       "Fn（地球儀キー）を含む組み合わせには対応していません。"
     case .unsupportedKey:
@@ -174,6 +252,8 @@ enum ShortcutRecordingIssue: Error, Hashable, Sendable {
       "Esc は録音のキャンセルに使います。"
     case .conflictsWithSystemShortcut:
       "システムのショートカットと重なっています。システム設定で外すか、別の組み合わせにしてください。"
+    case .modifierOverlapsSystemShortcut:
+      "この修飾キーを含むシステムのショートカットと重なるため、Push-to-talk では使えません。Toggle にするか、別のキーにしてください。"
     }
   }
 }

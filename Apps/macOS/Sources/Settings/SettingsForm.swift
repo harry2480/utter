@@ -51,6 +51,7 @@ struct SettingsForm: Hashable, Sendable {
   // MARK: 録音・入力（2.1節, 2.2節, 6章）
 
   /// 録音ショートカット（REC-01）。未設定なら `nil`。画面の「記録」（`ShortcutRecorder`）で受け付けた組み合わせを入れる
+  /// （修飾キー1つの単独は左右を含む, #390）
   var recordingShortcut: KeyCombination?
   /// Edit Mode を始めるショートカット（AC-14）。未割り当てなら `nil`（Edit Mode を使わない）。録音ショートカットとは別のキーにする
   var editModeShortcut: KeyCombination?
@@ -287,9 +288,11 @@ struct SettingsForm: Hashable, Sendable {
     var settings = base
 
     // 記録で受け付けた組み合わせは通るが、保存済みの値が登録できない組み合わせのときに知らせる。
-    // システムのショートカットは変わり得るため、ここでは照合しない（登録時に `GlobalShortcutController` が照合する）
+    // システムのショートカットは変わり得るため、ここでは照合しない（登録時に `GlobalShortcutController` が照合する）。
+    // 修飾キー単独（#390）は、選んでいる録音の操作方式で割り当てられるかを見る
     if let shortcut = recordingShortcut,
-      ShortcutRecorder.issue(for: shortcut, systemShortcuts: []) != nil
+      ShortcutRecorder.issue(
+        for: shortcut, systemShortcuts: [], modifierOnlyMode: recordingTrigger) != nil
     {
       issues.append(.recordingShortcut)
     } else {

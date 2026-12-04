@@ -112,9 +112,15 @@ struct ModifierOnlyDetectorTests {
     #expect(detector.handle(flagsChanged(.function, down: true)) == [.pressed])
   }
 
-  @Test("REC-02: 修飾キー単独の物理キーと UtterCore の修飾キーの対応")
+  @Test("REC-02, #390: 修飾キー単独の物理キーと UtterCore の修飾キー・左右の対応")
   func keyMapping() throws {
-    #expect(ModifierOnlyKey.rightOption.combination == KeyCombination(modifierOnly: .option))
+    let rightOption = KeyCombination(modifierOnly: .option, side: .right)
+    #expect(ModifierOnlyKey.rightOption.combination == rightOption)
+    #expect(ModifierOnlyKey.function.combination == KeyCombination(modifierOnly: .function))
+    // 保存した組み合わせ（左右を含む）から同じ物理キーに戻せる
+    for key in ModifierOnlyKey.allCases {
+      #expect(ModifierOnlyKey(combination: key.combination) == key)
+    }
     let fn = try #require(KeyCombination(modifierOnly: .function))
     #expect(ModifierOnlyKey(combination: fn) == .function)
     // 左右を決められない修飾キー単独・修飾キーの組み合わせは物理キーにしない

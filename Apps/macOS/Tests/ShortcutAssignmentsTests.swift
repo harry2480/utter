@@ -66,6 +66,23 @@ struct ShortcutAssignmentsTests {
     try #require(ShortcutNotation.parse(text))
   }
 
+  @Test(
+    "AC-14, #390: 録音の修飾キー単独の操作方式を Edit Mode の判定に渡す（Toggle は重なりを許し、Push-to-talk は登録しない）",
+    arguments: [(ShortcutTriggerMode.toggle, true), (.pushToTalk, false)])
+  func passesRecordingModeToEditMode(mode: ShortcutTriggerMode, editModeActive: Bool) throws {
+    let rig = Rig(recording: nil, editMode: nil)
+    let edit = try Self.combination("option+cmd+e")
+    let recording = GlobalShortcutSetting(modifierKey: .rightOption, mode: mode)
+
+    rig.assignments.update(recording: recording, editModeShortcut: edit)
+
+    let overlap = ShortcutValidationIssue.conflict(
+      bindingID: GlobalShortcutController.recordBindingID, kind: .modifierOverlap)
+    let expected: EditModeShortcutStatus =
+      editModeActive ? .active(edit) : .unavailable(edit, .invalid([overlap]))
+    #expect(rig.editMode.status == expected)
+  }
+
   @Test("REC-02, AC-14: 以前の順序（録音を先に登録し直す）では、入れ替えると Edit Mode の組み合わせを二重に登録していた")
   func recordingFirstOrderDoubleRegisters() throws {
     // ShortcutAssignments を使わず、録音の通知 → Edit Mode の通知の順に送っていたときの再現

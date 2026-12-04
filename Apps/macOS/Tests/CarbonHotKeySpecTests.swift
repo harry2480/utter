@@ -55,6 +55,7 @@ struct CarbonHotKeySpecTests {
     arguments: [
       ("option", HotKeySpecIssue.modifierOnly),
       ("fn+f5", .functionModifier),
+      ("fn", .functionModifier),
       ("cmd+f21", .unsupportedKey),
       ("k", .missingModifier),
       ("shift+space", .missingModifier),

@@ -10,7 +10,8 @@ import UtterCore
 ///
 /// 割当は設定（版2設定）の録音ショートカットと録音の操作方式で、設定画面で変わったら `updateSetting(_:)` で受け取り、
 /// 進行中のセッションが終わってから登録し直す。
-/// 修飾キー単独と Esc 捕捉（#51 の判定待ち）は既定で無効（`ShortcutCapabilities.keyCombinationsOnly`）。
+/// 修飾キー単独（右 Option 等）は使い（#390。割り当てたときだけ入力監視のイベントタップを作る）、
+/// Esc 捕捉（#51 の判定待ち）は既定で無効（`ShortcutCapabilities.modifierOnlyKeys`）。
 @MainActor
 @Observable
 final class ShortcutCoordinator {
@@ -29,7 +30,7 @@ final class ShortcutCoordinator {
   @ObservationIgnored var onStatusChange: (@MainActor () -> Void)?
 
   /// 権限の取り消し・許可を確かめる間隔（仮置き。権限の変化を検出する OS の通知がないため定期的に確かめる。
-  /// CGPreflightListenEventAccess・AXIsProcessTrusted は軽い呼び出しで、イベントタップを使う機能が有効なときだけ動かす）
+  /// CGPreflightListenEventAccess・AXIsProcessTrusted は軽い呼び出しで、今の割当でイベントタップを使うときだけ動かす）
   private static let permissionCheckInterval: TimeInterval = 5
 
   /// - Parameters:
@@ -41,6 +42,7 @@ final class ShortcutCoordinator {
   ///   - tapFactory: イベントタップの作成。テストは Stub を渡す
   ///   - permissions: イベントタップの権限の確認。テストは Stub を渡す
   ///   - systemShortcuts: 競合を検出する相手（有効なシステムのショートカット）。テストは固定の一覧を渡す
+  ///   - isRecordingShortcut: 設定画面・初回セットアップでショートカットを記録している最中か。記録中は録音を始めない
   init(
     setting: GlobalShortcutSetting?,
     registrar: any HotKeyRegistering,
@@ -49,7 +51,8 @@ final class ShortcutCoordinator {
     onKeyHintsChange: @escaping @MainActor (HUDKeyHints) -> Void = { _ in },
     tapFactory: any KeyEventTapFactory = CGKeyEventTapFactory(),
     permissions: any EventTapPermissionChecking = SystemEventTapPermissions(),
-    systemShortcuts: @escaping () -> [ShortcutBinding] = SystemShortcuts.loadEnabledBindings
+    systemShortcuts: @escaping () -> [ShortcutBinding] = SystemShortcuts.loadEnabledBindings,
+    isRecordingShortcut: @escaping @MainActor () -> Bool = { ShortcutRecordingActivity.isActive }
   ) {
     self.onKeyHintsChange = onKeyHintsChange
     let debugSetting = Self.debugSetting()
@@ -61,7 +64,12 @@ final class ShortcutCoordinator {
       capabilities: Self.capabilities(),
       systemShortcuts: systemShortcuts,
       currentPhase: currentPhase,
-      perform: perform
+      perform: { command in
+        // 記録中に同じキーを押しても録音を始めない（記録と録音が同時に起きないように, #390）。
+        // 止める・キャンセルする操作は通す
+        if command == .startRecording, isRecordingShortcut() { return }
+        perform(command)
+      }
     )
     self.controller = controller
     controller.onStatusChange = { [weak self] in self?.syncStatus() }
@@ -76,14 +84,6 @@ final class ShortcutCoordinator {
     }
     controller.apply(debugSetting ?? setting)
     syncStatus()
-    // イベントタップを使わないなら権限を確かめない（PERM-01）
-    if controller.usesEventTaps {
-      permissionTimer = Timer.scheduledTimer(
-        withTimeInterval: Self.permissionCheckInterval, repeats: true
-      ) { [weak self] _ in
-        MainActor.assumeIsolated { self?.controller?.refreshPermissions() }
-      }
-    }
   }
 
   isolated deinit {
@@ -143,25 +143,41 @@ final class ShortcutCoordinator {
     guard let controller else { return }
     status = controller.status
     escapeStatus = controller.escapeStatus
+    updatePermissionTimer(usesEventTaps: controller.usesEventTaps)
     onKeyHintsChange(HUDKeyHints(status: status, escapeStatus: escapeStatus))
     onStatusChange?()
   }
 
-  /// 修飾キー単独・Esc 捕捉を使うか。#51 の判定までは使わない。設定画面の Esc の説明にも使う。
+  /// 今の割当でイベントタップを使うときだけ、権限を定期的に確かめる。通常の組み合わせだけ・未割り当てなら止める
+  /// （待機中に起き続けない, PERM-01）
+  private func updatePermissionTimer(usesEventTaps: Bool) {
+    guard usesEventTaps else {
+      permissionTimer?.invalidate()
+      permissionTimer = nil
+      return
+    }
+    guard permissionTimer == nil else { return }
+    let timer = Timer.scheduledTimer(
+      withTimeInterval: Self.permissionCheckInterval, repeats: true
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.controller?.refreshPermissions() }
+    }
+    timer.tolerance = Self.permissionCheckInterval / 5
+    permissionTimer = timer
+  }
+
+  /// 修飾キー単独・Esc 捕捉を使うか。修飾キー単独は使い（#390）、Esc 捕捉は #51 の判定までは使わない。
+  /// 設定画面の Esc の説明にも使う。
   ///
-  /// Debug ビルドに限り、実機確認のため起動引数で有効にできる:
-  /// `-UtterDebugModifierOnlyShortcut YES`（修飾キー単独）、`-UtterDebugEscapeCapture YES`（Esc 捕捉）
+  /// Debug ビルドに限り、実機確認のため起動引数で Esc 捕捉を有効にできる: `-UtterDebugEscapeCapture YES`
   static func capabilities() -> ShortcutCapabilities {
     #if DEBUG
       let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-      func enabled(_ name: String) -> Bool {
-        (arguments[name] as? String).map { ["yes", "true", "1"].contains($0.lowercased()) } ?? false
-      }
-      return ShortcutCapabilities(
-        supportsModifierOnly: enabled("UtterDebugModifierOnlyShortcut"),
-        supportsEscapeCapture: enabled("UtterDebugEscapeCapture"))
+      let value = (arguments["UtterDebugEscapeCapture"] as? String)?.lowercased() ?? ""
+      let escapeCapture = ["yes", "true", "1"].contains(value)
+      return ShortcutCapabilities(supportsModifierOnly: true, supportsEscapeCapture: escapeCapture)
     #else
-      return .keyCombinationsOnly
+      return .modifierOnlyKeys
     #endif
   }
 
@@ -169,7 +185,7 @@ final class ShortcutCoordinator {
   ///
   /// Debug ビルドに限り、実機確認のため起動引数で割り当てられる:
   /// `open utter.app --args -UtterDebugRecordShortcut ctrl+option+k -UtterDebugRecordShortcutMode ptt`
-  /// 修飾キー単独は `fn`・`right-option` 等（`-UtterDebugModifierOnlyShortcut YES` も必要）
+  /// 修飾キー単独は `fn`・`right-option` 等
   private static func debugSetting() -> GlobalShortcutSetting? {
     #if DEBUG
       // 保存済みの設定（defaults write）は読まず、起動引数だけを見る

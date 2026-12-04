@@ -5,7 +5,8 @@ import UtterCore
 ///
 /// 録音ショートカットとは別のキーにし、既定は未割り当て（何も登録しない）。押下だけを受け取り、`onPress` を呼ぶ
 /// （押すたびに始める・止める Toggle。Push-to-talk は扱わない）。
-/// 通常のキー組み合わせだけを RegisterEventHotKey で登録する（権限不要, PERM-01）。修飾キー単独は扱わない。
+/// 通常のキー組み合わせだけを RegisterEventHotKey で登録する（権限不要, PERM-01）。修飾キー単独は扱わない
+/// （録音ショートカットと違い、入力監視の権限を増やしてまで使う場面がないため, #390）。
 /// 録音ショートカットと同じキー・システムのショートカットとの競合・Esc の予約は、登録の前に確かめて登録しない。
 /// 押されたキーはログに出さない。
 @MainActor
@@ -27,6 +28,7 @@ final class EditModeShortcut {
     let shortcut: KeyCombination?
     let recordingShortcut: KeyCombination?
     let heldByRecording: KeyCombination?
+    let recordingMode: ShortcutTriggerMode
   }
 
   /// - Parameters:
@@ -59,13 +61,15 @@ final class EditModeShortcut {
   ///   - heldByRecording: 録音がいま登録している組み合わせ。セッション中に録音の割当が変わると、待機に戻るまで
   ///     前の組み合わせを登録したままにする（`GlobalShortcutController.update(_:)`）ため、それとも同じキーなら
   ///     録音が手放すまで登録しない（`.waitingForRecordingRelease`）
+  ///   - recordingMode: 録音の操作方式。録音ショートカットが修飾キー単独（#390）のときの重なりの判定に使う
   @discardableResult
   func apply(
     _ shortcut: KeyCombination?, recordingShortcut: KeyCombination?,
-    heldByRecording: KeyCombination?
+    heldByRecording: KeyCombination?, recordingMode: ShortcutTriggerMode = .toggle
   ) -> EditModeShortcutStatus {
     let next = Assignment(
-      shortcut: shortcut, recordingShortcut: recordingShortcut, heldByRecording: heldByRecording)
+      shortcut: shortcut, recordingShortcut: recordingShortcut, heldByRecording: heldByRecording,
+      recordingMode: recordingMode)
     guard next != assignment else { return status }
     assignment = next
     unregister()
@@ -92,8 +96,11 @@ final class EditModeShortcut {
         ShortcutBinding(
           id: GlobalShortcutController.recordBindingID, combination: recordingShortcut))
     }
-    let issues = ShortcutValidator(capabilities: .keyCombinationsOnly).issues(
+    let allIssues = ShortcutValidator(capabilities: .keyCombinationsOnly).issues(
       for: shortcut, bindingID: Self.bindingID, registered: registered)
+    let issues = allIssues.filter {
+      !Self.isHarmlessOverlap($0, recordingMode: assignment.recordingMode)
+    }
     guard issues.isEmpty else { return .unavailable(shortcut, .invalid(issues)) }
     let spec: CarbonHotKeySpec
     switch CarbonHotKeySpec.make(for: shortcut) {
@@ -111,6 +118,20 @@ final class EditModeShortcut {
     case .failure(let failure):
       return .unavailable(shortcut, .registrationFailed(failure))
     }
+  }
+
+  /// 録音ショートカットとの修飾キーの重なりのうち、実際には起きないもの（#390）。
+  ///
+  /// 修飾キー単独の録音ショートカットの Toggle は、他のキーを挟まずに離したときだけ反応する（`ModifierOnlyDetector`）ため、
+  /// その修飾キーを含む Edit Mode のショートカット（右 Option に対する ⌥⌘E 等）を押しても録音は始まらない。
+  /// Push-to-talk は押下で始めるため、重なりは競合として残す（`GlobalShortcutController.applicableIssues` と同じ扱い）
+  private static func isHarmlessOverlap(
+    _ issue: ShortcutValidationIssue, recordingMode: ShortcutTriggerMode
+  ) -> Bool {
+    guard ModifierOnlyDetector.Firing(mode: recordingMode) == .onCleanRelease,
+      case .conflict(let bindingID, .modifierOverlap) = issue
+    else { return false }
+    return bindingID == GlobalShortcutController.recordBindingID
   }
 
   private func unregister() {

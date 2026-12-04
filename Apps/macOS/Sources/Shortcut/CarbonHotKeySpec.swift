@@ -9,14 +9,14 @@ struct CarbonHotKeySpec: Hashable, Sendable {
 
   /// 通常のキー組み合わせを Carbon の登録内容に変換する。
   ///
-  /// 修飾キー単独と Fn を含む組み合わせは扱わない（#51 の判定待ち。Fn は RegisterEventHotKey の
+  /// 修飾キー単独と Fn を含む組み合わせは扱わない（修飾キー単独はイベントタップで検出する, #390。Fn は RegisterEventHotKey の
   /// 修飾キーとして公式には挙げられていない）。
   static func make(for combination: KeyCombination) -> Result<CarbonHotKeySpec, HotKeySpecIssue> {
-    guard let key = combination.key else { return .failure(.modifierOnly) }
     let modifiers = combination.modifiers
     if modifiers.contains(.function) {
       return .failure(.functionModifier)
     }
+    guard let key = combination.key else { return .failure(.modifierOnly) }
     guard let keyCode = MacKeyCodes.keyCode(for: key) else {
       return .failure(.unsupportedKey)
     }
@@ -42,7 +42,7 @@ struct CarbonHotKeySpec: Hashable, Sendable {
 
 /// RegisterEventHotKey で登録できない組み合わせの理由。
 enum HotKeySpecIssue: Error, Hashable, Sendable {
-  /// 修飾キー単独（#51 の判定待ち）
+  /// 修飾キー単独（RegisterEventHotKey ではなくイベントタップで検出する, #390）
   case modifierOnly
   /// Fn / 地球儀キーを含む
   case functionModifier

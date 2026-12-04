@@ -218,7 +218,7 @@ struct FirstRunSetupTests {
   @Test("REC-01: 割り当てていなければ、ショートカットの手順は操作が要る")
   func unassignedShortcut() {
     let check = FirstRunShortcutCheck.evaluate(
-      nil, editModeShortcut: nil, systemShortcuts: [], status: .unassigned)
+      nil, editModeShortcut: nil, systemShortcuts: [], status: .unassigned, mode: .toggle)
 
     #expect(check == .unassigned)
     #expect(
@@ -232,7 +232,8 @@ struct FirstRunSetupTests {
 
     #expect(
       FirstRunShortcutCheck.evaluate(
-        shortcut, editModeShortcut: nil, systemShortcuts: system, status: .unassigned)
+        shortcut, editModeShortcut: nil, systemShortcuts: system, status: .unassigned,
+        mode: .toggle)
         == .rejected(shortcut, .conflictsWithSystemShortcut))
   }
 
@@ -240,7 +241,8 @@ struct FirstRunSetupTests {
   func sameAsEditMode() {
     #expect(
       FirstRunShortcutCheck.evaluate(
-        shortcut, editModeShortcut: shortcut, systemShortcuts: [], status: .unassigned)
+        shortcut, editModeShortcut: shortcut, systemShortcuts: [], status: .unassigned,
+        mode: .toggle)
         == .sameAsEditMode(shortcut))
   }
 
@@ -252,7 +254,7 @@ struct FirstRunSetupTests {
 
     #expect(
       FirstRunShortcutCheck.evaluate(
-        shortcut, editModeShortcut: nil, systemShortcuts: [], status: status)
+        shortcut, editModeShortcut: nil, systemShortcuts: [], status: status, mode: .toggle)
         == .unavailable(setting, .registrationFailed(.alreadyRegistered)))
   }
 
@@ -264,12 +266,54 @@ struct FirstRunSetupTests {
       .registrationFailed(.alreadyRegistered))
 
     let check = FirstRunShortcutCheck.evaluate(
-      shortcut, editModeShortcut: nil, systemShortcuts: [], status: status)
+      shortcut, editModeShortcut: nil, systemShortcuts: [], status: status, mode: .toggle)
 
     #expect(check == .available(shortcut))
     #expect(
       FirstRunSetupEvaluation.shortcutState(check: check, permissionState: .notNeeded)
         == .completed)
+  }
+
+  @Test("REC-02, #390: 修飾キー単独の Toggle は、その修飾キーを含むシステムのショートカットがあっても割り当てられる")
+  func modifierOnlyToggleIgnoresOverlap() {
+    let rightOption = ModifierOnlyKey.rightOption.combination
+    let optionSpace = KeyCombination(key: .space, modifiers: .option)
+    let system = [ShortcutBinding(id: "system.index.0", combination: optionSpace)]
+
+    let check = FirstRunShortcutCheck.evaluate(
+      rightOption, editModeShortcut: nil, systemShortcuts: system, status: .unassigned,
+      mode: .toggle)
+
+    #expect(check == .available(rightOption))
+  }
+
+  @Test("REC-02, #390: 修飾キー単独の Push-to-talk は、その修飾キーを含むシステムのショートカットと重なれば示す")
+  func modifierOnlyPushToTalkReportsOverlap() {
+    let rightOption = ModifierOnlyKey.rightOption.combination
+    let optionSpace = KeyCombination(key: .space, modifiers: .option)
+    let system = [ShortcutBinding(id: "system.index.0", combination: optionSpace)]
+
+    let check = FirstRunShortcutCheck.evaluate(
+      rightOption, editModeShortcut: nil, systemShortcuts: system, status: .unassigned,
+      mode: .pushToTalk)
+
+    #expect(check == .rejected(rightOption, .modifierOverlapsSystemShortcut))
+  }
+
+  @Test("PERM-01, #390: 修飾キー単独で入力監視の許可がなければ、登録の結果として示す")
+  func modifierOnlyNeedsInputMonitoring() {
+    let setting = GlobalShortcutSetting(modifierKey: .rightOption, mode: .toggle)
+    let reason = GlobalShortcutUnavailableReason.eventTapUnavailable(
+      .permissionMissing(.inputMonitoring))
+
+    let check = FirstRunShortcutCheck.evaluate(
+      setting.combination, editModeShortcut: nil, systemShortcuts: [],
+      status: .unavailable(setting, reason), mode: .toggle)
+
+    #expect(check == .unavailable(setting, reason))
+    #expect(
+      FirstRunSetupEvaluation.shortcutState(check: check, permissionState: .notNeeded)
+        == .needsAction)
   }
 
   @Test("PERM-01: 重なりがなくても、ショートカットに要る権限がなければ操作が要る")

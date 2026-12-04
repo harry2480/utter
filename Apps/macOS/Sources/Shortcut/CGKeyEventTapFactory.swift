@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 
-/// CGEventTap によるイベントタップの作成（REC-01, REC-02。#51 の判定待ち）。
+/// CGEventTap によるイベントタップの作成（REC-01, REC-02。修飾キー単独は #390 で使う。Esc 捕捉は #51 の判定待ち）。
 ///
 /// セッションのイベントタップをメインのランループに追加し、コールバックは MainActor で処理する。
 /// listenOnly は入力監視、defaultTap はアクセシビリティの権限がないと作成に失敗する（HotkeyProbe の想定。人が実機で確かめる）。

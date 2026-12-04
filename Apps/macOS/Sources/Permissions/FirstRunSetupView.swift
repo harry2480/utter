@@ -468,7 +468,8 @@ private struct ShortcutStepSection: View {
               model.beginRecordingShortcut()
               // ボタンを押した直後のキーウインドウがこの画面のウインドウ
               recording.start(
-                systemShortcuts: SystemShortcuts.loadEnabledBindings(), in: NSApp.keyWindow
+                systemShortcuts: SystemShortcuts.loadEnabledBindings(), in: NSApp.keyWindow,
+                modifierOnlyMode: model.recordingTrigger
               ) {
                 model.assignShortcut($0)
               }
@@ -501,7 +502,8 @@ private struct ShortcutStepSection: View {
       Text("ショートカット")
     } footer: {
       VStack(alignment: .leading, spacing: 4) {
-        Text("Command・Option・Control のいずれかを含む組み合わせか、F1〜F20 を割り当てられます。")
+        Text("Command・Option・Control のいずれかを含む組み合わせ、F1〜F20、または右 Option などの修飾キー1つ（押して離す）を割り当てられます。")
+        Text("修飾キー1つのときは、入力監視の許可が要ります。許可を求めるボタンは、割り当てた後にここに出ます。")
         Text("有効なシステムのショートカットとの重なりと、登録の結果を確かめます。")
         Text("他のアプリが独自に使うショートカットは確かめられません。")
       }
@@ -515,7 +517,7 @@ private struct ShortcutStepSection: View {
 
   private var shortcutText: String {
     if recording.isRecording {
-      return ShortcutRecorder.promptText
+      return ShortcutRecorder.modifierOnlyPromptText
     }
     return ShortcutRecorder.displayText(for: model.recordingShortcut)
   }

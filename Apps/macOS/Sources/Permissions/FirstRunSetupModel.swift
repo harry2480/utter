@@ -37,6 +37,8 @@ final class FirstRunSetupModel {
   private(set) var hasChosenRefinement: Bool
   /// 保存済みの録音ショートカット
   private(set) var recordingShortcut: KeyCombination?
+  /// 保存済みの録音の操作方式。修飾キー単独の競合の判定に使う（#390）
+  private(set) var recordingTrigger: ShortcutTriggerMode = .toggle
   /// 保存済みの整形の実行先
   private(set) var refinementChoice: RefinementProviderChoice
   /// 直前に記録した組み合わせを割り当てられなかった結果。次の記録・割当で消える
@@ -77,6 +79,7 @@ final class FirstRunSetupModel {
     hasChosenRefinement = defaults.hasChosenRefinement
     let settings = store.load()
     recordingShortcut = settings.recordingShortcut
+    recordingTrigger = settings.recordingTrigger
     editModeShortcut = settings.editModeShortcut
     refinementChoice = RefinementProviderChoice(
       engine: settings.refinementEngine, cloudProvider: settings.cloudRefinementProvider)
@@ -119,7 +122,7 @@ final class FirstRunSetupModel {
   var shortcutCheck: FirstRunShortcutCheck {
     FirstRunShortcutCheck.evaluate(
       recordingShortcut, editModeShortcut: editModeShortcut, systemShortcuts: systemShortcuts,
-      status: shortcutStatus())
+      status: shortcutStatus(), mode: recordingTrigger)
   }
 
   /// 「次へ」で進めるか。まとめの表示では `false`
@@ -208,7 +211,7 @@ final class FirstRunSetupModel {
     systemShortcuts = loadSystemShortcuts()
     let check = FirstRunShortcutCheck.evaluate(
       combination, editModeShortcut: editModeShortcut, systemShortcuts: systemShortcuts,
-      status: .unassigned)
+      status: .unassigned, mode: recordingTrigger)
     guard case .available = check else {
       rejectedShortcut = check
       return
@@ -245,6 +248,7 @@ final class FirstRunSetupModel {
   private func reloadSettings() {
     let settings = store.load()
     recordingShortcut = settings.recordingShortcut
+    recordingTrigger = settings.recordingTrigger
     editModeShortcut = settings.editModeShortcut
     refinementChoice = RefinementProviderChoice(
       engine: settings.refinementEngine, cloudProvider: settings.cloudRefinementProvider)

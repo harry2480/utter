@@ -92,6 +92,34 @@ struct EditModeShortcutTests {
     #expect(registrar.registered.isEmpty)
   }
 
+  @Test("AC-14, #390: 録音が修飾キー単独の Toggle なら、その修飾キーを含む組み合わせも登録する")
+  func modifierOnlyToggleRecordingAllowsOverlap() throws {
+    let editMode = shortcut()
+    let edit = try combination("option+cmd+e")
+    let rightOption = ModifierOnlyKey.rightOption.combination
+
+    #expect(
+      editMode.apply(
+        edit, recordingShortcut: rightOption, heldByRecording: nil, recordingMode: .toggle)
+        == .active(edit))
+    #expect(registrar.registered.count == 1)
+  }
+
+  @Test("AC-14, #390: 録音が修飾キー単独の Push-to-talk なら、その修飾キーを含む組み合わせは重なりとして登録しない")
+  func modifierOnlyPushToTalkRecordingRejectsOverlap() throws {
+    let editMode = shortcut()
+    let edit = try combination("option+cmd+e")
+    let rightOption = ModifierOnlyKey.rightOption.combination
+    let overlap = ShortcutValidationIssue.conflict(
+      bindingID: GlobalShortcutController.recordBindingID, kind: .modifierOverlap)
+
+    #expect(
+      editMode.apply(
+        edit, recordingShortcut: rightOption, heldByRecording: nil, recordingMode: .pushToTalk)
+        == .unavailable(edit, .invalid([overlap])))
+    #expect(registrar.registered.isEmpty)
+  }
+
   @Test("AC-14: 割当を変えると前の登録を外し、解除すると何も登録しない。同じ割当なら登録し直さない")
   func reassignment() throws {
     let editMode = shortcut()

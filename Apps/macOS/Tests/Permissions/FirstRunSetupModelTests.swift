@@ -201,6 +201,32 @@ struct FirstRunSetupModelTests {
     #expect(model.rejectedShortcut == nil)
   }
 
+  @Test(
+    "REC-02, #390: 修飾キー単独は保存済みの操作方式で判定する（Push-to-talk ならシステムのショートカットとの重なりで保存しない）",
+    arguments: [ShortcutTriggerMode.toggle, .pushToTalk])
+  func modifierOnlyUsesSavedTrigger(mode: ShortcutTriggerMode) throws {
+    var settings = store.load()
+    settings.recordingTrigger = mode
+    try store.save(settings)
+    let d = try #require(ShortcutKey(rawValue: "d"))
+    let optionCommandD = KeyCombination(key: d, modifiers: [.option, .command])
+    let model = makeModel(
+      systemShortcuts: [ShortcutBinding(id: "system.index.0", combination: optionCommandD)])
+    let rightOption = ModifierOnlyKey.rightOption.combination
+
+    model.assignShortcut(rightOption)
+
+    switch mode {
+    case .toggle:
+      #expect(store.load().recordingShortcut == rightOption)
+      #expect(model.rejectedShortcut == nil)
+    case .pushToTalk:
+      #expect(store.load().recordingShortcut == nil)
+      #expect(
+        model.rejectedShortcut == .rejected(rightOption, .modifierOverlapsSystemShortcut))
+    }
+  }
+
   @Test("AC-14: Edit Mode のショートカットと同じ組み合わせは保存しない")
   func rejectsEditModeShortcut() throws {
     var settings = store.load()

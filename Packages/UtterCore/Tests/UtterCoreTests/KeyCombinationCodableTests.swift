@@ -29,6 +29,73 @@ struct KeyCombinationCodableTests {
     #expect(decoded.isModifierOnly)
   }
 
+  @Test("REC-02, #390: 修飾キー単独の左右（右 Option 等）も保存・復元できる", arguments: ModifierSide.allCases)
+  func modifierOnlySideRoundTrips(side: ModifierSide) throws {
+    let combination = try #require(KeyCombination(modifierOnly: [.option], side: side))
+
+    let decoded = try roundTrip(combination)
+
+    #expect(decoded == combination)
+    #expect(decoded.side == side)
+  }
+
+  @Test("REC-02, #390: 左右の違う修飾キー単独は別の割当として扱う")
+  func sidesAreDistinct() throws {
+    let left = try #require(KeyCombination(modifierOnly: [.option], side: .left))
+    let right = try #require(KeyCombination(modifierOnly: [.option], side: .right))
+
+    #expect(left != right)
+  }
+
+  @Test("REC-02, #390: 左右のない保存値（以前の版）と読めない左右は、左右を決めていない割当として読む")
+  func missingOrUnknownSideDecodesAsNil() throws {
+    let missing = try decode(KeyCombination.self, #"{"modifiers": 2}"#)
+    let unknown = try decode(KeyCombination.self, #"{"modifiers": 2, "side": "middle"}"#)
+
+    #expect(missing == KeyCombination(modifierOnly: [.option]))
+    #expect(unknown == KeyCombination(modifierOnly: [.option]))
+    #expect(missing.side == nil)
+  }
+
+  @Test(
+    "REC-02, #390: 左右は \"left\" / \"right\" の文字列で保存する（保存形式を変えない）",
+    arguments: [(ModifierSide.left, "left"), (.right, "right")])
+  func sideIsStoredAsString(side: ModifierSide, stored: String) throws {
+    let json = #"{"modifiers": 2, "side": "\#(stored)"}"#
+    let decoded = try decode(KeyCombination.self, json)
+
+    #expect(decoded == KeyCombination(modifierOnly: [.option], side: side))
+    #expect(decoded.side == side)
+  }
+
+  @Test("REC-02, #390: 左右を決めていない割当は side を書き出さない")
+  func unsidedOmitsSideKey() throws {
+    let combination = try #require(KeyCombination(modifierOnly: [.option]))
+
+    let json = String(decoding: try JSONEncoder().encode(combination), as: UTF8.self)
+
+    #expect(!json.contains("side"))
+  }
+
+  @Test(
+    "REC-02, #390: 左右は、左右のある修飾キー1つの単独割当だけが持ち、Fn・修飾キー2つ以上では捨てる",
+    arguments: [ShortcutModifiers.function, [.option, .command]])
+  func sideDroppedWhenNotSingleSidedModifier(modifiers: ShortcutModifiers) throws {
+    let combination = try #require(KeyCombination(modifierOnly: modifiers, side: .right))
+
+    #expect(combination.side == nil)
+    #expect(combination == KeyCombination(modifierOnly: modifiers))
+  }
+
+  @Test("REC-02, #390: 通常のキーの組み合わせの左右は読まない")
+  func sideIgnoredForKeyCombination() throws {
+    let combination = try decode(
+      KeyCombination.self, #"{"key": "space", "modifiers": 2, "side": "right"}"#)
+
+    #expect(combination == KeyCombination(key: .space, modifiers: [.option]))
+    #expect(combination.side == nil)
+  }
+
   @Test("REC-01, REC-02: 録音の操作方式を保存・復元できる", arguments: ShortcutTriggerMode.allCases)
   func triggerModeRoundTrips(mode: ShortcutTriggerMode) throws {
     #expect(try roundTrip(mode) == mode)
