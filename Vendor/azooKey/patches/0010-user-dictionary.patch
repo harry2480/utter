@@ -1,0 +1,19 @@
+diff --git a/Keyboard/Display/KeyboardActionManager.swift b/Keyboard/Display/KeyboardActionManager.swift
+index 0ee48d2..51cc290 100644
+--- a/Keyboard/Display/KeyboardActionManager.swift
++++ b/Keyboard/Display/KeyboardActionManager.swift
+@@ -99,6 +99,14 @@ public final class KeyboardActionManager: UserActionManager, @unchecked Sendable
+         self.inputManager.stopComposition()
+     }
+ 
++    /// utter: 本体アプリの辞書の、読みのある語を変換の候補に足す（動的なユーザー辞書として取り込む）。キーボードを表示する前に呼ぶ。
++    /// 読みはひらがなで渡す。空の配列を渡すと足した語を外す（iOS-IME-05, iAC-16）
++    @MainActor public func importUserWords(_ words: [(reading: String, word: String)]) {
++        self.importDynamicUserDictionary(words.map {
++            DicdataElement(word: $0.word, ruby: $0.reading.toKatakana(), cid: CIDData.固有名詞.cid, mid: MIDData.一般.mid, value: -5)
++        })
++    }
++
+     override public func makeChangeKeyboardButtonView<Extension: ApplicationSpecificKeyboardViewExtension>() -> ChangeKeyboardButtonView<Extension> {
+         delegate?.makeChangeKeyboardButtonView(size: Design.fonts.iconFontSize(keyViewFontSizePreference: Extension.SettingProvider.keyViewFontSize)) ?? ChangeKeyboardButtonView(selector: nil, size: Design.fonts.iconFontSize(keyViewFontSizePreference: Extension.SettingProvider.keyViewFontSize))
+     }

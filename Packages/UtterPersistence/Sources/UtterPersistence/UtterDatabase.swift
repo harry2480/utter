@@ -102,6 +102,12 @@ public struct UtterDatabase: Sendable {
         table.add(column: "refinementOutcome", .text)
       }
     }
+    // 辞書語の読み（iOS-IME-05, iAC-16）。NULL 可で、既存の語と macOS が書く語は読みなし（今までどおり読める）
+    migrator.registerMigration("v5") { db in
+      try db.alter(table: "dictionaryTerm") { table in
+        table.add(column: "reading", .text)
+      }
+    }
     return migrator
   }
 }

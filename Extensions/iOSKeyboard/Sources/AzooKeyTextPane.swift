@@ -66,12 +66,15 @@ final class AzooKeyTextPane {
   }
 
   /// キーボードを表示する直前。入力欄の種類・改行キーの種類と、親のビューコントローラーを渡す
+  /// - Parameter userWords: 本体アプリの辞書の、読み（ひらがな）のある語。変換の候補に足す（iOS-IME-05）
   func willAppear(
-    controller: UIInputViewController & KeyboardHostViewController, hasFullAccess: Bool
+    controller: UIInputViewController & KeyboardHostViewController, hasFullAccess: Bool,
+    userWords: [(reading: String, word: String)]
   ) {
     SemiStaticStates.shared.setup()
     // 本体アプリで変えたライブ変換などを読み直させる（`AzooKeyInputSettings.apply` で写した後）
     Self.action.reloadSettings()
+    Self.action.importUserWords(userWords)
     Self.variableStates.initialize()
     host.rootView.theme = Self.currentTheme(for: controller.traitCollection)
     Self.action.setDelegateViewController(controller)

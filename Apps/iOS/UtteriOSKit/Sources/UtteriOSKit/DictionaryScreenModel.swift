@@ -4,15 +4,20 @@ import UtterCore
 import UtterPersistence
 import UtterText
 
-/// iOS の「辞書」タブの状態（TXT-03, #298）。辞書語（Claude への整形に添える）と置換（端末の中で行う）を足し・消しする。
+/// iOS の「辞書」タブの状態（TXT-03, #298）。辞書語（Claude への整形に添える）と置換（端末の中で行う）を足し・直し・消しする。
+///
+/// 辞書語には任意で読み（ひらがな）を付けられ、読みのある語はキーボードのかな漢字変換の候補に出す（iOS-IME-05, iAC-16, #285）。
+/// 読み込むたびに、読みのある語の読みと表記だけを App Group に書き出す（`KeyboardUserDictionaryStore`）。
 ///
 /// 保存は macOS と同じ `DictionaryStore`（推定費用・統計と同じデータベース）。読み書きはメインスレッドの外で行う。
 /// 録音の整形は `load(database:)` で保存した辞書を読み、置換を適用して辞書語を添える（`RefinementRequestPreparer`）
 @MainActor
 @Observable
 public final class DictionaryScreenModel {
-  /// 辞書語
-  public private(set) var terms: [String] = []
+  /// 辞書語と読み
+  public private(set) var termEntries: [StoredDictionaryTerm] = []
+  /// 辞書語（表記）
+  public var terms: [String] { termEntries.map(\.spelling) }
   /// 置換（読み → 書き）
   public private(set) var rules: [StoredReplacementRule] = []
   /// 読み込んだか
@@ -21,8 +26,12 @@ public final class DictionaryScreenModel {
   public private(set) var errorMessage: String?
 
   private let database: @Sendable () throws -> UtterDatabase
+  /// キーボードに渡す辞書の書き出し先。App Group を設定していなければ `nil`
+  private let keyboardDictionary: KeyboardUserDictionaryStore?
   /// 読み込みを重ねたとき、最後に始めた読み込みの結果だけを反映するための番号
   private var loadGeneration = 0
+  /// 直前に始めたキーボードへの書き出し。書き出しを順に行い、古い内容で新しい内容を上書きしない
+  private var keyboardExport: Task<Void, Never>?
 
   /// 読み込みの失敗の文言。読み込めたら消す（ほかの操作の失敗は消さない）
   static let loadFailureMessage = "辞書を読み込めませんでした。"
@@ -34,23 +43,33 @@ public final class DictionaryScreenModel {
     let message: String
   }
 
-  /// - Parameter database: 辞書を保存するデータベース（推定費用・統計と同じ接続）
-  public init(database: @escaping @Sendable () throws -> UtterDatabase) {
+  /// 読みにひらがな以外があるときの文言
+  static let invalidReadingMessage = "読みはひらがなで入力してください。"
+
+  /// - Parameters:
+  ///   - database: 辞書を保存するデータベース（推定費用・統計と同じ接続）
+  ///   - keyboardDictionary: キーボードに渡す辞書の書き出し先（App Group）。なければ書き出さない
+  public init(
+    database: @escaping @Sendable () throws -> UtterDatabase,
+    keyboardDictionary: KeyboardUserDictionaryStore? = nil
+  ) {
     self.database = database
+    self.keyboardDictionary = keyboardDictionary
   }
 
-  /// 保存した辞書を読み込む
+  /// 保存した辞書を読み込み、読みのある語をキーボードに書き出す
   public func load() async {
     loadGeneration += 1
     let generation = loadGeneration
     let database = database
     do {
       let contents = try await Task.detached {
-        try DictionaryStore(database: database()).contents()
+        try DictionaryStore(database: database()).contentsWithReadings()
       }.value
-      // 後から始めた読み込みがあれば、古い内容で上書きしない
+      // 後から始めた読み込みがあれば、古い内容で上書きしない（画面もキーボードへの書き出しも）
       guard generation == loadGeneration else { return }
-      terms = contents.terms
+      exportToKeyboard(contents.terms)
+      termEntries = contents.terms
       rules = contents.rules
       isLoaded = true
       if errorMessage == Self.loadFailureMessage { errorMessage = nil }
@@ -60,21 +79,89 @@ public final class DictionaryScreenModel {
     }
   }
 
-  /// 辞書語を足す。空・すでにある語は足さない
+  /// 読みのある語をキーボードに書き出す。前の書き出しが終わってから、メインスレッドの外で書く。
+  /// 書き出せなくても辞書の画面と整形は続ける（キーボードは前に書き出した語を使う）
+  private func exportToKeyboard(_ terms: [StoredDictionaryTerm]) {
+    guard let keyboardDictionary else { return }
+    let entries = KeyboardUserDictionaryEntry.entries(from: terms)
+    let previous = keyboardExport
+    keyboardExport = Task {
+      await previous?.value
+      await Task.detached { try? keyboardDictionary.save(entries) }.value
+    }
+  }
+
+  /// キーボードへの書き出しが終わるのを待つ（テスト用）
+  func waitForKeyboardExport() async {
+    await keyboardExport?.value
+  }
+
+  /// 辞書語を足す。空・すでにある語・ひらがなでない読みは足さない
+  /// - Parameter reading: 読み（ひらがな）。空なら読みなし。読みのある語はキーボードの変換候補に出す
   /// - Returns: 足したら `true`
   @discardableResult
-  public func addTerm(_ spelling: String) async -> Bool {
+  public func addTerm(_ spelling: String, reading: String = "") async -> Bool {
     errorMessage = nil
-    let trimmed = spelling.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else {
-      errorMessage = "語を入力してください。"
+    guard case (let trimmed, let reading)? = validatedTerm(spelling, reading: reading) else {
       return false
     }
     guard !terms.contains(trimmed) else {
       errorMessage = "同じ語がすでにあります。"
       return false
     }
-    return await perform("辞書語を保存できませんでした。") { try $0.addTerm(trimmed) }
+    let duplicate = "同じ語がすでにあります。"
+    return await perform("辞書語を保存できませんでした。") { store in
+      do {
+        try store.addTerm(trimmed, reading: reading)
+      } catch DictionaryStoreError.duplicateSpelling {
+        // 画面の一覧が古い（読み込めていない）ときも、保存済みの語を読みなしのまま「足せた」としない
+        throw Rejection(message: duplicate)
+      }
+    }
+  }
+
+  /// 辞書語 `original` の表記と読みを直す。並びの位置は変えない
+  /// - Parameter reading: 読み（ひらがな）。空なら読みなし
+  /// - Returns: 直したら `true`
+  @discardableResult
+  public func updateTerm(_ original: String, spelling: String, reading: String) async -> Bool {
+    errorMessage = nil
+    guard case (let trimmed, let reading)? = validatedTerm(spelling, reading: reading) else {
+      return false
+    }
+    guard trimmed == original || !terms.contains(trimmed) else {
+      errorMessage = "同じ語がすでにあります。"
+      return false
+    }
+    let duplicate = "同じ語がすでにあります。"
+    let notFound = "直す語が見つかりません。"
+    return await perform("辞書語を保存できませんでした。") { store in
+      do {
+        try store.updateTerm(original, spelling: trimmed, reading: reading)
+      } catch DictionaryStoreError.duplicateSpelling {
+        throw Rejection(message: duplicate)
+      } catch DictionaryStoreError.termNotFound {
+        throw Rejection(message: notFound)
+      }
+    }
+  }
+
+  /// 前後の空白を除いた表記と読み（読みが空なら `nil`）。空の表記・ひらがなでない読みは失敗を出して `nil`。
+  /// 読みの検証は UtterText の `DictionaryTerm` と同じ
+  private func validatedTerm(_ spelling: String, reading: String) -> (String, String?)? {
+    let trimmed = spelling.trimmingCharacters(in: .whitespacesAndNewlines)
+    let trimmedReading = reading.trimmingCharacters(in: .whitespacesAndNewlines)
+      .precomposedStringWithCanonicalMapping
+    do {
+      let term = try DictionaryTerm(trimmed, reading: trimmedReading)
+      return (term.spelling, term.reading)
+    } catch {
+      switch error {
+      case .invalidReading: errorMessage = Self.invalidReadingMessage
+      default: errorMessage = "語を入力してください。"
+      }
+      return nil
+    }
   }
 
   /// 辞書語を消す

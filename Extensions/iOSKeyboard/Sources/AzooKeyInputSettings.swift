@@ -3,6 +3,7 @@ import Foundation
 import UtterPersistence
 
 /// 本体アプリで変えたキーボードの設定を、azooKey の設定（キーボード拡張自身の UserDefaults）に写す（iOS-IME-04・07, iAC-15, #283）。
+/// 辞書の読みのある語（iOS-IME-05, #285）も、同じ条件で読む。
 ///
 /// 表示のたびに App Group のファイルを読み、文字の面を出す前に呼ぶ。azooKey は設定を変換・表示のたびに読むため、上流のコードは変えない。
 /// - フルアクセスがない・読めないときは既定（フリック・ライブ変換オン・学習オフ）で動き、学習しない。「学習を消す」も実行しない
@@ -50,5 +51,15 @@ enum AzooKeyInputSettings {
       }
     }
     return resolution
+  }
+
+  /// 変換の候補に足す、本体アプリの辞書の読みのある語（iOS-IME-05, iAC-16, #285）。
+  ///
+  /// 設定と同じく、フルアクセスがない・読めないときは足さない（空を返し、前に足した語も外す）
+  static func userWords(
+    store: KeyboardUserDictionaryStore?, hasFullAccess: Bool
+  ) -> [(reading: String, word: String)] {
+    guard hasFullAccess, let entries = try? store?.load() else { return [] }
+    return entries.map { (reading: $0.reading, word: $0.spelling) }
   }
 }

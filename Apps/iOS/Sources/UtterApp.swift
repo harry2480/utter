@@ -78,7 +78,6 @@ struct UtterApp: App {
     let usage = UsageEventRecorder(
       isEnabled: { AppSettingsStore(defaults: .standard).load().usageStatisticsEnabled },
       database: { try database.database() }, calendar: statisticsCalendar)
-    dictionary = DictionaryScreenModel(database: { try database.database() })
     usageStatistics = UsageStatisticsModel.standard(
       database: { try database.database() }, calendar: statisticsCalendar)
     dailyCharacterCounts = DailyCharacterCountsModel.standard(
@@ -128,6 +127,16 @@ struct UtterApp: App {
     keyboardInput = KeyboardInputSettingsModel(
       store: appGroupForHistory.isEmpty
         ? nil : KeyboardInputSettingsStore(groupIdentifier: appGroupForHistory))
+    // 辞書の読みのある語を、キーボードの変換の候補に渡す（iOS-IME-05, #285）。読み込むたびに App Group に書き出す
+    let dictionary = DictionaryScreenModel(
+      database: { try database.database() },
+      keyboardDictionary: appGroupForHistory.isEmpty
+        ? nil : KeyboardUserDictionaryStore(groupIdentifier: appGroupForHistory))
+    self.dictionary = dictionary
+    // 起動時にも書き出す（辞書の画面を開かなくても、更新前に足した語をキーボードに渡す）。書き出し先がなければ読まない
+    if !appGroupForHistory.isEmpty {
+      Task { await dictionary.load() }
+    }
     // 起動時に保存期間を過ぎた履歴を消す（オフならデータベースを開かない）
     Task { await history.removeExpired() }
     // ホームで選んだ文体（整形モード）は同じ保存先に書き、次の録音から使う

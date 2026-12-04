@@ -176,6 +176,7 @@ final class DictionaryEditorModel {
   static func message(for error: DictionaryEditError) -> String {
     switch error {
     case .emptySpelling: "辞書語を入力してください。"
+    case .invalidReading: "読みはひらがなで入力してください。"
     case .duplicateSpelling(let index): "同じ辞書語が \(index + 1) 番目にあります。"
     case .emptyPattern: "置換前の読みを入力してください。"
     case .duplicatePattern(let index): "\(index + 1) 番目のルールと同じ読みに一致します。"
