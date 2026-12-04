@@ -44,7 +44,7 @@ struct KeyboardInputSettingsView: View {
         .tint(Color.utterAccent)
         Button("学習を消す", role: .destructive) { isConfirmingReset = true }
         if model.learningResetRequested {
-          Text("学習を消す指示を保存しました。キーボードが次に設定を読んだとき（フルアクセスがオンのとき）に消します。")
+          Text("学習を消す指示を保存しました。")
             .foregroundStyle(.secondary)
         }
       } header: {
