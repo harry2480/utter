@@ -16,6 +16,8 @@ struct SettingsView: View {
   let speechModel: SpeechModelSettingsModel?
   /// 入力履歴（iOS-HIST-01・03）
   let history: MainAppInputHistory
+  /// キーボードの文字入力の設定（iOS-IME-04・07）
+  let keyboardInput: KeyboardInputSettingsModel
   /// キーボードの待機セッション。App Group を設定したときだけ
   let standby: StandbyDriver?
   /// 本体アプリで録音中（または認識中）か
@@ -33,6 +35,9 @@ struct SettingsView: View {
             StandbySection(driver: standby, isRecording: isRecording, part: .settings)
               .listRowInsets(EdgeInsets())
               .listRowBackground(Color.clear)
+          }
+          NavigationLink("文字入力（入力方式・ライブ変換・学習）") {
+            KeyboardInputSettingsView(model: keyboardInput)
           }
           NavigationLink("履歴を残す") {
             InputHistoryView(history: history)

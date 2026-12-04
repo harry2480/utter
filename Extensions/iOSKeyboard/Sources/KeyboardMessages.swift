@@ -11,7 +11,7 @@ enum KeyboardMessages {
     case .restrictedInputField(let restrictions):
       message = "\(restrictionDescription(restrictions))では、音声入力の結果を挿入しません。"
     case .fullAccessRequired:
-      message = "フルアクセスが無効なため、本体アプリの結果を読めません。"
+      message = "フルアクセスが無効なため、本体アプリの結果とキーボードの設定を読めません（文字入力は既定の設定で、学習しません）。"
     case .sharedContainerUnavailable:
       message = "本体アプリの結果を読めません（App Group の署名・設定の不備）。"
     case .sharingNotConfigured:

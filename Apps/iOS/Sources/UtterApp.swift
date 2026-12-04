@@ -50,6 +50,8 @@ struct UtterApp: App {
   private let dailyCharacterCounts: DailyCharacterCountsModel
   /// 辞書（TXT-03, #298）。辞書のタブと録音の整形で同じデータベースを使う
   private let dictionary: DictionaryScreenModel
+  /// キーボードの文字入力の設定（iOS-IME-04・07, #283）。キーボードと結果を共有しているときだけ App Group に書く
+  private let keyboardInput: KeyboardInputSettingsModel
 
   init() {
     let speechEngine = Self.speechEngine()
@@ -123,6 +125,9 @@ struct UtterApp: App {
             database: { try historyDatabase.database() }, store: store)
         })
     self.history = history
+    keyboardInput = KeyboardInputSettingsModel(
+      store: appGroupForHistory.isEmpty
+        ? nil : KeyboardInputSettingsStore(groupIdentifier: appGroupForHistory))
     // 起動時に保存期間を過ぎた履歴を消す（オフならデータベースを開かない）
     Task { await history.removeExpired() }
     // ホームで選んだ文体（整形モード）は同じ保存先に書き、次の録音から使う
@@ -205,7 +210,8 @@ struct UtterApp: App {
         claudeAPIKeySettings: claudeAPIKeySettings, speechEngine: speechEngine,
         speechModel: speechModel, hostAppStatus: hostAppStatus, standby: standby, setup: setup,
         signingExpiry: signingExpiry, history: history, usageStatistics: usageStatistics,
-        dailyCharacterCounts: dailyCharacterCounts, dictionary: dictionary
+        dailyCharacterCounts: dailyCharacterCounts, dictionary: dictionary,
+        keyboardInput: keyboardInput
       )
       .onOpenURL { url in openedByURL(url) }
       .sheet(item: $editingResult) { editing in

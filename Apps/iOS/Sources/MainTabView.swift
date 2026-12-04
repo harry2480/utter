@@ -37,6 +37,8 @@ struct MainTabView: View {
   let dailyCharacterCounts: DailyCharacterCountsModel
   /// 辞書（TXT-03, #298）
   let dictionary: DictionaryScreenModel
+  /// キーボードの文字入力の設定（iOS-IME-04・07, #283）
+  let keyboardInput: KeyboardInputSettingsModel
   @Environment(\.scenePhase) private var scenePhase
   @State private var selection = Destination.home
   @State private var isShowingSetup = false
@@ -68,7 +70,8 @@ struct MainTabView: View {
         SettingsView(
           refinementSettings: refinementSettings, consentSettings: consentSettings,
           claudeAPIKeySettings: claudeAPIKeySettings, speechEngine: speechEngine,
-          speechModel: speechModel, history: history, standby: standby,
+          speechModel: speechModel, history: history, keyboardInput: keyboardInput,
+          standby: standby,
           isRecording: !model.canStartRecording, signingExpiry: signingExpiry,
           restartSetup: {
             setupCardDismissed = false

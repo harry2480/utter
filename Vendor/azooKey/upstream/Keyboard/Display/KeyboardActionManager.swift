@@ -90,6 +90,15 @@ public final class KeyboardActionManager: UserActionManager, @unchecked Sendable
         self.inputManager.isDictionaryLoaded
     }
 
+    /// utter: 本体アプリで変えた設定（ライブ変換など）を読み直す。キーボードを表示する前（入力中の文字がないとき）に呼ぶ。
+    /// 上流はライブ変換の設定を入力を止めたときにだけ読み直すため、入力していなければ入力を止め直して読ませる（iOS-IME-07）
+    @MainActor public func reloadSettings() {
+        guard self.inputManager.composingText.isEmpty else {
+            return
+        }
+        self.inputManager.stopComposition()
+    }
+
     override public func makeChangeKeyboardButtonView<Extension: ApplicationSpecificKeyboardViewExtension>() -> ChangeKeyboardButtonView<Extension> {
         delegate?.makeChangeKeyboardButtonView(size: Design.fonts.iconFontSize(keyViewFontSizePreference: Extension.SettingProvider.keyViewFontSize)) ?? ChangeKeyboardButtonView(selector: nil, size: Design.fonts.iconFontSize(keyViewFontSizePreference: Extension.SettingProvider.keyViewFontSize))
     }
