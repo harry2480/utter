@@ -124,6 +124,21 @@ struct ShortcutRecorderTests {
     #expect(recorder.handle(flags(rightShift.keyCode, [])) == .recorded(rightShift.combination))
   }
 
+  @Test("REC-02, #390: 記録を始める前から押していた修飾キーは、すべて離すまで修飾キー単独として記録しない")
+  func modifiersHeldBeforeRecordingAreNotRecorded() {
+    var recorder = ShortcutRecorder(
+      systemShortcuts: [], modifierOnlyMode: .toggle, heldModifiers: .shift)
+
+    // 左右の Shift を押したまま記録を始め、左・右の順に離す
+    #expect(recorder.handle(flags(kVK_Shift, .shift)) == nil)
+    #expect(recorder.handle(flags(kVK_RightShift, [])) == nil)
+
+    // すべて離れた後の新しい押下と解放は受け付ける
+    let leftShift = ModifierOnlyKey.leftShift
+    #expect(recorder.handle(flags(leftShift.keyCode, .shift)) == nil)
+    #expect(recorder.handle(flags(leftShift.keyCode, [])) == .recorded(leftShift.combination))
+  }
+
   @Test("REC-02, #390: 対応表にないキー（Caps Lock）の flagsChanged は、修飾キー単独の記録を妨げない")
   func capsLockDoesNotInterfere() {
     var recorder = ShortcutRecorder(systemShortcuts: [], modifierOnlyMode: .toggle)

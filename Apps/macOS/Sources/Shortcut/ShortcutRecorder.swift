@@ -38,7 +38,8 @@ struct ShortcutRecorder: Sendable {
   private var pressedModifiers: ShortcutModifiers = []
   /// 最後に通常のキーを押してから押した修飾キーの物理キー（左右の区別）。修飾キー単独の記録に使う
   private var pressedKeys: Set<ModifierOnlyKey> = []
-  /// 修飾キーを押したまま通常のキーを押した後、すべての修飾キーが離れるのを待っているか。
+  /// 修飾キーを押したまま通常のキーを押した後（または記録を始めたときに修飾キーが押されていたとき）、
+  /// すべての修飾キーが離れるのを待っているか。
   /// 待っている間の修飾キーの変化は単独の判定に使わない（残りの修飾キーを離したことを、単独で押して離したと取り違えない）
   private var awaitingAllReleased = false
 
@@ -46,9 +47,15 @@ struct ShortcutRecorder: Sendable {
   ///   - systemShortcuts: 競合を検出する相手（有効なシステムのショートカット）
   ///   - modifierOnlyMode: 修飾キー単独を受け付けるときの録音の操作方式。録音ショートカットなら設定中の操作方式を渡す。
   ///     Edit Mode のショートカットは修飾キー単独を扱わないため `nil`
-  init(systemShortcuts: [ShortcutBinding], modifierOnlyMode: ShortcutTriggerMode? = nil) {
+  ///   - heldModifiers: 記録を始めたときに押されている修飾キー。押されていれば、すべて離すまで修飾キー単独として扱わない
+  ///     （記録の前から押していたキーを離したことを、押して離したと取り違えない）
+  init(
+    systemShortcuts: [ShortcutBinding], modifierOnlyMode: ShortcutTriggerMode? = nil,
+    heldModifiers: ShortcutModifiers = []
+  ) {
     self.systemShortcuts = systemShortcuts
     self.modifierOnlyMode = modifierOnlyMode
+    awaitingAllReleased = !heldModifiers.isEmpty
   }
 
   /// キー入力を1つ受け取る。結果がまだ決まらない（修飾キーを押している途中）なら `nil`。

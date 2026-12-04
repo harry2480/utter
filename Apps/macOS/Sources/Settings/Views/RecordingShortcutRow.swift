@@ -108,8 +108,10 @@ final class ShortcutRecordingMonitor {
     onRecord: @escaping (KeyCombination) -> Void
   ) {
     stop()
+    // 記録を始めたときに押されている修飾キーは、すべて離すまで単独の記録に使わない
     recorder = ShortcutRecorder(
-      systemShortcuts: systemShortcuts, modifierOnlyMode: modifierOnlyMode)
+      systemShortcuts: systemShortcuts, modifierOnlyMode: modifierOnlyMode,
+      heldModifiers: ShortcutRecorder.modifiers(from: NSEvent.modifierFlags))
     self.onRecord = onRecord
     windowNumber = window?.windowNumber
     isRecording = true
