@@ -166,20 +166,41 @@ struct DictionaryScreenModelTests {
     #expect(try keyboard.load().isEmpty)
   }
 
-  @Test("読み込みを重ねても、キーボードには最後に読んだ内容を書く")
+  @Test("読み込みを重ねても、後から始めた読み込みより遅く終わった古い読み込みはキーボードに書かない")
   func exportsLatestContentsWhenLoadsOverlap() async throws {
     let directory = TemporaryDirectory()
     let keyboard = KeyboardUserDictionaryStore(directory: directory.url, fileProtection: .none)
     let database = database
     try DictionaryStore(database: database).addTerm("Claude Code", reading: "くろーどこーど")
-    let model = DictionaryScreenModel(database: { database }, keyboardDictionary: keyboard)
+    // 最初の読み込みだけ、辞書を読む直前で止める
+    let entered = DispatchSemaphore(value: 0)
+    let gate = DispatchSemaphore(value: 0)
+    let calls = Mutex(0)
+    let model = DictionaryScreenModel(
+      database: {
+        let call = calls.withLock { count in
+          count += 1
+          return count
+        }
+        if call == 1 {
+          entered.signal()
+          gate.wait()
+        }
+        return database
+      }, keyboardDictionary: keyboard)
     async let first: Void = model.load()
-    try DictionaryStore(database: database).removeTerm("Claude Code")
-    async let second: Void = model.load()
-    _ = await (first, second)
+    await Task.detached { waitBlocking(entered) }.value
+    // 後から始めた読み込みが先に終わり、その内容を書く
     await model.load()
     await model.waitForKeyboardExport()
-    #expect(try keyboard.load().isEmpty)
+    let expected = [KeyboardUserDictionaryEntry(reading: "くろーどこーど", spelling: "Claude Code")]
+    #expect(try keyboard.load() == expected)
+    // 内容を変えてから古い読み込みを終わらせても、その内容では上書きしない
+    try DictionaryStore(database: database).removeTerm("Claude Code")
+    gate.signal()
+    await first
+    await model.waitForKeyboardExport()
+    #expect(try keyboard.load() == expected)
   }
 
   @Test("画面の一覧が古くても、保存済みの語に読みを付けて足したことにしない。NFD の読みは NFC にそろえ、空の読みは消す")
@@ -267,4 +288,9 @@ struct RecordingSessionDictionaryTests {
     #expect(requests.first?.dictionaryTerms == ["Claude Code"])
     #expect(requests.first?.customInstruction == "句点を付ける")
   }
+}
+
+/// 非同期の文脈からセマフォを待つ（`Task.detached` の中で呼ぶ）
+private func waitBlocking(_ semaphore: DispatchSemaphore) {
+  semaphore.wait()
 }
