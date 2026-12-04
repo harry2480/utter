@@ -60,6 +60,7 @@ scripts/update-azookey.sh v3.1.1 754a9ad17cf300596d761845466b9faa652835f5
 | `0006-keyboard-bar-idle-accessory.patch` | 候補バーが空のとき（入力していないとき）に、外から渡した部品（utter はマイク）を出す環境値 `keyboardBarIdleAccessory` を足す（iOS-IME-01） |
 | `0007-release-debug-output.patch` | `CustardExpressionTokenizer` の `print` を Debug ビルドだけにする（iOS-IME-03）。上流のその他のデバッグ出力は変換エンジンの `debug()`（`#if DEBUG`）を通る |
 | `0008-default-tab-bar.patch` | 既定のタブバーから、大きさを変える項目（utter のキーボードは高さを自分で決める）と絵文字タブ（絵文字辞書を同梱しない）を外し、設定の画面がなくてもローマ字の日本語の配列へ移れる「ローマ字」を足す（iOS-IME-01） |
+| `0009-reload-settings.patch` | 本体アプリで変えた設定（ライブ変換など）を表示の前に読み直させる `KeyboardActionManager.reloadSettings()` を足す。上流はライブ変換の設定を入力を止めたときにだけ読み直すため（iOS-IME-07, #283） |
 
 ## 既知の制限
 

@@ -64,6 +64,10 @@ final class KeyboardViewController: UIInputViewController {
   private lazy var setupReportStore = configuration.appGroupID.flatMap {
     KeyboardSetupReportStore(groupIdentifier: $0)
   }
+  /// 本体アプリで変えた文字の面の設定（iOS-IME-07, #283）。読むだけ。App Group を設定したビルドだけ
+  private lazy var inputSettingsStore = configuration.appGroupID.flatMap {
+    KeyboardInputSettingsStore(groupIdentifier: $0)
+  }
   /// キーボードに出す最近の履歴（iOS-HIST-04）。読むだけで、書き換え・削除しない。App Group を設定したビルドだけ
   private lazy var recentHistoryStore = configuration.appGroupID.flatMap {
     KeyboardRecentHistoryStore(groupIdentifier: $0)
@@ -264,6 +268,8 @@ final class KeyboardViewController: UIInputViewController {
     showsRecentHistory = false
     // 表示のたびに、話せる入力欄なら音声入力の面から、制限のある入力欄ならキーボードの面から始める（iOS-09）
     pane = currentInputField().restrictions.isEmpty ? .voice : .keys
+    // 本体アプリで変えた入力方式・ライブ変換・学習を、文字の面を出す前に写す（フルアクセスがなければ既定, iOS-IME-04・07）
+    AzooKeyInputSettings.apply(store: inputSettingsStore, hasFullAccess: hasFullAccess)
     textPane.willAppear(controller: self, hasFullAccess: hasFullAccess)
     applyPane(animated: false)
     startNetworkMonitor()

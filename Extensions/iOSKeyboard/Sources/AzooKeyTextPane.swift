@@ -7,7 +7,8 @@ import UIKit
 /// キーボードの文字の面（iOS-IME-01〜03, iAC-13）。azooKey の画面（AzooKeyCore の `KeyboardView`）と、
 /// かな漢字変換（Vendor/azooKey の `KeyboardActionManager`・`InputManager`）を置く。
 ///
-/// - 入力方式・ライブ変換などは azooKey の既定の設定のまま（フリック・ライブ変換オン・学習オフ）。設定は後の Issue で本体アプリに置く
+/// - 入力方式の既定・ライブ変換・学習は本体アプリの設定を表示のたびに写す（`AzooKeyInputSettings`, #283）。
+///   フルアクセスがなく読めないときは既定（フリック・ライブ変換オン・学習オフ）
 /// - 標準辞書はキーボードを表示した後に読み込み、読み込みが終わるまでは変換せずにかなのまま入れる（iOS-PERF-01）
 /// - 入力欄の文脈（`documentContextBeforeInput` など）は変換に渡すだけで、保存・記録・送信しない（iOS-IME-02）
 /// - 候補バーの入力していないときの場所にマイクを置く。押すと音声入力の面に移って録音を始める（iOS-IME-01）
@@ -69,6 +70,8 @@ final class AzooKeyTextPane {
     controller: UIInputViewController & KeyboardHostViewController, hasFullAccess: Bool
   ) {
     SemiStaticStates.shared.setup()
+    // 本体アプリで変えたライブ変換などを読み直させる（`AzooKeyInputSettings.apply` で写した後）
+    Self.action.reloadSettings()
     Self.variableStates.initialize()
     host.rootView.theme = Self.currentTheme(for: controller.traitCollection)
     Self.action.setDelegateViewController(controller)
