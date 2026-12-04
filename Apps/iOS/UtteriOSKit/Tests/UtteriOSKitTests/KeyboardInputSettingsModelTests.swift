@@ -36,7 +36,7 @@ struct KeyboardInputSettingsModelTests {
     #expect(KeyboardInputSettingsModel(store: store).settings == saved)
   }
 
-  @Test("「学習を消す」は押すたびに新しい識別子を書く。学習のオン・オフは変えない")
+  @Test("「学習を消す」は押すたびに新しい識別子を書く。学習のオン・オフは変えない。開き直すと指示の保存の表示を戻す")
   func resetLearningWritesNewID() throws {
     let ids = [UUID(), UUID()]
     let counter = Counter()
@@ -48,6 +48,8 @@ struct KeyboardInputSettingsModelTests {
     model.resetLearning()
     #expect(try store.load()?.learningResetID == ids[1])
     #expect(try store.load()?.learningEnabled == true)
+    model.reload()
+    #expect(!model.learningResetRequested)
   }
 
   @Test("App Group がないビルドでは変えられない")

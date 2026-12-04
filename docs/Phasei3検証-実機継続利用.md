@@ -612,8 +612,14 @@ iOS 専用の数値目標（p50/p95、ピークメモリ、10分連続使用時�
 6. 学習をオンにしたまま、もう一度手順4で並びを変える。フルアクセスをオフにしてキーボードを出し直し、音声の面の案内に「キーボードの設定を読めません（文字入力は既定の設定で、学習しません）」が出ること、
    文字の面がフリック・ライブ変換オンで始まり、並びが学習の前のものになることを確かめる
 7. フルアクセスをオフのまま本体アプリで「学習を消す」を押し、フルアクセスをオンに戻してキーボードを出し直す。学習が消えている（並びが戻る）ことを確かめる
-8. フルアクセスがないときに学習を書けるかを確かめる: Xcode でキーボード拡張をデバッグ実行し、フルアクセスをオフにしたまま
-   キーボード拡張の Library（`FileManager.default.url(for: .libraryDirectory, ...)`）にファイルを書けるか（azooKey の学習のファイル `memory*` の更新日時が変わるか）を見る
+8. フルアクセスがないときに学習を書けるかを確かめる: utter はフルアクセスがないと学習を止めるため、学習のファイル（`memory*`）の更新日時では
+   書けないのか書いていないのかを区別できない。そこで、学習とは別に書いて確かめる。Xcode でキーボード拡張をデバッグ実行し、フルアクセスをオフにしたまま
+   キーボードを出して一時停止する。LLDB で次を実行し、出力（`OK` か、エラーの種類）を記録表に書く。書けたときは、続くコードで一時ファイルを消す
+   （製品のコードは変えず、学習を止めたままにする）
+
+   ```
+   expr -l swift -- import Foundation; let url = try! FileManager.default.url(for: .libraryDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("utter-write-check.tmp"); do { try Data("x".utf8).write(to: url); try FileManager.default.removeItem(at: url); print("OK") } catch { print(error) }
+   ```
 
 ### 記録表
 

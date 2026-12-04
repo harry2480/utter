@@ -17,7 +17,8 @@ public final class KeyboardInputSettingsModel {
   public private(set) var saveFailed = false
   /// 保存済みの設定を読めなかったか（壊れている・読む権限がない）。画面は既定の値を出し、変えるとその値で上書きする
   public private(set) var loadFailed = false
-  /// 「学習を消す」を受け付けたか（次にキーボードを表示したときに消える）
+  /// この画面を開いている間に「学習を消す」の指示を保存したか。画面を開き直すと（`reload()`）戻す。
+  /// キーボードが実行したかはわからないため、指示を保存したことだけを出す
   public private(set) var learningResetRequested = false
 
   @ObservationIgnored private let store: KeyboardInputSettingsStore?
@@ -38,6 +39,7 @@ public final class KeyboardInputSettingsModel {
 
   /// 保存済みの値を読み直す（画面を開いたとき）。読めなければ画面の値を残し、読めなかったことを出す
   public func reload() {
+    learningResetRequested = false
     guard let store else { return }
     do {
       settings = try store.load() ?? .default

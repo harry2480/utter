@@ -44,7 +44,7 @@ struct KeyboardInputSettingsView: View {
         .tint(Color.utterAccent)
         Button("学習を消す", role: .destructive) { isConfirmingReset = true }
         if model.learningResetRequested {
-          Text("次にキーボードを開いたときに、学習を消します（キーボードのフルアクセスがオンのとき）。")
+          Text("学習を消す指示を保存しました。キーボードが次に設定を読んだとき（フルアクセスがオンのとき）に消します。")
             .foregroundStyle(.secondary)
         }
       } header: {
@@ -56,7 +56,7 @@ struct KeyboardInputSettingsView: View {
       }
       if model.loadFailed {
         Section {
-          Text("保存済みの設定を読めませんでした。既定の値を表示しています。変えると、表示している値で保存し直します。")
+          Text("保存済みの設定を読めませんでした。表示している値は保存済みのものと違うことがあります。変えると、表示している値で保存し直します。")
             .foregroundStyle(.red)
         }
       }
