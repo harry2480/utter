@@ -252,11 +252,6 @@ if [[ -e "$installed_app" ]]; then
     echo "配布版の utter などと分けるため、--install-dir で別の場所を指定してください。" >&2
     exit 1
   fi
-  # ビルドの間に起動したときのため、置き換える直前にもう一度確かめる
-  if installed_app_is_running; then
-    echo "$installed_app が起動中です。utter を終了してから、もう一度実行してください。" >&2
-    exit 1
-  fi
 fi
 # 同じフォルダに写してから入れ替える。既存のアプリは消さずに退避し、入れ替えに失敗したら戻す。
 # 退避したものは、入れ替えか戻すことに成功したときだけ消す（戻せなかったときは残して場所を示す）
@@ -264,6 +259,12 @@ staging="$(mktemp -d "$install_dir/.utter-install.XXXXXX")"
 ditto "$app" "$staging/utter.app"
 codesign --verify --strict "$staging/utter.app"
 if [[ -e "$installed_app" ]]; then
+  # ビルド・複製の間に起動したときのため、退避の直前にもう一度確かめる
+  # （確かめてから退避するまでの短い間に起動されることは防げない）
+  if installed_app_is_running; then
+    echo "$installed_app が起動中です。utter を終了してから、もう一度実行してください。" >&2
+    exit 1
+  fi
   mv "$installed_app" "$staging/previous.app"
 fi
 if ! mv "$staging/utter.app" "$installed_app"; then
