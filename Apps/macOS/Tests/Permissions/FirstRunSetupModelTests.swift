@@ -44,7 +44,8 @@ struct FirstRunSetupModelTests {
     let permissionDefaults = PermissionDefaults(defaults: suite.defaults)
     return FirstRunSetupModel(
       permissions: PermissionOnboardingModel(
-        configuration: .phase0Pending, access: access, defaults: permissionDefaults),
+        configuration: .phase0Pending, access: access, defaults: permissionDefaults,
+        launchLocation: .stub()),
       speechModel: assets.map { SpeechModelSettingsModel(assets: $0) }, sttEngine: engine,
       store: store, defaults: FirstRunSetupDefaults(defaults: suite.defaults),
       loadSystemShortcuts: { systemShortcuts }, shortcutStatus: { .unassigned })

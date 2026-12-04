@@ -52,9 +52,10 @@ macOS アプリ（メニューバー常駐。ショートカットでの録音�
 ```sh
 cp Config/Local.xcconfig.example Config/Local.xcconfig   # DEVELOPMENT_TEAM と UTTER_BUNDLE_ID_PREFIX を自分の値にする
 scripts/build-local.sh                                    # build/local/DerivedData/Build/Products/Release/utter.app
+scripts/build-local.sh --install                          # ビルドして ~/Applications/utter.app にも入れる（普段使うアプリはここから起動する）
 ```
 
-同じ Team ID・Bundle ID・証明書でビルドし続ければ、Accessibility やマイクの許可は再ビルドで外れません（[自前ビルド（固定の開発用署名）](docs/ビルド・配布規約.md#自前ビルド固定の開発用署名ac-13)）。
+同じ Team ID・Bundle ID・証明書でビルドし続ければ、Accessibility やマイクの許可は再ビルドで外れません。ビルドフォルダの中のアプリを起動したままフォルダを消すと許可が「許可済み」にならなくなるため、普段使うアプリは `--install` でビルドフォルダの外に入れてください（[自前ビルド（固定の開発用署名）](docs/ビルド・配布規約.md#自前ビルド固定の開発用署名ac-13)）。
 公式バイナリ（Developer ID 署名・公証つきの dmg か pkg）は GitHub Releases で配布する予定です。App Store には出しません（[#47 の決定](docs/ライセンス・依存関係.md)）。
 
 ## プロジェクト構成
