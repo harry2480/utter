@@ -161,10 +161,10 @@ struct CustomTabEditView: View {
       let index = editing.index
       if let tab, tab.keys.indices.contains(index) {
         CustomKeyEditView(key: tab.keys[index]) { key in
-          guard let current = self.tab, current.keys.indices.contains(index) else { return }
+          guard let current = self.tab, current.keys.indices.contains(index) else { return false }
           var edited = current
           edited.keys[index] = key
-          model.updateTab(edited)
+          return model.updateTab(edited)
         }
       }
     }
@@ -184,7 +184,8 @@ struct CustomTabEditView: View {
     nameSave?.cancel()
     guard let nameDraft, var current = tab, current.name != nameDraft else { return }
     current.name = nameDraft
-    model.updateTab(current)
+    // 保存できなければ、入力中の名前を捨てて保存済みの名前に戻す（画面の値を保存済みと食い違わせない）
+    if !model.updateTab(current) { self.nameDraft = nil }
   }
 }
 
@@ -265,10 +266,12 @@ private struct KeyPreviewCell: View {
 /// キーの編集
 struct CustomKeyEditView: View {
   @State private var key: KeyboardCustomKey
-  let onSave: (KeyboardCustomKey) -> Void
+  /// 保存する。保存できたかを返す
+  let onSave: (KeyboardCustomKey) -> Bool
+  @State private var saveFailed = false
   @Environment(\.dismiss) private var dismiss
 
-  init(key: KeyboardCustomKey, onSave: @escaping (KeyboardCustomKey) -> Void) {
+  init(key: KeyboardCustomKey, onSave: @escaping (KeyboardCustomKey) -> Bool) {
     _key = State(initialValue: key)
     self.onSave = onSave
   }
@@ -314,6 +317,11 @@ struct CustomKeyEditView: View {
             Text("キーを各方向にはじいたときに入れる文字です。空なら何もしません。")
           }
         }
+        if saveFailed {
+          Section {
+            Text("保存できませんでした。もう一度お試しください。").foregroundStyle(.red)
+          }
+        }
       }
       .navigationTitle("キー")
       .navigationBarTitleDisplayMode(.inline)
@@ -323,8 +331,9 @@ struct CustomKeyEditView: View {
         }
         ToolbarItem(placement: .confirmationAction) {
           Button("保存") {
-            onSave(key)
-            dismiss()
+            // 保存できたときだけ閉じる。できなければ編集中の内容を残して、もう一度保存できるようにする
+            saveFailed = !onSave(key)
+            if !saveFailed { dismiss() }
           }
         }
       }
@@ -471,6 +480,9 @@ struct KeyboardThemeEditView: View {
             selection: $pickedPhoto, matching: .images)
           if theme.backgroundImageFileName != nil {
             Button("背景の画像を外す", role: .destructive) {
+              // 取り込み中の写真が後から背景に戻らないよう、取り込みをやめる
+              photoImport?.cancel()
+              pickedPhoto = nil
               edit { $0.backgroundImageFileName = nil }
               saveNow()
             }
@@ -546,7 +558,8 @@ struct KeyboardThemeEditView: View {
   private func saveNow() {
     pendingSave?.cancel()
     guard let draft, draft != savedTheme else { return }
-    model.updateTheme(draft)
+    // 保存できなければ、編集中の値を捨てて保存済みの値に戻す（画面の値を保存済みと食い違わせない）
+    if !model.updateTheme(draft) { self.draft = savedTheme }
   }
 
   /// 選んだ写真を縮めて JPEG にし、背景に使う
