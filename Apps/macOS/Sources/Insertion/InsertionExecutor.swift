@@ -144,6 +144,10 @@ final class InsertionExecutor {
     guard !prepared.isEmpty else {
       return InsertionReport(outcome: .nothingToInsert, attempts: [], clipboardRestore: nil)
     }
+    // アプリそのものを入力対象にした Electron 製のアプリでは、組み込みのターミナルなどに改行を送りうるため自動で入れない（INS-03）
+    if initial?.isApplicationLevel == true, prepared.contains(where: \.isNewline) {
+      return showPreview(text, cause: .plan(.multilineInTerminal), attempts: [], clipboard: nil)
+    }
 
     var attempts: [InsertionResult] = []
     var clipboard: ClipboardRestoreOutcome?

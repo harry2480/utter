@@ -135,7 +135,7 @@ enum KnownTerminalApps {
   static let bundleIDs = [
     "com.apple.Terminal", "com.googlecode.iterm2", "dev.warp.Warp-Stable",
     "net.kovidgoyal.kitty", "com.mitchellh.ghostty", "org.alacritty", "io.alacritty",
-    "com.github.wez.wezterm",
+    "com.github.wez.wezterm", "co.zeit.hyper",
   ]
 
   static var profiles: [String: AppInsertionProfile] {

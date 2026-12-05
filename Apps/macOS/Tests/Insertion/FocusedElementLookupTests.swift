@@ -15,13 +15,15 @@ struct FocusedElementLookupTests {
     system: FocusedElementLookup<Element>.Query,
     focusedApplication: FocusedElementLookup<Element>.Query,
     frontmost: Element?,
-    focusedElements: [String: FocusedElementLookup<Element>.Query] = [:]
+    focusedElements: [String: FocusedElementLookup<Element>.Query] = [:],
+    applicationLevelApps: Set<String> = []
   ) -> FocusedElementLookup<Element> {
     FocusedElementLookup(
       systemFocusedElement: { system },
       systemFocusedApplication: { focusedApplication },
       frontmostApplication: { frontmost },
-      focusedElement: { focusedElements[$0.name] ?? .failed(code: -25212) })
+      focusedElement: { focusedElements[$0.name] ?? .failed(code: -25212) },
+      isApplicationLevelAllowed: { applicationLevelApps.contains($0.name) })
   }
 
   @Test("INS-01: システム全体から入力欄を取れれば、それを使う")
@@ -85,5 +87,89 @@ struct FocusedElementLookupTests {
         system: .failed(code: cannotComplete), focusedApplication: .failed(code: cannotComplete),
         frontmost: frontmost, focusedElements: ["frontmost": .failed(code: -25212)]
       ).resolve() == nil)
+  }
+
+  @Test("INS-01, 7章: 入力欄が取れず、最前面のアプリが Electron 製なら、アプリの要素そのものを使う")
+  func applicationLevelForElectron() throws {
+    let noValue: Int32 = -25212
+    var codes: [Int32] = []
+    let result = try #require(
+      lookup(
+        system: .failed(code: noValue), focusedApplication: .failed(code: noValue),
+        frontmost: frontmost, applicationLevelApps: ["frontmost"]
+      ).resolve(failureCodes: &codes))
+
+    #expect(result.element == frontmost)
+    #expect(result.route == .applicationLevel)
+    #expect(result.failureCodes == [noValue, noValue, noValue])
+    #expect(codes == [noValue, noValue, noValue])
+  }
+
+  @Test("INS-01, 7章: フォーカス中のアプリが取れれば、最前面のアプリでなくそちらをアプリの要素として使う")
+  func applicationLevelPrefersFocusedApplication() throws {
+    var codes: [Int32] = []
+    let result = try #require(
+      lookup(
+        system: .failed(code: -25212), focusedApplication: .found(app), frontmost: frontmost,
+        applicationLevelApps: ["app", "frontmost"]
+      ).resolve(failureCodes: &codes))
+
+    #expect(result.element == app)
+    #expect(result.route == .applicationLevel)
+    #expect(codes == [-25212, -25212, -25212])
+  }
+
+  @Test("7章: フォーカス中のアプリが Electron 製でなければ、最前面のアプリが Electron 製でもアプリの要素は使わない")
+  func noApplicationLevelWhenFocusedApplicationIsNotElectron() {
+    #expect(
+      lookup(
+        system: .failed(code: -25212), focusedApplication: .found(app), frontmost: frontmost,
+        applicationLevelApps: ["frontmost"]
+      ).resolve() == nil)
+  }
+
+  @Test("INS-01: 応答しない（-25212 以外で失敗した）アプリには、アプリの要素を使わない")
+  func noApplicationLevelForUnresponsiveApp() {
+    #expect(
+      lookup(
+        system: .failed(code: cannotComplete), focusedApplication: .failed(code: cannotComplete),
+        frontmost: frontmost, focusedElements: ["frontmost": .failed(code: cannotComplete)],
+        applicationLevelApps: ["frontmost"]
+      ).resolve() == nil)
+  }
+
+  @Test("INS-01: 最前面のアプリから入力欄が取れれば、Electron 製でもアプリの要素は使わない")
+  func fieldPreferredOverApplicationLevel() throws {
+    let result = try #require(
+      lookup(
+        system: .failed(code: -25212), focusedApplication: .failed(code: -25212),
+        frontmost: frontmost, focusedElements: ["frontmost": .found(field)],
+        applicationLevelApps: ["frontmost"]
+      ).resolve())
+
+    #expect(result.element == field)
+    #expect(result.route == .frontmostApplication)
+  }
+
+  @Test("INS-01: Electron 製でないアプリでは、入力欄が取れなければ nil のまま（判定できない側, 7章）")
+  func noApplicationLevelForOtherApps() {
+    var codes: [Int32] = []
+    #expect(
+      lookup(
+        system: .failed(code: -25212), focusedApplication: .failed(code: -25212),
+        frontmost: frontmost
+      ).resolve(failureCodes: &codes) == nil)
+    #expect(codes == [-25212, -25212, -25212])
+  }
+
+  @Test("INS-01: 最前面のアプリが取れなければ、失敗のコードに -1 を足す")
+  func missingFrontmostCode() {
+    var codes: [Int32] = []
+    #expect(
+      lookup(
+        system: .failed(code: cannotComplete), focusedApplication: .failed(code: cannotComplete),
+        frontmost: nil
+      ).resolve(failureCodes: &codes) == nil)
+    #expect(codes == [cannotComplete, cannotComplete, -1])
   }
 }

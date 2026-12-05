@@ -31,11 +31,21 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
   private struct Element {
     let element: AXUIElement
     let pid: pid_t
+    /// 入力欄が取れない Electron 製のアプリで、アプリの要素そのものを入力対象にしたか（`FocusedElementLookup`）
+    var isApplicationLevel = false
+
+    /// AX で書き込んでよい要素。アプリの要素そのものには書き込まない（相手のアプリの応答に頼らず、送信前に失敗させる）
+    var writableElement: AXUIElement? { isApplicationLevel ? nil : element }
   }
 
   private static let logger = Logger(subsystem: "utter.mac", category: "insertion")
   /// 最後にログへ残した、代わりの経路に進んだときのエラーコード
   private var loggedFallbackCodes: [Int32]?
+  /// 許可がないことをログへ残したか（同じ状態の間は1回だけ残す）
+  private var loggedUntrusted = false
+  /// 最後にログへ残した、どの経路でも取れなかったときのエラーコード（同じ失敗が続く間は1回だけ残す）
+  private var loggedFailureCodes: [Int32]?
+  private let electronApps = ElectronAppDetector()
 
   private var registry = TargetIdentityRegistry<Element>(
     isSame: { $0.pid == $1.pid && CFEqual($0.element, $1.element) },
@@ -56,7 +66,8 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
     return FocusedInsertionTarget(
       id: registry.identify(focused),
       app: NSRunningApplication(processIdentifier: focused.pid)?.bundleIdentifier,
-      secureField: secureFieldSignal(focused.element))
+      secureField: secureFieldSignal(focused),
+      isApplicationLevel: focused.isApplicationLevel)
   }
 
   func secureEventInput() -> SensitiveSignal {
@@ -77,7 +88,7 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
   }
 
   func insertAtSelection(_ text: String, into target: InsertionTargetID) -> InsertionResponse {
-    guard let element = registry.element(for: target)?.element,
+    guard let element = registry.element(for: target)?.writableElement,
       isSettable(element, Attribute.selectedText)
     else { return .rejectedBeforeSend }
     let error = AXUIElementSetAttributeValue(
@@ -91,7 +102,7 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
     _ range: UTF16TextRange, with replacement: String, caretLocation: Int,
     in target: InsertionTargetID
   ) -> InsertionResponse {
-    guard let element = registry.element(for: target)?.element,
+    guard let element = registry.element(for: target)?.writableElement,
       isSettable(element, Attribute.selectedTextRange),
       isSettable(element, Attribute.selectedText)
     else { return .rejectedBeforeSend }
@@ -116,7 +127,7 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
   }
 
   func select(_ range: FieldSnapshot.Selection, in target: InsertionTargetID) -> Bool {
-    guard let element = registry.element(for: target)?.element,
+    guard let element = registry.element(for: target)?.writableElement,
       isSettable(element, Attribute.selectedTextRange)
     else { return false }
     var cfRange = CFRange(location: range.location, length: range.length)
@@ -126,7 +137,7 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
   }
 
   func secureField(of target: InsertionTargetID) -> SensitiveSignal {
-    guard let element = registry.element(for: target)?.element else { return .unknown }
+    guard let element = registry.element(for: target) else { return .unknown }
     return secureFieldSignal(element)
   }
 
@@ -134,7 +145,14 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
 
   /// フォーカス中の要素。システム全体から取れないアプリ（Electron など）は、フォーカス中のアプリ経由で取る
   private func focusedElement() -> Element? {
-    guard AXIsProcessTrusted() else { return nil }
+    guard AXIsProcessTrusted() else {
+      if !loggedUntrusted {
+        loggedUntrusted = true
+        Self.logger.notice("アクセシビリティが許可されていないため、入力欄を取れません")
+      }
+      return nil
+    }
+    loggedUntrusted = false
     let systemWide = AXUIElementCreateSystemWide()
     AXUIElementSetMessagingTimeout(systemWide, Self.messagingTimeout)
     let lookup = FocusedElementLookup<AXUIElement>(
@@ -148,19 +166,38 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
       focusedElement: { app in
         AXUIElementSetMessagingTimeout(app, Self.messagingTimeout)
         return Self.query(app, Attribute.focusedUIElement)
+      },
+      isApplicationLevelAllowed: { [electronApps] app in
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(app, &pid) == .success else { return false }
+        return electronApps.isElectron(
+          bundleURL: NSRunningApplication(processIdentifier: pid)?.bundleURL)
       })
-    guard let result = lookup.resolve() else { return nil }
-    if result.route == .frontmostApplication, loggedFallbackCodes != result.failureCodes {
-      // 経路が変わったときだけ残す（エラーコードだけ。要素や値の中身は出さない）
+    var failureCodes: [Int32] = []
+    guard let result = lookup.resolve(failureCodes: &failureCodes) else {
+      // どの経路でも取れなかった。同じ失敗が続く間は1回だけ、エラーコードだけを残す（要素や値の中身・アプリ名は出さない）
+      if loggedFailureCodes != failureCodes {
+        loggedFailureCodes = failureCodes
+        Self.logger.notice("フォーカス中の入力欄を取れませんでした: \(failureCodes, privacy: .public)")
+      }
+      return nil
+    }
+    loggedFailureCodes = nil
+    if result.route == .frontmostApplication || result.route == .applicationLevel,
+      loggedFallbackCodes != result.failureCodes
+    {
+      // 経路が変わったときだけ残す（エラーコードだけ。要素や値の中身・アプリ名は出さない）
       loggedFallbackCodes = result.failureCodes
       Self.logger.notice(
-        "システム全体から入力欄を取れないため、最前面のアプリから取りました: \(result.failureCodes, privacy: .public)")
+        "システム全体から入力欄を取れないため、代わりの経路（\(String(describing: result.route), privacy: .public)）で取りました: \(result.failureCodes, privacy: .public)"
+      )
     }
     let element = result.element
     var pid: pid_t = 0
     guard AXUIElementGetPid(element, &pid) == .success else { return nil }
     AXUIElementSetMessagingTimeout(element, Self.messagingTimeout)
-    return Element(element: element, pid: pid)
+    return Element(
+      element: element, pid: pid, isApplicationLevel: result.route == .applicationLevel)
   }
 
   private static func query(
@@ -180,7 +217,13 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
   /// subrole のない入力欄（多くの NSTextView・Web の textarea など）を判定できない扱いにすると、ほぼすべての入力欄で挿入できなくなる。
   /// パスワード欄は AppKit・WebKit では `AXSecureTextField` を公開し（ほかのアプリは要実機確認）、多くはフォーカス中にシステムのセキュア入力も有効にするため、
   /// 両方の信号を併用して判定する（7章）
-  private func secureFieldSignal(_ element: AXUIElement) -> SensitiveSignal {
+  private func secureFieldSignal(_ target: Element) -> SensitiveSignal {
+    // アプリの要素を入力対象にした Electron 製のアプリは、入力欄の属性を読めない。Chromium はパスワード欄にフォーカスがある間
+    // システムのセキュア入力を有効にするため、それで判定する（7章, docs/アーキテクチャ.md）
+    if target.isApplicationLevel {
+      return IsSecureEventInputEnabled() ? .on : .off
+    }
+    let element = target.element
     var value: CFTypeRef?
     switch AXUIElementCopyAttributeValue(element, Attribute.subrole as CFString, &value) {
     case .success:

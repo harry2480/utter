@@ -395,6 +395,20 @@ struct InsertionExecutorTests {
     #expect(log.previews == [.preview("ls\nrm -rf ~", .plan(.multilineInTerminal))])
   }
 
+  @Test("AC-08: アプリそのものを入力対象にした Electron 製のアプリへは、改行を含む文字列を自動挿入せずに退避する")
+  func multilineInApplicationLevelTarget() async {
+    inspector.targets = [
+      FocusedInsertionTarget(
+        id: Self.recorded, app: Self.app, secureField: .off, isApplicationLevel: true)
+    ]
+
+    let report = await insert("ls\nrm -rf ~", executor: executor())
+
+    #expect(report.outcome == .preview(.plan(.multilineInTerminal)))
+    #expect(log.sentInsertions.isEmpty)
+    #expect(log.previews == [.preview("ls\nrm -rf ~", .plan(.multilineInTerminal))])
+  }
+
   @Test("AC-08: 本番の既定では、既知のターミナル系アプリに改行を含む文字列を自動挿入しない")
   func knownTerminalsAreTerminal() async {
     let policy = InsertionPolicy(profiles: KnownTerminalApps.profiles)

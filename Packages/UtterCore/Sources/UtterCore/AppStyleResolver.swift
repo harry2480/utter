@@ -125,6 +125,7 @@ extension AppStyleResolver {
           "net.kovidgoyal.kitty",
           "org.alacritty",
           "com.github.wez.wezterm",
+          "co.zeit.hyper",
         ]
       ),
       // 文書アプリ
