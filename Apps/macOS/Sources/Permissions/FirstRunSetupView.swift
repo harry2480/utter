@@ -477,6 +477,9 @@ private struct ShortcutStepSection: View {
           }
         }
       }
+      if recording.isRecording {
+        Text(ShortcutRecorder.modifierOnlyPromptText).font(.caption).foregroundStyle(.secondary)
+      }
       if let issue = recording.issue {
         Text(issue.message).font(.caption).foregroundStyle(.red)
       }
@@ -515,11 +518,10 @@ private struct ShortcutStepSection: View {
     ) { _ in recording.stop() }
   }
 
+  /// 割当の欄。記録中は短い表示だけにし、案内は下の行に出す（`ShortcutRecorder.waitingText`）
   private var shortcutText: String {
-    if recording.isRecording {
-      return ShortcutRecorder.modifierOnlyPromptText
-    }
-    return ShortcutRecorder.displayText(for: model.recordingShortcut)
+    recording.isRecording
+      ? ShortcutRecorder.waitingText : ShortcutRecorder.displayText(for: model.recordingShortcut)
   }
 
   /// 直前に記録した組み合わせを割り当てられなかったら、その結果を優先して出す
