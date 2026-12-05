@@ -144,6 +144,42 @@ struct SettingsModelTests {
     #expect(model.hasUnsavedChanges)
   }
 
+  @Test("2.3節: 行を足して消しただけなら、未保存の変更にしない")
+  func addingAndRemovingRowIsNotUnsaved() {
+    let model = makeModel()
+    model.form.addSiteStyleRow()
+    #expect(model.hasUnsavedChanges)
+    let id = model.form.siteStyleRows[0].id
+    model.form.removeSiteStyleRow(id: id)
+    #expect(!model.hasUnsavedChanges)
+  }
+
+  @Test("2.3節: 消した行を同じ内容で足し直したら、未保存の変更にしない")
+  func readdingSameRowIsNotUnsaved() throws {
+    try store.save(AppSettings(excludedApps: ["com.example.app"]))
+    let model = makeModel()
+    let id = try #require(model.form.excludedAppRows.first?.id)
+    model.form.removeExcludedAppRow(id: id)
+    #expect(model.hasUnsavedChanges)
+    let added = model.form.addExcludedApp(bundleID: "com.example.app")
+    #expect(added)
+    #expect(!model.hasUnsavedChanges)
+  }
+
+  @Test("2.3節: 保存に失敗した後に入力を保存済みの値へ戻したら、問題の表示を消す")
+  func revertingInputByHandClearsStaleIssues() {
+    let model = makeModel()
+    let original = model.form.maxRecordingMinutes
+    model.form.maxRecordingMinutes = "0"
+    #expect(!model.save())
+    #expect(!model.issues.isEmpty)
+
+    model.form.maxRecordingMinutes = original
+    #expect(!model.hasUnsavedChanges)
+    #expect(model.issues.isEmpty)
+    #expect(!model.saveFailed)
+  }
+
   @Test("2.3節: メニューで変えた値を取り込んでも、未保存の変更にしない")
   func adoptedExternalChangesAreNotUnsaved() throws {
     let model = makeModel()

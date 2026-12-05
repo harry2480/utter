@@ -240,6 +240,33 @@ struct SettingsForm: Hashable, Sendable {
     return nextRowID
   }
 
+  /// 画面に出す値が同じか（2.3節）。行の識別子と採番は比べない。
+  /// 行を足して消しただけ・消した行を同じ内容で足し直しただけなら、同じ値とみなす
+  func hasSameValues(as other: SettingsForm) -> Bool {
+    withoutRowIdentity() == other.withoutRowIdentity()
+  }
+
+  /// 行の識別子を並び順に振り直し、採番を 0 にした写し。値だけを比べるために使う
+  private func withoutRowIdentity() -> SettingsForm {
+    var copy = self
+    copy.nextRowID = 0
+    copy.priceRows = priceRows.enumerated().map { index, row in
+      PriceRow(
+        id: index, model: row.model, inputPerMillionTokens: row.inputPerMillionTokens,
+        outputPerMillionTokens: row.outputPerMillionTokens)
+    }
+    copy.appStyleRows = appStyleRows.enumerated().map { index, row in
+      StyleOverrideRow(id: index, key: row.key, style: row.style)
+    }
+    copy.siteStyleRows = siteStyleRows.enumerated().map { index, row in
+      StyleOverrideRow(id: index, key: row.key, style: row.style)
+    }
+    copy.excludedAppRows = excludedAppRows.enumerated().map { index, row in
+      ExcludedAppRow(id: index, bundleID: row.bundleID)
+    }
+    return copy
+  }
+
   // MARK: - 案内
 
   /// 入力中の値について、保存はできるが利用者に知らせる事柄。並びは画面に出す順

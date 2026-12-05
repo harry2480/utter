@@ -21,8 +21,16 @@ final class SettingsModel {
     case unreadable
   }
 
-  /// 編集中の値
-  var form: SettingsForm
+  /// 編集中の値。保存済みの値に戻ったら、前の保存で出た問題の表示を消す
+  /// （「保存」「元に戻す」は変更がない間は押せないため、ほかに消す手段がない）
+  var form: SettingsForm {
+    didSet {
+      if !hasUnsavedChanges {
+        issues = []
+        saveFailed = false
+      }
+    }
+  }
   /// 直前の保存で見つかった問題。保存に成功するか、元に戻すと空になる
   private(set) var issues: [SettingsIssue] = []
   /// 直前の保存に失敗した（書き込めなかった）か
@@ -78,7 +86,7 @@ final class SettingsModel {
 
   /// まだ保存していない変更があるか。編集中の値が、最後に読み込んだ・保存した値と違えば true
   var hasUnsavedChanges: Bool {
-    form != SettingsForm(settings: saved)
+    !form.hasSameValues(as: SettingsForm(settings: saved))
   }
 
   /// 保存の知らせを消す。`id` が最新の保存のものでなければ何もしない
