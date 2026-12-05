@@ -11,6 +11,9 @@ struct FocusedInsertionTarget: Hashable, Sendable {
   let app: String?
   /// 入力欄がセキュア属性（パスワード欄）か
   let secureField: SensitiveSignal
+  /// 入力欄が取れない Electron 製のアプリで、アプリそのものを入力対象にしたか。入力欄の種類（組み込みのターミナルなど）が
+  /// 分からないため、改行を含む文字列は自動で入れない（INS-03, `FocusedElementLookup`）
+  var isApplicationLevel = false
 }
 
 /// フォーカス中の入力対象を調べる（INS-01）。

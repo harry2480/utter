@@ -135,14 +135,24 @@ final class InsertionExecutor {
       return showPreview(text, cause: .accessibilityNotTrusted, attempts: [], clipboard: nil)
     }
     let initial = inspector.focusedTarget()
+    var routes = permittedRoutes()
+    // アプリそのものを入力対象にした Electron 製のアプリへは、クリップボード経由だけで入れる（7章の例外）。
+    // 送り先の確かめがアプリ単位のため、Pasteboard が送る前に失敗したときに CGEvent で文字を直接送らず、プレビューに退避する
+    if initial?.isApplicationLevel == true {
+      routes.formIntersection([.pasteboard])
+    }
     let plan = policy.plan(
       app: initial?.app, verification: .compare(recorded: recordedTarget),
-      permittedRoutes: permittedRoutes())
+      permittedRoutes: routes)
     guard let prepared = plan.preparedText(text) else {
       return showPreview(text, cause: .plan(.multilineInTerminal), attempts: [], clipboard: nil)
     }
     guard !prepared.isEmpty else {
       return InsertionReport(outcome: .nothingToInsert, attempts: [], clipboardRestore: nil)
+    }
+    // アプリそのものを入力対象にした Electron 製のアプリでは、組み込みのターミナルなどに改行を送りうるため自動で入れない（INS-03）
+    if initial?.isApplicationLevel == true, prepared.contains(where: \.isNewline) {
+      return showPreview(text, cause: .plan(.multilineInTerminal), attempts: [], clipboard: nil)
     }
 
     var attempts: [InsertionResult] = []
