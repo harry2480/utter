@@ -94,4 +94,25 @@ struct SpeechAnalyzerRecognizerTests {
     #expect(SpeechAnalyzerAssets.reservation(matching: japan, in: [english]) == nil)
     #expect(SpeechAnalyzerAssets.reservation(matching: japan, in: []) == nil)
   }
+
+  @Test("4章 STT Worker: 端末に入っているロケールは識別子（BCP 47）が同じものだけを一致とし、別の地域のモデルでは使わない")
+  func installedLocaleMatchesExactly() {
+    let japan = Locale(identifier: "ja_JP")
+
+    #expect(SpeechAnalyzerAssets.contains(japan, in: [Locale(identifier: "ja-JP")]))
+    #expect(SpeechAnalyzerAssets.contains(japan, in: [Locale(identifier: "en-US"), japan]))
+    #expect(
+      !SpeechAnalyzerAssets.contains(Locale(identifier: "en-US"), in: [Locale(identifier: "en-GB")])
+    )
+    #expect(!SpeechAnalyzerAssets.contains(japan, in: [Locale(identifier: "ja")]))
+    #expect(!SpeechAnalyzerAssets.contains(japan, in: []))
+  }
+
+  @Test("4章 STT Worker: Worker のローダーだけが、端末に入っているロケールを認識の間だけ予約する認識を返す")
+  func workerLoaderReservesInstalledLocale() async throws {
+    let recognizer = try await SpeechAnalyzerModelLoader().load()
+
+    #expect((recognizer as? SpeechAnalyzerRecognizer)?.reservesInstalledLocale == true)
+    #expect(!SpeechAnalyzerRecognizer().reservesInstalledLocale)
+  }
 }
