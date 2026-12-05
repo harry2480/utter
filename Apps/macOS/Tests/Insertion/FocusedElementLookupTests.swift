@@ -23,7 +23,8 @@ struct FocusedElementLookupTests {
       systemFocusedApplication: { focusedApplication },
       frontmostApplication: { frontmost },
       focusedElement: { focusedElements[$0.name] ?? .failed(code: -25212) },
-      isApplicationLevelAllowed: { applicationLevelApps.contains($0.name) })
+      isApplicationLevelAllowed: { applicationLevelApps.contains($0.name) },
+      isSameApplication: { $0.name == $1.name })
   }
 
   @Test("INS-01: システム全体から入力欄を取れれば、それを使う")
@@ -163,6 +164,35 @@ struct FocusedElementLookupTests {
         ],
         applicationLevelApps: ["app", "frontmost"]
       ).resolve() == nil)
+  }
+
+  @Test("INS-01: フォーカス中のアプリと最前面のアプリが同じで、2回目の問い合わせが -25212 以外で失敗したら、アプリの要素は使わない")
+  func noApplicationLevelWhenSameApplicationFailsLater() {
+    var queries = 0
+    let lookup = FocusedElementLookup<Element>(
+      systemFocusedElement: { .failed(code: -25212) },
+      systemFocusedApplication: { .found(app) },
+      frontmostApplication: { app },
+      focusedElement: { _ in
+        queries += 1
+        return .failed(code: queries == 1 ? -25212 : cannotComplete)
+      },
+      isApplicationLevelAllowed: { _ in true },
+      isSameApplication: { $0.name == $1.name })
+
+    #expect(lookup.resolve() == nil)
+  }
+
+  @Test("INS-01: フォーカス中のアプリと最前面のアプリが同じで、どちらの問い合わせも -25212 なら、アプリの要素を使う")
+  func applicationLevelWhenSameApplicationReturnsNoValueTwice() throws {
+    let result = try #require(
+      lookup(
+        system: .failed(code: -25212), focusedApplication: .found(app), frontmost: app,
+        applicationLevelApps: ["app"]
+      ).resolve())
+
+    #expect(result.element == app)
+    #expect(result.route == .applicationLevel)
   }
 
   @Test("INS-01: 最前面のアプリから入力欄が取れれば、Electron 製でもアプリの要素は使わない")

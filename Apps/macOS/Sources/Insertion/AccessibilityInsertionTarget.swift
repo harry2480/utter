@@ -172,6 +172,12 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
         guard AXUIElementGetPid(app, &pid) == .success else { return false }
         return electronApps.isElectron(
           bundleURL: NSRunningApplication(processIdentifier: pid)?.bundleURL)
+      },
+      isSameApplication: { first, second in
+        var firstPID: pid_t = 0
+        var secondPID: pid_t = 0
+        return AXUIElementGetPid(first, &firstPID) == .success
+          && AXUIElementGetPid(second, &secondPID) == .success && firstPID == secondPID
       })
     var failureCodes: [Int32] = []
     guard let result = lookup.resolve(failureCodes: &failureCodes) else {
