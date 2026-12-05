@@ -27,6 +27,10 @@ final class SettingsModel {
   private(set) var issues: [SettingsIssue] = []
   /// 直前の保存に失敗した（書き込めなかった）か
   private(set) var saveFailed = false
+  /// 直前の「保存」が成功したことを知らせているか。画面が数秒後に `hideSavedNotice(id:)` で消す
+  private(set) var showsSavedNotice = false
+  /// 保存に成功するたびに増える番号。前の保存の知らせを消す処理が、新しい保存の知らせを消さないために使う
+  private(set) var savedNoticeID = 0
   private(set) var cost: CostState = .loading
 
   /// 「統計を消す」の状態（AI-08）
@@ -72,12 +76,24 @@ final class SettingsModel {
     form = SettingsForm(settings: settings)
   }
 
+  /// まだ保存していない変更があるか。編集中の値が、最後に読み込んだ・保存した値と違えば true
+  var hasUnsavedChanges: Bool {
+    form != SettingsForm(settings: saved)
+  }
+
+  /// 保存の知らせを消す。`id` が最新の保存のものでなければ何もしない
+  func hideSavedNotice(id: Int) {
+    guard id == savedNoticeID else { return }
+    showsSavedNotice = false
+  }
+
   /// 保存済みの値を読み直す。画面を開くたびに呼び、ほかの画面（同意など）で変わった値も反映する
   func reload() {
     saved = store.load()
     form = SettingsForm(settings: saved)
     issues = []
     saveFailed = false
+    showsSavedNotice = false
     // 前に開いたときの「統計を消す」の結果は出し直さない（消している途中ならそのまま）
     if usageStatisticsRemoval != .removing { usageStatisticsRemoval = .idle }
   }
@@ -148,6 +164,7 @@ final class SettingsModel {
     form = SettingsForm(settings: saved)
     issues = []
     saveFailed = false
+    showsSavedNotice = false
   }
 
   /// 入力を検証して保存する。成功したら true。
@@ -163,6 +180,7 @@ final class SettingsModel {
     } catch {
       issues = error.issues
       saveFailed = false
+      showsSavedNotice = false
       return false
     }
     do {
@@ -170,12 +188,15 @@ final class SettingsModel {
     } catch {
       issues = []
       saveFailed = true
+      showsSavedNotice = false
       return false
     }
     saved = settings
     form = SettingsForm(settings: settings)
     issues = []
     saveFailed = false
+    savedNoticeID += 1
+    showsSavedNotice = true
     return true
   }
 

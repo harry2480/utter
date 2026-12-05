@@ -94,6 +94,65 @@ struct SettingsModelTests {
     #expect(model.form == SettingsForm(settings: AppSettings()))
   }
 
+  @Test("2.3節: 変更がなければ未保存の変更はなく、編集すると未保存になり、保存すると「保存しました」を出す")
+  func savedNoticeAndUnsavedChanges() {
+    let model = makeModel()
+    #expect(!model.hasUnsavedChanges)
+    #expect(!model.showsSavedNotice)
+
+    model.form.recordingTrigger = .pushToTalk
+    #expect(model.hasUnsavedChanges)
+
+    #expect(model.save())
+    #expect(!model.hasUnsavedChanges)
+    #expect(model.showsSavedNotice)
+    #expect(model.savedNoticeID == 1)
+
+    // 編集し直したら未保存の変更になり、元の値に戻すと知らせも消える
+    model.form.recordingTrigger = .toggle
+    #expect(model.hasUnsavedChanges)
+    model.revert()
+    #expect(!model.hasUnsavedChanges)
+    #expect(!model.showsSavedNotice)
+  }
+
+  @Test("2.3節: 前の保存の知らせを消す処理は、新しい保存の知らせを消さない")
+  func hidingOlderSavedNoticeKeepsNewerOne() {
+    let model = makeModel()
+    model.form.recordingTrigger = .pushToTalk
+    #expect(model.save())
+    let first = model.savedNoticeID
+
+    model.form.recordingTrigger = .toggle
+    #expect(model.save())
+    model.hideSavedNotice(id: first)
+    #expect(model.showsSavedNotice)
+
+    model.hideSavedNotice(id: model.savedNoticeID)
+    #expect(!model.showsSavedNotice)
+  }
+
+  @Test("2.3節: 保存できなかったときは「保存しました」を出さず、未保存の変更のまま")
+  func failedSaveShowsNoSavedNotice() {
+    let model = makeModel()
+    model.form.recordingTrigger = .pushToTalk
+    #expect(model.save())
+
+    model.form.maxRecordingMinutes = "0"
+    #expect(!model.save())
+    #expect(!model.showsSavedNotice)
+    #expect(model.hasUnsavedChanges)
+  }
+
+  @Test("2.3節: メニューで変えた値を取り込んでも、未保存の変更にしない")
+  func adoptedExternalChangesAreNotUnsaved() throws {
+    let model = makeModel()
+    try store.save(AppSettings(refinementMode: .raw))
+    model.adoptExternalChanges()
+    #expect(model.form.refinementMode == .raw)
+    #expect(!model.hasUnsavedChanges)
+  }
+
   @Test("AC-06: 保存は保存先の最新の値を基準にし、ほかの画面で変えた同意を上書きしない")
   func saveKeepsConsentChangedElsewhere() throws {
     let model = makeModel()
