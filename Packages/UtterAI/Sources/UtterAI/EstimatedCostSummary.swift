@@ -11,8 +11,10 @@ public struct EstimatedCostSummary: Hashable, Sendable {
   public let estimatedSpent: Decimal
   /// 送信中でまだ確定していない見込みの推定費用
   public let reserved: Decimal
-  /// 利用者が設定した月次予算の上限
+  /// 利用者が設定した月次予算の上限。上限なし（`isUnlimited`）なら 0
   public let limitAmount: Decimal
+  /// 月次予算が未設定で、上限なしで送っている（AI-04）
+  public let isUnlimited: Bool
   /// 推定費用の計算に使った単価表の更新日
   public let priceTableUpdatedOn: CivilDate
 
@@ -38,10 +40,11 @@ public struct EstimatedCostSummary: Hashable, Sendable {
     self.estimatedSpent = ledger.spent(in: month)
     self.reserved = reserved
     self.limitAmount = budget.limitAmount
+    self.isUnlimited = budget.isUnlimited
     self.priceTableUpdatedOn = priceTable.updatedOn
   }
 
-  /// 上限から推定累計と予約中の額を引いた推定の残り。上限を超えていても負にせず 0 にする
+  /// 上限から推定累計と予約中の額を引いた推定の残り。上限を超えていても負にせず 0 にする。上限なしでは意味を持たない
   public var estimatedRemaining: Decimal {
     max(0, limitAmount - estimatedSpent - reserved)
   }

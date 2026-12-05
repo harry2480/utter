@@ -160,8 +160,9 @@ final class CloudSpeechRecognitionPipeline: SessionCloudSpeechRecognizing {
   /// 予算・単価表が未設定、単価表にモデルがない、通貨が一致しない、累計を読めない場合は `nil`（送らない）
   private func makeBudget(settings: AppSettings, model: String) async -> SpeechRecognitionBudget? {
     guard
-      let cost = try? CloudCostBridge.configuration(for: settings, at: now(), in: calendar),
-      cost.priceTable.price(for: model) != nil,
+      let cost = try? CloudCostBridge.configuration(
+        for: settings, at: now(), in: calendar, sending: true),
+      cost.budget.isUnlimited || cost.priceTable.price(for: model) != nil,
       let database = try? await database()
     else { return nil }
     let usageStore = MonthlyUsageStore(database: database)

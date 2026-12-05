@@ -224,4 +224,58 @@ struct BudgetGuardTests {
       try await budgetGuard.reserve(model: "m", expectedUsage: usage(1), in: october)
     }
   }
+
+  @Test("AI-04: 上限なしの予算は、累計がいくらでも許可し、推定できる費用は記録する")
+  func unlimitedAllowsAndRecords() async throws {
+    let estimator = CostEstimator(
+      priceTable: try PriceTable(
+        currency: yen, updatedOn: try CivilDate(year: 2026, month: 10, day: 1),
+        prices: [
+          try ModelPrice(
+            model: "m", inputPerMillionTokens: Decimal(1_000_000),
+            outputPerMillionTokens: Decimal(1_000_000))
+        ]))
+    var ledger = MonthlyUsageLedger(currency: yen)
+    try ledger.record(EstimatedCost(amount: Decimal(1_000_000), currency: yen), in: october)
+    let budgetGuard = BudgetGuard(
+      budget: .unlimited(currency: yen), estimator: estimator, ledger: ledger)
+
+    let reservation = try await budgetGuard.reserve(
+      model: "m", expectedUsage: usage(30), in: october)
+    let recorded = await budgetGuard.settle(reservation, actualUsage: usage(20))
+
+    #expect(reservation.amount == 30)
+    #expect(recorded?.cost.amount == 20)
+    #expect(await budgetGuard.ledger.spent(in: october) == 1_000_020)
+  }
+
+  @Test("AI-04: 上限なしの予算は、単価表にないモデルでも許可し、見込み費用は 0 にする")
+  func unlimitedAllowsUnpricedModel() async throws {
+    let estimator = CostEstimator(
+      priceTable: try PriceTable(
+        currency: yen, updatedOn: try CivilDate(year: 2026, month: 10, day: 1), prices: []))
+    let budgetGuard = BudgetGuard(
+      budget: .unlimited(currency: yen), estimator: estimator,
+      ledger: MonthlyUsageLedger(currency: yen))
+
+    let reservation = try await budgetGuard.reserve(
+      model: "unknown", expectedUsage: usage(30), in: october)
+
+    #expect(reservation.amount == 0)
+  }
+
+  @Test("AI-04: 上限なしでも、予算と単価表の通貨が違えば許可しない")
+  func unlimitedRejectsCurrencyMismatch() async throws {
+    let dollar = try CostCurrency(code: "USD")
+    let estimator = CostEstimator(
+      priceTable: try PriceTable(
+        currency: dollar, updatedOn: try CivilDate(year: 2026, month: 10, day: 1), prices: []))
+    let budgetGuard = BudgetGuard(
+      budget: .unlimited(currency: yen), estimator: estimator,
+      ledger: MonthlyUsageLedger(currency: yen))
+
+    await #expect(throws: AIProviderError.budgetExceeded) {
+      try await budgetGuard.reserve(model: "m", expectedUsage: usage(1), in: october)
+    }
+  }
 }

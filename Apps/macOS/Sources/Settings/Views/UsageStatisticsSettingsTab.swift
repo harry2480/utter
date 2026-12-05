@@ -12,6 +12,8 @@ struct UsageStatisticsSettingsTab: View {
   @Bindable var statistics: UsageStatisticsModel
   /// 今月の推定費用（予算・単価表から作ったもの。「整形の実行先と費用」タブと同じ）
   let cost: SettingsModel.CostState
+  /// 推定費用の表示（円の予算なら円を並べる）
+  let display: (EstimatedCostSummary) -> CostDisplay
   /// 「プライバシー」タブ（「統計を記録する」がある）を出す
   let openPrivacy: () -> Void
   /// 今月の推定費用を読み直す（統計と同じ時点の使用額で予算の進みを出すため）
@@ -38,7 +40,8 @@ struct UsageStatisticsSettingsTab: View {
         Text("統計を読み込めませんでした。").foregroundStyle(.red)
       case .recorded(let report):
         BudgetProgressSection(
-          progress: statistics.budgetProgress(summary: summary), cost: cost)
+          progress: statistics.budgetProgress(summary: summary),
+          display: summary.map(display), cost: cost)
         CostTrendSection(report: report)
         CostBreakdownSection(report: report)
         CountsSection(report: report)
@@ -65,23 +68,25 @@ struct UsageStatisticsSettingsTab: View {
 /// 今月の予算の進み
 private struct BudgetProgressSection: View {
   let progress: MonthlyBudgetProgress?
+  let display: CostDisplay?
   let cost: SettingsModel.CostState
 
   var body: some View {
     Section("今月の予算") {
-      if let progress {
-        let code = progress.currency.code
-        LabeledContent("使用額（推定）", value: UsageStatisticsText.currency(code, progress.spent))
-        LabeledContent("月次予算", value: UsageStatisticsText.currency(code, progress.limitAmount))
-        LabeledContent("残り（推定）", value: UsageStatisticsText.currency(code, progress.remaining))
+      if let progress, let display {
+        LabeledContent("使用額（推定）", value: display.amount(progress.spent))
+        LabeledContent("月次予算", value: display.limit ?? "上限なし")
+        LabeledContent("残り（推定）", value: display.amount(progress.remaining))
+        if let rateNote = display.rateNote {
+          LabeledContent("円への換算", value: rateNote)
+        }
         if let unattributed = progress.unattributed {
-          LabeledContent("内訳に含まれない分", value: UsageStatisticsText.currency(code, unattributed))
+          LabeledContent("内訳に含まれない分", value: display.amount(unattributed))
           Text("予算の判定に使う今月の合計のうち、統計の内訳に入っていない分です（統計を消した・記録しない間に送ったなど）。")
             .font(.caption).foregroundStyle(.secondary)
         }
         if let projected = progress.projectedMonthEnd {
-          LabeledContent(
-            "月末の見込み（目安）", value: UsageStatisticsText.currency(code, projected))
+          LabeledContent("月末の見込み（目安）", value: display.amount(projected))
         } else {
           LabeledContent("月末の見込み（目安）", value: "3日目から出します")
         }
@@ -95,6 +100,8 @@ private struct BudgetProgressSection: View {
     switch cost {
     case .loading: "読み込んでいます。"
     case .unreadable: "推定費用の記録を読み込めませんでした。"
+    case .summary(let summary) where summary.isUnlimited:
+      "月次予算が未設定のため、上限なしで送っています。予算を入れると、今月の予算の進みを出します。"
     case .summary: "今月の統計を読めないため、予算の進みを出せません。"
     case .unavailable:
       "月次予算と単価表を「整形の実行先と費用」で設定すると、今月の予算の進みを出します。"

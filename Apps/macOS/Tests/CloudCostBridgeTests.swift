@@ -16,12 +16,15 @@ struct CloudCostBridgeTests {
       monthlyBudget: MonthlyBudgetSetting(limitAmount: limit, currencyCode: "USD"))
   }
 
-  private func configuration(_ settings: AppSettings) throws -> CloudCostBridge.Configuration {
+  private func configuration(
+    _ settings: AppSettings, sending: Bool = false
+  ) throws -> CloudCostBridge.Configuration {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
     let date = try #require(
       calendar.date(from: DateComponents(year: 2026, month: 10, day: 31, hour: 23)))
-    return try CloudCostBridge.configuration(for: settings, at: date, in: calendar)
+    return try CloudCostBridge.configuration(
+      for: settings, at: date, in: calendar, sending: sending)
   }
 
   @Test("AI-05: 保存した単価表を更新日つきの単価表に変換する")
@@ -92,6 +95,57 @@ struct CloudCostBridgeTests {
     let large = TokenUsage(inputTokens: 400_000, outputTokens: 0)
     await #expect(throws: AIProviderError.budgetExceeded) {
       try await budgetGuard.reserve(model: "model-a", expectedUsage: large, in: configuration.month)
+    }
+  }
+
+  // MARK: 上限なしと円の予算（AI-04, AI-05 の macOS の例外）
+
+  @Test("AI-04: 月次予算が未設定なら上限なしの予算にする")
+  func missingBudgetIsUnlimited() throws {
+    var settings = try settings()
+    settings.monthlyBudget = nil
+    let configuration = try configuration(settings)
+    #expect(configuration.budget.isUnlimited)
+    #expect(configuration.budget.currency.code == "USD")
+  }
+
+  @Test("AI-04: 月次予算も単価表もなければ、送信では空のドルの単価表で上限なしにし、表示では推定費用を出さない")
+  func missingBudgetAndPriceTableIsUnlimitedOnlyForSending() throws {
+    let configuration = try configuration(AppSettings(), sending: true)
+    #expect(configuration.budget.isUnlimited)
+    #expect(configuration.priceTable.prices.isEmpty)
+    #expect(throws: CloudCostBridge.Unavailable.priceTableIncomplete) {
+      try self.configuration(AppSettings())
+    }
+  }
+
+  @Test("AI-05: 円の予算はレートでドルに直し、多めに許さないよう切り捨てる")
+  func yenBudgetIsConvertedToDollars() throws {
+    var settings = try settings()
+    settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 1000, currencyCode: "JPY")
+    settings.yenPerDollar = 150
+    let budget = try configuration(settings).budget
+    #expect(budget.currency.code == "USD")
+    #expect(!budget.isUnlimited)
+    #expect(budget.limitAmount == Decimal(string: "6.666666")!)
+  }
+
+  @Test("AI-05: 円の予算でレートがなければ判定しない")
+  func yenBudgetNeedsRate() throws {
+    var settings = try settings()
+    settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 1000, currencyCode: "JPY")
+    #expect(throws: CloudCostBridge.Unavailable.exchangeRateUnavailable) {
+      try configuration(settings)
+    }
+  }
+
+  @Test("AI-05: 円とドル以外の組み合わせは換算しない")
+  func otherCurrencyIsNotConverted() throws {
+    var settings = try settings()
+    settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 1000, currencyCode: "EUR")
+    settings.yenPerDollar = 150
+    #expect(throws: CloudCostBridge.Unavailable.currencyMismatch) {
+      try configuration(settings)
     }
   }
 }

@@ -351,15 +351,16 @@ extension MenuBarModel {
   }
 
   /// 今月の推定費用と上限（AI-05）。推定値であることは `costEstimateNote` で添える
-  static func costText(_ state: SettingsModel.CostState, locale: Locale = .current) -> String {
+  static func costText(
+    _ state: SettingsModel.CostState, settings: AppSettings, locale: Locale = .current
+  ) -> String {
     switch state {
     case .loading:
       return "今月の推定費用: 確認中"
     case .summary(let summary):
-      let style = Decimal.FormatStyle.Currency(code: summary.currency.code, locale: locale)
-      let spent = summary.estimatedSpent.formatted(style)
-      let limit = summary.limitAmount.formatted(style)
-      return "今月の推定費用: \(spent) / 上限 \(limit)"
+      let display = CostDisplay(summary: summary, settings: settings, locale: locale)
+      let spent = display.amount(summary.estimatedSpent)
+      return "今月の推定費用: \(spent) / \(display.limit.map { "上限 \($0)" } ?? "上限なし")"
     case .unavailable(let reason):
       return "今月の推定費用: \(unavailableText(reason))"
     case .unreadable:
@@ -369,8 +370,8 @@ extension MenuBarModel {
 
   private static func unavailableText(_ reason: CloudCostBridge.Unavailable) -> String {
     switch reason {
-    case .budgetNotSet: "月次予算が未設定"
-    case .priceTableIncomplete: "単価表の通貨か更新日が未設定"
+    case .exchangeRateUnavailable: "為替レートを取れていないため送信を止めています"
+    case .priceTableIncomplete: "単価表の更新日が未設定"
     case .currencyMismatch: "予算と単価表の通貨が異なるため表示できません"
     case .invalidMonth: "表示できません"
     case .usageInOtherCurrency: "別の通貨の記録があるため表示できません"

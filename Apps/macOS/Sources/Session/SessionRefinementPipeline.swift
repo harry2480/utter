@@ -530,7 +530,8 @@ final class SessionRefinementPipeline: SessionRefining {
     settings: AppSettings, model: String, maxOutputTokens: Int, request: RefinementRequest
   ) async -> RefinementBudget? {
     guard
-      let cost = try? CloudCostBridge.configuration(for: settings, at: now(), in: calendar),
+      let cost = try? CloudCostBridge.configuration(
+        for: settings, at: now(), in: calendar, sending: true),
       let database = try? await database()
     else { return nil }
     let usageStore = MonthlyUsageStore(database: database)

@@ -175,7 +175,8 @@ final class EditModeRequestPipeline: EditRequestSending {
     settings: AppSettings, configuration: ClaudeProvider.Configuration, request: EditRequest
   ) async -> RefinementBudget? {
     guard
-      let cost = try? CloudCostBridge.configuration(for: settings, at: now(), in: calendar),
+      let cost = try? CloudCostBridge.configuration(
+        for: settings, at: now(), in: calendar, sending: true),
       let database = try? await database()
     else { return nil }
     let usageStore = MonthlyUsageStore(database: database)

@@ -155,10 +155,11 @@ struct CloudSpeechRecognitionPipelineTests {
     #expect(transport.count == 0)
   }
 
-  @Test("AI-04, AI-05: 月次予算が未設定なら送らない")
+  @Test("AI-04, AI-05: 円の月次予算をドルに直すレートがなければ送らない")
   func requiresBudget() async throws {
     var settings = CloudSpeechRecognitionSettings.ready()
-    settings.monthlyBudget = nil
+    settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 1000, currencyCode: "JPY")
+    settings.yenPerDollar = nil
     let transport = CountingStreamingTransport()
     let pipeline = try pipeline(settings, transport: transport)
 

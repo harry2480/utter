@@ -201,7 +201,7 @@ struct SettingsModelTests {
   func costUnavailableReasons() async throws {
     let model = makeModel()
     await model.refreshCost()
-    #expect(model.cost == .unavailable(.budgetNotSet))
+    #expect(model.cost == .unavailable(.priceTableIncomplete))
 
     try store.save(
       AppSettings(monthlyBudget: MonthlyBudgetSetting(limitAmount: 1, currencyCode: "USD")))
@@ -243,12 +243,11 @@ struct SettingsModelTests {
     #expect(model.cost == .unreadable)
   }
 
-  @Test("AI-05: 保存した予算を推定費用の表示に使う")
+  @Test("AI-05: 円で保存した予算を、取ったレートでドルに直して推定費用の表示に使う")
   func savedBudgetIsUsedForCost() async throws {
+    try store.save(AppSettings(yenPerDollar: 150))
     let model = makeModel()
-    model.form.budgetEnabled = true
-    model.form.budgetLimit = "20"
-    model.form.currencyCode = "usd"
+    model.form.budgetLimit = "3000"
     model.form.priceUpdatedOn = CalendarDay(year: 2026, month: 10, day: 20)
     #expect(model.save())
 
@@ -260,5 +259,37 @@ struct SettingsModelTests {
     }
     #expect(summary.limitAmount == 20)
     #expect(summary.estimatedSpent == 0)
+    #expect(model.exchangeRateNote?.hasPrefix("1 ドル = 150 円") == true)
+  }
+
+  @Test("AI-05: 円の予算でレートをまだ取れていなければ、推定費用を出さない")
+  func yenBudgetWithoutRateIsUnavailable() async throws {
+    let model = makeModel()
+    model.form.budgetLimit = "3000"
+    model.form.priceUpdatedOn = CalendarDay(year: 2026, month: 10, day: 20)
+    #expect(model.save())
+
+    await model.refreshCost()
+
+    #expect(model.cost == .unavailable(.exchangeRateUnavailable))
+    #expect(model.exchangeRateNote?.hasPrefix("取得中") == true)
+  }
+
+  @Test("AI-04: 予算が空欄なら上限なしとして推定費用を出す")
+  func unlimitedCostIsShown() async throws {
+    var settings = try costSettings()
+    settings.monthlyBudget = nil
+    try store.save(settings)
+    let model = makeModel()
+
+    await model.refreshCost()
+
+    guard case .summary(let summary) = model.cost else {
+      Issue.record("推定費用を表示していない")
+      return
+    }
+    #expect(summary.isUnlimited)
+    #expect(model.costDisplay(for: summary).limit == nil)
+    #expect(model.costDisplay(for: summary).remaining == nil)
   }
 }

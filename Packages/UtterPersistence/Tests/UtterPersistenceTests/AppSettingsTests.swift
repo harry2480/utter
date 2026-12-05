@@ -1169,6 +1169,7 @@ struct AppSettingsTests {
         "siteStyleOverrides", "refinementModel",
         "priceTable", "monthlyBudget", "consentState", "historyEnabled", "historyRetention",
         "keyboardHistoryEnabled", "customInstruction", "yenDisplayEnabled", "yenPerDollar",
+        "yenPerDollarPublishedOn",
         "usageStatisticsEnabled", "modelRetentionMode",
         "performanceRetentionAllowed", "temporaryAudioRetentionHours",
         "disabledStyleGroups", "hudStyle", "petEnabled", "petID", "petSize", "petPlacement",
@@ -1201,5 +1202,19 @@ struct AppSettingsTests {
           AppSettings.CodingKeys.allCases.map {
             $0 == .customInstruction ? "customInstructionLength" : $0.stringValue
           }))
+  }
+
+  @Test("AI-05: 自動で取った為替レートと公表日を保存して読み戻す（macOS の円の予算）")
+  func exchangeRateRoundTrips() throws {
+    var settings = AppSettings()
+    settings.yenPerDollar = Decimal(string: "161.05")
+    settings.yenPerDollarPublishedOn = CalendarDay(year: 2026, month: 12, day: 4)
+
+    let decoded = try JSONDecoder().decode(
+      AppSettings.self, from: try JSONEncoder().encode(settings))
+
+    #expect(decoded.yenPerDollar == Decimal(string: "161.05"))
+    #expect(decoded.yenPerDollarPublishedOn == CalendarDay(year: 2026, month: 12, day: 4))
+    #expect(AppSettings().yenPerDollarPublishedOn == nil)
   }
 }

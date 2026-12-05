@@ -174,8 +174,13 @@ public struct AppSettings: Hashable, Sendable {
   /// 推定費用を円でも並べて出すか（#298）。表示のための換算で、予算の判定と記録は元の通貨のまま（AI-04・AI-05 の表示の例外）
   public var yenDisplayEnabled: Bool
 
-  /// 円での表示に使う 1 ドルあたりの円（利用者が入力する。自動では取りに行かない）。未設定なら `nil`
+  /// 1 ドルあたりの円。未設定なら `nil`。
+  /// iOS は円での表示（#298）に使い、利用者が入力する（自動では取りに行かない）。
+  /// macOS は円で入れた月次予算をドルに直す判定（AI-05 の macOS の例外）に使い、公開の為替レートを自動で取って入れる
   public var yenPerDollar: Decimal?
+
+  /// `yenPerDollar` を自動で取ったときの、レートの公表日（macOS）。利用者が入力したレートや未設定なら `nil`
+  public var yenPerDollarPublishedOn: CalendarDay?
 
   /// 「キーボードに履歴を出す」の保存値。読むときは `keyboardHistoryEnabled`（履歴が有効なときだけ有効）を使う
   private var keyboardHistoryRequested: Bool
@@ -281,6 +286,7 @@ public struct AppSettings: Hashable, Sendable {
     customInstruction: String = "",
     yenDisplayEnabled: Bool = false,
     yenPerDollar: Decimal? = nil,
+    yenPerDollarPublishedOn: CalendarDay? = nil,
     usageStatisticsEnabled: Bool = true,
     modelRetentionMode: ModelRetentionModeSetting = .balanced,
     performanceRetentionAllowed: Bool = false,
@@ -324,6 +330,7 @@ public struct AppSettings: Hashable, Sendable {
     self.customInstruction = customInstruction
     self.yenDisplayEnabled = yenDisplayEnabled
     self.yenPerDollar = Self.normalizedRate(yenPerDollar)
+    self.yenPerDollarPublishedOn = yenPerDollarPublishedOn
     self.usageStatisticsEnabled = usageStatisticsEnabled
     self.modelRetentionMode = modelRetentionMode
     self.performanceRetentionAllowed = performanceRetentionAllowed
@@ -460,6 +467,7 @@ extension AppSettings: CustomStringConvertible, CustomReflectable {
       ("customInstructionLength", settings.customInstruction.count),
       ("yenDisplayEnabled", settings.yenDisplayEnabled),
       ("yenPerDollar", settings.yenPerDollar as Any),
+      ("yenPerDollarPublishedOn", settings.yenPerDollarPublishedOn as Any),
       ("historyRetention", settings.historyRetention),
       ("usageStatisticsEnabled", settings.usageStatisticsEnabled),
       ("modelRetentionMode", settings.modelRetentionMode),
@@ -512,6 +520,7 @@ extension AppSettings: Codable {
     case customInstruction
     case yenDisplayEnabled
     case yenPerDollar
+    case yenPerDollarPublishedOn
     case usageStatisticsEnabled
     case modelRetentionMode
     case performanceRetentionAllowed
@@ -659,6 +668,7 @@ extension AppSettings: Codable {
       value(String.self, .yenPerDollar).flatMap {
         Decimal(string: $0, locale: Locale(identifier: "en_US_POSIX"))
       })
+    yenPerDollarPublishedOn = value(CalendarDay.self, .yenPerDollarPublishedOn)
   }
 
   /// 正の有限の値だけを使う
@@ -727,6 +737,7 @@ extension AppSettings: Codable {
         NSDecimalNumber(decimal: $0).description(withLocale: Locale(identifier: "en_US_POSIX"))
       },
       forKey: .yenPerDollar)
+    try container.encode(yenPerDollarPublishedOn, forKey: .yenPerDollarPublishedOn)
     try container.encode(usageStatisticsEnabled, forKey: .usageStatisticsEnabled)
     try container.encode(modelRetentionMode, forKey: .modelRetentionMode)
     try container.encode(performanceRetentionAllowed, forKey: .performanceRetentionAllowed)

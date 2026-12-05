@@ -6,12 +6,21 @@ import UtterPersistence
 ///
 /// UtterAI と UtterPersistence は互いに依存しないため、橋渡しはアプリが行う。
 /// 設定画面の推定費用の表示と、整形の送信前の予算判定（`BudgetGuard`）は、同じ変換を使う。
-/// 変換できない設定（予算・通貨・更新日が未設定など）は `nil` にし、0 円や仮の値で補わない。
+/// 変換できない設定（通貨・更新日が未設定など）は `nil` にし、0 円や仮の値で補わない。
+///
+/// 月次予算が未設定なら上限なしで送る（AI-04）。推定できる費用は記録する。
+/// 円で入れた月次予算は、自動で取った為替レート（`AppSettings.yenPerDollar`）でドルに直して判定する
+/// （AI-05 の macOS の例外）。推定費用と月の累計はドルのまま記録し、為替が動いても過去の記録は変えない。
 enum CloudCostBridge {
+  /// 円の月次予算の通貨コード
+  static let yenCode = "JPY"
+  /// 単価表の通貨コード（各社の公開価格に合わせてドルに固定する）
+  static let dollarCode = "USD"
+
   /// 予算の判定・表示に使う値がそろわない理由
   enum Unavailable: Error, Hashable, Sendable {
-    /// 月次予算が未設定
-    case budgetNotSet
+    /// 円の月次予算をドルに直すレートを、まだ取れていない
+    case exchangeRateUnavailable
     /// 単価表の通貨か更新日が未設定
     case priceTableIncomplete
     /// 予算と単価表の通貨が異なる（為替換算はしない）
@@ -31,19 +40,25 @@ enum CloudCostBridge {
     let usageMonth: UsageMonth
   }
 
-  /// 設定と現在時刻から、今月の予算判定に使う値を作る
+  /// 設定と現在時刻から、今月の予算判定に使う値を作る。
+  ///
+  /// - Parameter sending: 送信の判定に使うか。月次予算も単価表もないとき、送信では空のドルの単価表で上限なしにして送る
+  ///   （AI-04）。表示では推定費用を 0 として出さないよう `priceTableIncomplete` を投げる
   static func configuration(
-    for settings: AppSettings, at date: Date, in calendar: Calendar
+    for settings: AppSettings, at date: Date, in calendar: Calendar, sending: Bool = false
   ) throws(Unavailable) -> Configuration {
-    guard let budgetSetting = settings.monthlyBudget else { throw .budgetNotSet }
-    guard let priceTable = priceTable(from: settings.priceTable) else {
+    let priceTable: PriceTable
+    if let table = Self.priceTable(from: settings.priceTable) {
+      priceTable = table
+    } else if sending, settings.monthlyBudget == nil,
+      let table = emptyDollarPriceTable(at: date, in: calendar)
+    {
+      // 上限なしなら、単価表がなくても送る（AI-04）。費用は推定できないため記録しない
+      priceTable = table
+    } else {
       throw .priceTableIncomplete
     }
-    guard
-      let budget = try? MonthlyBudget(
-        limitAmount: budgetSetting.limitAmount,
-        currency: CostCurrency(code: budgetSetting.currencyCode))
-    else { throw .budgetNotSet }
+    let budget = try budget(from: settings, priceCurrency: priceTable.currency)
     guard budget.currency == priceTable.currency else { throw .currencyMismatch }
     let components = calendar.dateComponents([.year, .month], from: date)
     guard let year = components.year, let monthNumber = components.month,
@@ -52,6 +67,43 @@ enum CloudCostBridge {
     else { throw .invalidMonth }
     return Configuration(
       budget: budget, priceTable: priceTable, month: month, usageMonth: usageMonth)
+  }
+
+  /// 月次予算を、単価表の通貨の予算にする。未設定なら上限なし。円の予算はレートでドルに直す
+  static func budget(
+    from settings: AppSettings, priceCurrency: CostCurrency
+  ) throws(Unavailable) -> MonthlyBudget {
+    guard let setting = settings.monthlyBudget else { return .unlimited(currency: priceCurrency) }
+    guard let currency = try? CostCurrency(code: setting.currencyCode) else {
+      throw .currencyMismatch
+    }
+    if currency == priceCurrency {
+      guard let budget = try? MonthlyBudget(limitAmount: setting.limitAmount, currency: currency)
+      else { throw .currencyMismatch }
+      return budget
+    }
+    guard setting.currencyCode == yenCode, priceCurrency.code == dollarCode else {
+      throw .currencyMismatch
+    }
+    guard let rate = settings.yenPerDollar else { throw .exchangeRateUnavailable }
+    // 上限をドルに直す。少し多めに許すことのないよう、ドルの小数第 6 位で切り捨てる
+    var dollars = setting.limitAmount / rate
+    var rounded = Decimal()
+    NSDecimalRound(&rounded, &dollars, 6, .down)
+    guard let budget = try? MonthlyBudget(limitAmount: rounded, currency: priceCurrency) else {
+      throw .exchangeRateUnavailable
+    }
+    return budget
+  }
+
+  /// 上限なしで単価表がないときに使う、空のドルの単価表。更新日は今日にする（推定には使わない）
+  private static func emptyDollarPriceTable(at date: Date, in calendar: Calendar) -> PriceTable? {
+    let components = calendar.dateComponents([.year, .month, .day], from: date)
+    guard let year = components.year, let month = components.month, let day = components.day,
+      let currency = try? CostCurrency(code: dollarCode),
+      let today = try? CivilDate(year: year, month: month, day: day)
+    else { return nil }
+    return try? PriceTable(currency: currency, updatedOn: today, prices: [])
   }
 
   /// 保存した単価表を UtterAI の単価表にする。通貨か更新日が未設定なら `nil`（AI-05: 単価表は更新日つき）
