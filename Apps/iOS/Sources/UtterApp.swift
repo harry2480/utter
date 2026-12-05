@@ -52,6 +52,7 @@ struct UtterApp: App {
   private let dictionary: DictionaryScreenModel
   /// キーボードの文字入力の設定（iOS-IME-04・07, #283）。キーボードと結果を共有しているときだけ App Group に書く
   private let keyboardInput: KeyboardInputSettingsModel
+  private let keyboardCustomization: KeyboardCustomizationModel
 
   init() {
     let speechEngine = Self.speechEngine()
@@ -127,6 +128,9 @@ struct UtterApp: App {
     keyboardInput = KeyboardInputSettingsModel(
       store: appGroupForHistory.isEmpty
         ? nil : KeyboardInputSettingsStore(groupIdentifier: appGroupForHistory))
+    keyboardCustomization = KeyboardCustomizationModel(
+      store: appGroupForHistory.isEmpty
+        ? nil : KeyboardCustomizationStore(groupIdentifier: appGroupForHistory))
     // 辞書の読みのある語を、キーボードの変換の候補に渡す（iOS-IME-05, #285）。読み込むたびに App Group に書き出す
     let dictionary = DictionaryScreenModel(
       database: { try database.database() },
@@ -220,7 +224,7 @@ struct UtterApp: App {
         speechModel: speechModel, hostAppStatus: hostAppStatus, standby: standby, setup: setup,
         signingExpiry: signingExpiry, history: history, usageStatistics: usageStatistics,
         dailyCharacterCounts: dailyCharacterCounts, dictionary: dictionary,
-        keyboardInput: keyboardInput
+        keyboardInput: keyboardInput, keyboardCustomization: keyboardCustomization
       )
       .onOpenURL { url in openedByURL(url) }
       .sheet(item: $editingResult) { editing in

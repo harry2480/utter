@@ -18,6 +18,8 @@ struct SettingsView: View {
   let history: MainAppInputHistory
   /// キーボードの文字入力の設定（iOS-IME-04・07）
   let keyboardInput: KeyboardInputSettingsModel
+  /// キーボードのカスタムタブと着せ替え（iOS-IME-06）
+  let keyboardCustomization: KeyboardCustomizationModel
   /// キーボードの待機セッション。App Group を設定したときだけ
   let standby: StandbyDriver?
   /// 本体アプリで録音中（または認識中）か
@@ -38,6 +40,12 @@ struct SettingsView: View {
           }
           NavigationLink("文字入力（入力方式・ライブ変換・学習）") {
             KeyboardInputSettingsView(model: keyboardInput)
+          }
+          NavigationLink("カスタムタブ") {
+            CustomTabListView(model: keyboardCustomization)
+          }
+          NavigationLink("着せ替え") {
+            KeyboardThemeListView(model: keyboardCustomization)
           }
           NavigationLink("履歴を残す") {
             InputHistoryView(history: history)

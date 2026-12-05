@@ -66,11 +66,14 @@ final class AzooKeyTextPane {
   }
 
   /// キーボードを表示する直前。入力欄の種類・改行キーの種類と、親のビューコントローラーを渡す
-  /// - Parameter userWords: 本体アプリの辞書の、読み（ひらがな）のある語。変換の候補に足す（iOS-IME-05）
+  /// - Parameters:
+  ///   - userWords: 本体アプリの辞書の、読み（ひらがな）のある語。変換の候補に足す（iOS-IME-05）
+  ///   - customTheme: 本体アプリで選んだ着せ替え。`nil` なら既定の見た目（iOS-IME-06）
   func willAppear(
     controller: UIInputViewController & KeyboardHostViewController, hasFullAccess: Bool,
-    userWords: [(reading: String, word: String)]
+    userWords: [(reading: String, word: String)], customTheme: AzooKeyTheme?
   ) {
+    Self.customTheme = customTheme
     SemiStaticStates.shared.setup()
     // 本体アプリで変えたライブ変換などを読み直させる（`AzooKeyInputSettings.apply` で写した後）
     Self.action.reloadSettings()
@@ -205,7 +208,11 @@ final class AzooKeyTextPane {
     close(null)
   }()
 
+  /// 本体アプリで選んだ着せ替え（表示のたびに `willAppear` で入れ直す）
+  private static var customTheme: AzooKeyTheme?
+
   private static func currentTheme(for traitCollection: UITraitCollection) -> AzooKeyTheme {
+    if let customTheme { return customTheme }
     let indexManager = ThemeIndexManager.load()
     let index =
       traitCollection.userInterfaceStyle == .dark

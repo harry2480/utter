@@ -108,6 +108,9 @@ targets:
         products:
           - KeyboardViews
           - AzooKeyUtils
+          # 本体アプリで作ったカスタムタブ・着せ替えを azooKey の形に組み立てる（iOS-IME-06, #284）
+          - CustardKit
+          - KeyboardThemes
     # azooKey の標準辞書（Apache-2.0）を、SwiftPM が取得した変換エンジンのサブモジュールからキーボード拡張に写す。
     # 絵文字辞書（LICENSE がない）を含む KanaKanjiConverterModuleWithDefaultDictionary はリンクせず、
     # 標準辞書の Dictionary/ と LICENSE だけを写す（iOS-IME-05, D-10。scripts/verify.sh が確かめる）
