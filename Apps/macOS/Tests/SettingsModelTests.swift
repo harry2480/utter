@@ -94,6 +94,130 @@ struct SettingsModelTests {
     #expect(model.form == SettingsForm(settings: AppSettings()))
   }
 
+  @Test("2.3節: 変更がなければ未保存の変更はなく、編集すると未保存になり、保存すると「保存しました」を出す")
+  func savedNoticeAndUnsavedChanges() {
+    let model = makeModel()
+    #expect(!model.hasUnsavedChanges)
+    #expect(!model.showsSavedNotice)
+
+    model.form.recordingTrigger = .pushToTalk
+    #expect(model.hasUnsavedChanges)
+
+    #expect(model.save())
+    #expect(!model.hasUnsavedChanges)
+    #expect(model.showsSavedNotice)
+    #expect(model.savedNoticeID == 1)
+
+    // 編集し直したら未保存の変更になり、元の値に戻すと知らせも消える
+    model.form.recordingTrigger = .toggle
+    #expect(model.hasUnsavedChanges)
+    model.revert()
+    #expect(!model.hasUnsavedChanges)
+    #expect(!model.showsSavedNotice)
+  }
+
+  @Test("2.3節: 前の保存の知らせを消す処理は、新しい保存の知らせを消さない")
+  func hidingOlderSavedNoticeKeepsNewerOne() {
+    let model = makeModel()
+    model.form.recordingTrigger = .pushToTalk
+    #expect(model.save())
+    let first = model.savedNoticeID
+
+    model.form.recordingTrigger = .toggle
+    #expect(model.save())
+    model.hideSavedNotice(id: first)
+    #expect(model.showsSavedNotice)
+
+    model.hideSavedNotice(id: model.savedNoticeID)
+    #expect(!model.showsSavedNotice)
+  }
+
+  @Test("2.3節: 保存できなかったときは「保存しました」を出さず、未保存の変更のまま")
+  func failedSaveShowsNoSavedNotice() {
+    let model = makeModel()
+    model.form.recordingTrigger = .pushToTalk
+    #expect(model.save())
+
+    model.form.maxRecordingMinutes = "0"
+    #expect(!model.save())
+    #expect(!model.showsSavedNotice)
+    #expect(model.hasUnsavedChanges)
+  }
+
+  @Test("2.3節: 行を足して消しただけなら、未保存の変更にしない")
+  func addingAndRemovingRowIsNotUnsaved() {
+    let model = makeModel()
+    model.form.addSiteStyleRow()
+    #expect(model.hasUnsavedChanges)
+    let id = model.form.siteStyleRows[0].id
+    model.form.removeSiteStyleRow(id: id)
+    #expect(!model.hasUnsavedChanges)
+  }
+
+  @Test("2.3節: 消した行を同じ内容で足し直したら、未保存の変更にしない")
+  func readdingSameRowIsNotUnsaved() throws {
+    try store.save(AppSettings(excludedApps: ["com.example.app"]))
+    let model = makeModel()
+    let id = try #require(model.form.excludedAppRows.first?.id)
+    model.form.removeExcludedAppRow(id: id)
+    #expect(model.hasUnsavedChanges)
+    let added = model.form.addExcludedApp(bundleID: "com.example.app")
+    #expect(added)
+    #expect(!model.hasUnsavedChanges)
+  }
+
+  @Test("2.3節: 保存に失敗した後に入力を保存済みの値へ戻したら、問題の表示を消す")
+  func revertingInputByHandClearsStaleIssues() {
+    let model = makeModel()
+    let original = model.form.maxRecordingMinutes
+    model.form.maxRecordingMinutes = "0"
+    #expect(!model.save())
+    #expect(!model.issues.isEmpty)
+
+    model.form.maxRecordingMinutes = original
+    #expect(!model.hasUnsavedChanges)
+    #expect(model.issues.isEmpty)
+    #expect(!model.saveFailed)
+  }
+
+  @Test("2.3節: メニューで変えた値を取り込んでも、未保存の変更にしない")
+  func adoptedExternalChangesAreNotUnsaved() throws {
+    let model = makeModel()
+    try store.save(AppSettings(refinementMode: .raw))
+    model.adoptExternalChanges()
+    #expect(model.form.refinementMode == .raw)
+    #expect(!model.hasUnsavedChanges)
+  }
+
+  @Test("2.3節: 保存に失敗した後にメニューで同じ値が保存されたら、問題の表示を消す")
+  func adoptingMatchingExternalChangesClearsStaleIssues() throws {
+    // 保存済みの値に検証を通らない項目があれば、メニューでも変える項目だけを変えて保存しても問題になる
+    try store.save(AppSettings(excludedApps: ["not a bundle id"]))
+    let model = makeModel()
+    model.form.refinementMode = .raw
+    #expect(!model.save())
+    #expect(!model.issues.isEmpty)
+
+    var latest = store.load()
+    latest.refinementMode = .raw
+    try store.save(latest)
+    model.adoptExternalChanges()
+    #expect(!model.hasUnsavedChanges)
+    #expect(model.issues.isEmpty)
+    #expect(!model.saveFailed)
+  }
+
+  @Test("2.3節: メニューの変更を取り込んでも未保存の編集が残るなら、問題の表示を消さない")
+  func adoptingExternalChangesKeepsIssuesWhileEditing() throws {
+    let model = makeModel()
+    model.form.maxRecordingMinutes = "0"
+    #expect(!model.save())
+    try store.save(AppSettings(refinementMode: .raw))
+    model.adoptExternalChanges()
+    #expect(model.hasUnsavedChanges)
+    #expect(!model.issues.isEmpty)
+  }
+
   @Test("AC-06: 保存は保存先の最新の値を基準にし、ほかの画面で変えた同意を上書きしない")
   func saveKeepsConsentChangedElsewhere() throws {
     let model = makeModel()

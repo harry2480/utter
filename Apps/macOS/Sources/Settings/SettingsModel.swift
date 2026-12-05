@@ -21,12 +21,24 @@ final class SettingsModel {
     case unreadable
   }
 
-  /// 編集中の値
-  var form: SettingsForm
+  /// 編集中の値。保存済みの値に戻ったら、前の保存で出た問題の表示を消す
+  /// （「保存」「元に戻す」は変更がない間は押せないため、ほかに消す手段がない）
+  var form: SettingsForm {
+    didSet {
+      if !hasUnsavedChanges {
+        issues = []
+        saveFailed = false
+      }
+    }
+  }
   /// 直前の保存で見つかった問題。保存に成功するか、元に戻すと空になる
   private(set) var issues: [SettingsIssue] = []
   /// 直前の保存に失敗した（書き込めなかった）か
   private(set) var saveFailed = false
+  /// 直前の「保存」が成功したことを知らせているか。画面が数秒後に `hideSavedNotice(id:)` で消す
+  private(set) var showsSavedNotice = false
+  /// 保存に成功するたびに増える番号。前の保存の知らせを消す処理が、新しい保存の知らせを消さないために使う
+  private(set) var savedNoticeID = 0
   private(set) var cost: CostState = .loading
 
   /// 「統計を消す」の状態（AI-08）
@@ -86,12 +98,24 @@ final class SettingsModel {
     form = SettingsForm(settings: settings)
   }
 
+  /// まだ保存していない変更があるか。編集中の値が、最後に読み込んだ・保存した値と違えば true
+  var hasUnsavedChanges: Bool {
+    !form.hasSameValues(as: SettingsForm(settings: saved))
+  }
+
+  /// 保存の知らせを消す。`id` が最新の保存のものでなければ何もしない
+  func hideSavedNotice(id: Int) {
+    guard id == savedNoticeID else { return }
+    showsSavedNotice = false
+  }
+
   /// 保存済みの値を読み直す。画面を開くたびに呼び、ほかの画面（同意など）で変わった値も反映する
   func reload() {
     saved = store.load()
     form = SettingsForm(settings: saved)
     issues = []
     saveFailed = false
+    showsSavedNotice = false
     // 前に開いたときの「統計を消す」の結果は出し直さない（消している途中ならそのまま）
     if usageStatisticsRemoval != .removing { usageStatisticsRemoval = .idle }
   }
@@ -140,6 +164,12 @@ final class SettingsModel {
     saved.refinementMode = latest.refinementMode
     saved.refinementEngine = latest.refinementEngine
     saved.cloudRefinementProvider = latest.cloudRefinementProvider
+    // 保存済みの値が変わって編集中の値と同じになったら、前の保存で出た問題の表示を消す。
+    // `form` の didSet は `saved` を進める前に走るため、ここで改めて判定する
+    if !hasUnsavedChanges {
+      issues = []
+      saveFailed = false
+    }
   }
 
   /// 保存先が変わるたびに `adoptExternalChanges()` を呼ぶ。何度呼んでも登録は1回だけ
@@ -162,6 +192,7 @@ final class SettingsModel {
     form = SettingsForm(settings: saved)
     issues = []
     saveFailed = false
+    showsSavedNotice = false
   }
 
   /// 入力を検証して保存する。成功したら true。
@@ -177,6 +208,7 @@ final class SettingsModel {
     } catch {
       issues = error.issues
       saveFailed = false
+      showsSavedNotice = false
       return false
     }
     do {
@@ -184,12 +216,15 @@ final class SettingsModel {
     } catch {
       issues = []
       saveFailed = true
+      showsSavedNotice = false
       return false
     }
     saved = settings
     form = SettingsForm(settings: settings)
     issues = []
     saveFailed = false
+    savedNoticeID += 1
+    showsSavedNotice = true
     return true
   }
 

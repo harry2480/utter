@@ -146,6 +146,9 @@ struct SettingsView: View {
 private struct SettingsFooter: View {
   let model: SettingsModel
 
+  /// 「保存しました」を出しておく時間
+  private static let savedNoticeDuration: Duration = .seconds(3)
+
   var body: some View {
     HStack(alignment: .top) {
       VStack(alignment: .leading, spacing: 4) {
@@ -154,17 +157,32 @@ private struct SettingsFooter: View {
         } else if !model.issues.isEmpty {
           Text("入力に問題があるため保存していません（\(model.issues.count) 件）。各タブの赤字を確認してください。")
             .foregroundStyle(.red)
+        } else if model.hasUnsavedChanges {
+          Text("保存していない変更があります。").foregroundStyle(.secondary)
+        } else if model.showsSavedNotice {
+          Label("保存しました", systemImage: "checkmark.circle.fill")
+            .foregroundStyle(.green)
         }
       }
       .font(.callout)
       Spacer()
+      // 変更がない間は押しても何も変わらないため、押せなくする
       Button("元に戻す") { model.revert() }
+        .disabled(!model.hasUnsavedChanges)
       Button("保存") {
         if model.save() {
           Task { await model.refreshCost() }
         }
       }
       .keyboardShortcut(.defaultAction)
+      .disabled(!model.hasUnsavedChanges)
+    }
+    .task(id: model.savedNoticeID) {
+      guard model.showsSavedNotice else { return }
+      let id = model.savedNoticeID
+      try? await Task.sleep(for: Self.savedNoticeDuration)
+      guard !Task.isCancelled else { return }
+      model.hideSavedNotice(id: id)
     }
   }
 }
