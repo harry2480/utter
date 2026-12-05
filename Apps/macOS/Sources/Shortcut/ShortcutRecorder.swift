@@ -192,6 +192,9 @@ struct ShortcutRecorder: Sendable {
     combination.map { ShortcutNotation.display($0) } ?? "未設定"
   }
 
+  /// 記録中に、現在の割当の代わりに出す短い表示。案内（`promptText` / `modifierOnlyPromptText`）は行の下に出す。
+  /// 長い案内を割当の欄に入れると、折り返さない欄が幅を取り、行の説明が細く縦に伸びるため
+  static let waitingText = "キー入力を待っています…"
   /// 記録中に出す案内
   static let promptText = "割り当てるキーを押してください（Esc で取り消し）"
   /// 修飾キー単独も受け付けるときの記録中の案内

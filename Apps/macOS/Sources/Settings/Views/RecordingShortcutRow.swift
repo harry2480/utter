@@ -52,6 +52,9 @@ struct RecordingShortcutRow: View {
         }
         .fixedSize()
       }
+      if recording.isRecording {
+        SettingsCaption(promptText)
+      }
       if let issue = recording.issue {
         SettingsErrorText(issue.message)
       }
@@ -64,14 +67,16 @@ struct RecordingShortcutRow: View {
     ) { _ in recording.stop() }
   }
 
+  /// 割当の欄。記録中は短い表示だけにし、案内は行の下に出す（`ShortcutRecorder.waitingText`）
   private var shortcutText: String {
-    if recording.isRecording, acceptsModifierOnly {
-      return ShortcutRecorder.modifierOnlyPromptText
-    }
-    if recording.isRecording {
-      return ShortcutRecorder.promptText
-    }
-    return ShortcutRecorder.displayText(for: model.form[keyPath: shortcut])
+    recording.isRecording
+      ? ShortcutRecorder.waitingText
+      : ShortcutRecorder.displayText(for: model.form[keyPath: shortcut])
+  }
+
+  /// 記録中に行の下に出す案内
+  private var promptText: String {
+    acceptsModifierOnly ? ShortcutRecorder.modifierOnlyPromptText : ShortcutRecorder.promptText
   }
 }
 
