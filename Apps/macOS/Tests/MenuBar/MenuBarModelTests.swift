@@ -359,19 +359,22 @@ struct MenuBarModelTests {
     let locale = Locale(identifier: "en_US")
     let style = Decimal.FormatStyle.Currency(code: "USD", locale: locale)
     #expect(
-      MenuBarModel.costText(model.cost, locale: locale)
+      MenuBarModel.costText(model.cost, settings: model.settings, locale: locale)
         == "今月の推定費用: \(spent.formatted(style)) / 上限 \(Decimal(10).formatted(style))")
     #expect(MenuBarModel.costEstimateNote.contains("推定値"))
   }
 
-  @Test("AI-05: 予算が未設定なら、推定費用を 0 として出さない")
+  @Test("AI-05: 予算も単価表の更新日もなければ、推定費用を 0 として出さない")
   func costUnavailableIsNotShownAsZero() async {
     let model = makeModel()
 
     await model.refreshCost()
 
-    #expect(model.cost == .unavailable(.budgetNotSet))
-    #expect(MenuBarModel.costText(model.cost) == "今月の推定費用: 月次予算が未設定")
-    #expect(MenuBarModel.costText(.unreadable) == "今月の推定費用: 記録を読み込めません")
+    #expect(model.cost == .unavailable(.priceTableIncomplete))
+    #expect(
+      MenuBarModel.costText(model.cost, settings: model.settings)
+        == "今月の推定費用: 単価表の更新日が未設定")
+    #expect(
+      MenuBarModel.costText(.unreadable, settings: model.settings) == "今月の推定費用: 記録を読み込めません")
   }
 }

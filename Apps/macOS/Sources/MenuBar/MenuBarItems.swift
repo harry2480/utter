@@ -74,7 +74,7 @@ struct MenuBarSwitchItems: View {
       availability: model.speechModelAvailability)
     MenuSection(title: nil) {
       Text(speechRecognition)
-      Text(MenuBarModel.costText(model.cost))
+      Text(MenuBarModel.costText(model.cost, settings: model.settings))
       if case .summary = model.cost {
         Text(MenuBarModel.costEstimateNote)
           .font(.caption)

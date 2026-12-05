@@ -40,7 +40,7 @@ struct SettingsFormTests {
         currencyCode: "USD", updatedOn: CalendarDay(year: 2026, month: 10, day: 1),
         prices: [try price("model-a", Decimal(string: "0.8")!, 4)]),
       monthlyBudget: MonthlyBudgetSetting(
-        limitAmount: Decimal(string: "12.5")!, currencyCode: "USD"),
+        limitAmount: Decimal(string: "1250.5")!, currencyCode: "JPY"),
       modelRetentionMode: .performance,
       performanceRetentionAllowed: true)
 
@@ -48,7 +48,7 @@ struct SettingsFormTests {
 
     #expect(form.provider == .claude)
     #expect(form.maxRecordingMinutes == "10")
-    #expect(form.budgetLimit == "12.5")
+    #expect(form.budgetLimit == "1250.5")
     #expect(form.priceRows.map(\.inputPerMillionTokens) == ["0.8"])
     #expect(try form.applied(to: settings) == settings)
   }
@@ -525,44 +525,50 @@ struct SettingsFormTests {
     #expect(issues(form) == [.refinementModelEmpty])
   }
 
-  @Test("AI-04, AI-05: 予算は 0 以上の数と通貨がそろったときだけ保存する")
+  @Test("AI-04, AI-05: 予算は 0 以上の円の金額で保存し、空欄なら上限なし（未設定）にする。単価表はドル")
   func budgetValidation() throws {
     var form = SettingsForm(settings: AppSettings())
-    form.budgetEnabled = true
     form.budgetLimit = "abc"
-    #expect(Set(issues(form)) == [.budgetLimit, .currencyCode])
+    #expect(issues(form) == [.budgetLimit])
 
-    form.budgetLimit = "0"
-    form.currencyCode = "usd"
+    form.budgetLimit = "3000"
     let saved = try form.applied(to: AppSettings())
-    #expect(saved.monthlyBudget == MonthlyBudgetSetting(limitAmount: 0, currencyCode: "USD"))
+    #expect(saved.monthlyBudget == MonthlyBudgetSetting(limitAmount: 3000, currencyCode: "JPY"))
     #expect(saved.priceTable.currencyCode == "USD")
 
-    form.budgetEnabled = false
+    form.budgetLimit = " "
     #expect(try form.applied(to: saved).monthlyBudget == nil)
   }
 
-  @Test("AI-05: 形の違う通貨コードは、予算・単価がなくても保存しない", arguments: ["US", "dollar", "U$D"])
-  func invalidCurrencyIsRejected(code: String) {
-    var form = SettingsForm(settings: AppSettings())
-    form.currencyCode = code
-    #expect(issues(form) == [.currencyCode])
+  @Test("AI-04: 以前にドルで保存した予算は円の欄に出さず案内し、保存すると円の欄の値に置き換える")
+  func legacyDollarBudgetIsReplaced() throws {
+    var settings = AppSettings()
+    settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 100, currencyCode: "USD")
+    var form = SettingsForm(settings: settings)
+
+    #expect(form.budgetLimit.isEmpty)
+    #expect(form.notices == [.legacyBudget(limit: 100, currencyCode: "USD")])
+    #expect(try form.applied(to: settings).monthlyBudget == nil)
+
+    form.budgetLimit = "5000"
+    #expect(
+      try form.applied(to: settings).monthlyBudget
+        == MonthlyBudgetSetting(limitAmount: 5000, currencyCode: "JPY"))
   }
 
-  @Test("AI-05: 単価があれば通貨と更新日が要る")
-  func pricesNeedCurrencyAndDate() {
+  @Test("AI-05: 単価があれば更新日が要る")
+  func pricesNeedDate() {
     var form = SettingsForm(settings: AppSettings())
     form.addPriceRow()
     form.priceRows[0].model = "model-a"
     form.priceRows[0].inputPerMillionTokens = "1"
     form.priceRows[0].outputPerMillionTokens = "2"
-    #expect(Set(issues(form)) == [.currencyCode, .priceUpdatedOnMissing])
+    #expect(issues(form) == [.priceUpdatedOnMissing])
   }
 
   @Test("AI-05: 単価の行ごとの問題を行の識別子つきで返し、空の行は無視する")
   func priceRowIssues() throws {
     var form = SettingsForm(settings: AppSettings())
-    form.currencyCode = "JPY"
     form.priceUpdatedOn = CalendarDay(year: 2026, month: 10, day: 25)
     for _ in 0..<4 { form.addPriceRow() }
     let ids = form.priceRows.map(\.id)
@@ -725,7 +731,7 @@ struct SettingsFormTests {
     form.provider = .claude
     #expect(form.notices == [.budgetNotSet])
 
-    form.budgetEnabled = true
+    form.budgetLimit = "1000"
     #expect(form.notices == [.refinementModelNotInPriceTable])
 
     form.addPriceRow()
@@ -740,7 +746,7 @@ struct SettingsFormTests {
     form.openAIRefinementModel = "model-y"
     #expect(form.notices == [.budgetNotSet])
 
-    form.budgetEnabled = true
+    form.budgetLimit = "1000"
     #expect(form.notices == [.refinementModelNotInPriceTable])
 
     // Claude のモデルの単価では足りない

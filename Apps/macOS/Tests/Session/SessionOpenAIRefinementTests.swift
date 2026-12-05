@@ -177,7 +177,9 @@ struct SessionOpenAIRefinementTests {
       settings.openAIRefinementModel = ""
       expected = .cloudUnavailable
     case .budget:
-      settings.monthlyBudget = nil
+      // 円の予算をドルに直すレートがない
+      settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 1000, currencyCode: "JPY")
+      settings.yenPerDollar = nil
       expected = .budgetUnavailable
     }
     let transports = Transports()

@@ -5,7 +5,8 @@ import UtterPersistence
 extension UsageStatisticsModel {
   /// 今月の予算の進み（#297）。予算・単価表がそろって今月の推定費用を出せるときだけ
   func budgetProgress(summary: EstimatedCostSummary?) -> MonthlyBudgetProgress? {
-    guard let summary,
+    // 上限なし（月次予算が未設定）なら、上限に対する進みはない
+    guard let summary, !summary.isUnlimited,
       let breakdown = thisMonthBreakdown(
         currencyCode: summary.currency.code, month: summary.month.month)
     else { return nil }

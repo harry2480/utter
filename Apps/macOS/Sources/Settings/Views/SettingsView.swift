@@ -131,7 +131,8 @@ struct SettingsView: View {
       speechRecognitionTab
     case .usage:
       UsageStatisticsSettingsTab(
-        statistics: usageStatistics, cost: model.cost, openPrivacy: { navigation.show(.privacy) },
+        statistics: usageStatistics, cost: model.cost, display: model.costDisplay(for:),
+        openPrivacy: { navigation.show(.privacy) },
         refreshCost: { await model.refreshCost() })
     }
   }
@@ -398,30 +399,27 @@ private struct CostSections: View {
 
   var body: some View {
     SettingsCardSection(title: "今月の推定費用") {
-      EstimatedCostView(state: model.cost)
+      EstimatedCostView(state: model.cost, display: model.costDisplay(for:))
     }
-    SettingsCardSection(title: "月次予算") {
-      UtterToggleRow(title: "月次予算を設定する", isOn: $model.form.budgetEnabled)
-      if model.form.budgetEnabled {
-        UtterCardDivider()
-        UtterSettingRow(title: "上限") {
-          TextField("上限", text: $model.form.budgetLimit)
-            .settingsField(width: 160)
-        }
-        IssueText(issues: model.issues(in: [.budgetLimit]))
-      }
-      UtterCardDivider()
-      UtterSettingRow(title: "通貨") {
-        TextField("通貨（例: USD）", text: $model.form.currencyCode)
+    SettingsCardSection(
+      title: "月次予算",
+      footer: "円で入れた上限は、公開の為替レート（欧州中央銀行の公表値）を自動で取り、ドルに直して判定します。取りに行くのは円の上限を入れたときだけで、送るのは通貨の組だけです。"
+    ) {
+      UtterSettingRow(title: "上限（円）") {
+        TextField("空欄なら上限なし", text: $model.form.budgetLimit)
           .settingsField(width: 160)
       }
-      IssueText(issues: model.issues(in: [.currencyCode]))
+      IssueText(issues: model.issues(in: [.budgetLimit]))
+      if let rate = model.exchangeRateNote {
+        UtterCardDivider()
+        UtterValueRow(title: "為替レート", value: rate)
+      }
       ForEach(model.form.notices.filter(\.isCostNotice), id: \.self) {
         NoticeText(notice: $0)
       }
     }
     SettingsCardSection(
-      title: "単価表（100万トークンあたり）",
+      title: "単価表（100万トークンあたり・ドル）",
       footer: "単価はプロバイダーの公開価格を見て入力し、更新日を合わせて直してください。"
     ) {
       PriceUpdatedOnRow(model: model)
@@ -486,6 +484,7 @@ private struct PriceUpdatedOnRow: View {
 
 private struct EstimatedCostView: View {
   let state: SettingsModel.CostState
+  let display: (EstimatedCostSummary) -> CostDisplay
 
   var body: some View {
     switch state {
@@ -494,19 +493,24 @@ private struct EstimatedCostView: View {
         ProgressView().controlSize(.small)
       }
     case .summary(let summary):
-      let code = summary.currency.code
+      let display = display(summary)
       UtterValueRow(
         title: "推定費用（\(summary.month.year)年\(summary.month.month)月）",
-        value: summary.estimatedSpent.formatted(.currency(code: code)))
+        value: display.amount(summary.estimatedSpent))
       if summary.reserved > 0 {
         UtterCardDivider()
-        UtterValueRow(title: "送信中の見込み", value: summary.reserved.formatted(.currency(code: code)))
+        UtterValueRow(title: "送信中の見込み", value: display.amount(summary.reserved))
       }
       UtterCardDivider()
-      UtterValueRow(title: "月次予算", value: summary.limitAmount.formatted(.currency(code: code)))
-      UtterCardDivider()
-      UtterValueRow(
-        title: "予算の推定の残り", value: summary.estimatedRemaining.formatted(.currency(code: code)))
+      UtterValueRow(title: "月次予算", value: display.limit ?? "上限なし")
+      if let remaining = display.remaining {
+        UtterCardDivider()
+        UtterValueRow(title: "予算の推定の残り", value: remaining)
+      }
+      if let rateNote = display.rateNote {
+        UtterCardDivider()
+        UtterValueRow(title: "円への換算", value: rateNote)
+      }
       UtterCardDivider()
       UtterValueRow(
         title: "計算に使った単価表の更新日",
@@ -529,10 +533,10 @@ private struct EstimatedCostView: View {
 
   private static func message(for reason: CloudCostBridge.Unavailable) -> String {
     switch reason {
-    case .budgetNotSet:
-      "月次予算を設定すると、今月の推定費用と予算の残りを表示します。"
+    case .exchangeRateUnavailable:
+      "円の予算をドルに直す為替レートをまだ取れていません。取れるまで、クラウドへの送信は止めています。"
     case .priceTableIncomplete:
-      "単価表の通貨と更新日を設定すると、推定費用を表示します。"
+      "単価表の更新日を入れると、推定費用を表示します。"
     case .currencyMismatch:
       "予算と単価表の通貨が異なるため、推定費用を表示できません。"
     case .invalidMonth:

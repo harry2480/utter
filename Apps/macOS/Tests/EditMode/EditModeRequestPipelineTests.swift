@@ -101,10 +101,11 @@ struct EditModeRequestPipelineTests {
     #expect(transport.count == 0)
   }
 
-  @Test("AI-04, AI-05: 予算・単価表が未設定なら、整形と同じく送らない")
+  @Test("AI-04, AI-05: 円の予算をドルに直すレートがなければ、整形と同じく送らない")
   func requiresBudget() async throws {
     var settings = RefinementSettings.readyForEdit()
-    settings.monthlyBudget = nil
+    settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 1000, currencyCode: "JPY")
+    settings.yenPerDollar = nil
     let transport = CountingTransport()
 
     let result = try await send(pipeline(settings, transport: transport))

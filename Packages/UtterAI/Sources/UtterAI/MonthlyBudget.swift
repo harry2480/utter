@@ -2,8 +2,11 @@ import Foundation
 
 /// 月ごとの予算上限（AI-04, AI-05）。上限は利用者が設定する値で、推定費用と同じ通貨で比べる。
 public struct MonthlyBudget: Hashable, Sendable {
+  /// 上限。上限なし（`isUnlimited`）のときは 0 で、比べない
   public let limitAmount: Decimal
   public let currency: CostCurrency
+  /// 上限なし（月次予算が未設定, AI-04）。上限を確かめずに許可し、推定できる費用だけを記録する
+  public let isUnlimited: Bool
 
   public init(limitAmount: Decimal, currency: CostCurrency) throws(PricingError) {
     guard limitAmount >= 0 else {
@@ -11,6 +14,19 @@ public struct MonthlyBudget: Hashable, Sendable {
     }
     self.limitAmount = limitAmount
     self.currency = currency
+    self.isUnlimited = false
+  }
+
+  private init(unlimitedIn currency: CostCurrency) {
+    self.limitAmount = 0
+    self.currency = currency
+    self.isUnlimited = true
+  }
+
+  /// 上限なしの予算（AI-04: 月次予算が未設定なら上限なしで送る）。
+  /// 費用を推定できない送信（単価表にないモデル）も許可し、その見込み費用は 0 として扱う（記録しない）
+  public static func unlimited(currency: CostCurrency) -> MonthlyBudget {
+    MonthlyBudget(unlimitedIn: currency)
   }
 
   /// 送信前に、今月の累計と今回の送信の見込み費用が上限に収まるかを判定する。
@@ -49,8 +65,10 @@ public struct MonthlyBudget: Hashable, Sendable {
     do throws(CostEstimationError) {
       pending = try estimator.estimate(model: model, usage: expectedUsage)
     } catch {
-      return (.cannotEstimate(.estimationFailed(error)), nil)
+      guard isUnlimited else { return (.cannotEstimate(.estimationFailed(error)), nil) }
+      return (.allowed, EstimatedCost(amount: 0, currency: currency))
     }
+    guard !isUnlimited else { return (.allowed, pending) }
     let spent = ledger.spent(in: month) + reserved
     guard spent < limitAmount, spent + pending.amount <= limitAmount else {
       return (.exceeded, nil)

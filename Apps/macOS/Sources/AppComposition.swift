@@ -54,6 +54,8 @@ final class AppComposition {
   private let shortcutAssignments: ShortcutAssignments
   /// 処理中にもう一度ショートカットを押したときのキャンセルの確認（REC-06）
   let cancelConfirmation: SessionCancelConfirmation
+  /// 円の月次予算をドルに直す為替レートを取る（AI-05 の macOS の例外）。円の予算がなければネットワークに出ない
+  let exchangeRates: ExchangeRateRefresher
 
   /// - Parameters:
   ///   - claudeAPIKeyStore: Claude API キーの保存先（API キーの画面と同じもの, AC-12）
@@ -210,6 +212,10 @@ final class AppComposition {
     self.shortcutAssignments = shortcutAssignments
     Self.followRecordingSettings(
       session: session, assignments: shortcutAssignments, from: sessionSettings)
+    let exchangeRates = ExchangeRateRefresher(
+      store: settingsStore, source: FrankfurterExchangeRateSource())
+    exchangeRates.start()
+    self.exchangeRates = exchangeRates
   }
 
   /// Edit Mode の組み立て（AC-14）。選択範囲の読み取り・置き換えは挿入と同じ AX のアダプター、退避は挿入と同じパネルを使う。

@@ -50,6 +50,20 @@ final class SettingsModel {
   private let calendar: Calendar
   /// 最後に読み込んだ・保存した設定。推定費用の表示はこの値（保存済みの値）で作る
   private var saved: AppSettings
+
+  /// 自動で取った為替レート（例：「1 ドル = 161.05 円（2026/12/4 公表）」）。円の予算を保存していなければ `nil`
+  var exchangeRateNote: String? {
+    guard saved.monthlyBudget?.currencyCode == CloudCostBridge.yenCode else { return nil }
+    guard let rate = saved.yenPerDollar else { return "取得中（取れるまでクラウドへは送りません）" }
+    let text = "1 ドル = \(rate.formatted(.number)) 円"
+    guard let day = saved.yenPerDollarPublishedOn else { return text }
+    return "\(text)（\(String(day.year))/\(day.month)/\(day.day) 公表）"
+  }
+
+  /// 今月の推定費用の表示（円の予算なら円を並べる）。保存済みの設定のレートと上限を使う
+  func costDisplay(for summary: EstimatedCostSummary) -> CostDisplay {
+    CostDisplay(summary: summary, settings: saved)
+  }
   /// 推定費用の読み込みの世代。古い読み込みの結果で新しい表示を上書きしない
   private var costGeneration = 0
   /// 保存先の変更を受けているか（`followStoreChanges()`）

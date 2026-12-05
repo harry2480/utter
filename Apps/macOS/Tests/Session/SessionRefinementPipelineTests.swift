@@ -66,6 +66,46 @@ struct SessionRefinementPipelineTests {
     #expect(result.text == "明日の会議は10時からです。")
   }
 
+  @Test("AI-04: 月次予算が未設定なら上限なしで送り、推定費用は記録する")
+  func sendsWithoutBudget() async throws {
+    var settings = RefinementSettings.ready()
+    settings.monthlyBudget = nil
+    let transport = CountingTransport()
+
+    let result = try await refine(pipeline(settings, transport: transport))
+
+    #expect(transport.count == 1)
+    #expect(result.route == .cloud)
+    let entries = try MonthlyUsageStore(database: database).entries()
+    #expect((entries.first?.amount ?? 0) > 0)
+  }
+
+  @Test("AI-04: 月次予算が未設定なら、単価表がなくても上限なしで送る")
+  func sendsWithoutBudgetOrPriceTable() async throws {
+    var settings = RefinementSettings.ready()
+    settings.monthlyBudget = nil
+    settings.priceTable = PriceTableSetting()
+    let transport = CountingTransport()
+
+    let result = try await refine(pipeline(settings, transport: transport))
+
+    #expect(transport.count == 1)
+    #expect(result.route == .cloud)
+  }
+
+  @Test("AI-05: 円の月次予算は、取ったレートでドルに直して判定する")
+  func yenBudgetIsConvertedWithRate() async throws {
+    var settings = RefinementSettings.ready()
+    settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 10_000, currencyCode: "JPY")
+    settings.yenPerDollar = 150
+    let transport = CountingTransport()
+
+    let result = try await refine(pipeline(settings, transport: transport))
+
+    #expect(transport.count == 1)
+    #expect(result.route == .cloud)
+  }
+
   @Test("AI-05: 送信したら推定費用を累計に記録する")
   func recordsEstimatedCost() async throws {
     let transport = CountingTransport()
@@ -120,13 +160,15 @@ struct SessionRefinementPipelineTests {
       keys.setFailure(.operationFailed(code: -25308), for: .load)
       expected = .apiKeyUnavailable
     case .budget:
-      settings.monthlyBudget = nil
+      // 円の予算をドルに直すレートがない
+      settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 1000, currencyCode: "JPY")
+      settings.yenPerDollar = nil
       expected = .budgetUnavailable
     case .priceTable:
       settings.priceTable = PriceTableSetting()
       expected = .budgetUnavailable
     case .currencyMismatch:
-      settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 10, currencyCode: "JPY")
+      settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 10, currencyCode: "EUR")
       expected = .budgetUnavailable
     }
     let transport = CountingTransport()

@@ -91,10 +91,10 @@ struct SettingsForm: Hashable, Sendable {
 
   // MARK: 予算と単価表（AI-04, AI-05）
 
-  var budgetEnabled: Bool
+  /// 月次予算の上限（円）。空欄なら上限なし（AI-04）。判定では自動で取った為替レートでドルに直す（AI-05 の macOS の例外）
   var budgetLimit: String
-  /// 予算と単価表の通貨（ISO 4217）。異なる通貨の値を比べないよう、両方に同じ通貨を使う
-  var currencyCode: String
+  /// 以前にドルなど円以外で保存した月次予算。画面では編集せず、保存すると円の欄の値（空欄なら上限なし）に置き換わる
+  let legacyBudget: MonthlyBudgetSetting?
   var priceUpdatedOn: CalendarDay?
   var priceRows: [PriceRow]
 
@@ -152,11 +152,13 @@ struct SettingsForm: Hashable, Sendable {
     temporaryAudioRetentionHours = settings.temporaryAudioRetentionHours
     usageStatisticsEnabled = settings.usageStatisticsEnabled
 
-    budgetEnabled = settings.monthlyBudget != nil
-    budgetLimit = settings.monthlyBudget.map { Self.text(amount: $0.limitAmount) } ?? ""
-    // 単価表と予算の通貨は同じ欄で編集する。保存値で異なっていれば単価表の通貨を採る（保存すると両方そろう）
-    currencyCode =
-      settings.priceTable.currencyCode ?? settings.monthlyBudget?.currencyCode ?? ""
+    if let budget = settings.monthlyBudget, budget.currencyCode == CloudCostBridge.yenCode {
+      budgetLimit = Self.text(amount: budget.limitAmount)
+      legacyBudget = nil
+    } else {
+      budgetLimit = ""
+      legacyBudget = settings.monthlyBudget
+    }
     priceUpdatedOn = settings.priceTable.updatedOn
     priceRows = []
     appStyleRows = []
@@ -255,8 +257,12 @@ struct SettingsForm: Hashable, Sendable {
       case .openAIAPIKey: openAIRefinementModel
       case .localBasic, .chatGPTSignIn: nil
       }
+    if let legacyBudget {
+      notices.append(
+        .legacyBudget(limit: legacyBudget.limitAmount, currencyCode: legacyBudget.currencyCode))
+    }
     if let billedModel {
-      if !budgetEnabled {
+      if budgetLimit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         notices.append(.budgetNotSet)
       } else {
         let model = billedModel.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -397,24 +403,17 @@ struct SettingsForm: Hashable, Sendable {
 
   private func applyCost(to settings: inout AppSettings, issues: inout [SettingsIssue]) {
     let rows = priceRows.filter { !$0.isBlank }
-    let trimmedCurrency = currencyCode.trimmingCharacters(in: .whitespacesAndNewlines)
-    // 正規化（大文字化）と形の検査は保存用の型に任せる
-    let currency = PriceTableSetting(currencyCode: trimmedCurrency).currencyCode
-    let currencyNeeded = budgetEnabled || !rows.isEmpty
-    if currency == nil, !trimmedCurrency.isEmpty || currencyNeeded {
-      issues.append(.currencyCode)
-    }
+    // 単価表は各社の公開価格に合わせてドル、予算は円で持つ（AI-05 の macOS の例外）
+    let currency = CloudCostBridge.dollarCode
 
-    if budgetEnabled {
-      let limit = Self.amount(budgetLimit)
-      if limit == nil {
-        issues.append(.budgetLimit)
-      }
-      if let limit, let currency {
-        settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: limit, currencyCode: currency)
-      }
-    } else {
+    if budgetLimit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      // 空欄なら上限なし（AI-04）。以前の円以外の予算もここで消える
       settings.monthlyBudget = nil
+    } else if let limit = Self.amount(budgetLimit) {
+      settings.monthlyBudget = MonthlyBudgetSetting(
+        limitAmount: limit, currencyCode: CloudCostBridge.yenCode)
+    } else {
+      issues.append(.budgetLimit)
     }
 
     if !rows.isEmpty, priceUpdatedOn == nil {
@@ -573,8 +572,6 @@ enum SettingsIssue: Hashable, Sendable {
   case refinementModelEmpty
   /// 月次予算の上限が数でない（AI-04, AI-05）
   case budgetLimit
-  /// 通貨コードが ISO 4217 の形でない、または予算・単価表があるのに空
-  case currencyCode
   /// 単価があるのに更新日がない（AI-05）
   case priceUpdatedOnMissing
   case priceModelEmpty(rowID: Int)
@@ -616,9 +613,7 @@ enum SettingsIssue: Hashable, Sendable {
     case .refinementModelEmpty:
       return "整形用モデル名を入力してください。"
     case .budgetLimit:
-      return "月次予算は 0 以上の数を半角で入力してください（桁区切りなし）。"
-    case .currencyCode:
-      return "通貨は USD・JPY のような英字3文字で入力してください（予算か単価を入れるときは必須）。"
+      return "月次予算は 0 以上の円の金額を半角で入力してください（桁区切りなし）。上限を設けないときは空欄にします。"
     case .priceUpdatedOnMissing:
       return "単価表の更新日を入力してください。"
     case .priceModelEmpty:
@@ -647,8 +642,10 @@ enum SettingsIssue: Hashable, Sendable {
 enum SettingsNotice: Hashable, Sendable {
   /// 高速モードを選んでいるが、モデル保持を許可していない（6章）。バランスモードとして扱う
   case performanceRetentionNotAllowed
-  /// クラウド AI を選んでいるが、月次予算が未設定（AI-04）
+  /// クラウド AI を選んでいて、月次予算が未設定（AI-04）。上限なしで送る
   case budgetNotSet
+  /// 以前に円以外で保存した月次予算がある。保存すると円の欄の値に置き換わる
+  case legacyBudget(limit: Decimal, currencyCode: String)
   /// 月次予算はあるが、単価表に選んだ送信先（Claude・OpenAI API キー方式）の整形用モデルがない（AI-05）。費用を推定できない
   case refinementModelNotInPriceTable
   /// Sign in with ChatGPT を選んでいるが、整形用モデルを選んでいない（#50）。選ぶまで送らない
@@ -659,7 +656,7 @@ enum SettingsNotice: Hashable, Sendable {
   /// 費用のタブに出す案内か
   var isCostNotice: Bool {
     switch self {
-    case .budgetNotSet, .refinementModelNotInPriceTable: true
+    case .budgetNotSet, .legacyBudget, .refinementModelNotInPriceTable: true
     case .performanceRetentionNotAllowed, .chatGPTModelNotSelected, .openAIModelNotEntered: false
     }
   }
@@ -669,7 +666,9 @@ enum SettingsNotice: Hashable, Sendable {
     case .performanceRetentionNotAllowed:
       "高速モードでのモデル保持を許可していないため、バランスモードとして扱います。"
     case .budgetNotSet:
-      "月次予算が未設定です。クラウド AI の推定費用に上限を設けるには、予算を設定してください。"
+      "月次予算が空欄のため、クラウド AI へは上限なしで送ります。上限を設けるには、円で金額を入れてください。"
+    case .legacyBudget(let limit, let code):
+      "以前に \(limit.formatted(.currency(code: code))) で設定した月次予算は、保存すると円の欄の値に置き換わります（空欄なら上限なし）。円で入れ直してください。"
     case .refinementModelNotInPriceTable:
       "単価表に整形用モデルがないため、費用を推定できません。予算の判定では、推定できない送信は行いません。"
     case .chatGPTModelNotSelected:
