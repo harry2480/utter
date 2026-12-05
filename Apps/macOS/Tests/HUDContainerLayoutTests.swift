@@ -53,4 +53,36 @@ struct HUDContainerLayoutTests {
       #expect(panel == hud)
     }
   }
+
+  @Test("パネルに載せる入れ物は、中身の大きさを返す（0 だとパネルが更新のたびにずれて画面の外へ出る）")
+  func hostingViewReportsContentSize() throws {
+    for style in HUDStyle.allCases {
+      for presentation in try Self.presentations() {
+        let view = HUDContainerView(
+          presentation: presentation, appearance: HUDAppearance(style: style, pet: nil))
+        let hostingView = HUDContainerView.makeHostingView(rootView: view)
+
+        #expect(hostingView.fittingSize.width > 1, "\(style) \(presentation.indicator)")
+        #expect(hostingView.fittingSize == fittingSize(view), "\(style) \(presentation.indicator)")
+      }
+    }
+  }
+
+  @Test("入れ物の中身を差し替えた直後も、差し替えた後の大きさを返す（隠した後の表示・内容の更新）")
+  func hostingViewFollowsRootView() throws {
+    let presentations = try Self.presentations()
+    let recording = HUDContainerView(presentation: presentations[0], appearance: HUDAppearance())
+    let failed = HUDContainerView(presentation: presentations[3], appearance: HUDAppearance())
+    let hidden = HUDContainerView(
+      presentation: presentations[0], appearance: HUDAppearance(), isShown: false)
+    let hostingView = HUDContainerView.makeHostingView(rootView: recording)
+    let recordingSize = hostingView.fittingSize
+
+    hostingView.rootView = hidden
+    #expect(hostingView.fittingSize == CGSize(width: 1, height: 1))
+    hostingView.rootView = failed
+    #expect(hostingView.fittingSize == fittingSize(failed))
+    hostingView.rootView = recording
+    #expect(hostingView.fittingSize == recordingSize)
+  }
 }

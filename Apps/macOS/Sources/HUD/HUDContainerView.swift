@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import UtterCore
 
@@ -34,5 +35,19 @@ struct HUDContainerView: View {
     } else {
       HUDView(presentation: presentation, style: appearance.style)
     }
+  }
+}
+
+extension HUDContainerView {
+  /// パネルに載せる入れ物を作る。`HUDPanel` はこの `fittingSize` でパネルの大きさと位置を決める。
+  ///
+  /// `sizingOptions` は中身の大きさ（`intrinsicContentSize`）だけにする。空にすると `fittingSize` が 0×0 になり
+  /// （macOS 27.2.1 で確認）、パネルが更新のたびにずれて画面の外へ出る。ウィンドウの最小・最大の大きさは書き換えさせない
+  /// （`.minSize` / `.maxSize` を入れない）
+  @MainActor
+  static func makeHostingView(rootView: HUDContainerView) -> NSHostingView<HUDContainerView> {
+    let hostingView = NSHostingView(rootView: rootView)
+    hostingView.sizingOptions = [.intrinsicContentSize]
+    return hostingView
   }
 }
