@@ -72,9 +72,8 @@ final class HUDPanelPresenter: HUDPresenting {
     if let hostingView {
       hostingView.rootView = view
     } else {
-      let hostingView = NSHostingView(rootView: view)
-      // 大きさは HUDPanel が fittingSize で決めるため、ウィンドウの大きさの制約を書き換えさせない
-      hostingView.sizingOptions = []
+      // 大きさは HUDPanel が fittingSize で決める（入れ物の設定は `HUDContainerView.makeHostingView`）
+      let hostingView = HUDContainerView.makeHostingView(rootView: view)
       panel.contentView = hostingView
       self.hostingView = hostingView
     }
