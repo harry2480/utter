@@ -10,6 +10,8 @@
 #   --install: 成果物を、ビルドフォルダを消しても残る場所（既定は ~/Applications/utter.app）にも入れる。
 #     ビルドフォルダの中のアプリを使っていると、そのフォルダを消したときに許可（TCC）が「許可済み」にならなくなる（#391）。
 #     既にあるアプリは --replace を付けたときだけ置き換える。Bundle ID が違うアプリ（配布版など）と、起動中のアプリは置き換えない
+#     main に未マージのローカルブランチの変更が今の版に入っていなければ、ブランチ名を並べて知らせる（止めない）。
+#     PR 待ちの修正を載せていない版を入れると、直したはずの不具合が実機で戻って見えるため
 set -euo pipefail
 
 usage() {
@@ -90,6 +92,50 @@ physical_path() {
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$repo_root"
+
+# 今の版に入っていない、main に未マージのローカルブランチを1行に1つ出す。
+# 載せ直し・cherry-pick で入れた同じ変更は、git cherry が同じものとして数えない。
+# backup/ と local/ は手元だけの控え・実機用にまとめたブランチのため見ない。git の作業ツリーでなければ何も出さない
+branches_missing_from_build() {
+  local base branch unmerged missing
+  git rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 0
+  # 取得はしない（オフラインでもビルドできるようにする）。手元の origin/main が古いと、マージ済みのブランチも出る
+  if git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null; then
+    base="origin/main"
+  elif git rev-parse --verify --quiet refs/heads/main >/dev/null; then
+    base="main"
+  else
+    return 0
+  fi
+  while IFS= read -r branch; do
+    case "$branch" in
+      backup/* | local/*) continue ;;
+    esac
+    # grep -q が先に終わると pipefail で git の SIGPIPE が失敗に見えるため、一度変数に受ける
+    unmerged="$(git cherry "$base" "$branch")"
+    missing="$(git cherry HEAD "$branch")"
+    if grep -q '^+' <<<"$unmerged" && grep -q '^+' <<<"$missing"; then
+      printf '%s\n' "$branch"
+    fi
+  done < <(git for-each-ref --format='%(refname:short)' refs/heads)
+}
+
+# 入っていないブランチがあれば知らせる。長いビルドの出力に埋もれないよう、ビルドの前と入れた後の2回呼ぶ
+warn_branches_missing_from_build() {
+  [[ -n "$missing_branches" ]] || return 0
+  echo "注意: 今の版に入っていない、main に未マージのローカルブランチがあります:" >&2
+  local branch
+  while IFS= read -r branch; do
+    echo "  $branch" >&2
+  done <<<"$missing_branches"
+  echo "これらの修正は、入れるアプリに含まれません。含めるときは、今のブランチに取り込んでからもう一度実行してください。" >&2
+}
+
+missing_branches=""
+if [[ "$install" == true ]]; then
+  missing_branches="$(branches_missing_from_build)"
+  warn_branches_missing_from_build
+fi
 
 # 入れる先の確認（ビルドの前に、すぐ分かる誤りで止める）
 if [[ "$install" == true ]]; then
@@ -283,5 +329,6 @@ if ! mv "$staging/utter.app" "$installed_app"; then
 fi
 
 echo "完了: $installed_app"
+warn_branches_missing_from_build
 echo "起動: open \"$installed_app\""
 echo "許可（TCC）は designated requirement が同じなら引き継がれます。ビルドフォルダの中のアプリを使っていたときは、そちらを終了してから起動してください。"
