@@ -150,6 +150,12 @@ final class SettingsModel {
     saved.refinementMode = latest.refinementMode
     saved.refinementEngine = latest.refinementEngine
     saved.cloudRefinementProvider = latest.cloudRefinementProvider
+    // 保存済みの値が変わって編集中の値と同じになったら、前の保存で出た問題の表示を消す。
+    // `form` の didSet は `saved` を進める前に走るため、ここで改めて判定する
+    if !hasUnsavedChanges {
+      issues = []
+      saveFailed = false
+    }
   }
 
   /// 保存先が変わるたびに `adoptExternalChanges()` を呼ぶ。何度呼んでも登録は1回だけ

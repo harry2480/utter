@@ -189,6 +189,35 @@ struct SettingsModelTests {
     #expect(!model.hasUnsavedChanges)
   }
 
+  @Test("2.3節: 保存に失敗した後にメニューで同じ値が保存されたら、問題の表示を消す")
+  func adoptingMatchingExternalChangesClearsStaleIssues() throws {
+    // 保存済みの値に検証を通らない項目があれば、メニューでも変える項目だけを変えて保存しても問題になる
+    try store.save(AppSettings(excludedApps: ["not a bundle id"]))
+    let model = makeModel()
+    model.form.refinementMode = .raw
+    #expect(!model.save())
+    #expect(!model.issues.isEmpty)
+
+    var latest = store.load()
+    latest.refinementMode = .raw
+    try store.save(latest)
+    model.adoptExternalChanges()
+    #expect(!model.hasUnsavedChanges)
+    #expect(model.issues.isEmpty)
+    #expect(!model.saveFailed)
+  }
+
+  @Test("2.3節: メニューの変更を取り込んでも未保存の編集が残るなら、問題の表示を消さない")
+  func adoptingExternalChangesKeepsIssuesWhileEditing() throws {
+    let model = makeModel()
+    model.form.maxRecordingMinutes = "0"
+    #expect(!model.save())
+    try store.save(AppSettings(refinementMode: .raw))
+    model.adoptExternalChanges()
+    #expect(model.hasUnsavedChanges)
+    #expect(!model.issues.isEmpty)
+  }
+
   @Test("AC-06: 保存は保存先の最新の値を基準にし、ほかの画面で変えた同意を上書きしない")
   func saveKeepsConsentChangedElsewhere() throws {
     let model = makeModel()
