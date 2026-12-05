@@ -178,8 +178,32 @@ SpeechAnalyzer の入力形式: 16000Hz 1ch Int16 interleaved
 - 取得後に通信を切った `file` / `mic` でのオフライン認識
 - `batch` → `utter-eval` での精度の数値評価と、`--preset transcription` との比較
 - 認識中の OS 側のプロセスのメモリ
-- アプリ本体（XPC Worker 経由）での認識
+- アプリ本体（XPC Worker 経由）での認識（2026-12-05 に途中まで確認。下記）
 - iOS の実機での `isAvailable`・ja_JP の対応・アセットの状態
+
+### アプリ本体（XPC Worker 経由）での確認（2026-12-05, macOS 27.2.1）
+
+- 設定画面でモデルを取得済みと表示されていても、STT Worker の認識が `modelUnavailable` で失敗し、録音が開始直後に止まった。
+  `AssetInventory.status(forModules:)` は、ロケールを予約したアプリ（本体アプリ）でだけ `.installed` を返し、予約していないプロセス
+  （別の bundle ID の STT Worker、`swift` で動かしたスクリプト）では、端末にモデルが入っていても `.supported` を返した。
+  `SpeechTranscriber.installedLocales` には `ja_JP` があり、予約していないプロセスでも `prepareToAnalyze` と認識は動いた
+- 1段目の対策として（2段目で取り消し）、Worker のモデルの確認（当時の `SpeechAnalyzerSession.isInstalled`）を `.installed` に加えて `installedLocales` にあれば使えるとみなした。
+  これで開始直後の停止は消えたが、実機のアプリでは認識の開始で「Cannot use modules with unallocated locales」となり、認識結果なしで終わった
+  （bundle ID のない `swift` スクリプトでは起きなかった）。bundle ID を持つプロセスは、自分でロケールを予約していないと解析を始められない（観測）
+- 2段目の対策として、Worker は認識の間だけ `installedLocales` にあるロケールを自分でも予約（`AssetInventory.reserve(locale:)`）し、
+  認識が終わったら解除する（`InstalledLocaleReservations`）。予約後に `.installed` になったときだけ使う。`reserve` はダウンロードしない（D4）ため、
+  利用者の操作なしの取得にはならない。取得は本体アプリの設定画面の操作だけで行う（PERM-03）
+- 予約したままにすると、本体アプリが「モデルを削除」で予約を解除しても Worker の予約が残り、macOS がモデルを消さない。
+  そこで Worker の予約は認識の外に残さず、本体アプリは自分の取得状態（`.installed`）を録音のたびに確かめ、取得済みでなければ Worker に認識を頼まない
+  （`ModelAvailabilityGatedRecognizer`）。削除の後に端末にモデルが残っている間も、Worker が予約し直すことはない。
+  予約はプロセスの終了後も残るため、認識中の異常終了で残った Worker の予約は、次に Worker が予約する前にまとめて解除する。
+  異常終了の後、次の録音の前にモデルを削除した場合は残る（既知の制限）
+- 未確認（PERM-03）：予約したロケールのモデルの更新を OS が裏で取りに行くか。OS の更新直後など、`installedLocales` にあるが新しい版のモデルが要る状態で、
+  認識の間だけ予約した Worker の `prepareToAnalyze` が取得を始めるか失敗するか（取得を始めるなら、利用者の操作なしの取得にあたらないかを確かめる）
+- 未確認：本体アプリは自分ではモデルを使わない（使うのは Worker）ため、D4 の「しばらく使われていないアセットは購読を外す」で本体アプリの予約が外れないか。
+  外れると録音前の確認で `modelUnavailable` になり、設定画面も「未取得」になる
+- 録音から挿入までの通しの確認と、キャンセル応答の再計測は残る。録音の開始では、本体アプリの取得状態の確認と Worker の予約が `prepareToAnalyze` の前に入るため、
+  開始から最初の暫定結果までの遅れもあわせて計測する
 
 ### リポジトリの実装との照合（照合ではコードを変えていない。末尾の暫定結果は #48 で対策した）
 

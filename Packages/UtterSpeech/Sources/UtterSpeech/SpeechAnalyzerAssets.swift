@@ -88,6 +88,13 @@ public struct SpeechAnalyzerAssets: Sendable {
     return await AssetInventory.release(reservedLocale: match)
   }
 
+  /// `locale` が `installed`（端末に入っているロケール）にあるか。識別子（BCP 47）が同じものだけを一致とする。
+  /// 言語だけで一致させると、別の地域のモデルしかないのに入っていると誤るため（STT Worker が認識の間だけ予約するかの判断に使う）
+  static func contains(_ locale: Locale, in installed: some Sequence<Locale>) -> Bool {
+    let target = locale.identifier(.bcp47)
+    return installed.contains { $0.identifier(.bcp47) == target }
+  }
+
   /// `locale` に対応する予約。識別子が同じもの、言語と地域が同じもの、言語が同じものの順に探す
   static func reservation(matching locale: Locale, in reserved: [Locale]) -> Locale? {
     let target = locale.identifier(.bcp47)

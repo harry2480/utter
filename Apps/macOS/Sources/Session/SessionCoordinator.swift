@@ -4,6 +4,7 @@ import UtterAI
 import UtterCore
 import UtterSpeech
 import UtterText
+import os
 
 /// 録音 → 音声認識 → 整形 → 挿入 → HUD を1つのセッションとして進める調停役（REC-01〜06, INS-01, AC-02, AC-09）。
 ///
@@ -51,6 +52,8 @@ import UtterText
 @MainActor
 @Observable
 final class SessionCoordinator {
+  private static let logger = Logger(subsystem: "utter.mac", category: "session")
+
   /// セッションの現在の状態。メニューの表示に使う
   private(set) var phase: SessionPhase = .idle
   /// 状態が変わるたびに呼ぶ。Esc のイベントタップのコールバックの中からも同期的に呼ばれるため、重い処理をしない
@@ -438,6 +441,10 @@ final class SessionCoordinator {
     }
     guard let text else {
       // 失敗、または終端イベントのないまま認識が終わった。クラウド STT の失敗は理由を出す（#188）
+      // 失敗の種類だけをログに残す（認識テキスト・音声は出さない）
+      Self.logger.notice(
+        "音声認識が結果なしで終わりました: \(failure.map { String(describing: $0) } ?? "終端なし", privacy: .public)"
+      )
       let reason = usesCloud ? failure.flatMap { CloudSpeechRecognitionNotice($0) } : nil
       fail(session, notice: reason.map { HUDNotice.cloudSpeechRecognitionFailed($0) })
       return

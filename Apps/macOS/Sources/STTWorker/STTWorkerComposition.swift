@@ -21,6 +21,21 @@ enum STTWorkerComposition {
       engine: engine, connector: connector, onTermination: onTermination)
   }
 
+  /// 本体アプリがモデルを取得済み（自分の予約がある）ときだけ `recognizer` で認識する（PERM-03）。
+  ///
+  /// STT Worker は認識の間だけロケールを予約する（`InstalledLocaleReservations`）。「モデルを削除」の後に macOS がモデルを
+  /// 消すまでの間、録音のたびに Worker が予約し直して削除が進まないよう、本体アプリの取得状態を先に確かめる。
+  /// OS が管理するモデルを使わないエンジンはそのまま返す
+  static func gatedByModelAvailability(
+    _ recognizer: any SpeechRecognizer, engine: STTEngineKind?
+  ) -> any SpeechRecognizer {
+    guard engine == .speechAnalyzer else { return recognizer }
+    let assets = SpeechAnalyzerAssets()
+    return ModelAvailabilityGatedRecognizer(base: recognizer) {
+      await assets.availability() == .installed
+    }
+  }
+
   /// 端末の状態の監視を `recognizer` に結線する（6章, AC-11）。
   ///
   /// 保持の方針は保存された設定の保持モードから作る（`ModelRetentionPolicy.fromSettings`）。

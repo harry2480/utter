@@ -97,7 +97,11 @@ final class AppComposition {
     let engine = Self.selectedEngine()
     self.sttEngine = engine
     // エンジンが選ばれていなければ STT Worker を作らない（SessionCoordinator が「音声認識が設定されていません」を表示する）
-    let recognizer = engine.flatMap { STTWorkerComposition.makeRecognizer(engine: $0) }
+    let workerRecognizer = engine.flatMap { STTWorkerComposition.makeRecognizer(engine: $0) }
+    // 録音・Edit Mode の認識は、本体アプリがモデルを取得済みのときだけ Worker に頼む（PERM-03）
+    let recognizer = workerRecognizer.map {
+      STTWorkerComposition.gatedByModelAvailability($0, engine: engine)
+    }
     let openDatabase: @MainActor @Sendable () async throws -> UtterDatabase = {
       try await database.database()
     }
@@ -128,7 +132,7 @@ final class AppComposition {
       hud: hud,
       deadlineScheduler: TaskHUDRefreshScheduler(),
       audioRetention: audioQueue.map(TemporaryAudioRetention.init),
-      recognitionRecovery: recognizer.map(STTWorkerRecognitionRecovery.init),
+      recognitionRecovery: workerRecognizer.map(STTWorkerRecognitionRecovery.init),
       cloudRecognition: CloudSpeechRecognitionPipeline(
         settingsStore: settingsStore, apiKeyStore: openAIAPIKeyStore, database: openDatabase,
         usage: usage),
@@ -142,7 +146,7 @@ final class AppComposition {
     self.petCorner = petCorner
     self.session = session
     let retentionPolicy = ModelRetentionPolicy.fromSettings(initialSettings)
-    let resourceMonitoring = recognizer.flatMap { recognizer in
+    let resourceMonitoring = workerRecognizer.flatMap { recognizer in
       retentionPolicy.map {
         STTWorkerComposition.makeResourceMonitoring(for: recognizer, policy: $0)
       }
