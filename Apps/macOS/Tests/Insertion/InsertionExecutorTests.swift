@@ -409,6 +409,24 @@ struct InsertionExecutorTests {
     #expect(log.previews == [.preview("ls\nrm -rf ~", .plan(.multilineInTerminal))])
   }
 
+  @Test("7章, INS-01: アプリそのものを入力対象にした Electron 製のアプリへは、Pasteboard が送る前に失敗してもキー入力で送らずに退避する")
+  func applicationLevelTargetUsesPasteboardOnly() async {
+    inspector.targets = [
+      FocusedInsertionTarget(
+        id: Self.recorded, app: Self.app, secureField: .off, isApplicationLevel: true)
+    ]
+    pasteboard.changesDuringCapture = true
+
+    let report = await insert(executor: pasteboardFirst())
+
+    #expect(report.attempts == [.failed(.pasteboard)])
+    if case .preview = report.outcome {
+    } else {
+      Issue.record("プレビューに退避していない: \(report.outcome)")
+    }
+    #expect(log.sentInsertions.isEmpty)
+  }
+
   @Test("AC-08: 本番の既定では、既知のターミナル系アプリに改行を含む文字列を自動挿入しない")
   func knownTerminalsAreTerminal() async {
     let policy = InsertionPolicy(profiles: KnownTerminalApps.profiles)

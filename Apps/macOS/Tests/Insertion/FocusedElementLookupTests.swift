@@ -138,6 +138,33 @@ struct FocusedElementLookupTests {
       ).resolve() == nil)
   }
 
+  @Test("INS-01, 7章, #239: システム全体への問い合わせが -25204 で失敗しても、Electron 製のアプリ自身が -25212 を返せばアプリの要素を使う")
+  func applicationLevelWhenSystemWideCannotComplete() throws {
+    var codes: [Int32] = []
+    let result = try #require(
+      lookup(
+        system: .failed(code: cannotComplete), focusedApplication: .failed(code: cannotComplete),
+        frontmost: frontmost, focusedElements: ["frontmost": .failed(code: -25212)],
+        applicationLevelApps: ["frontmost"]
+      ).resolve(failureCodes: &codes))
+
+    #expect(result.element == frontmost)
+    #expect(result.route == .applicationLevel)
+    #expect(codes == [cannotComplete, cannotComplete, -25212])
+  }
+
+  @Test("INS-01: フォーカス中のアプリが応答しなければ、最前面のアプリが -25212 を返してもアプリの要素は使わない")
+  func noApplicationLevelWhenFocusedApplicationIsUnresponsive() {
+    #expect(
+      lookup(
+        system: .failed(code: -25212), focusedApplication: .found(app), frontmost: frontmost,
+        focusedElements: [
+          "app": .failed(code: cannotComplete), "frontmost": .failed(code: -25212),
+        ],
+        applicationLevelApps: ["app", "frontmost"]
+      ).resolve() == nil)
+  }
+
   @Test("INS-01: 最前面のアプリから入力欄が取れれば、Electron 製でもアプリの要素は使わない")
   func fieldPreferredOverApplicationLevel() throws {
     let result = try #require(
