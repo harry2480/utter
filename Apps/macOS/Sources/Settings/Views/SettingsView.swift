@@ -172,6 +172,8 @@ private struct SettingsFooter: View {
 
 private struct RecordingSettingsTab: View {
   @Bindable var model: SettingsModel
+  /// 有効なシステムのショートカット（修飾キー単独の Push-to-talk を使えない理由を出すため, #404）。画面を開いたときに読む
+  @State private var systemShortcuts: [ShortcutBinding] = []
 
   /// Edit Mode のショートカットの説明（AC-14, AC-06）
   static let editModeCaption = [
@@ -218,6 +220,10 @@ private struct RecordingSettingsTab: View {
           }
           .labelsHidden()
           .fixedSize()
+        }
+        // 記録した後に操作方式を Push-to-talk に変えたときも、保存する前に使えない理由を出す（#404）
+        if let issue = model.form.recordingTriggerIssue(systemShortcuts: systemShortcuts) {
+          SettingsErrorText(issue.message)
         }
         UtterCardDivider()
         UtterSettingRow(
@@ -279,6 +285,7 @@ private struct RecordingSettingsTab: View {
         }
       }
     }
+    .onAppear { systemShortcuts = SystemShortcuts.loadEnabledBindings() }
   }
 }
 

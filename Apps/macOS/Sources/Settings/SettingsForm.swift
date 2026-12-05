@@ -279,6 +279,19 @@ struct SettingsForm: Hashable, Sendable {
     return notices
   }
 
+  /// 選んでいる録音の操作方式で、割り当てた修飾キー単独を使えない理由（#404）。
+  ///
+  /// 修飾キー単独の Push-to-talk は、押した時点で録音を始めるため、その修飾キーを含む有効なシステムのショートカットと重なると使えない
+  /// （`docs/既知の制限.md`）。記録した後に操作方式を Push-to-talk に変えたときも、保存する前に設定画面で理由を出すために使う。
+  /// システムのショートカットは変わり得るため保存は止めない（登録時に `GlobalShortcutController` が照合し、メニューにも理由を出す）
+  /// - Parameter systemShortcuts: 有効なシステムのショートカット
+  func recordingTriggerIssue(systemShortcuts: [ShortcutBinding]) -> ShortcutRecordingIssue? {
+    guard let shortcut = recordingShortcut, shortcut.isModifierOnly else { return nil }
+    let issue = ShortcutRecorder.issue(
+      for: shortcut, systemShortcuts: systemShortcuts, modifierOnlyMode: recordingTrigger)
+    return issue == .modifierOverlapsSystemShortcut ? issue : nil
+  }
+
   // MARK: - 検証と保存する値
 
   /// 入力を検証し、`base` に画面の項目を反映した設定を返す。

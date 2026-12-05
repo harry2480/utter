@@ -97,6 +97,34 @@ struct SettingsFormTests {
 
   // MARK: - 録音ショートカット（REC-01）
 
+  @Test("REC-02, #404: 修飾キー単独を Push-to-talk にして、その修飾キーを含むシステムのショートカットと重なるときだけ理由を出す")
+  func recordingTriggerIssueForModifierOnlyPushToTalk() throws {
+    let optionSpace = KeyCombination(key: .space, modifiers: .option)
+    let system = [ShortcutBinding(id: "system.index.0", combination: optionSpace)]
+    var form = SettingsForm(settings: AppSettings())
+    form.recordingShortcut = ModifierOnlyKey.rightOption.combination
+
+    form.recordingTrigger = .toggle
+    #expect(form.recordingTriggerIssue(systemShortcuts: system) == nil)
+    form.recordingTrigger = .pushToTalk
+    #expect(
+      form.recordingTriggerIssue(systemShortcuts: system) == .modifierOverlapsSystemShortcut)
+    // 重なるシステムのショートカットがなければ使える
+    #expect(form.recordingTriggerIssue(systemShortcuts: []) == nil)
+    // 通常の組み合わせでは、操作方式の欄に理由を出さない（記録の欄で扱う）
+    let r = try #require(ShortcutKey(rawValue: "r"))
+    let optionCommandR = KeyCombination(key: r, modifiers: [.option, .command])
+    form.recordingShortcut = optionCommandR
+    let identical = [ShortcutBinding(id: "system.index.1", combination: optionCommandR)]
+    #expect(
+      ShortcutRecorder.issue(
+        for: optionCommandR, systemShortcuts: identical, modifierOnlyMode: .pushToTalk)
+        == .conflictsWithSystemShortcut)
+    #expect(form.recordingTriggerIssue(systemShortcuts: identical) == nil)
+    form.recordingShortcut = nil
+    #expect(form.recordingTriggerIssue(systemShortcuts: system) == nil)
+  }
+
   @Test("REC-01: 記録したショートカットを保存し、解除すると未設定で保存する")
   func recordingShortcutIsApplied() throws {
     let r = try #require(ShortcutKey(rawValue: "r"))
