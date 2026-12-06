@@ -58,6 +58,16 @@ struct RefinementPromptBuilderTests {
     #expect(prompt.user.hasPrefix("<utterance-n0nce>"))
   }
 
+  @Test(
+    "TXT-02: Natural・Structured は、文末の「。」を文として話した部分にだけ付け、語句だけの発話には付けないことを指示する",
+    arguments: [RefinementMode.natural, .structured])
+  func sentenceEndRules(_ mode: RefinementMode) throws {
+    let prompt = try build("Claude Opus 5.5", mode: mode)
+    #expect(prompt.system.contains("文末の「。」は、文として話した部分にだけ付ける"))
+    #expect(prompt.system.contains("名前・名詞・短い語句だけの発話"))
+    #expect(prompt.system.contains("語句だけの箇条書きの項目には付けない"))
+  }
+
   @Test("TXT-01: Raw はプロンプトを組み立てない")
   func rawHasNoPrompt() {
     #expect(builder.build(RefinementRequest(text: "えー", mode: .raw)) == nil)
