@@ -1566,6 +1566,8 @@ final class KeyboardViewController: UIInputViewController {
     }
     voicePane.isHidden = pane != .voice
     textPane.view.isHidden = pane != .keys
+    // 文字の面に移るたびに、書き込み先の入力欄を渡し直す
+    if pane == .keys { textPane.useInputField(textDocumentProxy) }
     Self.stylePaneButton(paneVoiceButton, selected: pane == .voice)
     Self.stylePaneButton(paneKeysButton, selected: pane == .keys)
     paneKeysButton.isEnabled = !paneLocked

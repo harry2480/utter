@@ -1,5 +1,6 @@
 import AzooKeyKeyboard
 import AzooKeyUtils
+import KeyboardExtensionUtils
 import KeyboardViews
 import SwiftUI
 import UIKit
@@ -85,6 +86,7 @@ final class AzooKeyTextPane {
     SemiStaticStates.shared.setNeedsInputModeSwitchKey(controller.needsInputModeSwitchKey)
     SemiStaticStates.shared.setHapticsAvailable()
     SemiStaticStates.shared.setHasFullAccess(hasFullAccess)
+    useInputField(controller.textDocumentProxy)
     updateInputField(controller.textDocumentProxy)
     // 表示し直したときも、前回の領域の大きさを azooKey に伝え直す（大きさが変わらないと配置し直されないため）
     let size = appliedSize
@@ -94,6 +96,7 @@ final class AzooKeyTextPane {
 
   /// キーボードを表示した後。入力欄のキーボードの種類を伝え、標準辞書を読み込み始める（読み込み中はかなのまま入れる, iOS-PERF-01）
   func didAppear(_ proxy: any UITextDocumentProxy) {
+    useInputField(proxy)
     applyKeyboardType(proxy.keyboardType)
     Self.action.loadDictionary(at: Self.dictionaryURL)
   }
@@ -130,6 +133,7 @@ final class AzooKeyTextPane {
 
   /// 入力欄の文字の変更の前。文脈は変換に使うだけで、保存・記録しない
   func textWillChange(_ proxy: any UITextDocumentProxy) {
+    useInputField(proxy)
     Self.action.notifySomethingWillChange(
       left: proxy.documentContextBeforeInput ?? "", center: proxy.selectedText ?? "",
       right: proxy.documentContextAfterInput ?? "")
@@ -140,12 +144,21 @@ final class AzooKeyTextPane {
     Self.action.notifySomethingDidChange(
       a_left: proxy.documentContextBeforeInput ?? "", a_center: proxy.selectedText ?? "",
       a_right: proxy.documentContextAfterInput ?? "", variableStates: Self.variableStates)
-    Self.action.setTextDocumentProxy(.preference(.main))
+    useInputField(proxy)
     updateInputField(proxy)
     // 入力欄のキーボードの種類が変わったとき（別の入力欄に移ったとき）だけ、面を選び直させる
     if hasAppliedKeyboardType, proxy.keyboardType != appliedKeyboardType {
       applyKeyboardType(proxy.keyboardType)
     }
+  }
+
+  /// 文字を書き込む入力欄を、今の入力欄にする。
+  ///
+  /// 変換の状態は拡張の中で1つを使い回すため、表示する前に渡した入力欄の参照が、後で書き込み先として効かなくなることがある
+  /// （実機の iOS 27 で、候補は出るのに入力欄に文字が入らなかった）。表示した後・入力欄の変更の前後・文字の面に移るときに渡し直す
+  func useInputField(_ proxy: any UITextDocumentProxy) {
+    Self.action.setTextDocumentProxy(.mainProxy(proxy))
+    Self.action.setTextDocumentProxy(.preference(.main))
   }
 
   /// 候補バーにマイクを出すか（制限のある入力欄では出さない, iOS-09）
