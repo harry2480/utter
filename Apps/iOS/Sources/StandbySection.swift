@@ -20,6 +20,10 @@ struct StandbySection: View {
   @State private var insertionMode: StandbyInsertionMode
   @State private var idleTimeoutMinutes: Int
   @State private var keepsRecording: Bool
+  /// 「使い方」を開いているか
+  @State private var showsSteps = false
+  /// 録音中・処理中に待機をやめるときの確認を出しているか
+  @State private var confirmsEnd = false
   private let preferences = StandbyPreferences()
   /// 閉じた後も続く録音の上限（分）。録音の上限の既定から求める
   private static let maxCaptureMinutes = Int(
@@ -59,52 +63,91 @@ struct StandbySection: View {
     }
   }
 
-  /// 待機の状態と、始める・やめるボタン（設計: 待機していない／待機中）
+  /// 待機の状態と、始める・やめるトグル（#298 の後、ホームの場所を取らないよう1行にした）。
+  ///
+  /// トグルは実際の待機の状態を映す（始めるのに時間がかかる・失敗することがあるため、押した側の値を持たない）。
+  /// 下の1行に今の状態か知らせを出し、使い方の手順は折りたたんで残す
   private var statusCard: some View {
-    VStack(alignment: .leading, spacing: 14) {
+    VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 10) {
         UtterStatusDot(color: driver.isStandingBy ? .utterAccent : .utterIdleDot)
-        Text(driver.isStandingBy ? "待機中" : "待機していません")
-          .font(.system(size: 20, weight: .bold))
-          .foregroundStyle(Color.utterText)
+        Toggle(isOn: standbyBinding) {
+          Text("待機")
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(Color.utterText)
+        }
+        .tint(Color.utterAccent)
+        .disabled(driver.isStarting || (!driver.isStandingBy && isRecording))
       }
-      .accessibilityElement(children: .combine)
-      Text(
-        driver.isStandingBy
-          ? (driver.coordinator.hostPhase == .standby
-            ? "マイクは止めています。キーボードのマイクを押すまで、音は拾いません。"
-            : Self.busyDescription(
-              driver.coordinator.hostPhase, detached: driver.coordinator.isRecordingDetached))
-          : "待機を始めると、ほかのアプリを使いながら、キーボードのマイクで話して文章を入れられます。アプリの切り替えは要りません。"
-      )
-      .font(.system(size: 15))
-      .lineSpacing(5)
-      .foregroundStyle(Color.utterSecondary)
-      if driver.isStandingBy {
-        steps
-        Button("待機をやめる") { Task { await driver.end() } }
-          .buttonStyle(UtterOutlineButtonStyle())
-      } else {
-        Button("待機を始める") { Task { await driver.start() } }
-          .buttonStyle(UtterFilledButtonStyle(height: 56))
-          .disabled(isRecording)
-        Text("何もしないまま \(idleTimeoutMinutes) 分たつと、自動で終わります。")
-          .font(.system(size: 13))
-          .lineSpacing(3)
+      Text(summary)
+        .font(.system(size: 13))
+        .lineSpacing(3)
+        .foregroundStyle(Color.utterSecondary)
+        .fixedSize(horizontal: false, vertical: true)
+      DisclosureGroup(isExpanded: $showsSteps) {
+        steps.padding(.top, 8)
+      } label: {
+        Text("使い方")
+          .font(.system(size: 13, weight: .medium))
           .foregroundStyle(Color.utterSecondary)
       }
-      if let message = statusMessage {
-        Text(message)
-          .font(.system(size: 13))
-          .foregroundStyle(Color.utterSecondary)
-      }
+      .tint(Color.utterSecondary)
     }
-    .utterCard(padding: EdgeInsets(top: 20, leading: 16, bottom: 20, trailing: 16))
+    .utterCard(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
+    .confirmationDialog(
+      "録音を捨てて待機をやめますか？", isPresented: $confirmsEnd, titleVisibility: .visible
+    ) {
+      Button("録音を捨てて待機をやめる", role: .destructive) { Task { await driver.end() } }
+      Button("続ける", role: .cancel) {}
+    } message: {
+      Text("いま録音中か、文字にしている途中です。待機をやめると、この録音は入りません。")
+    }
+  }
+
+  /// トグルの値。オンにすると待機を始め、オフにすると待機をやめる。
+  /// 録音中・処理中にオフにしたときは、録音を捨ててよいか確かめる（小さなトグルは誤って触りやすいため）
+  private var standbyBinding: Binding<Bool> {
+    Binding(
+      get: { driver.isStandingBy || driver.isStarting },
+      set: { isOn in
+        if isOn {
+          guard !driver.isStandingBy, !isRecording else { return }
+          Task { await driver.start() }
+        } else {
+          guard driver.isStandingBy else { return }
+          switch driver.coordinator.hostPhase {
+          case .recording, .processing: confirmsEnd = true
+          default: Task { await driver.end() }
+          }
+        }
+      })
+  }
+
+  /// トグルの下の1行。知らせ（失敗など）があればそれを、なければ今の状態を出す
+  private var summary: String {
+    if driver.startFailed { return "待機を始められませんでした。マイクを使えない状態です。" }
+    let coordinator = driver.coordinator
+    if !driver.isStandingBy {
+      if coordinator.endedByAudioLoss, coordinator.hostPhase == .off {
+        return "電話などの後にマイクを取り戻せなかったため、待機を終えました。"
+      }
+      if driver.isStarting { return "待機を始めています…" }
+      if isRecording { return "このアプリで録音中は、待機を始められません。" }
+      return "オンにすると、ほかのアプリでキーボードのマイクから話せます。何もしないまま \(idleTimeoutMinutes) 分で終わります。"
+    }
+    switch coordinator.hostPhase {
+    case .failed:
+      return coordinator.failure.map(Self.message) ?? "録音を捨てました。"
+    case .off, .standby:
+      return "マイクは止めています。キーボードのマイクを押すまで、音は拾いません。"
+    default:
+      return Self.busyDescription(coordinator.hostPhase, detached: coordinator.isRecordingDetached)
+    }
   }
 
   private var steps: some View {
     VStack(alignment: .leading, spacing: 10) {
-      step(1, "文章を入れたいアプリに戻る")
+      step(1, driver.isStandingBy ? "文章を入れたいアプリに戻る" : "上のトグルで待機を始め、文章を入れたいアプリに戻る")
       step(2, "utter キーボードの「話す」を押す")
       step(
         3,
@@ -201,22 +244,6 @@ struct StandbySection: View {
     case .done: "結果をキーボードへ渡しました。入力欄を確かめてください。"
     case .failed: "録音は入っていません。もう一度、キーボードのマイクで話せます。"
     case .off, .standby: "マイクは止めています。キーボードのマイクを押すまで、音は拾いません。"
-    }
-  }
-
-  private var statusMessage: String? {
-    if driver.startFailed { return "待機を始められませんでした。マイクを使えない状態です。" }
-    let coordinator = driver.coordinator
-    if coordinator.endedByAudioLoss, coordinator.hostPhase == .off {
-      return "電話などの後にマイクを取り戻せなかったため、待機を終えました。もう一度、待機を始めてください。"
-    }
-    switch coordinator.hostPhase {
-    case .off: return nil
-    case .standby: return "待機中です。キーボードのマイクの操作で録音できます。"
-    case .recording: return "録音中です。"
-    case .processing: return "文字にしています。"
-    case .done: return "結果をキーボードへ渡しました。"
-    case .failed: return coordinator.failure.map(Self.message) ?? "録音を捨てました。"
     }
   }
 
