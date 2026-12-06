@@ -8,6 +8,8 @@ import UtterSpeech
 @MainActor
 final class StubSessionSoundPlayer: SessionSoundPlaying {
   private(set) var played: [SessionSound] = []
+  /// `stopAll()` を呼ばれた回数
+  private(set) var stopAllCount = 0
   /// 鳴らした時点で録音側が録音中だったか（`played` と同じ順）
   private(set) var recordingWhenPlayed: [Bool] = []
   var isRecording: @MainActor () -> Bool = { false }
@@ -15,6 +17,10 @@ final class StubSessionSoundPlayer: SessionSoundPlaying {
   func play(_ sound: SessionSound) {
     played.append(sound)
     recordingWhenPlayed.append(isRecording())
+  }
+
+  func stopAll() {
+    stopAllCount += 1
   }
 }
 
@@ -233,6 +239,38 @@ struct SessionSoundTests {
     session.cancel()
     #expect(await eventually { !recorder.isRecording })
     #expect(await stays { sounds.played.isEmpty })
+    // オフでも、録音を始めるたびに前のセッションの鳴っている音を止める
+    #expect(sounds.stopAllCount == 2)
+  }
+
+  @Test("REC-03: マイクの使用許可を待つ間に利用者が止めたら、音声がなくても停止の音を鳴らす")
+  func playsStopWhenStoppedBeforeMicrophoneOpens() async {
+    let microphone = GatedMicrophoneAccess()
+    let recorder = StubAudioRecorder(microphone: microphone)
+    let session = coordinator(recorder: recorder)
+
+    session.toggle()
+    #expect(await eventually { microphone.isAsking })
+    session.toggle()
+    #expect(session.phase == .recognizing)
+    microphone.answer(true)
+    #expect(await eventually { session.phase == .idle })
+    #expect(await stays { sounds.played == [.start, .stop] })
+  }
+
+  @Test("REC-03, 7章: 使用許可を待つ間に入力先が機密入力へ変わって録音をやめたら、開始の音の後に停止の音を鳴らさない")
+  func silentStopWhenSuppressedWhileWaiting() async {
+    let microphone = GatedMicrophoneAccess()
+    let recorder = StubAudioRecorder(microphone: microphone)
+    let session = coordinator(recorder: recorder)
+
+    session.toggle()
+    #expect(await eventually { microphone.isAsking })
+    inserter.sensitiveContext = SensitiveInputContext(
+      secureField: .on, secureEventInput: .off, app: "com.example.editor")
+    microphone.answer(true)
+    #expect(await eventually { session.phase == .idle })
+    #expect(await stays { sounds.played == [.start] })
   }
 
   @Test("REC-03: 設定で変えた効果音のオン・オフは次のセッションから使い、録音中のセッションは変えない")

@@ -26,6 +26,8 @@ enum SessionSound: Hashable, Sendable, CaseIterable {
 protocol SessionSoundPlaying: AnyObject {
   /// `sound` を鳴らす。鳴らせなくても（音源がない・出力装置がない）セッションには影響させない
   func play(_ sound: SessionSound)
+  /// 鳴っている音をすべて止める。録音を始めるとき、効果音のオン・オフによらず呼ぶ（前のセッションの音が録音に入らないように）
+  func stopAll()
 }
 
 /// macOS のシステムサウンドを `NSSound` で鳴らす。
@@ -40,11 +42,15 @@ final class SystemSessionSoundPlayer: SessionSoundPlaying {
   private var sounds: [SessionSound: NSSound] = [:]
 
   func play(_ sound: SessionSound) {
+    stopAll()
+    guard let player = player(for: sound) else { return }
+    player.play()
+  }
+
+  func stopAll() {
     for playing in sounds.values where playing.isPlaying {
       playing.stop()
     }
-    guard let player = player(for: sound) else { return }
-    player.play()
   }
 
   private func player(for sound: SessionSound) -> NSSound? {
