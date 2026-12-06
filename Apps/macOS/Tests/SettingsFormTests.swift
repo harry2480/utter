@@ -95,6 +95,19 @@ struct SettingsFormTests {
     #expect(SettingsForm(settings: AppSettings(hudStyle: .detailed)).hudStyle == .detailed)
   }
 
+  @Test("REC-03: 効果音のオン・オフを読み込み、選んだ値を保存してセッションの設定に渡す")
+  func sessionSoundsAreSaved() throws {
+    let base = AppSettings()
+    var form = SettingsForm(settings: base)
+    #expect(form.sessionSoundsEnabled)
+
+    form.sessionSoundsEnabled = false
+    let saved = try form.applied(to: base)
+    #expect(!saved.sessionSoundsEnabled)
+    #expect(!SessionSettings.fromSettings(saved).playsSounds)
+    #expect(SessionSettings.fromSettings(base).playsSounds)
+  }
+
   // MARK: - 録音ショートカット（REC-01）
 
   @Test("REC-02, #404: 修飾キー単独を Push-to-talk にして、その修飾キーを含むシステムのショートカットと重なるときだけ理由を出す")

@@ -10,7 +10,7 @@ enum SessionInputMode: Hashable, Sendable, CaseIterable {
   case realtimeDirect
 }
 
-/// セッションに使う録音・入力の設定（REC-05, 2.2節）。
+/// セッションに使う録音・入力・効果音の設定（REC-03, REC-05, 2.2節）。
 ///
 /// 設定画面の保存値から作り（`fromSettings`）、`SessionCoordinator.useSettings(_:)` で渡すと次のセッションから使う。
 /// 録音中・処理中のセッションは変えない
@@ -19,13 +19,17 @@ struct SessionSettings: Hashable, Sendable {
   var configuration: SessionConfiguration
   /// 入力モード（2.2節）。既定は Instant（MVP 標準）
   var inputMode: SessionInputMode
+  /// 録音の開始・停止・キャンセルで効果音を鳴らすか（REC-03）。既定はオン
+  var playsSounds: Bool
 
   init(
     configuration: SessionConfiguration = SessionConfiguration(),
-    inputMode: SessionInputMode = .instant
+    inputMode: SessionInputMode = .instant,
+    playsSounds: Bool = true
   ) {
     self.configuration = configuration
     self.inputMode = inputMode
+    self.playsSounds = playsSounds
   }
 
   /// 入力モードが Realtime Preview か（認識テキストを HUD に出すか）

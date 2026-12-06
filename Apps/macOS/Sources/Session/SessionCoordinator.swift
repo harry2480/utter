@@ -47,6 +47,10 @@ import os
 ///   表示名を挿入完了として渡す（表示名が分からない・プレビューへ退避したときは渡さない, REC-03）
 /// - 計測器（`PerfIntervalMeasuring`）を渡すと、6章の区間（録音開始遅延・停止→挿入とその内訳）を名前だけの Signpost で記録する（#52）。
 ///   終点に達しないままセッションが終わったら、その時点で区間を閉じる。開始・終了の位置は docs/Phase0検証-性能目標.md
+/// - 効果音（`SessionSoundPlaying`）を渡し、設定でオンにしていれば、録音を始めたとき（待機 → 録音中）・録音を止めたとき
+///   （録音中 → 認識中。停止の操作・最大録音時間・音声バッファの上限・割り込みのどれでも）・録音中〜整形中にキャンセルしたときに
+///   鳴らす（REC-03）。音がマイクに入らないよう、開始の音はマイクを開く前に、停止とキャンセルの音は録音を閉じてから鳴らす。
+///   失敗・挿入完了・音声がないままの終了（機密入力での抑止など）では鳴らさない。オン・オフはセッションの開始時に決める
 /// - 統計の記録の口（`UsageEventRecording`）を渡すと、入力先へ挿入を終えた音声入力ごとに録音の時間・入れた文字数・ローカルへの退避かを
 ///   記録する（AI-08）。本文・入力先は記録しない。失敗・キャンセルしたセッションと、プレビューへ退避した回は記録しない
 @MainActor
@@ -68,6 +72,10 @@ final class SessionCoordinator {
   @ObservationIgnored private let refinementReporter: (any SessionRefinementReporting)?
   /// 進行中のセッションの入力モード。セッションの開始時に `nextSettings` から決める
   @ObservationIgnored private var inputMode: SessionInputMode
+  /// 効果音の再生（REC-03）。`nil` なら鳴らさない
+  @ObservationIgnored private let sounds: (any SessionSoundPlaying)?
+  /// 進行中のセッションで効果音を鳴らすか。セッションの開始時に `nextSettings` から決める
+  @ObservationIgnored private var playsSounds: Bool
   /// 次のセッションから使う設定（`useSettings(_:)`）
   @ObservationIgnored private var nextSettings: SessionSettings
   @ObservationIgnored private let makeSessionID: @Sendable () -> SessionID
@@ -109,6 +117,8 @@ final class SessionCoordinator {
   ///   - refinementReporter: 整形の経路を知らせる差し込み口（AC-16）。退避の HUD 通知はこれによらず `hud` に出す
   ///   - configuration: 起動時の最大録音時間など（REC-05）。設定画面の変更は `useSettings(_:)` で渡す
   ///   - inputMode: 起動時の入力モード（2.2節）。既定は Instant（MVP 標準）
+  ///   - sounds: 効果音の再生（REC-03）。`nil` なら鳴らさない
+  ///   - playsSounds: 起動時の効果音のオン・オフ（REC-03）。設定画面の変更は `useSettings(_:)` で渡す
   ///   - history: 入力履歴への保存（7章, AC-12）。`nil` なら保存しない
   ///   - audioRetention: 一時音声の保存の差し込み口（7章, AC-10）。`nil` なら保存しない
   ///   - recognitionRecovery: 失敗した認識を録音音声でやり直すかの判断（7章, AC-10）。`nil`、または `audioRetention` が
@@ -128,6 +138,8 @@ final class SessionCoordinator {
     refiner: any SessionRefining,
     refinementReporter: (any SessionRefinementReporting)? = nil,
     inputMode: SessionInputMode = .instant,
+    sounds: (any SessionSoundPlaying)? = nil,
+    playsSounds: Bool = true,
     inserter: any SessionTextInserting,
     history: (any SessionHistoryRecording)? = nil,
     hud: HUDController,
@@ -151,7 +163,10 @@ final class SessionCoordinator {
     self.refiner = refiner
     self.refinementReporter = refinementReporter
     self.inputMode = inputMode
-    nextSettings = SessionSettings(configuration: configuration, inputMode: inputMode)
+    self.sounds = sounds
+    self.playsSounds = playsSounds
+    nextSettings = SessionSettings(
+      configuration: configuration, inputMode: inputMode, playsSounds: playsSounds)
     self.makeSessionID = makeSessionID
     self.inserter = inserter
     self.history = history
@@ -265,6 +280,8 @@ final class SessionCoordinator {
       return
     }
     let session = token.sessionID
+    // 波形が出るのに合わせて鳴らす。マイクを開く（`run` の `startRecorder`）より前に鳴らし、録音に入りにくくする
+    play(.start)
     retainedSession = session
     audioRetention?.begin(session)
     // 前のセッションの書き込みは、次のセッションを始めたら取り消せない（入力欄の状態を確かめ直せないため）
@@ -296,6 +313,7 @@ final class SessionCoordinator {
 
   /// 進行中のセッションを破棄して待機に戻る。挿入中と待機中は何もしない（REC-01）
   func cancel() {
+    let previous = machine.phase
     guard let session = machine.cancel() else { return }
     runTask?.cancel()
     runTask = nil
@@ -304,6 +322,11 @@ final class SessionCoordinator {
     stopRecorder()
     endRetention(session, completed: false)
     reflect()
+    // 失敗の表示を閉じたときは鳴らさない（失敗では鳴らさないため）
+    switch previous {
+    case .recording, .recognizing, .refining: playAfterRecorderStops(.cancel)
+    case .idle, .inserting, .error: break
+    }
   }
 
   // MARK: - セッションの処理
@@ -876,6 +899,7 @@ final class SessionCoordinator {
   /// 次のセッションから使う設定を反映する。待機中（進行中のセッションがない）ときだけ呼ぶ
   private func applyNextSettings() {
     inputMode = nextSettings.inputMode
+    playsSounds = nextSettings.playsSounds
     guard nextSettings.configuration != machine.configuration else { return }
     // 状態機械の構成は変えられないため作り直す。待機中は進行中のセッションを持たないので、作り直しても失うものはない
     machine = SessionStateMachine(
@@ -887,10 +911,34 @@ final class SessionCoordinator {
     let previous = phase
     phase = machine.phase
     trackPerfIntervals(from: previous)
+    if previous == .recording, phase == .recognizing {
+      // 波形が消えるのに合わせて鳴らす。停止の操作・最大録音時間では、この後で `stopRecorder()` を呼ぶ
+      playAfterRecorderStops(.stop)
+    }
     if phase != previous { onPhaseChange?() }
     hud.update(from: machine, failureNotice: failureNotice)
     deadlineScheduler.schedule(at: machine.recordingDeadline) { [weak self] in
       self?.recordingDeadlineReached()
+    }
+  }
+
+  // MARK: - 効果音（REC-03）
+
+  /// 効果音がオンなら鳴らす
+  private func play(_ sound: SessionSound) {
+    guard playsSounds else { return }
+    sounds?.play(sound)
+  }
+
+  /// 録音を閉じてから鳴らす（音が録音に入らないように）。
+  ///
+  /// `reflect()` の後に同じ同期処理の中で `stopRecorder()` を呼ぶ経路（停止の操作・最大録音時間）があるため、
+  /// 停止のタスクはこの Task が動き出してから読む（MainActor の Task は、今の同期処理を終えてから動く）
+  private func playAfterRecorderStops(_ sound: SessionSound) {
+    guard playsSounds, sounds != nil else { return }
+    Task { [weak self] in
+      await self?.recorderStop?.value
+      self?.sounds?.play(sound)
     }
   }
 

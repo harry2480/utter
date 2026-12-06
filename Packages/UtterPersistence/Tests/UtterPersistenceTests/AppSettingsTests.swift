@@ -239,6 +239,22 @@ struct AppSettingsTests {
     #expect(unknown.historyEnabled)
   }
 
+  @Test("REC-03: 効果音は既定でオン。保存・復元でき、ない・読めない値はオンで読む")
+  func sessionSoundsDefaultsAndMigration() throws {
+    #expect(AppSettings().sessionSoundsEnabled)
+    #expect(try !roundTrip(AppSettings(sessionSoundsEnabled: false)).sessionSoundsEnabled)
+
+    // 項目を足す前に保存した版 2 の値は、ほかの項目を変えずにオンで読む（版を上げない）
+    let stored = try decode(#"{"version": 2, "historyEnabled": true}"#)
+    #expect(stored.sessionSoundsEnabled)
+    #expect(stored.historyEnabled)
+
+    let broken = try decode(
+      #"{"version": 2, "historyEnabled": true, "sessionSoundsEnabled": "no"}"#)
+    #expect(broken.sessionSoundsEnabled)
+    #expect(broken.historyEnabled)
+  }
+
   @Test("PET-01, #317: ペットは既定でオフ・ねこ・中・HUD の横・待機中も出す。保存・復元できる")
   func petDefaultsAndRoundTrip() throws {
     let settings = AppSettings()
@@ -1172,7 +1188,8 @@ struct AppSettingsTests {
         "yenPerDollarPublishedOn",
         "usageStatisticsEnabled", "modelRetentionMode",
         "performanceRetentionAllowed", "temporaryAudioRetentionHours",
-        "disabledStyleGroups", "hudStyle", "petEnabled", "petID", "petSize", "petPlacement",
+        "disabledStyleGroups", "hudStyle", "sessionSoundsEnabled", "petEnabled", "petID", "petSize",
+        "petPlacement",
         "petOnlyWhileActive", "petPosition", "spokenSymbolConversionEnabled",
         "disabledSpokenSymbols", "excludedApps",
       ])
