@@ -49,8 +49,10 @@ import os
 ///   終点に達しないままセッションが終わったら、その時点で区間を閉じる。開始・終了の位置は docs/Phase0検証-性能目標.md
 /// - 効果音（`SessionSoundPlaying`）を渡し、設定でオンにしていれば、録音を始めたとき（待機 → 録音中）・録音を止めたとき
 ///   （録音中 → 認識中。停止の操作・最大録音時間・音声バッファの上限・割り込みのどれでも）・録音中〜整形中にキャンセルしたときに
-///   鳴らす（REC-03）。音がマイクに入らないよう、開始の音はマイクを開く前に、停止とキャンセルの音は録音を閉じてから鳴らす。
-///   失敗・挿入完了・音声がないままの終了（機密入力での抑止など）では鳴らさない。オン・オフはセッションの開始時に決める
+///   鳴らす（REC-03）。停止とキャンセルの音は録音を閉じてから鳴らし、録音に入れない。開始の音はマイクを開く前に鳴らし始めるが、
+///   録音開始を遅らせないよう鳴り終わりを待たないため、音の後半が録音の頭に入ることはある。
+///   失敗（録音中の認識の失敗を含む）・挿入完了・音声がないままの終了（機密入力での抑止など）では鳴らさない。
+///   キャンセル直後に次の録音を始めたら、まだ鳴らしていない前のセッションの音は鳴らさない。オン・オフはセッションの開始時に決める
 /// - 統計の記録の口（`UsageEventRecording`）を渡すと、入力先へ挿入を終えた音声入力ごとに録音の時間・入れた文字数・ローカルへの退避かを
 ///   記録する（AI-08）。本文・入力先は記録しない。失敗・キャンセルしたセッションと、プレビューへ退避した回は記録しない
 @MainActor
@@ -76,6 +78,8 @@ final class SessionCoordinator {
   @ObservationIgnored private let sounds: (any SessionSoundPlaying)?
   /// 進行中のセッションで効果音を鳴らすか。セッションの開始時に `nextSettings` から決める
   @ObservationIgnored private var playsSounds: Bool
+  /// 録音を閉じるのを待っている停止・キャンセルの音。次の録音を始めたら取り消す
+  @ObservationIgnored private var pendingSound: Task<Void, Never>?
   /// 次のセッションから使う設定（`useSettings(_:)`）
   @ObservationIgnored private var nextSettings: SessionSettings
   @ObservationIgnored private let makeSessionID: @Sendable () -> SessionID
@@ -280,6 +284,9 @@ final class SessionCoordinator {
       return
     }
     let session = token.sessionID
+    // 前のセッションの停止・キャンセルの音が、この録音に入ったり開始の音の後に鳴ったりしないよう取り消す
+    pendingSound?.cancel()
+    pendingSound = nil
     // 波形が出るのに合わせて鳴らす。マイクを開く（`run` の `startRecorder`）より前に鳴らし、録音に入りにくくする
     play(.start)
     retainedSession = session
@@ -934,11 +941,18 @@ final class SessionCoordinator {
   ///
   /// `reflect()` の後に同じ同期処理の中で `stopRecorder()` を呼ぶ経路（停止の操作・最大録音時間）があるため、
   /// 停止のタスクはこの Task が動き出してから読む（MainActor の Task は、今の同期処理を終えてから動く）
+  ///
+  /// 待つ間に失敗になった（録音中に認識が失敗して、停止から失敗へ進んだ）ら停止の音を鳴らさない（失敗では鳴らさないため）。
+  /// 待つ間に次の録音を始めたら `startRecording()` が取り消す
   private func playAfterRecorderStops(_ sound: SessionSound) {
     guard playsSounds, sounds != nil else { return }
-    Task { [weak self] in
+    pendingSound?.cancel()
+    pendingSound = Task { [weak self] in
       await self?.recorderStop?.value
-      self?.sounds?.play(sound)
+      guard let self, !Task.isCancelled else { return }
+      if sound == .stop, case .error = machine.phase { return }
+      pendingSound = nil
+      sounds?.play(sound)
     }
   }
 

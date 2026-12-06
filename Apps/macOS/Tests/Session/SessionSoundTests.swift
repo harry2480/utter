@@ -147,8 +147,7 @@ struct SessionSoundTests {
     #expect(sensitive.phase == .idle)
 
     // 遅れて鳴る音も含めて、鳴っていないことを確かめる
-    await Task.yield()
-    #expect(sounds.played.isEmpty)
+    #expect(await stays { sounds.played.isEmpty })
   }
 
   @Test("REC-03: 失敗の表示を閉じたキャンセルでは鳴らさない")
@@ -158,8 +157,66 @@ struct SessionSoundTests {
     #expect(session.phase == .error(.recognition))
     session.cancel()
     #expect(session.phase == .idle)
-    await Task.yield()
-    #expect(sounds.played.isEmpty)
+    #expect(await stays { sounds.played.isEmpty })
+  }
+
+  @Test("REC-03, REC-05: 割り込み・音声バッファの上限で止まったときも停止の音を鳴らす")
+  func playsStopOnInterruptionAndBufferLimit() async throws {
+    let recorder = StubAudioRecorder()
+    let recognizer = ScriptedSpeechRecognizer()
+    let session = coordinator(recorder: recorder, recognizer: recognizer)
+
+    session.toggle()
+    #expect(await feedUntilReceived(recorder, retention: retention, samples: 3_200))
+    recorder.interrupt(.audioRouteChanged(.inputDeviceLost))
+    #expect(await eventually { session.phase == .recognizing })
+    #expect(await eventually { sounds.played == [.start, .stop] })
+    recognizer.send(.completed("途中まで"), to: 0)
+    #expect(await eventually { session.phase == .idle })
+
+    // バッファは最大録音時間 + 1秒（2秒分）
+    let limitedRecorder = StubAudioRecorder()
+    let limitedRecognizer = ScriptedSpeechRecognizer()
+    let limited = coordinator(
+      recorder: limitedRecorder, recognizer: limitedRecognizer,
+      configuration: try SessionConfiguration(maxRecordingDuration: .seconds(1)))
+    limited.toggle()
+    #expect(await waitUntilRecognitionStarted(limitedRecognizer, recorder: limitedRecorder))
+    limitedRecorder.feed([Float](repeating: 0.1, count: 16_000 * 3))
+    #expect(await eventually { limited.phase == .recognizing })
+    #expect(await eventually { sounds.played == [.start, .stop, .start, .stop] })
+    #expect(!sounds.recordingWhenPlayed.contains(true))
+    limitedRecognizer.send(.completed("上限まで"), to: 0)
+    #expect(await eventually { limited.phase == .idle })
+  }
+
+  @Test("REC-03: 録音中に認識が失敗したら、停止の音を鳴らさずに失敗を表示する")
+  func silentWhenRecognitionFailsWhileRecording() async {
+    let recorder = StubAudioRecorder()
+    let recognizer = ScriptedSpeechRecognizer()
+    let session = coordinator(recorder: recorder, recognizer: recognizer)
+
+    session.toggle()
+    #expect(await waitUntilRecognitionStarted(recognizer, recorder: recorder))
+    recognizer.send(.failed(.engineFailed), to: 0)
+    #expect(await eventually { session.phase == .error(.recognition) })
+    #expect(await stays { sounds.played == [.start] })
+  }
+
+  @Test("REC-03: キャンセル直後に次の録音を始めたら、前のキャンセルの音を鳴らさず、開始の音だけを鳴らす")
+  func restartRightAfterCancelSkipsCancelSound() async {
+    let recorder = StubAudioRecorder()
+    let session = coordinator(recorder: recorder)
+
+    session.toggle()
+    #expect(await feedUntilReceived(recorder, retention: retention))
+    session.cancel()
+    session.toggle()
+    #expect(session.phase == .recording)
+    #expect(await eventually { recorder.isRecording })
+    #expect(await stays { sounds.played == [.start, .start] })
+    session.cancel()
+    #expect(await eventually { sounds.played == [.start, .start, .cancel] })
   }
 
   @Test("REC-03: 効果音をオフにしていれば鳴らさない")
@@ -175,8 +232,7 @@ struct SessionSoundTests {
     #expect(await eventually { recorder.isRecording })
     session.cancel()
     #expect(await eventually { !recorder.isRecording })
-    await Task.yield()
-    #expect(sounds.played.isEmpty)
+    #expect(await stays { sounds.played.isEmpty })
   }
 
   @Test("REC-03: 設定で変えた効果音のオン・オフは次のセッションから使い、録音中のセッションは変えない")
@@ -194,7 +250,6 @@ struct SessionSoundTests {
     #expect(await eventually { recorder.isRecording })
     session.cancel()
     #expect(await eventually { !recorder.isRecording })
-    await Task.yield()
-    #expect(sounds.played == [.start, .cancel])
+    #expect(await stays { sounds.played == [.start, .cancel] })
   }
 }

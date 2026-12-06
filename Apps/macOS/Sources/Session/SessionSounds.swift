@@ -30,7 +30,8 @@ protocol SessionSoundPlaying: AnyObject {
 
 /// macOS のシステムサウンドを `NSSound` で鳴らす。
 ///
-/// 前の音が鳴っている間に同じ音を鳴らすときは、止めてから頭から鳴らす（連打で音が重ならないように）。
+/// 鳴らす前に、鳴っている他の音を止める（連打で音が重ならないように。キャンセル直後に録音を始めたとき、
+/// キャンセルの音が新しい録音に長く入らないように）。同じ音は止めてから頭から鳴らす。
 @MainActor
 final class SystemSessionSoundPlayer: SessionSoundPlaying {
   /// 音量（0〜1）。入力先の作業を邪魔しないよう控えめにする（仮置き）
@@ -39,8 +40,10 @@ final class SystemSessionSoundPlayer: SessionSoundPlaying {
   private var sounds: [SessionSound: NSSound] = [:]
 
   func play(_ sound: SessionSound) {
+    for playing in sounds.values where playing.isPlaying {
+      playing.stop()
+    }
     guard let player = player(for: sound) else { return }
-    if player.isPlaying { player.stop() }
     player.play()
   }
 
