@@ -58,6 +58,28 @@ struct RefinementPromptBuilderTests {
     #expect(prompt.user.hasPrefix("<utterance-n0nce>"))
   }
 
+  @Test(
+    "TXT-02: Natural・Structured は、文末の句点を文として話した部分にだけ付け、語句だけの発話には付けないことを指示する",
+    arguments: [RefinementMode.natural, .structured])
+  func sentenceEndRules(_ mode: RefinementMode) throws {
+    // 指示文の例（Claude Opus 5.5 など）と重ならない発話にし、発話が指示側に混ざらないことも確かめる（TXT-04）
+    let text = "週報の下書き"
+    let prompt = try build(text, mode: mode)
+    #expect(prompt.system.contains("文末の句点（「。」や英文の「.」）は、文として話した部分にだけ付ける"))
+    #expect(prompt.system.contains("述語のない名前・名詞・語句だけの発話"))
+    #expect(prompt.system.contains("語句だけの箇条書きの項目には付けない"))
+    #expect(!prompt.system.contains(text))
+  }
+
+  @Test(
+    "TXT-02, CTX-01: ターミナル向けは、整形方法の句点の規則より句点を足さないことを優先する",
+    arguments: [RefinementMode.natural, .structured])
+  func commandStyleOverridesSentenceEnds(_ mode: RefinementMode) throws {
+    let prompt = try build("ls スペース ハイフン la", mode: mode, style: .command)
+    #expect(prompt.system.contains(RefinementPromptBuilder.sentenceEndRules))
+    #expect(prompt.system.contains("文末の句点と改行を足さない（整形方法の句点・箇条書き・段落よりこちらを優先する）"))
+  }
+
   @Test("TXT-01: Raw はプロンプトを組み立てない")
   func rawHasNoPrompt() {
     #expect(builder.build(RefinementRequest(text: "えー", mode: .raw)) == nil)
