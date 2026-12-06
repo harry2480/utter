@@ -129,10 +129,10 @@ struct StandbySection: View {
     .accessibilityLabel("\(number). \(text)")
   }
 
-  /// 停止後の挿入のしかたと、無操作で終えるまでの時間
+  /// 停止後の挿入のしかたと、無操作で終えるまでの時間。
+  /// 見出しは設定画面の「キーボード」のグループの見出しを使う（カードに重ねて出すと、端が欠けて二重に見える）
   private var settingsCard: some View {
     VStack(alignment: .leading, spacing: 8) {
-      UtterSectionLabel("キーボード")
       VStack(spacing: 0) {
         HStack {
           Text("止めたら").foregroundStyle(Color.utterText)
