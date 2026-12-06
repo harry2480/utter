@@ -314,6 +314,16 @@ func eventually(_ condition: () -> Bool) async -> Bool {
   return condition()
 }
 
+/// 一定時間（`milliseconds`）、条件が満たされ続けるか。遅れて起きることが起きないのを確かめるために使う
+@MainActor
+func stays(_ condition: () -> Bool, milliseconds: Int = 100) async -> Bool {
+  for _ in 0..<milliseconds {
+    guard condition() else { return false }
+    try? await Task.sleep(for: .milliseconds(1))
+  }
+  return condition()
+}
+
 /// 録音の開始がセッションへ届くまで待つ（#193, #249）。
 ///
 /// `StubAudioRecorder.isRecording` は、セッションが録音の開始を受け取る前に真になる。

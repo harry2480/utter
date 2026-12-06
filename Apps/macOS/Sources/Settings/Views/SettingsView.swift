@@ -306,6 +306,11 @@ private struct RecordingSettingsTab: View {
           .labelsHidden()
           .fixedSize()
         }
+        UtterCardDivider()
+        UtterToggleRow(
+          title: "効果音を鳴らす",
+          detail: "録音を始めたとき・止めたとき・キャンセルしたときに短い音を鳴らします。次の録音から変わります。",
+          isOn: $model.form.sessionSoundsEnabled)
       }
     }
     .onAppear { systemShortcuts = SystemShortcuts.loadEnabledBindings() }

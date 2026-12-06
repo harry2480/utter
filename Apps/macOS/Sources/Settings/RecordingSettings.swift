@@ -2,7 +2,7 @@ import UtterCore
 import UtterPersistence
 
 extension SessionSettings {
-  /// 保存された設定の最大録音時間と入力モードから作る（REC-05, 2.2節）。
+  /// 保存された設定の最大録音時間・入力モード・効果音のオン・オフから作る（REC-03, REC-05, 2.2節）。
   ///
   /// 最大録音時間は `AppSettings` が受け付ける範囲（`maxRecordingDurationRange`）に丸めてあり、正の値で検証を通る。
   /// 万一通らなければ既定の構成（暫定5分）を使う
@@ -11,7 +11,8 @@ extension SessionSettings {
       (try? SessionConfiguration(maxRecordingDuration: .seconds(settings.maxRecordingDuration)))
       ?? SessionConfiguration()
     return SessionSettings(
-      configuration: configuration, inputMode: SessionInputMode(settings.inputMode))
+      configuration: configuration, inputMode: SessionInputMode(settings.inputMode),
+      playsSounds: settings.sessionSoundsEnabled)
   }
 }
 

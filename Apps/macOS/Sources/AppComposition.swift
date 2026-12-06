@@ -129,6 +129,8 @@ final class AppComposition {
         chatGPTAccount: chatGPTAccount, openAIAPIKeyStore: openAIAPIKeyStore, measurer: measurer,
         usage: usage),
       inputMode: sessionSettings.inputMode,
+      sounds: SystemSessionSoundPlayer(),
+      playsSounds: sessionSettings.playsSounds,
       inserter: SystemSessionInserter(executor: insertion.executor, inspector: insertion.inspector),
       history: InputHistoryRecorder.standard(database: openDatabase),
       hud: hud,
