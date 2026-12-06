@@ -137,6 +137,8 @@ final class KeyboardViewController: UIInputViewController {
   /// 本体アプリを開く。上の行の切替の左に置く（iOS-03, iAC-05）
   private let openHostAppButton = KeyboardViewController.makeRoundButton(
     symbol: "arrow.up.forward.app", accessibilityLabel: "utter を開く")
+  /// 文字の面の入力方式（フリック・ローマ字）を切り替える。文字の面のときだけ、上の行の切替の左に出す（iOS-IME-01）
+  private let inputStyleButton = KeyboardViewController.makeInputStyleButton()
   private let primaryButtons = UIStackView()
   private let sharedResultSection = UIStackView()
   private let fullAccessSection = UIStackView()
@@ -285,6 +287,8 @@ final class KeyboardViewController: UIInputViewController {
       customTheme: AzooKeyCustomization.apply(
         store: customizationStore, hasFullAccess: hasFullAccess))
     applyPane(animated: false)
+    // 面が前回と同じでも、本体アプリの設定で入力方式が変わっていれば、切り替えのボタンの表示を直す
+    renderInputStyleButton()
     startNetworkMonitor()
     startClock()
     startStandbyLoop()
@@ -1199,6 +1203,8 @@ final class KeyboardViewController: UIInputViewController {
       }, for: .touchUpInside)
     openHostAppButton.addAction(
       UIAction { [weak self] _ in self?.openHostApp() }, for: .touchUpInside)
+    inputStyleButton.addAction(
+      UIAction { [weak self] _ in self?.toggleInputStyle() }, for: .touchUpInside)
     micButton.addAction(
       UIAction { [weak self] _ in self?.tapMic() }, for: .touchUpInside)
 
@@ -1402,7 +1408,9 @@ final class KeyboardViewController: UIInputViewController {
     let spacer = UIView()
     spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
     bandElapsedLabel.isHidden = true
-    for view in [brandLabel, spacer, bandElapsedLabel, openHostAppButton, paneTrack] {
+    for view in [
+      brandLabel, spacer, bandElapsedLabel, inputStyleButton, openHostAppButton, paneTrack,
+    ] {
       headerRow.addArrangedSubview(view)
     }
     headerRow.axis = .horizontal
@@ -1573,6 +1581,24 @@ final class KeyboardViewController: UIInputViewController {
     paneKeysButton.isEnabled = !paneLocked
     // 録音中・処理中は切り替えられないので、切替を隠す（録音中は代わりに経過時間を出す）
     paneTrack.isHidden = paneLocked
+    renderInputStyleButton()
+  }
+
+  /// 入力方式の切り替えは、文字の面のときだけ出す。押すと移る先の方式の名前を出す
+  private func renderInputStyleButton() {
+    inputStyleButton.isHidden = pane != .keys || paneLocked
+    let target: KeyboardInputStyle = AzooKeyInputSettings.inputStyle == .roman ? .flick : .roman
+    inputStyleButton.configuration?.title = KeyboardMessages.inputStyleName(target)
+    inputStyleButton.accessibilityLabel = KeyboardMessages.switchInputStyle(to: target)
+  }
+
+  /// フリックとローマ字を入れ替え、選んだ方式を覚える（本体アプリの設定を後から変えたら、そちらを使う）
+  private func toggleInputStyle() {
+    guard pane == .keys, !paneLocked else { return }
+    let target: KeyboardInputStyle = AzooKeyInputSettings.inputStyle == .roman ? .flick : .roman
+    AzooKeyInputSettings.chooseInputStyle(target)
+    textPane.showJapaneseLayout()
+    renderInputStyleButton()
   }
 
   // MARK: マイクの行と録音中のカード
@@ -1822,6 +1848,26 @@ final class KeyboardViewController: UIInputViewController {
     let button = UIButton(configuration: configuration)
     button.accessibilityLabel = accessibilityLabel
     button.translatesAutoresizingMaskIntoConstraints = false
+    return button
+  }
+
+  /// 入力方式を切り替えるボタン。移る先の方式の名前を出す
+  private static func makeInputStyleButton() -> UIButton {
+    var configuration = UIButton.Configuration.filled()
+    configuration.cornerStyle = .capsule
+    configuration.baseBackgroundColor = UtterPalette.functionKey
+    configuration.baseForegroundColor = UtterPalette.text
+    configuration.contentInsets = NSDirectionalEdgeInsets(
+      top: 0, leading: 12, bottom: 0, trailing: 12)
+    configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+      var attributes = $0
+      attributes.font = .systemFont(ofSize: 14, weight: .medium)
+      return attributes
+    }
+    let button = UIButton(configuration: configuration)
+    button.translatesAutoresizingMaskIntoConstraints = false
+    button.setContentCompressionResistancePriority(.required, for: .horizontal)
+    button.heightAnchor.constraint(equalToConstant: 36).isActive = true
     return button
   }
 

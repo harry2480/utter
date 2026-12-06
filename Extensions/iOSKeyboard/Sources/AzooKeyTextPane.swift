@@ -152,6 +152,14 @@ final class AzooKeyTextPane {
     }
   }
 
+  /// 日本語の配列（フリック・ローマ字）を、今の設定（`JapaneseKeyboardLayout`）のものに出し直す。
+  /// 入力中の文字は表示のまま確定してから移る（配列をまたいで未確定の文字を持ち越さない）
+  func showJapaneseLayout() {
+    commitComposition()
+    Self.action.registerAction(
+      .moveTab(.system(.user_japanese)), variableStates: Self.variableStates)
+  }
+
   /// 文字を書き込む入力欄を、今の入力欄にする。
   ///
   /// 変換の状態は拡張の中で1つを使い回すため、表示する前に渡した入力欄の参照が、後で書き込み先として効かなくなることがある
