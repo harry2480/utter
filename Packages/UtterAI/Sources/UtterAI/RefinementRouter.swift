@@ -45,7 +45,8 @@ public struct RefinementRouter: Sendable {
   ///     予約を待つ間に撤回された場合は、送信せずに予約を取り消す。
   ///     同期的に呼ぶため、メインスレッドを待たずに返す（最新の同意状態を保持しておき、それを返すなど）
   ///   - budget: 予算上限の設定（AI-04, AI-05）。送信前に見込み費用を予約し、上限を超えるなら
-  ///     プロバイダーを呼ばずに `.providerFailed(.budgetExceeded)` で退避する。送信後は使用量で確定する。
+  ///     プロバイダーを呼ばずに `.providerFailed(.budgetExceeded)` で、上限に収まるかを確かめられないなら
+  ///     `.providerFailed(.budgetUnverifiable)` で退避する。送信後は使用量で確定する。
   ///     予算上限を守る送信先（Claude など、トークン課金の API）では必ず渡す。予算の確認を省略できないよう既定値は持たせず、
   ///     `nil` はトークン課金ではない送信先（Sign in with ChatGPT など）に限って明示的に渡す。
   ///     送信先（`provider.destination`）では課金方式を区別できない。同じ `.chatGPT` でも OpenAI API キー方式（`OpenAIProvider`）は
@@ -165,7 +166,7 @@ public struct RefinementRouter: Sendable {
 
   /// 予算があれば送信前に見込み費用を予約する（AI-04, AI-05）。`EditRouter` と共用する。
   ///
-  /// 予算がなければ `nil` を、上限を超えるなら `.budgetExceeded` を返す。
+  /// 予算がなければ `nil` を、上限を超えるなら `.budgetExceeded` を、確かめられないなら `.budgetUnverifiable` を返す。
   /// 予約を待つ間にキャンセルされたら、予約を取り消して `CancellationError` を投げる（予算超過でも退避の結果を返さない）。
   static func reserve(
     _ budget: RefinementBudget?

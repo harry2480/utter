@@ -159,6 +159,10 @@ private struct SettingsFooter: View {
             .foregroundStyle(.red)
         } else if model.hasUnsavedChanges {
           Text("保存していない変更があります。").foregroundStyle(.secondary)
+        } else if model.canSave {
+          // 変更がなくても「保存」を押せる理由を、どのタブでも見えるようにする（保存すると上限が変わるため）
+          Text("以前の月次予算が残っています。保存すると、円の欄の値（空欄なら上限なし）に置き換わります。")
+            .foregroundStyle(.secondary)
         } else if model.showsSavedNotice {
           Label("保存しました", systemImage: "checkmark.circle.fill")
             .foregroundStyle(.green)

@@ -100,11 +100,15 @@ struct SettingsModelTests {
     #expect(!model.hasUnsavedChanges)
     #expect(!model.showsSavedNotice)
 
+    #expect(!model.canSave)
+
     model.form.recordingTrigger = .pushToTalk
     #expect(model.hasUnsavedChanges)
+    #expect(model.canSave)
 
     #expect(model.save())
     #expect(!model.hasUnsavedChanges)
+    #expect(!model.canSave)
     #expect(model.showsSavedNotice)
     #expect(model.savedNoticeID == 1)
 

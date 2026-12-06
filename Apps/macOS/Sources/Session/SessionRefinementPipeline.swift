@@ -605,7 +605,8 @@ enum SessionRefinementRoute: Hashable, Sendable {
     case apiKeyUnavailable
     /// 入力先が機密入力、または判定できない
     case sensitiveInput
-    /// 予算上限を確かめられない（予算・単価表が未設定、通貨の不一致、累計を読み書きできない）
+    /// 予算上限を確かめる用意ができない（単価表の通貨・更新日が未設定、為替レートを取れていない、通貨の不一致、
+    /// 累計を読み書きできない）。単価表にモデルがないときは、予約の段階で `.cloudFallback(.providerFailed(.budgetUnverifiable))` になる
     case budgetUnavailable
     /// Sign in with ChatGPT でサインインしていない、またはプラン利用が許可されていない（#50）
     case chatGPTNotSignedIn

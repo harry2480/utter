@@ -125,6 +125,24 @@ struct EditModeRequestPipelineTests {
     #expect(transport.count == 0)
   }
 
+  @Test("AI-04, AI-05: 月次予算があり単価表に整形用モデルがなければ送らず、上限超過とは別の案内にする")
+  func unpricedModelIsNotReportedAsExceeded() async throws {
+    var settings = RefinementSettings.readyForEdit(budgetLimit: 100_000)
+    settings.priceTable = PriceTableSetting(
+      currencyCode: "USD", updatedOn: CalendarDay(year: 2026, month: 10, day: 1), prices: [])
+    let transport = CountingTransport()
+
+    let result = try await send(pipeline(settings, transport: transport))
+
+    #expect(
+      result == .outcome(EditOutcome(content: .notEdited(.providerFailed(.budgetUnverifiable)))))
+    #expect(transport.count == 0)
+    #expect(
+      EditModeMessage.text(for: .providerFailed(.budgetUnverifiable))
+        != EditModeMessage.text(for: .providerFailed(.budgetExceeded)))
+    #expect(EditModeMessage.text(for: .providerFailed(.budgetUnverifiable)).contains("単価表"))
+  }
+
   @Test("AC-14: 保存した辞書語を、送ってよい文脈として読む")
   func dictionaryTerms() async throws {
     try DictionaryStore(database: database).replaceAll(terms: ["会議", "utter"], rules: [])

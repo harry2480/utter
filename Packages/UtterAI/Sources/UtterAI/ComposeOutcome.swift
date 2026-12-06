@@ -41,7 +41,8 @@ public enum ComposeFailureReason: Hashable, Sendable {
   case destinationMismatch
   /// 入力先が機密入力のため送信しない（7章, AC-12）
   case sensitiveInputSuppressed
-  /// プロバイダーが失敗した。予算超過は `.budgetExceeded`、上限時間の超過は `.timeout`
+  /// プロバイダーが失敗した。予算超過は `.budgetExceeded`、予算を確かめられないときは `.budgetUnverifiable`、
+  /// 上限時間の超過は `.timeout`
   case providerFailed(AIProviderError)
   /// 応答が検証を通らなかった
   case validationFailed(ComposeValidationFailure)

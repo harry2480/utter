@@ -105,7 +105,9 @@ struct CloudFallbackRouterTests {
 
   @Test(
     "AI-04: 許可があれば、課金されない失敗のときに同意のある別の送信先へ切り替える",
-    arguments: [AIProviderError.authenticationExpired, .quotaExceeded, .budgetExceeded])
+    arguments: [
+      AIProviderError.authenticationExpired, .quotaExceeded, .budgetExceeded, .budgetUnverifiable,
+    ])
   func fallsBackOnUnbilledFailure(_ error: AIProviderError) async throws {
     let claude = StubAIProvider(behavior: .fail(error), destination: .claude)
     let chatGPT = StubAIProvider(

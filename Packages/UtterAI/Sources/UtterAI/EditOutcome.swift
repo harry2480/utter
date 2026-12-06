@@ -49,7 +49,8 @@ public enum EditFailureReason: Hashable, Sendable {
   case destinationMismatch
   /// 入力先が機密入力（パスワード欄・機密アプリ・除外アプリ・判定不能）のため送信しない。プロバイダーは呼ばない（7章, AC-12）
   case sensitiveInputSuppressed
-  /// プロバイダーが失敗した。予算超過は `.budgetExceeded`、上限時間の超過は `.timeout` になる
+  /// プロバイダーが失敗した。予算超過は `.budgetExceeded`、予算を確かめられないときは `.budgetUnverifiable`、
+  /// 上限時間の超過は `.timeout` になる
   case providerFailed(AIProviderError)
   /// 応答が検証を通らなかった
   case validationFailed(EditValidationFailure)

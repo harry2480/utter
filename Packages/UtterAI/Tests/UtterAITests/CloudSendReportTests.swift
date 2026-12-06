@@ -218,6 +218,7 @@ struct CloudSendReportTests {
   func mapsFailures() {
     #expect(UsageEvent.Failure(AIProviderError.cancelled) == .providerCancelled)
     #expect(UsageEvent.Failure(AIProviderError.budgetExceeded) == .budgetExceeded)
+    #expect(UsageEvent.Failure(AIProviderError.budgetUnverifiable) == .budgetUnverifiable)
     #expect(UsageEvent.Failure(RefinementFallbackReason.providerFailed(.timeout)) == .timeout)
     #expect(
       UsageEvent.Failure(RefinementFallbackReason.validationFailed(.empty)) == .validationFailed)

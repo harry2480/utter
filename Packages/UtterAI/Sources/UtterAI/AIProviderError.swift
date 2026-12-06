@@ -11,8 +11,9 @@ public enum AIProviderError: Error, Hashable, Sendable, CaseIterable {
   case quotaExceeded
   /// 利用者が設定した予算上限を超える（AI-04）
   case budgetExceeded
-  /// 月次予算はあるが、上限に収まるかを確かめられない（AI-04, AI-05）。
-  /// 単価表にないモデル・通貨の不一致で費用を推定できない場合と、推定費用を保存できなかった後。送信していない
+  /// 予算の上限に収まるかを確かめられない（AI-04, AI-05）。
+  /// 上限があるのに単価表にないモデルで費用を推定できない場合、予算・台帳・単価表の通貨が一致しない場合と、
+  /// 推定費用を保存できなかった後（後の2つは上限なしでも起きる）。送信していない
   case budgetUnverifiable
   /// ネットワークに接続できない
   case networkUnavailable

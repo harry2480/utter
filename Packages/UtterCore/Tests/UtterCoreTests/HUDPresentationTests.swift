@@ -127,6 +127,7 @@ struct HUDPresentationTests {
       (.authenticationExpired, "クラウド整形の API キーが無効になっているため、ローカルで整形しました"),
       (.quotaExceeded, "クラウド整形の利用枠が不足しているため、ローカルで整形しました"),
       (.budgetExceeded, "月次予算の上限を超えるため、ローカルで整形しました"),
+      (.budgetUnverifiable, "単価表にモデルがないなどで、月次予算に収まるかを確かめられないため、ローカルで整形しました"),
       (.networkUnavailable, "ネットワークに接続できないため、ローカルで整形しました"),
       (.invalidResponse, "クラウド整形の応答を解釈できなかったため、ローカルで整形しました"),
       (.providerCancelled, "クラウド整形が中断されたため、ローカルで整形しました"),

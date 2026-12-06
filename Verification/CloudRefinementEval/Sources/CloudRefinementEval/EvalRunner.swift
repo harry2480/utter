@@ -149,6 +149,7 @@ public enum EvalStatus: Hashable, Sendable {
     switch reason {
     case .validationFailed(let failure): self = .validationFailed(failure)
     case .providerFailed(.budgetExceeded): self = .notSent(.budgetExceeded)
+    case .providerFailed(.budgetUnverifiable): self = .notSent(.budgetUnverifiable)
     case .providerFailed(let error): self = .providerFailed(error)
     case .consentNotGranted: self = .notSent(.consentNotGranted)
     case .sensitiveInputSuppressed: self = .notSent(.sensitiveInputSuppressed)
@@ -159,7 +160,8 @@ public enum EvalStatus: Hashable, Sendable {
   var stopsRemaining: Bool {
     switch self {
     case .providerFailed(.authenticationExpired), .providerFailed(.quotaExceeded),
-      .providerFailed(.cancelled), .notSent(.budgetExceeded), .notSent(.cancelled):
+      .providerFailed(.cancelled), .notSent(.budgetExceeded), .notSent(.budgetUnverifiable),
+      .notSent(.cancelled):
       true
     default:
       false
@@ -191,6 +193,8 @@ public enum EvalStatus: Hashable, Sendable {
 public enum NotSentReason: String, Hashable, Sendable {
   /// 費用の上限（`--max-cost`）に達する
   case budgetExceeded
+  /// 費用を推定できず、上限に収まるかを確かめられない（単価表にないモデルなど）。計画の時点で弾くため通常は起きない
+  case budgetUnverifiable
   /// `--text stt-output` で、発話に `sttOutput` がない
   case noSTTOutput
   /// 前の発話で認証の失敗・利用枠の不足・費用の上限に達したか、送ったが失敗した件が続いたため止めた
