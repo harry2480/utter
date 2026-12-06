@@ -175,7 +175,7 @@ private struct SettingsFooter: View {
         }
       }
       .keyboardShortcut(.defaultAction)
-      .disabled(!model.hasUnsavedChanges)
+      .disabled(!model.canSave)
     }
     .task(id: model.savedNoticeID) {
       guard model.showsSavedNotice else { return }

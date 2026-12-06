@@ -103,6 +103,13 @@ final class SettingsModel {
     !form.hasSameValues(as: SettingsForm(settings: saved))
   }
 
+  /// 「保存」を押せるか。未保存の変更があるときに加え、以前の円以外の月次予算が残っている間も押せる。
+  /// 旧予算は円の欄に出さないため、欄が空欄のままでは変更がないと判定される。それでも保存すれば
+  /// 円の欄の値（空欄なら上限なし）に置き換わると案内しているため、そのまま保存できるようにする（AI-04）
+  var canSave: Bool {
+    hasUnsavedChanges || form.legacyBudget != nil
+  }
+
   /// 保存の知らせを消す。`id` が最新の保存のものでなければ何もしない
   func hideSavedNotice(id: Int) {
     guard id == savedNoticeID else { return }

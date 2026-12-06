@@ -116,6 +116,22 @@ struct SettingsModelTests {
     #expect(!model.showsSavedNotice)
   }
 
+  @Test("AI-04: 以前のドルの月次予算が残っていれば、円の欄が空欄のままでも保存でき、保存すると上限なしになる")
+  func legacyBudgetCanBeClearedWithBlankField() throws {
+    var settings = AppSettings()
+    settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 100_000, currencyCode: "USD")
+    try store.save(settings)
+    let model = makeModel()
+
+    // 編集はしていないため「元に戻す」の対象はないが、保存はできる
+    #expect(!model.hasUnsavedChanges)
+    #expect(model.canSave)
+
+    #expect(model.save())
+    #expect(store.load().monthlyBudget == nil)
+    #expect(!model.canSave)
+  }
+
   @Test("2.3節: 前の保存の知らせを消す処理は、新しい保存の知らせを消さない")
   func hidingOlderSavedNoticeKeepsNewerOne() {
     let model = makeModel()
