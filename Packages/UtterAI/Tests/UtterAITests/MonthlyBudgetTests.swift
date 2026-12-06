@@ -92,7 +92,7 @@ struct MonthlyBudgetTests {
     #expect(
       check(try budget(100), ledger, expected: 1, model: "unknown")
         == .cannotEstimate(.estimationFailed(.unknownModel("unknown"))))
-    #expect(throws: AIProviderError.budgetExceeded) {
+    #expect(throws: AIProviderError.budgetUnverifiable) {
       try budget(100).ensureCanSend(
         model: "unknown", expectedUsage: usage(1), estimator: estimator, ledger: ledger,
         in: october)

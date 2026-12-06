@@ -186,6 +186,7 @@ extension CloudSpeechRecognitionNotice {
     case .audioLimitExceeded: self = .audioLimitExceeded
     case .sensitiveInput: self = .sensitiveInput
     case .budgetExceeded: self = .budgetExceeded
+    case .budgetUnverifiable: self = .budgetUnavailable
     case .timeout: self = .timeout
     case .authenticationExpired: self = .authenticationExpired
     case .quotaExceeded: self = .quotaExceeded

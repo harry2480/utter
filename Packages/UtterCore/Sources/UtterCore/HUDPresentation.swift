@@ -316,6 +316,7 @@ public struct HUDPresentation: Hashable, Sendable {
     case .authenticationExpired: "クラウド整形の API キーが無効になっている"
     case .quotaExceeded: "クラウド整形の利用枠が不足している"
     case .budgetExceeded: "月次予算の上限を超える"
+    case .budgetUnverifiable: "単価表にモデルがないなどで、月次予算に収まるかを確かめられない"
     case .networkUnavailable: "ネットワークに接続できない"
     case .invalidResponse: "クラウド整形の応答を解釈できなかった"
     case .providerCancelled: "クラウド整形が中断された"

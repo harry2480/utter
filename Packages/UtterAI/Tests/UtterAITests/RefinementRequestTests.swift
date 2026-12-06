@@ -84,8 +84,8 @@ struct RefinementRequestTests {
   func distinguishesFailureKinds() {
     #expect(
       Set(AIProviderError.allCases) == [
-        .timeout, .authenticationExpired, .quotaExceeded, .budgetExceeded, .networkUnavailable,
-        .invalidResponse, .cancelled,
+        .timeout, .authenticationExpired, .quotaExceeded, .budgetExceeded, .budgetUnverifiable,
+        .networkUnavailable, .invalidResponse, .cancelled,
       ])
   }
 

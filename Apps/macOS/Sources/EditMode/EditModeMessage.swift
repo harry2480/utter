@@ -43,6 +43,8 @@ enum EditModeMessage {
     case .sensitiveInputSuppressed:
       "パスワード欄など、送信しない入力先のため送信しませんでした。選択範囲は変えていません。"
     case .providerFailed(.budgetExceeded): "予算の上限に達するため、送信しませんでした。選択範囲は変えていません。"
+    case .providerFailed(.budgetUnverifiable):
+      "単価表に整形用モデルがないなどで、月次予算に収まるかを確かめられないため、送信しませんでした。設定画面の「費用」で単価表を確かめてください。"
     case .providerFailed(.timeout): "応答が時間内に届かなかったため、編集しませんでした。選択範囲は変えていません。"
     case .providerFailed: "編集案を取得できませんでした。選択範囲は変えていません。"
     case .validationFailed(.unchanged): "編集案が選択テキストと変わらなかったため、編集しませんでした。"

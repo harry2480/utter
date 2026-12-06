@@ -556,6 +556,24 @@ struct SettingsFormTests {
         == MonthlyBudgetSetting(limitAmount: 5000, currencyCode: "JPY"))
   }
 
+  @Test("AI-04, AI-05: 以前のドルの予算が残っている間は、円の欄が空欄でも上限なしと案内せず、単価表にないモデルを案内する")
+  func legacyBudgetStillChecksPriceTable() {
+    var settings = AppSettings()
+    settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 100_000, currencyCode: "USD")
+    settings.refinementEngine = .cloudAI
+    settings.cloudRefinementProvider = .claude
+    var form = SettingsForm(settings: settings)
+
+    #expect(
+      form.notices == [
+        .legacyBudget(limit: 100_000, currencyCode: "USD"), .refinementModelNotInPriceTable,
+      ])
+
+    form.addPriceRow()
+    form.priceRows[0].model = AppSettings.defaultRefinementModel
+    #expect(form.notices == [.legacyBudget(limit: 100_000, currencyCode: "USD")])
+  }
+
   @Test("AI-05: 単価があれば更新日が要る")
   func pricesNeedDate() {
     var form = SettingsForm(settings: AppSettings())

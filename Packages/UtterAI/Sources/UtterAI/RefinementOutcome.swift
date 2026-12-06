@@ -96,6 +96,7 @@ extension RefinementFallbackNotice {
     case .authenticationExpired: self = .authenticationExpired
     case .quotaExceeded: self = .quotaExceeded
     case .budgetExceeded: self = .budgetExceeded
+    case .budgetUnverifiable: self = .budgetUnverifiable
     case .networkUnavailable: self = .networkUnavailable
     case .invalidResponse: self = .invalidResponse
     case .cancelled: self = .providerCancelled

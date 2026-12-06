@@ -247,7 +247,13 @@ struct SessionOpenAIRefinementTests {
     #expect(transports.openAI.count == 0)
     #expect(transports.claude.count == 0)
     #expect(sent.kinds.isEmpty)
-    #expect(result.route == .cloudFallback(.providerFailed(.budgetExceeded)))
+    // 単価表にないモデルは上限超過ではなく、上限に収まるかを確かめられないとして分ける
+    let expected: AIProviderError =
+      switch budget {
+      case .exhausted: .budgetExceeded
+      case .modelNotPriced: .budgetUnverifiable
+      }
+    #expect(result.route == .cloudFallback(.providerFailed(expected)))
     #expect(result.text == Self.localBasic())
     #expect(try MonthlyUsageStore(database: database).entries().isEmpty)
   }

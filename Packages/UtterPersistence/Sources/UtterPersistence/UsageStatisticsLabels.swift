@@ -41,6 +41,7 @@ extension UsageEvent.Failure {
     case .authenticationExpired: "認証の失効"
     case .quotaExceeded: "利用枠の不足"
     case .budgetExceeded: "予算の超過"
+    case .budgetUnverifiable: "予算を確認できない"
     case .networkUnavailable: "ネットワークの切断"
     case .invalidResponse: "応答の不正"
     case .providerCancelled: "送信の中断"

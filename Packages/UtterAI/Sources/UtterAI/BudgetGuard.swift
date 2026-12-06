@@ -35,15 +35,16 @@ public actor BudgetGuard {
     self.onRecord = onRecord
   }
 
-  /// 予算に収まれば見込み費用を予約して返す。収まらない・推定できない場合と、
-  /// 推定費用を永続化できなかった後（`hasPersistenceFailure`）は `budgetExceeded` を投げる。
+  /// 予算に収まれば見込み費用を予約して返す。収まらなければ `budgetExceeded` を、
+  /// 推定できない場合（単価表にないモデル・通貨の不一致）と、推定費用を永続化できなかった後（`hasPersistenceFailure`）は
+  /// `budgetUnverifiable` を投げる。利用者の対処が違う（上限を上げる・単価表を直す）ため分ける
   public func reserve(
     model: String,
     expectedUsage: TokenUsage,
     in month: YearMonth
   ) throws(AIProviderError) -> BudgetReservation {
     guard !hasPersistenceFailure else {
-      throw .budgetExceeded
+      throw .budgetUnverifiable
     }
     let reserved = reservations.values.filter { $0.month == month }.reduce(Decimal(0)) {
       $0 + $1.amount
@@ -52,7 +53,7 @@ public actor BudgetGuard {
       model: model, expectedUsage: expectedUsage, estimator: estimator, ledger: ledger, in: month,
       reserved: reserved)
     guard result.decision == .allowed, let pending = result.pending else {
-      throw .budgetExceeded
+      throw result.decision.providerError
     }
     let reservation = BudgetReservation(
       id: UUID(), model: model, month: month, amount: pending.amount)

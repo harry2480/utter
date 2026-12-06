@@ -166,6 +166,8 @@ public enum RefinementFallbackNotice: Hashable, Sendable, CaseIterable {
   case quotaExceeded
   /// 利用者が設定した予算上限を超える（AI-04）
   case budgetExceeded
+  /// 月次予算はあるが、上限に収まるかを確かめられない（単価表にないモデル・通貨の不一致・推定費用の保存の失敗, AI-04, AI-05）
+  case budgetUnverifiable
   /// ネットワークに接続できない
   case networkUnavailable
   /// 応答を解釈できなかった
