@@ -35,6 +35,8 @@ public struct UsageEvent: Hashable, Sendable {
     case authenticationExpired
     case quotaExceeded
     case budgetExceeded
+    /// 月次予算に収まるかを確かめられず、送らなかった（単価表にないモデルなど）
+    case budgetUnverifiable
     case networkUnavailable
     case invalidResponse
     /// 呼び出し元はキャンセルしていないのに、送信部がキャンセルされた

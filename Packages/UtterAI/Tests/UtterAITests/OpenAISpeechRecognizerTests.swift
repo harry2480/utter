@@ -385,6 +385,24 @@ struct OpenAISpeechRecognizerTests {
     #expect(transport.requests.withLock { $0.isEmpty })
   }
 
+  @Test("AI-04, AI-05: 単価表にモデルがなく費用を推定できないなら、送信せず budgetUnverifiable で終える")
+  func rejectsUnpricedModel() async throws {
+    let transport = StubTransport(.response(status: 200, body: Self.successBody))
+    let yen = try CostCurrency(code: "JPY")
+    // 上限には余裕があるが、モデル m の単価がない
+    let budgetGuard = BudgetGuard(
+      budget: try MonthlyBudget(limitAmount: Decimal(100_000), currency: yen),
+      estimator: CostEstimator(
+        priceTable: try PriceTable(
+          currency: yen, updatedOn: try CivilDate(year: 2026, month: 10, day: 1), prices: [])),
+      ledger: MonthlyUsageLedger(currency: yen))
+
+    let events = await run(try recognizer(transport, budgetGuard: budgetGuard), [oneSecond])
+
+    #expect(events.map(\.kind) == [.failed(.budgetUnverifiable)])
+    #expect(transport.requests.withLock { $0.isEmpty })
+  }
+
   // MARK: - エラー（AI-06）
 
   @Test(

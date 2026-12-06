@@ -136,11 +136,11 @@ struct BudgetGuardTests {
     _ = try await budgetGuard.reserve(model: "m", expectedUsage: usage(60), in: october)
   }
 
-  @Test("AI-05: 推定できない送信は予約しない")
+  @Test("AI-05: 推定できない送信は予約せず、上限超過ではなく確かめられないとして拒否する")
   func doesNotReserveUnknownModel() async throws {
     let budgetGuard = try makeGuard()
 
-    await #expect(throws: AIProviderError.budgetExceeded) {
+    await #expect(throws: AIProviderError.budgetUnverifiable) {
       try await budgetGuard.reserve(model: "unknown", expectedUsage: usage(1), in: october)
     }
   }
@@ -220,7 +220,7 @@ struct BudgetGuardTests {
     #expect(recorded?.cost.amount == 10)
     #expect(await budgetGuard.ledger.spent(in: october) == 10)
     #expect(await budgetGuard.hasPersistenceFailure)
-    await #expect(throws: AIProviderError.budgetExceeded) {
+    await #expect(throws: AIProviderError.budgetUnverifiable) {
       try await budgetGuard.reserve(model: "m", expectedUsage: usage(1), in: october)
     }
   }
@@ -274,7 +274,7 @@ struct BudgetGuardTests {
       budget: .unlimited(currency: yen), estimator: estimator,
       ledger: MonthlyUsageLedger(currency: yen))
 
-    await #expect(throws: AIProviderError.budgetExceeded) {
+    await #expect(throws: AIProviderError.budgetUnverifiable) {
       try await budgetGuard.reserve(model: "m", expectedUsage: usage(1), in: october)
     }
   }

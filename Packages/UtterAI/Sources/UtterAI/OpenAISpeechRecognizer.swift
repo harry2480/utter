@@ -188,7 +188,7 @@ public struct OpenAISpeechRecognizer: SpeechRecognizer {
         model: configuration.model, expectedUsage: budget.expectedUsage(for: recorded.duration),
         in: budget.currentMonth())
     } catch {
-      return Task.isCancelled ? nil : .failed(.budgetExceeded)
+      return Task.isCancelled ? nil : .failed(Self.recognitionError(error))
     }
     // 予約を待つ間にキャンセルされたら、送信せずに予約を取り消す
     if Task.isCancelled {
@@ -379,6 +379,7 @@ public struct OpenAISpeechRecognizer: SpeechRecognizer {
     case .authenticationExpired: .authenticationExpired
     case .quotaExceeded: .quotaExceeded
     case .budgetExceeded: .budgetExceeded
+    case .budgetUnverifiable: .budgetUnverifiable
     case .invalidResponse: .invalidResponse
     // 呼び出し元はキャンセルしていないのに送信部がキャンセルした。届かなかったものとして扱う
     case .networkUnavailable, .cancelled: .networkUnavailable

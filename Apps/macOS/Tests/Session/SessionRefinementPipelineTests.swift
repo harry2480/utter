@@ -258,6 +258,21 @@ struct SessionRefinementPipelineTests {
     #expect(result.text == Self.localBasic())
   }
 
+  @Test("AI-04, AI-05: 月次予算があり単価表に整形用モデルがなければ送らず、上限超過ではなく確かめられないとして退避する")
+  func unpricedModelIsNotReportedAsExceeded() async throws {
+    // 以前にドルで保存した十分な予算と、単価のない単価表（#418 の前に保存した設定）
+    var settings = RefinementSettings.ready(budgetLimit: 100_000)
+    settings.priceTable = PriceTableSetting(
+      currencyCode: "USD", updatedOn: CalendarDay(year: 2026, month: 10, day: 1), prices: [])
+    let transport = CountingTransport()
+
+    let result = try await refine(pipeline(settings, transport: transport))
+
+    #expect(transport.count == 0)
+    #expect(result.route == .cloudFallback(.providerFailed(.budgetUnverifiable)))
+    #expect(result.text == Self.localBasic())
+  }
+
   @Test("4.1節: 送信が失敗したら再送せず、ローカル整形の結果に退避する")
   func providerFailureFallsBack() async throws {
     let transport = CountingTransport(.status(500))

@@ -207,6 +207,8 @@ struct CloudSpeechRecognitionPipelineTests {
   func mapsFailureToNotice() {
     #expect(CloudSpeechRecognitionNotice(.consentNotGranted) == .consentNotGranted)
     #expect(CloudSpeechRecognitionNotice(.budgetExceeded) == .budgetExceeded)
+    // 上限超過とは分け、月次予算・単価表を確かめられないとして知らせる
+    #expect(CloudSpeechRecognitionNotice(.budgetUnverifiable) == .budgetUnavailable)
     #expect(CloudSpeechRecognitionNotice(.networkUnavailable) == .networkUnavailable)
     #expect(CloudSpeechRecognitionNotice(.authenticationExpired) == .authenticationExpired)
     #expect(CloudSpeechRecognitionNotice(.engineFailed) == nil)

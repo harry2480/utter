@@ -39,7 +39,8 @@ public struct EditRouter: Sendable {
   ///     と同じで、予約の前と、予約を待った後のプロバイダーを呼ぶ直前に呼ぶ。予約を待つ間に撤回された場合は、
   ///     送信せずに予約を取り消す。同期的に呼ぶため、メインスレッドを待たずに返す（最新の同意状態を保持しておき、それを返すなど）
   ///   - budget: 予算上限の設定（AI-04, AI-05）。扱いは `RefinementRouter.refine(_:consent:budget:sensitivity:)` と同じで、
-  ///     上限を超えるならプロバイダーを呼ばずに `.providerFailed(.budgetExceeded)` を返す
+  ///     上限を超えるならプロバイダーを呼ばずに `.providerFailed(.budgetExceeded)` を、
+  ///     確かめられないなら `.providerFailed(.budgetUnverifiable)` を返す
   ///   - sensitivity: その時点の入力先（選択範囲のある入力先）で判定し直した結果（7章, AC-12）。
   ///     `allowsCloudTransmission` でなければプロバイダーを呼ばずに `.sensitiveInputSuppressed` を返す。
   ///     扱いは `RefinementRouter.refine(_:consent:budget:sensitivity:)` と同じで、予約の前と、予約を待った後の

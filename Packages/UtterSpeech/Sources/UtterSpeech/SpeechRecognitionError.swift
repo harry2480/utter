@@ -20,6 +20,8 @@ public enum SpeechRecognitionError: Error, Hashable, Sendable, CaseIterable, Cod
   case audioLimitExceeded
   /// 利用者が設定した予算上限を超える（AI-04）。送信していない
   case budgetExceeded
+  /// 予算の上限に収まるかを確かめられない（単価表にないモデル・通貨の不一致・推定費用の保存の失敗, AI-04, AI-05）。送信していない
+  case budgetUnverifiable
   /// クラウド STT の応答待ちが上限時間を超えた
   case timeout
   /// クラウド STT の API キーが失効・無効になった

@@ -289,7 +289,8 @@ struct SettingsForm: Hashable, Sendable {
         .legacyBudget(limit: legacyBudget.limitAmount, currencyCode: legacyBudget.currencyCode))
     }
     if let billedModel {
-      if budgetLimit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      // 以前の円以外の予算は、保存し直すまで判定に使われる。円の欄が空欄でも「上限なし」とは案内せず、単価表を確かめる
+      if budgetLimit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, legacyBudget == nil {
         notices.append(.budgetNotSet)
       } else {
         let model = billedModel.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -695,7 +696,7 @@ enum SettingsNotice: Hashable, Sendable {
     case .budgetNotSet:
       "月次予算が空欄のため、クラウド AI へは上限なしで送ります。上限を設けるには、円で金額を入れてください。"
     case .legacyBudget(let limit, let code):
-      "以前に \(limit.formatted(.currency(code: code))) で設定した月次予算は、保存すると円の欄の値に置き換わります（空欄なら上限なし）。円で入れ直してください。"
+      "以前に \(limit.formatted(.currency(code: code))) で設定した月次予算が、今も上限の判定に使われています。保存すると円の欄の値に置き換わります（空欄なら上限なし）。"
     case .refinementModelNotInPriceTable:
       "単価表に整形用モデルがないため、費用を推定できません。予算の判定では、推定できない送信は行いません。"
     case .chatGPTModelNotSelected:

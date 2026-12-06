@@ -166,6 +166,9 @@ struct EvalRunnerTests {
     #expect(EvalStatus.providerFailed(.timeout).name == "providerFailed")
     #expect(EvalStatus.providerFailed(.timeout).reason == "timeout")
     #expect(EvalStatus.notSent(.budgetExceeded).reason == "budgetExceeded")
+    // 推定できずに送らなかった件は「送ったが失敗した」に数えず、残りの発話も止める
+    #expect(EvalStatus(.providerFailed(.budgetUnverifiable)) == .notSent(.budgetUnverifiable))
+    #expect(EvalStatus.notSent(.budgetUnverifiable).stopsRemaining)
   }
 }
 

@@ -76,7 +76,7 @@ public struct MonthlyBudget: Hashable, Sendable {
     return (.allowed, pending)
   }
 
-  /// `check` が許可しなければ `budgetExceeded` を投げる。理由を区別したい場合は `check` を使う。
+  /// `check` が許可しなければ、上限を超えるなら `budgetExceeded` を、推定できないなら `budgetUnverifiable` を投げる。
   public func ensureCanSend(
     model: String,
     expectedUsage: TokenUsage,
@@ -87,7 +87,7 @@ public struct MonthlyBudget: Hashable, Sendable {
     let decision = check(
       model: model, expectedUsage: expectedUsage, estimator: estimator, ledger: ledger, in: month)
     guard decision == .allowed else {
-      throw .budgetExceeded
+      throw decision.providerError
     }
   }
 }
@@ -99,6 +99,14 @@ public enum BudgetDecision: Hashable, Sendable {
   case exceeded
   /// 費用を推定できないため予算を守れない
   case cannotEstimate(Reason)
+
+  /// 送らなかった理由のエラー。許可した結果では使わない
+  var providerError: AIProviderError {
+    switch self {
+    case .allowed, .exceeded: .budgetExceeded
+    case .cannotEstimate: .budgetUnverifiable
+    }
+  }
 
   public enum Reason: Hashable, Sendable {
     /// 予算・台帳・単価表の通貨が一致しない

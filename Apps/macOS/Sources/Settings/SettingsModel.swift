@@ -22,7 +22,7 @@ final class SettingsModel {
   }
 
   /// 編集中の値。保存済みの値に戻ったら、前の保存で出た問題の表示を消す
-  /// （「保存」「元に戻す」は変更がない間は押せないため、ほかに消す手段がない）
+  /// （「元に戻す」は変更がない間は押せず、「保存」も以前の円以外の予算が残っていなければ押せないため、ほかに消す手段がない）
   var form: SettingsForm {
     didSet {
       if !hasUnsavedChanges {
@@ -101,6 +101,13 @@ final class SettingsModel {
   /// まだ保存していない変更があるか。編集中の値が、最後に読み込んだ・保存した値と違えば true
   var hasUnsavedChanges: Bool {
     !form.hasSameValues(as: SettingsForm(settings: saved))
+  }
+
+  /// 「保存」を押せるか。未保存の変更があるときに加え、以前の円以外の月次予算が残っている間も押せる。
+  /// 旧予算は円の欄に出さないため、欄が空欄のままでは変更がないと判定される。それでも保存すれば
+  /// 円の欄の値（空欄なら上限なし）に置き換わると案内しているため、そのまま保存できるようにする（AI-04）
+  var canSave: Bool {
+    hasUnsavedChanges || form.legacyBudget != nil
   }
 
   /// 保存の知らせを消す。`id` が最新の保存のものでなければ何もしない

@@ -121,6 +121,9 @@ public enum RefinementNotice: Hashable, Sendable {
   init(providerError error: AIProviderError) {
     switch error {
     case .budgetExceeded: self = .budgetExceeded
+    // iOS は送る前（`UsageStoreBudgetSource.begin`）に単価表・通貨・累計を確かめるため、予約で起きるのは想定外。
+    // 設定の不足と誤って案内しないよう、実行時の失敗として扱う
+    case .budgetUnverifiable: self = .budgetUnavailable(.usageUnavailable)
     case .authenticationExpired: self = .authenticationFailed
     case .quotaExceeded: self = .quotaExceeded
     case .timeout: self = .timeout

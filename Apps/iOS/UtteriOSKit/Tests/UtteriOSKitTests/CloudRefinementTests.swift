@@ -64,6 +64,15 @@ struct CloudRefinementTests {
     #expect(keyStore.calls == [.save])
   }
 
+  @Test("AI-04, AI-06: 予約で予算を確かめられなかった失敗は、上限超過とも設定の不足とも案内しない")
+  func budgetUnverifiableIsNotAConfigurationIssue() {
+    let notice = RefinementNotice(providerError: .budgetUnverifiable)
+
+    #expect(notice == .budgetUnavailable(.usageUnavailable))
+    #expect(!notice.isConfigurationIssue)
+    #expect(RefinementNotice(providerError: .budgetExceeded) == .budgetExceeded)
+  }
+
   /// 送信しない経路と、出す通知
   nonisolated static let unsentRouteNotices: [(SessionRefinementRoute, RefinementNotice?)] = [
     (.localOnly(.consentNotGranted), .consentNotGranted),

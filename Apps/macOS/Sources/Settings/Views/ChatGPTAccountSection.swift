@@ -209,7 +209,7 @@ struct ChatGPTAccountSection: View {
     case .quotaExceeded: "ChatGPT プランを使えません"
     case .networkUnavailable: "OpenAI に接続できません"
     case .timeout: "時間内に応答がありませんでした"
-    case .budgetExceeded, .invalidResponse, .cancelled: "もう一度お試しください"
+    case .budgetExceeded, .budgetUnverifiable, .invalidResponse, .cancelled: "もう一度お試しください"
     }
   }
 }
