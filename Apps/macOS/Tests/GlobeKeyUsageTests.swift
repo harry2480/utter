@@ -21,6 +21,21 @@ struct GlobeKeyUsageTests {
     #expect(inputSource.contains("何もしない"))
     #expect(GlobeKeyUsage.warning(for: .showEmoji) != nil)
     #expect(GlobeKeyUsage.warning(for: .startDictation) != nil)
-    #expect(GlobeKeyUsage.warning(for: nil) != nil)
+    // 読めないときは今の設定を言い切らず、確かめるよう案内する
+    let unknown = try #require(GlobeKeyUsage.warning(for: nil))
+    #expect(unknown.contains("確かめ"))
+    #expect(unknown.contains("何もしない"))
+  }
+
+  @Test("REC-02: 注意は録音ショートカットが Fn 単独のときだけ出す")
+  func warningOnlyForFunctionShortcut() {
+    let fn = ModifierOnlyKey.function.combination
+    #expect(GlobeKeyUsage.warning(for: .showEmoji, recordingShortcut: fn) != nil)
+    #expect(GlobeKeyUsage.warning(for: nil, recordingShortcut: fn) != nil)
+    #expect(GlobeKeyUsage.warning(for: .doNothing, recordingShortcut: fn) == nil)
+    #expect(
+      GlobeKeyUsage.warning(
+        for: .showEmoji, recordingShortcut: ModifierOnlyKey.rightOption.combination) == nil)
+    #expect(GlobeKeyUsage.warning(for: .showEmoji, recordingShortcut: nil) == nil)
   }
 }

@@ -183,6 +183,39 @@ struct SettingsFormTests {
     #expect(GlobalShortcutSetting.fromSettings(saved)?.modifierKey == .rightOption)
   }
 
+  @Test("REC-02: Fn 単独の録音ショートカットは Toggle で保存でき、Fn の修飾キー単独として登録する")
+  func functionRecordingShortcutIsSavedWithToggle() throws {
+    let fn = ModifierOnlyKey.function.combination
+    var form = SettingsForm(settings: AppSettings())
+    form.recordingShortcut = fn
+    form.recordingTrigger = .toggle
+
+    let saved = try form.applied(to: AppSettings())
+
+    #expect(saved.recordingShortcut == fn)
+    #expect(GlobalShortcutSetting.fromSettings(saved)?.modifierKey == .function)
+    #expect(form.recordingTriggerIssue(systemShortcuts: []) == nil)
+  }
+
+  @Test("REC-02: Fn 単独の録音ショートカットは Push-to-talk では保存せず、操作方式の欄に理由を出す")
+  func functionRecordingShortcutIsRejectedWithPushToTalk() {
+    let base = AppSettings(recordingShortcut: ModifierOnlyKey.function.combination)
+    var form = SettingsForm(settings: base)
+    // Toggle で記録した後に Push-to-talk に変えたときも同じ
+    form.recordingTrigger = .pushToTalk
+
+    #expect(issues(form, base: base) == [.recordingShortcut])
+    #expect(form.recordingTriggerIssue(systemShortcuts: []) == .functionPushToTalk)
+  }
+
+  @Test("AC-14: Edit Mode のショートカットに Fn 単独が入っていたら保存せず、問題にする")
+  func functionEditModeShortcutIsRejected() {
+    var form = SettingsForm(settings: AppSettings())
+    form.editModeShortcut = ModifierOnlyKey.function.combination
+
+    #expect(issues(form) == [.editModeShortcut])
+  }
+
   // MARK: - クラウド STT（#188）
 
   @Test("4章, AC-06, #188: クラウド STT は既定で無効のまま保存し、選んだら保存する。同意は変えない")

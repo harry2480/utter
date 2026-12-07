@@ -54,10 +54,14 @@ struct ShortcutRecorderTests {
     #expect(recorder.handle(flags(kVK_Shift, [])) == .rejected(.modifierOnly))
   }
 
-  @Test("REC-01: Fn だけを押して離すと、修飾キー単独を受け付けるときだけ Fn として記録する")
+  @Test("REC-01: Fn だけを押して離すと、修飾キー単独を Toggle で受け付けるときだけ Fn として記録する")
   func functionOnlyIsRecordedWhenModifierOnlyIsAccepted() {
     var keyCombinations = ShortcutRecorder(systemShortcuts: [])
     var modifierOnly = ShortcutRecorder(systemShortcuts: [], modifierOnlyMode: .toggle)
+    var pushToTalk = ShortcutRecorder(systemShortcuts: [], modifierOnlyMode: .pushToTalk)
+
+    #expect(pushToTalk.handle(flags(kVK_Function, .function)) == nil)
+    #expect(pushToTalk.handle(flags(kVK_Function, [])) == .rejected(.functionPushToTalk))
 
     #expect(keyCombinations.handle(flags(kVK_Function, .function)) == nil)
     #expect(keyCombinations.handle(flags(kVK_Function, [])) == .rejected(.functionModifier))
@@ -258,6 +262,7 @@ struct ShortcutRecorderTests {
       (ModifierOnlyKey.rightOption.combination, .toggle, nil),
       (KeyCombination(modifierOnly: .option), .toggle, .multipleModifiers),
       (ModifierOnlyKey.function.combination, .toggle, nil),
+      (ModifierOnlyKey.function.combination, .pushToTalk, .functionPushToTalk),
       (ModifierOnlyKey.function.combination, nil, .functionModifier),
     ]
 

@@ -390,7 +390,8 @@ struct GlobalShortcutSetting: Hashable, Sendable {
   var cancelsWithEscape = true
 
   /// 保存された組み合わせ。修飾キー単独（Fn・右 Option 等）は `modifierKey` を決める。
-  /// Fn 単独は、🌐キーのシステムの動作（`GlobeKeyUsage`）が一緒に起きうるため、設定画面で注意を出す
+  /// Fn 単独は、🌐キーのシステムの動作（`GlobeKeyUsage`）が一緒に起きうるため、設定画面で注意を出す。
+  /// Fn 単独の Push-to-talk は記録・保存で受け付けない（`ShortcutRecordingIssue.functionPushToTalk`）
   init(combination: KeyCombination, mode: ShortcutTriggerMode) {
     self.combination = combination
     self.mode = mode

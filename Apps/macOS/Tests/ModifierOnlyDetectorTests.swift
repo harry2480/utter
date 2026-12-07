@@ -70,6 +70,24 @@ struct ModifierOnlyDetectorTests {
     #expect(detector.handle(flagsChanged(.rightCommand, down: false)) == [.pressed, .released])
   }
 
+  @Test("REC-02: Toggle の Fn 単独は、押下中に通常のキー（Fn+← 等）・クリックがあれば渡さない")
+  func toggleFunctionIgnoresCombinedUse() {
+    var detector = ModifierOnlyDetector(key: .function, firing: .onCleanRelease)
+    let fnFlags = CGEventFlags.maskSecondaryFn.rawValue
+    let fnLeftArrow = KeyTapEvent(kind: .keyDown, keyCode: kVK_LeftArrow, flags: fnFlags)
+    _ = detector.handle(flagsChanged(.function, down: true))
+    #expect(detector.handle(fnLeftArrow).isEmpty)
+    #expect(detector.handle(flagsChanged(.function, down: false)).isEmpty)
+
+    _ = detector.handle(flagsChanged(.function, down: true))
+    #expect(detector.handle(KeyTapEvent(kind: .pointer, keyCode: -1, flags: fnFlags)).isEmpty)
+    #expect(detector.handle(flagsChanged(.function, down: false)).isEmpty)
+
+    // 次の単独押下は渡す
+    _ = detector.handle(flagsChanged(.function, down: true))
+    #expect(detector.handle(flagsChanged(.function, down: false)) == [.pressed, .released])
+  }
+
   @Test(
     "REC-02: 押下時に他の修飾キーが押されていれば、別のショートカットの途中とみなして渡さない",
     arguments: [ModifierOnlyDetector.Firing.onPress, .onCleanRelease])
