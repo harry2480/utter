@@ -257,8 +257,9 @@ final class KeyboardViewController: UIInputViewController {
     // 文字の大きさの設定が変わったら、切替のボタンの文字を描き直す
     registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) {
       (self: KeyboardViewController, _: UITraitCollection) in
+      // 描き直すだけなので、入力先（キーボードの中の検索欄など）は変えない
       self.appliedPane = nil
-      self.applyPane(animated: false)
+      self.applyPane(animated: false, resetsInputTarget: false)
     }
     // ライト・ダークが変わったら、文字の面のテーマを選び直す
     registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
@@ -1553,7 +1554,8 @@ final class KeyboardViewController: UIInputViewController {
     textPane.commitComposition()
   }
 
-  private func applyPane(animated: Bool) {
+  /// - Parameter resetsInputTarget: 文字の面に移るときに、入力先をホストの入力欄に戻すか。面は変えずに描き直すだけなら `false`
+  private func applyPane(animated: Bool, resetsInputTarget: Bool = true) {
     if let appliedPane, appliedPane.pane == pane, appliedPane.locked == paneLocked { return }
     appliedPane = (pane, paneLocked)
     if animated {
@@ -1567,7 +1569,9 @@ final class KeyboardViewController: UIInputViewController {
     voicePane.isHidden = pane != .voice
     textPane.view.isHidden = pane != .keys
     // 文字の面に移るたびに、書き込み先の入力欄を渡し直す
-    if pane == .keys { textPane.useInputField(textDocumentProxy) }
+    if pane == .keys {
+      textPane.useInputField(textDocumentProxy, resetsInputTarget: resetsInputTarget)
+    }
     Self.stylePaneButton(paneVoiceButton, selected: pane == .voice)
     Self.stylePaneButton(paneKeysButton, selected: pane == .keys)
     paneKeysButton.isEnabled = !paneLocked
