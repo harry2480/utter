@@ -18,9 +18,7 @@ struct ConsentSettingsScene: Scene {
       initialValue: ConsentSettingsModel(
         controller: ConsentSettingsController(
           store: store,
-          additionalScopes: ConsentScreenState.chatGPTRefinementScopes
-            + ConsentScreenState.editModeScopes
-            + ConsentScreenState.cloudSpeechRecognitionScopes)))
+          additionalScopes: ConsentScreenState.macOSScopes)))
   }
 
   var body: some Scene {

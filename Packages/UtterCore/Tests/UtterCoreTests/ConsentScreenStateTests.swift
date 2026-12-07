@@ -98,6 +98,11 @@ struct ConsentScreenStateTests {
     #expect(!screen.consent.allows(.textRefinement(.claude)))
     #expect(screen.rows.map(\.statusLabel) == ["未同意", "同意済み", "未同意"])
 
+    // macOS の同意の画面の構成にも ChatGPT への整形の行がある
+    #expect(
+      ConsentScreenState(additionalScopes: ConsentScreenState.macOSScopes).rows.map(\.scope)
+        .contains(.transmission(.textRefinement(.chatGPT))))
+
     screen.setGranted(false, for: .transmission(.textRefinement(.chatGPT)))
     #expect(!screen.consent.allows(.textRefinement(.chatGPT)))
     #expect(screen.rows.map(\.statusLabel) == ["未同意", "撤回済み", "未同意"])

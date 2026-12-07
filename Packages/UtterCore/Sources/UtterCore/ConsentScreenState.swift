@@ -31,6 +31,10 @@ public struct ConsentScreenState: Hashable, Sendable {
     .transmission(.speechRecognition)
   ]
 
+  /// macOS の同意の画面で `presentedScopes` の後ろに常に表示する同意対象（ChatGPT への整形・Edit Mode・クラウド STT）
+  public static let macOSScopes: [ConsentScope] =
+    chatGPTRefinementScopes + editModeScopes + cloudSpeechRecognitionScopes
+
   /// 画面全体の説明（7章, CTX-03）
   public static let summary =
     "音声は原則この端末の中で処理します。クラウドへは、同意した送信先へ、同意した内容だけを送ります。同意していない送信先へは何も送りません。"
