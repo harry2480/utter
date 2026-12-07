@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import UtterPersistence
@@ -60,5 +61,65 @@ struct KeyboardInputStyleChoiceTests {
     var choice = KeyboardInputStyleChoice(chosenOnKeyboard: .roman)
     #expect(choice.resolve(appStyle: .flick) == .roman)
     #expect(choice.lastSeenAppStyle == .flick)
+  }
+
+  @Test("本体アプリで別の値を選ぶと識別子が変わり、キーボード上の選択を捨てる")
+  func appChangeIDWins() {
+    let first = UUID()
+    var choice = KeyboardInputStyleChoice()
+    #expect(choice.resolve(appStyle: .flick, appChangeID: first) == .flick)
+    choice.choose(.roman)
+    #expect(choice.resolve(appStyle: .flick, appChangeID: first) == .roman)
+    #expect(choice.resolve(appStyle: .roman, appChangeID: UUID()) == .roman)
+    #expect(choice.chosenOnKeyboard == nil)
+  }
+
+  @Test("キーボードで別の方式を選んだ後に、本体アプリで今の値を選び直すと本体アプリの設定を使う")
+  func reselectingSameAppValueWins() {
+    let first = UUID()
+    var choice = KeyboardInputStyleChoice()
+    _ = choice.resolve(appStyle: .flick, appChangeID: first)
+    choice.choose(.roman)
+    #expect(choice.resolve(appStyle: .flick, appChangeID: first) == .roman)
+    // 値はフリックのままだが、選び直したので識別子が変わる
+    #expect(choice.resolve(appStyle: .flick, appChangeID: UUID()) == .flick)
+    #expect(choice.chosenOnKeyboard == nil)
+  }
+
+  @Test("本体アプリで A→B→A と変えた間に読まなくても、変更として扱う")
+  func appRoundTripIsAChange() {
+    var choice = KeyboardInputStyleChoice()
+    _ = choice.resolve(appStyle: .flick, appChangeID: UUID())
+    choice.choose(.roman)
+    // 本体アプリでローマ字→フリックと選んだ（キーボードは間を読んでいない）
+    #expect(choice.resolve(appStyle: .flick, appChangeID: UUID()) == .flick)
+  }
+
+  @Test("古い保存形式（識別子なし）から識別子のある形式に変わったら、本体アプリで選んだとする")
+  func firstChangeIDAfterOldFormatIsAChange() {
+    var choice = KeyboardInputStyleChoice(chosenOnKeyboard: .roman, lastSeenAppStyle: .flick)
+    // 古い形式で値が変わらない間はキーボード上の選択を使う
+    #expect(choice.resolve(appStyle: .flick) == .roman)
+    #expect(choice.lastSeenAppChangeID == nil)
+    #expect(choice.resolve(appStyle: .flick, appChangeID: UUID()) == .flick)
+    #expect(choice.chosenOnKeyboard == nil)
+  }
+
+  @Test("初めて読めたときは、識別子があってもそれより前のキーボード上の選択を残す")
+  func firstReadWithChangeIDKeepsChoice() {
+    let changeID = UUID()
+    var choice = KeyboardInputStyleChoice(chosenOnKeyboard: .roman)
+    #expect(choice.resolve(appStyle: .flick, appChangeID: changeID) == .roman)
+    #expect(choice.lastSeenAppChangeID == changeID)
+  }
+
+  @Test("読めない間は、覚えている識別子を変えない")
+  func unreadableKeepsChangeID() {
+    let changeID = UUID()
+    var choice = KeyboardInputStyleChoice(
+      chosenOnKeyboard: .roman, lastSeenAppStyle: .flick, lastSeenAppChangeID: changeID)
+    #expect(choice.resolve(appStyle: nil) == .roman)
+    #expect(choice.lastSeenAppChangeID == changeID)
+    #expect(choice.resolve(appStyle: .flick, appChangeID: changeID) == .roman)
   }
 }

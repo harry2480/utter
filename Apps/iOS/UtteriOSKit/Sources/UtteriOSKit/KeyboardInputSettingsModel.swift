@@ -23,15 +23,19 @@ public final class KeyboardInputSettingsModel {
 
   @ObservationIgnored private let store: KeyboardInputSettingsStore?
   @ObservationIgnored private let makeResetID: @Sendable () -> UUID
+  @ObservationIgnored private let makeInputStyleChangeID: @Sendable () -> UUID
 
   /// - Parameters:
   ///   - store: App Group のファイル。App Group を設定していなければ `nil`
   ///   - makeResetID: 「学習を消す」の識別子を作る（テストで差し替える）
+  ///   - makeInputStyleChangeID: 入力方式を選んだときの識別子を作る（テストで差し替える）
   public init(
-    store: KeyboardInputSettingsStore?, makeResetID: @escaping @Sendable () -> UUID = { UUID() }
+    store: KeyboardInputSettingsStore?, makeResetID: @escaping @Sendable () -> UUID = { UUID() },
+    makeInputStyleChangeID: @escaping @Sendable () -> UUID = { UUID() }
   ) {
     self.store = store
     self.makeResetID = makeResetID
+    self.makeInputStyleChangeID = makeInputStyleChangeID
     isAvailable = store != nil
     settings = .default
     reload()
@@ -50,9 +54,13 @@ public final class KeyboardInputSettingsModel {
     }
   }
 
-  /// 入力方式の既定を変える
+  /// 入力方式の既定を選ぶ。今の値を選び直したときも新しい識別子を書き、キーボード上で選んだ方式よりこの値を使わせる
   public func setInputStyle(_ style: KeyboardInputStyle) {
-    update { $0.inputStyle = style }
+    let changeID = makeInputStyleChangeID()
+    update {
+      $0.inputStyle = style
+      $0.inputStyleChangeID = changeID
+    }
   }
 
   /// ライブ変換を切り替える

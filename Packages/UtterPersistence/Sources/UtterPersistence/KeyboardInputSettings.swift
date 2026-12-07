@@ -24,6 +24,9 @@ public struct KeyboardInputSettings: Codable, Hashable, Sendable {
   public var version: Int
   /// 入力方式の既定
   public var inputStyle: KeyboardInputStyle
+  /// 本体アプリで入力方式を選ぶたびに（今の値を選び直したときも）新しくなる。キーボードは前回に読んだものと違えば、
+  /// キーボード上で選んだ方式より本体アプリの設定を使う（`KeyboardInputStyleChoice`）。古い保存形式にはない
+  public var inputStyleChangeID: UUID?
   /// ライブ変換
   public var liveConversion: Bool
   /// 学習（選んだ候補で並びを変える）。既定はオフ
@@ -33,19 +36,21 @@ public struct KeyboardInputSettings: Codable, Hashable, Sendable {
 
   public init(
     inputStyle: KeyboardInputStyle = .flick,
+    inputStyleChangeID: UUID? = nil,
     liveConversion: Bool = true,
     learningEnabled: Bool = false,
     learningResetID: UUID? = nil
   ) {
     self.version = Self.currentVersion
     self.inputStyle = inputStyle
+    self.inputStyleChangeID = inputStyleChangeID
     self.liveConversion = liveConversion
     self.learningEnabled = learningEnabled
     self.learningResetID = learningResetID
   }
 
   private enum CodingKeys: String, CodingKey {
-    case version, inputStyle, liveConversion, learningEnabled, learningResetID
+    case version, inputStyle, inputStyleChangeID, liveConversion, learningEnabled, learningResetID
   }
 
   /// ない値・知らない値（新しい版で足した入力方式など）は既定で読む
@@ -56,6 +61,7 @@ public struct KeyboardInputSettings: Codable, Hashable, Sendable {
     inputStyle =
       (try? container.decodeIfPresent(KeyboardInputStyle.self, forKey: .inputStyle))
       ?? defaults.inputStyle
+    inputStyleChangeID = try? container.decodeIfPresent(UUID.self, forKey: .inputStyleChangeID)
     liveConversion =
       (try? container.decodeIfPresent(Bool.self, forKey: .liveConversion))
       ?? defaults.liveConversion
@@ -69,6 +75,7 @@ public struct KeyboardInputSettings: Codable, Hashable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(Self.currentVersion, forKey: .version)
     try container.encode(inputStyle, forKey: .inputStyle)
+    try container.encodeIfPresent(inputStyleChangeID, forKey: .inputStyleChangeID)
     try container.encode(liveConversion, forKey: .liveConversion)
     try container.encode(learningEnabled, forKey: .learningEnabled)
     try container.encodeIfPresent(learningResetID, forKey: .learningResetID)
@@ -83,6 +90,29 @@ public struct KeyboardInputSettingsResolution: Hashable, Sendable {
   public let usesLearning: Bool
   /// 今回の表示で学習を消すときの `learningResetID`。消さないときは `nil`
   public let learningResetToPerform: UUID?
+  /// 本体アプリの入力方式の設定。読めなかったとき（フルアクセスがない・App Group がない・読めない・壊れている）は `nil`。
+  /// 一度も保存していなければ（ファイルがない）既定（フリック）
+  public let appInputStyle: KeyboardInputStyle?
+  /// 本体アプリで最後に入力方式を選んだときの識別子。読めなかったとき・古い保存形式のときは `nil`
+  public let appInputStyleChangeID: UUID?
+
+  /// App Group のファイルを読んで、使う値を決める（キーボードが表示のたびに呼ぶ）
+  /// - Parameters:
+  ///   - store: App Group のファイル。App Group を設定していなければ `nil`（本体アプリも書かないので既定で動く）
+  ///   - hasFullAccess: キーボードにフルアクセスがあるか。ないときはファイルを読まない
+  ///   - performedLearningResetID: 前回までに実行した「学習を消す」
+  public static func resolve(
+    store: KeyboardInputSettingsStore?, hasFullAccess: Bool, performedLearningResetID: UUID?
+  ) -> KeyboardInputSettingsResolution {
+    guard hasFullAccess, let store else {
+      return resolve(
+        loaded: .success(nil), hasFullAccess: hasFullAccess,
+        performedLearningResetID: performedLearningResetID, isStoreAvailable: false)
+    }
+    return resolve(
+      loaded: Result { try store.load() }, hasFullAccess: true,
+      performedLearningResetID: performedLearningResetID)
+  }
 
   /// 表示のたびに、読んだ設定から使う値を決める。
   ///
@@ -93,18 +123,22 @@ public struct KeyboardInputSettingsResolution: Hashable, Sendable {
   ///   - loaded: ファイルを読んだ結果。ファイルがなければ `.success(nil)`
   ///   - hasFullAccess: キーボードにフルアクセスがあるか
   ///   - performedLearningResetID: 前回までに実行した「学習を消す」
+  ///   - isStoreAvailable: App Group のファイルがあるか。ないときは本体アプリの入力方式を読めなかったとする
   public static func resolve(
     loaded: Result<KeyboardInputSettings?, any Error>, hasFullAccess: Bool,
-    performedLearningResetID: UUID?
+    performedLearningResetID: UUID?, isStoreAvailable: Bool = true
   ) -> KeyboardInputSettingsResolution {
     guard hasFullAccess, case .success(let stored) = loaded else {
       return KeyboardInputSettingsResolution(
-        settings: .default, usesLearning: false, learningResetToPerform: nil)
+        settings: .default, usesLearning: false, learningResetToPerform: nil,
+        appInputStyle: nil, appInputStyleChangeID: nil)
     }
     let settings = stored ?? .default
     let reset = settings.learningResetID.flatMap { $0 == performedLearningResetID ? nil : $0 }
     return KeyboardInputSettingsResolution(
-      settings: settings, usesLearning: settings.learningEnabled, learningResetToPerform: reset)
+      settings: settings, usesLearning: settings.learningEnabled, learningResetToPerform: reset,
+      appInputStyle: isStoreAvailable ? settings.inputStyle : nil,
+      appInputStyleChangeID: isStoreAvailable ? settings.inputStyleChangeID : nil)
   }
 }
 

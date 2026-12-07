@@ -1,9 +1,13 @@
+import Foundation
+
 /// キーボード上で切り替えた入力方式と、本体アプリの設定のどちらを使うかを決める（iOS-IME-01・07）。
 ///
 /// キーボード拡張は、上の行のボタンで選んだ方式と、最後に読めた本体アプリの設定を自分の領域に覚える。
 /// 後から変えたほうを使う：
-/// - 本体アプリの設定が、最後に読めたときから変わっていれば、本体アプリの設定を使う（キーボード上の選択は捨てる）
-/// - 変わっていなければ、キーボード上の選択があればそれを、なければ本体アプリの設定を使う
+/// - 本体アプリで入力方式を選び直していれば（`KeyboardInputSettings.inputStyleChangeID` が最後に読めたときと違えば）、
+///   本体アプリの設定を使う（キーボード上の選択は捨てる）。値が同じでも選び直せば本体アプリの設定を使う
+/// - 選び直していなければ、キーボード上の選択があればそれを、なければ本体アプリの設定を使う
+/// - 古い保存形式（識別子がない）では、最後に読めた値と比べて変わったかを決める
 /// - 本体アプリの設定を読めないとき（フルアクセスがない・App Group がない・壊れている）は、キーボード上の選択があればそれを、
 ///   なければ既定（フリック）を使う。覚えている本体アプリの設定は変えない（読めない間の既定を「変更」と見なさない）
 public struct KeyboardInputStyleChoice: Hashable, Sendable {
@@ -11,30 +15,49 @@ public struct KeyboardInputStyleChoice: Hashable, Sendable {
   public var chosenOnKeyboard: KeyboardInputStyle?
   /// 最後に読めた本体アプリの設定。一度も読めていなければ `nil`
   public var lastSeenAppStyle: KeyboardInputStyle?
+  /// 最後に読めた本体アプリの入力方式の変更の識別子。読めていない・古い保存形式だったときは `nil`
+  public var lastSeenAppChangeID: UUID?
 
   public init(
-    chosenOnKeyboard: KeyboardInputStyle? = nil, lastSeenAppStyle: KeyboardInputStyle? = nil
+    chosenOnKeyboard: KeyboardInputStyle? = nil, lastSeenAppStyle: KeyboardInputStyle? = nil,
+    lastSeenAppChangeID: UUID? = nil
   ) {
     self.chosenOnKeyboard = chosenOnKeyboard
     self.lastSeenAppStyle = lastSeenAppStyle
+    self.lastSeenAppChangeID = lastSeenAppChangeID
   }
 
   /// 表示のたびに、使う方式を決めて、覚える値を進める
-  /// - Parameter appStyle: 今読めた本体アプリの設定。読めなければ `nil`
+  /// - Parameters:
+  ///   - appStyle: 今読めた本体アプリの設定。読めなければ `nil`
+  ///   - appChangeID: 今読めた本体アプリの入力方式の変更の識別子。古い保存形式・一度も選んでいなければ `nil`
   /// - Returns: 使う方式
-  public mutating func resolve(appStyle: KeyboardInputStyle?) -> KeyboardInputStyle {
+  public mutating func resolve(
+    appStyle: KeyboardInputStyle?, appChangeID: UUID? = nil
+  ) -> KeyboardInputStyle {
     guard let appStyle else {
       return chosenOnKeyboard ?? KeyboardInputSettings.default.inputStyle
     }
-    if let lastSeenAppStyle, lastSeenAppStyle != appStyle {
+    if appChanged(appStyle: appStyle, appChangeID: appChangeID) {
       chosenOnKeyboard = nil
     }
     lastSeenAppStyle = appStyle
+    lastSeenAppChangeID = appChangeID
     return chosenOnKeyboard ?? appStyle
   }
 
   /// キーボード上で方式を選ぶ
   public mutating func choose(_ style: KeyboardInputStyle) {
     chosenOnKeyboard = style
+  }
+
+  /// 最後に読めたときから、本体アプリで入力方式を選び直したか。初めて読めたときは選び直したとしない
+  private func appChanged(appStyle: KeyboardInputStyle, appChangeID: UUID?) -> Bool {
+    guard let lastSeenAppStyle else { return false }
+    if let appChangeID {
+      // 識別子が初めて現れたとき（前に読んだのは古い保存形式）も、その間に本体アプリで選んだことになる
+      return appChangeID != lastSeenAppChangeID
+    }
+    return lastSeenAppStyle != appStyle
   }
 }

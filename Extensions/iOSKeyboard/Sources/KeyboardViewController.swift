@@ -198,6 +198,10 @@ final class KeyboardViewController: UIInputViewController {
   private var paneLocked = false
   /// 最後に画面へ反映した面と固定。変わったときだけ描き直す
   private var appliedPane: (pane: Pane, locked: Bool)?
+  /// 本体アプリを開くボタンを出せる入力欄・ビルドか（`render()` で決める）
+  private var canOpenHostApp = false
+  /// 上の行の幅が、文字の面のボタンを全部並べるのに足りないか（`viewWillLayoutSubviews()` で決める）
+  private var isHeaderNarrow = false
   /// 上の行（左にキーボードを下げるボタン、右に面の小さな切替。録音中は切替の代わりに経過時間）
   private let headerRow = UIStackView()
   /// キーボードを下げる。どちらの面からでも使えるよう上の行の左端に置く。録音中・処理中は出さない（閉じると録音を捨てうる）
@@ -344,6 +348,14 @@ final class KeyboardViewController: UIInputViewController {
   override func viewWillLayoutSubviews() {
     super.viewWillLayoutSubviews()
     voiceGlobeButton.isHidden = !needsInputModeSwitchKey
+    let width = (inputView ?? view).bounds.width
+    let narrow =
+      width > 0
+      && width - Self.headerLeadingInset - Self.headerTrailingInset < Self.keysHeaderContentWidth
+    if narrow != isHeaderNarrow {
+      isHeaderNarrow = narrow
+      renderHeaderButtons()
+    }
   }
 
   override func viewDidLayoutSubviews() {
@@ -1169,15 +1181,14 @@ final class KeyboardViewController: UIInputViewController {
     // 挿入前の結果を出している間はマイクの行を隠し、結果の操作だけを出す（入れるか消すと戻る）
     offersMicRow = offersMic && !hasResultToHandle && !showsRecentHistory
     renderMicRow(standbyState, visible: offersMicRow)
+    // 開く URL を設定したビルドで、本体アプリへの移動を出せる入力欄だけ出す（制限のある入力欄では出さない）
+    canOpenHostApp =
+      configuration.hostAppURL != nil && availability.actions.contains(.openHostApp)
     renderInputStyleButton()
     // 待機セッションでは状態を読み直し続けるため「更新」は要らない。読み込みに失敗したときは、案内どおり読み直せるよう出す
     reloadButton.isHidden = offersMic && !previewLoadFailed
     secondaryButtons.isHidden = reloadButton.isHidden
     renderBusyCard(standbyState, visible: offersMic)
-    // 開く URL を設定したビルドで、本体アプリへの移動を出せる入力欄だけ出す（制限のある入力欄では出さない）。
-    // 録音中・処理中は開かない（開くとキーボードが閉じて録音を捨てうる）
-    openHostAppButton.isHidden =
-      configuration.hostAppURL == nil || !availability.actions.contains(.openHostApp) || paneLocked
     micButton.isEnabled = !isBusy
     voiceComposeButton.isEnabled = !isBusy
     let standbyMessage = KeyboardMessages.standbyStatus(
@@ -1450,13 +1461,15 @@ final class KeyboardViewController: UIInputViewController {
     }
     headerRow.axis = .horizontal
     headerRow.alignment = .center
-    headerRow.spacing = 8
+    headerRow.spacing = Self.headerSpacing
+    // 左端のボタンと伸びる余白の間は空けない（余白の両側で2つぶん空けると、狭い iPhone で上の行が収まらない）
+    headerRow.setCustomSpacing(0, after: dismissButton)
     headerRow.translatesAutoresizingMaskIntoConstraints = false
     root.addSubview(headerRow)
     // 録音中は切替を隠す。幅0とぶつからないよう、ボタンの幅は必須にしない
     let widths = [
-      paneVoiceButton.widthAnchor.constraint(equalToConstant: 52),
-      paneKeysButton.widthAnchor.constraint(equalToConstant: 52),
+      paneVoiceButton.widthAnchor.constraint(equalToConstant: Self.paneButtonWidth),
+      paneKeysButton.widthAnchor.constraint(equalToConstant: Self.paneButtonWidth),
       openHostAppButton.widthAnchor.constraint(equalToConstant: 44),
       openHostAppButton.heightAnchor.constraint(equalToConstant: 44),
       dismissButton.widthAnchor.constraint(equalToConstant: 44),
@@ -1467,8 +1480,10 @@ final class KeyboardViewController: UIInputViewController {
     for constraint in widths { constraint.priority = .almostRequired }
     NSLayoutConstraint.activate(
       widths + [
-        headerRow.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
-        headerRow.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+        headerRow.leadingAnchor.constraint(
+          equalTo: root.leadingAnchor, constant: Self.headerLeadingInset),
+        headerRow.trailingAnchor.constraint(
+          equalTo: root.trailingAnchor, constant: -Self.headerTrailingInset),
         headerRow.topAnchor.constraint(equalTo: root.topAnchor, constant: 8),
         headerRow.heightAnchor.constraint(equalToConstant: 44),
         paneTrack.heightAnchor.constraint(equalToConstant: 44),
@@ -1624,6 +1639,13 @@ final class KeyboardViewController: UIInputViewController {
     renderInputStyleButton()
   }
 
+  /// 本体アプリを開くボタン。録音中・処理中は開かない（開くとキーボードが閉じて録音を捨てうる）。
+  /// 文字の面では、上の行に全部が収まらない幅（`keysHeaderContentWidth` より狭い）なら隠す（本体アプリは音声入力の面から開ける）
+  private func renderHeaderButtons() {
+    openHostAppButton.isHidden =
+      !canOpenHostApp || paneLocked || (pane == .keys && isHeaderNarrow)
+  }
+
   /// キーボードを下げる。入力中の文字は表示のまま確定してから下げる
   private func dismissFromHeader() {
     guard !paneLocked else { return }
@@ -1637,14 +1659,17 @@ final class KeyboardViewController: UIInputViewController {
     inputStyleSwitch.isHidden = pane != .keys || paneLocked
     keysMicButton.isHidden =
       pane != .keys || paneLocked || !currentInputField().restrictions.isEmpty
+    renderHeaderButtons()
     let current = AzooKeyInputSettings.inputStyle
     Self.styleInputStyleSegment(flickStyleButton, selected: current == .flick)
     Self.styleInputStyleSegment(romanStyleButton, selected: current == .roman)
   }
 
-  /// 入力方式を選び、覚える（本体アプリの設定を後から変えたら、そちらを使う）。今の方式を選んだときは何もしない
+  /// 入力方式を選び、覚える（本体アプリの設定を後から変えたら、そちらを使う）。
+  /// 今の方式を選んだときも、日本語の配列をその方式で出し直す（azooKey のタブバーのローマ字・英字のタブなどで、
+  /// スイッチと違う配列を出していても戻れるように。覚え直しはしない）
   private func chooseInputStyle(_ style: KeyboardInputStyle) {
-    guard pane == .keys, !paneLocked, style != AzooKeyInputSettings.inputStyle else { return }
+    guard pane == .keys, !paneLocked else { return }
     AzooKeyInputSettings.chooseInputStyle(style)
     textPane.showJapaneseLayout()
     renderInputStyleButton()
@@ -1900,6 +1925,24 @@ final class KeyboardViewController: UIInputViewController {
     return button
   }
 
+  // MARK: 上の行の寸法
+
+  /// 上の行の左右の余白
+  private static let headerLeadingInset: CGFloat = 18
+  private static let headerTrailingInset: CGFloat = 10
+  /// 上の行のボタンの間隔（左端のボタンと伸びる余白の間は空けない）
+  private static let headerSpacing: CGFloat = 6
+  /// 入力方式のスイッチの片側の幅
+  private static let inputStyleSegmentWidth: CGFloat = 36
+  /// 面の切替のボタンの幅
+  private static let paneButtonWidth: CGFloat = 48
+  /// 文字の面の上の行に、下げる・入力方式のスイッチ・マイク・utter を開く・面の切替を並べるのに要る幅。
+  /// 44 + (2 + 36 + 2 + 36 + 2) + 44 + 44 + (3 + 48 + 2 + 48 + 3) + 間隔 6 × 4 = 338pt。
+  /// 幅 375pt の iPhone（使える幅 347pt）でも収まり、これより狭いときは utter を開くを隠す
+  private static let keysHeaderContentWidth: CGFloat =
+    44 + (2 + inputStyleSegmentWidth * 2 + 2 + 2) + 44 + 44 + (3 + paneButtonWidth * 2 + 2 + 3)
+    + headerSpacing * 4
+
   /// 入力方式のスイッチの片側。アイコンだけで、方式の名前は読み上げに使う
   private static func makeInputStyleSegment(symbol: String, style: KeyboardInputStyle) -> UIButton {
     let button = UIButton(configuration: .plain())
@@ -1908,7 +1951,7 @@ final class KeyboardViewController: UIInputViewController {
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium))
     button.accessibilityLabel = KeyboardMessages.inputStyleName(style)
     button.translatesAutoresizingMaskIntoConstraints = false
-    button.widthAnchor.constraint(equalToConstant: 40).isActive = true
+    button.widthAnchor.constraint(equalToConstant: inputStyleSegmentWidth).isActive = true
     styleInputStyleSegment(button, selected: false)
     return button
   }

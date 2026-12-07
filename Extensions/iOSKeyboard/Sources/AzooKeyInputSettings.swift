@@ -7,7 +7,7 @@ import UtterPersistence
 ///
 /// 表示のたびに App Group のファイルを読み、文字の面を出す前に呼ぶ。azooKey は設定を変換・表示のたびに読むため、上流のコードは変えない。
 /// - 入力方式は、キーボードの上の行のボタンで選んだ方式を覚え、本体アプリの設定を後から変えたらそちらを使う（`KeyboardInputStyleChoice`）
-/// - フルアクセスがない・読めないときは既定（フリック・ライブ変換オン・学習オフ。入力方式はキーボード上で選んでいればその方式）で動き、学習しない。「学習を消す」も実行しない
+/// - フルアクセスがない・読めないときは既定（ライブ変換オン・学習オフ。入力方式はキーボード上で選んでいればその方式、なければフリック）で動き、学習しない。「学習を消す」も実行しない
 ///   （学習のデータは残し、次に設定を読めたときに消す, iOS-IME-04）
 /// - 学習のデータは azooKey がキーボード拡張自身の Library に置く（App Group に置かない）。iOS の既定の保護（最初のロック解除まで）で守られる
 /// - 「学習を消す」は、表示のときに学習のファイルを直接消す（`KeyboardLearningData`）。消せたときだけ実行済みとして記録する
@@ -20,6 +20,8 @@ enum AzooKeyInputSettings {
   static let chosenInputStyleKey = "utter.keyboard.chosenInputStyle"
   /// 最後に読めた本体アプリの入力方式（キーボード拡張自身の UserDefaults）
   static let lastSeenAppInputStyleKey = "utter.keyboard.lastSeenAppInputStyle"
+  /// 最後に読めた本体アプリの入力方式の変更の識別子（キーボード拡張自身の UserDefaults）。古い保存形式のときは値がない
+  static let lastSeenAppInputStyleChangeKey = "utter.keyboard.lastSeenAppInputStyleChangeID"
 
   /// 今使っている入力方式（`apply` か `chooseInputStyle` で決めた値）
   private(set) static var inputStyle: KeyboardInputStyle = KeyboardInputSettings.default.inputStyle
@@ -39,22 +41,16 @@ enum AzooKeyInputSettings {
   static func apply(
     store: KeyboardInputSettingsStore?, hasFullAccess: Bool, defaults: UserDefaults = .standard
   ) -> KeyboardInputSettingsResolution {
-    let loaded: Result<KeyboardInputSettings?, any Error> =
-      hasFullAccess
-      ? (store.map { store in Result { try store.load() } } ?? .success(nil)) : .success(nil)
     let performed = defaults.string(forKey: performedLearningResetKey).flatMap(
       UUID.init(uuidString:))
     let resolution = KeyboardInputSettingsResolution.resolve(
-      loaded: loaded, hasFullAccess: hasFullAccess, performedLearningResetID: performed)
+      store: store, hasFullAccess: hasFullAccess, performedLearningResetID: performed)
 
     // 入力方式は、キーボード上で選んだ方式と本体アプリの設定の、後から変えたほうを使う（iOS-IME-01・07）。
     // 設定を読めなかったとき（フルアクセスがない・App Group がない・壊れている）は、本体アプリの設定が変わったとは見なさない
-    var appStyle: KeyboardInputStyle?
-    if hasFullAccess, store != nil, case .success = loaded {
-      appStyle = resolution.settings.inputStyle
-    }
     var choice = inputStyleChoice(in: defaults)
-    inputStyle = choice.resolve(appStyle: appStyle)
+    inputStyle = choice.resolve(
+      appStyle: resolution.appInputStyle, appChangeID: resolution.appInputStyleChangeID)
     save(choice, in: defaults)
     applyLayout(inputStyle)
     LiveConversionInputMode.value = resolution.settings.liveConversion
@@ -71,12 +67,15 @@ enum AzooKeyInputSettings {
     return resolution
   }
 
-  /// キーボード上で入力方式を選ぶ。次の表示でも使う（本体アプリの設定を後から変えたら、そちらを使う）
+  /// キーボード上で入力方式を選ぶ。次の表示でも使う（本体アプリの設定を後から変えたら、そちらを使う）。
+  /// 今の方式を選んだときは覚え直さず、配列だけを今の方式に合わせ直す（タブバーなどで別の配列へ移っていても戻れるように）
   static func chooseInputStyle(_ style: KeyboardInputStyle, defaults: UserDefaults = .standard) {
-    var choice = inputStyleChoice(in: defaults)
-    choice.choose(style)
-    save(choice, in: defaults)
-    inputStyle = style
+    if style != inputStyle {
+      var choice = inputStyleChoice(in: defaults)
+      choice.choose(style)
+      save(choice, in: defaults)
+      inputStyle = style
+    }
     applyLayout(style)
   }
 
@@ -92,7 +91,9 @@ enum AzooKeyInputSettings {
       chosenOnKeyboard: defaults.string(forKey: chosenInputStyleKey).flatMap(
         KeyboardInputStyle.init(rawValue:)),
       lastSeenAppStyle: defaults.string(forKey: lastSeenAppInputStyleKey).flatMap(
-        KeyboardInputStyle.init(rawValue:)))
+        KeyboardInputStyle.init(rawValue:)),
+      lastSeenAppChangeID: defaults.string(forKey: lastSeenAppInputStyleChangeKey).flatMap(
+        UUID.init(uuidString:)))
   }
 
   private static func save(_ choice: KeyboardInputStyleChoice, in defaults: UserDefaults) {
@@ -103,6 +104,11 @@ enum AzooKeyInputSettings {
     }
     if let seen = choice.lastSeenAppStyle {
       defaults.set(seen.rawValue, forKey: lastSeenAppInputStyleKey)
+      if let changeID = choice.lastSeenAppChangeID {
+        defaults.set(changeID.uuidString, forKey: lastSeenAppInputStyleChangeKey)
+      } else {
+        defaults.removeObject(forKey: lastSeenAppInputStyleChangeKey)
+      }
     }
   }
 

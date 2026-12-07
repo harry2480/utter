@@ -52,6 +52,22 @@ struct KeyboardInputSettingsModelTests {
     #expect(!model.learningResetRequested)
   }
 
+  @Test("入力方式を選ぶたびに（今の値を選び直したときも）新しい識別子を書く")
+  func setInputStyleWritesNewChangeID() throws {
+    let ids = [UUID(), UUID(), UUID()]
+    let counter = Counter()
+    let model = KeyboardInputSettingsModel(
+      store: store, makeInputStyleChangeID: { ids[counter.next()] })
+    model.setInputStyle(.roman)
+    #expect(try store.load()?.inputStyleChangeID == ids[0])
+    model.setInputStyle(.roman)
+    #expect(try store.load()?.inputStyleChangeID == ids[1])
+    #expect(try store.load()?.inputStyle == .roman)
+    // ほかの設定を変えても、入力方式の識別子は変えない
+    model.setLiveConversion(false)
+    #expect(try store.load()?.inputStyleChangeID == ids[1])
+  }
+
   @Test("App Group がないビルドでは変えられない")
   func unavailableWithoutAppGroup() {
     let model = KeyboardInputSettingsModel(store: nil)
