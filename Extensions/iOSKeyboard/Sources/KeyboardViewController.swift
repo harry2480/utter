@@ -348,6 +348,12 @@ final class KeyboardViewController: UIInputViewController {
     textPane.textWillChange(textDocumentProxy)
   }
 
+  /// 選ぶ範囲が変わったとき。候補バーのコピーを押せるかを直す
+  override func selectionDidChange(_ textInput: (any UITextInput)?) {
+    super.selectionDidChange(textInput)
+    textPane.useInputField(textDocumentProxy)
+  }
+
   override func textDidChange(_ textInput: (any UITextInput)?) {
     super.textDidChange(textInput)
     // 変換の状態を入力欄に合わせる（文脈は変換に使うだけで、保存・記録しない, iOS-IME-02）

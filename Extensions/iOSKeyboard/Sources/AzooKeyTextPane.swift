@@ -12,6 +12,7 @@ import UIKit
 ///   フルアクセスがなく読めないときは既定（フリック・ライブ変換オン・学習オフ）
 /// - 標準辞書はキーボードを表示した後に読み込み、読み込みが終わるまでは変換せずにかなのまま入れる（iOS-PERF-01）
 /// - 入力欄の文脈（`documentContextBeforeInput` など）は変換に渡すだけで、保存・記録・送信しない（iOS-IME-02）
+/// - 入力していないときの候補バーに、コピー・ペースト（フルアクセスがあるときだけ）とカーソルを左右に動かすボタンを置く（iOS-IME-01）
 @MainActor
 final class AzooKeyTextPane {
   /// 変換の状態と画面の状態。キーボードのビューコントローラーが作り直されても辞書を読み直さないよう、拡張の中で1つだけ持つ（上流と同じ）
@@ -30,6 +31,10 @@ final class AzooKeyTextPane {
   /// 文字の面のビュー。音声入力の面と同じ場所に重ねる
   var view: UIView { host.view }
   private let host: UIHostingController<AzooKeyKeyboardRoot>
+  /// 入力していないときの候補バーのボタンの状態
+  private let tools = AzooKeyIdleTools()
+  /// 今の入力欄。選んでいる文字のコピーに使う
+  private var inputField: (any UITextDocumentProxy)?
   /// 最後に反映した領域の大きさ。変わったときだけ azooKey に伝える
   private var appliedSize: CGSize = .zero
   /// 最後に azooKey に伝えた入力欄のキーボードの種類。`setKeyboardType` は面（タブ）を選び直すため、変わったときだけ伝える
@@ -41,8 +46,13 @@ final class AzooKeyTextPane {
     Self.discardStandardOutputUnlessRequested()
     host = UIHostingController(
       rootView: AzooKeyKeyboardRoot(
-        theme: AzooKeySpecificTheme.default, action: Self.action,
+        theme: AzooKeySpecificTheme.default, tools: tools, action: Self.action,
         variableStates: Self.variableStates))
+    tools.onCopy = { [weak self] in self?.copySelection() }
+    tools.onPaste = { Self.action.registerAction(.paste, variableStates: Self.variableStates) }
+    tools.onMoveCursor = { offset in
+      Self.action.registerAction(.moveCursor(offset), variableStates: Self.variableStates)
+    }
     host.view.backgroundColor = .clear
     // 背景はキーボードの面に任せ、azooKey の画面の大きさに合わせて広げない
     host.sizingOptions = []
@@ -82,6 +92,8 @@ final class AzooKeyTextPane {
     SemiStaticStates.shared.setNeedsInputModeSwitchKey(controller.needsInputModeSwitchKey)
     SemiStaticStates.shared.setHapticsAvailable()
     SemiStaticStates.shared.setHasFullAccess(hasFullAccess)
+    // クリップボードを使うにはフルアクセスが要る
+    tools.canUseClipboard = hasFullAccess
     useInputField(controller.textDocumentProxy)
     updateInputField(controller.textDocumentProxy)
     // 表示し直したときも、前回の領域の大きさを azooKey に伝え直す（大きさが変わらないと配置し直されないため）
@@ -163,6 +175,15 @@ final class AzooKeyTextPane {
   func useInputField(_ proxy: any UITextDocumentProxy) {
     Self.action.setTextDocumentProxy(.mainProxy(proxy))
     Self.action.setTextDocumentProxy(.preference(.main))
+    inputField = proxy
+    let hasSelection = proxy.selectedText?.isEmpty == false
+    if tools.hasSelection != hasSelection { tools.hasSelection = hasSelection }
+  }
+
+  /// 選んでいる文字をクリップボードに写す。写すだけで、保存・記録・送信しない
+  private func copySelection() {
+    guard tools.canUseClipboard, let text = inputField?.selectedText, !text.isEmpty else { return }
+    UIPasteboard.general.string = text
   }
 
   /// 文字の面を出したときに、ダークモードなどに合わせてテーマを選び直す
@@ -233,9 +254,22 @@ final class AzooKeyTextPane {
   }
 }
 
-/// azooKey の画面に、テーマ・操作・状態を渡す
+/// 入力していないときの候補バーのボタンの状態と操作
+@MainActor
+final class AzooKeyIdleTools: ObservableObject {
+  /// フルアクセスがあるか（コピー・ペーストを出すか）
+  @Published var canUseClipboard = false
+  /// 入力欄で文字を選んでいるか（コピーを押せるか）
+  @Published var hasSelection = false
+  var onCopy: @MainActor () -> Void = {}
+  var onPaste: @MainActor () -> Void = {}
+  var onMoveCursor: @MainActor (Int) -> Void = { _ in }
+}
+
+/// azooKey の画面に、テーマ・操作・状態と、入力していないときの候補バーのボタンを渡す
 struct AzooKeyKeyboardRoot: View {
   var theme: AzooKeyTheme
+  @ObservedObject var tools: AzooKeyIdleTools
   let action: KeyboardActionManager
   let variableStates: VariableStates
 
@@ -244,5 +278,43 @@ struct AzooKeyKeyboardRoot: View {
       .themeEnvironment(theme)
       .environment(\.userActionManager, action)
       .environmentObject(variableStates)
+      .environment(\.keyboardBarIdleAccessory, AnyView(AzooKeyIdleBar(tools: tools)))
+  }
+}
+
+/// 入力していないときの候補バー。左にコピー・ペースト、右にカーソルを動かすボタンを置く。
+/// 真ん中は、確定の直後に azooKey が出す「取り消す」のために空けておく
+private struct AzooKeyIdleBar: View {
+  @ObservedObject var tools: AzooKeyIdleTools
+
+  var body: some View {
+    HStack(spacing: 4) {
+      if tools.canUseClipboard {
+        button("doc.on.doc", label: "コピー", action: tools.onCopy)
+          .disabled(!tools.hasSelection)
+        button("doc.on.clipboard", label: "ペースト", action: tools.onPaste)
+      }
+      Spacer(minLength: 0)
+      // 押し続けると動き続ける
+      button("chevron.left", label: "カーソルを左へ") { tools.onMoveCursor(-1) }
+        .buttonRepeatBehavior(.enabled)
+      button("chevron.right", label: "カーソルを右へ") { tools.onMoveCursor(1) }
+        .buttonRepeatBehavior(.enabled)
+    }
+    .padding(.horizontal, 8)
+    .frame(maxWidth: .infinity)
+  }
+
+  private func button(
+    _ symbol: String, label: String, action: @escaping @MainActor () -> Void
+  ) -> some View {
+    Button(action: action) {
+      Image(systemName: symbol)
+        .font(.system(size: 17, weight: .medium))
+        .frame(width: 44, height: 36)
+        .contentShape(Rectangle())
+    }
+    .foregroundStyle(Color(uiColor: UtterPalette.text))
+    .accessibilityLabel(label)
   }
 }

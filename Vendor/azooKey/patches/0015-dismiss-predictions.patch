@@ -1,0 +1,29 @@
+diff --git a/AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/ResultBar.swift b/AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/ResultBar.swift
+index 7eea91c..a44b154 100644
+--- a/AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/ResultBar.swift
++++ b/AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/ResultBar.swift
+@@ -177,6 +177,24 @@ struct ResultBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
+                         .padding(.horizontal, 5)
+                     }
+                     .zIndex(0)
++                    // utter: 予測変換の候補を出しているときだけ、候補をしまうボタンを出す。しまうと入力していないときの表示に戻る
++                    if variableStates.resultModel.displayState == .predictions {
++                        Button {
++                            KeyboardFeedback<Extension>.click()
++                            variableStates.resultModel.setPredictionResults([])
++                        } label: {
++                            ZStack {
++                                Color(white: 1, opacity: 0.001)
++                                    .frame(width: buttonWidth)
++                                Image(systemName: "xmark")
++                                    .font(Design.fonts.iconImageFont(keyViewFontSizePreference: Extension.SettingProvider.keyViewFontSize, theme: theme))
++                                    .frame(height: 18)
++                            }
++                        }
++                        .buttonStyle(ResultButtonStyle<Extension>(height: buttonHeight))
++                        .accessibilityLabel("予測候補をしまう")
++                        .padding(.trailing, 10)
++                    }
+                     if variableStates.resultModel.displayState == .results {
+                         // 候補を展開するボタン
+                         Button {
