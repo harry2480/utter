@@ -292,7 +292,7 @@ private struct AzooKeyIdleBar: View {
       if tools.canUseClipboard {
         button("doc.on.doc", label: "コピー", action: tools.onCopy)
           .disabled(!tools.hasSelection)
-        button("doc.on.clipboard", label: "ペースト", action: tools.onPaste)
+        button("clipboard", label: "ペースト", action: tools.onPaste)
       }
       Spacer(minLength: 0)
       // 押し続けると動き続ける
