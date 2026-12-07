@@ -63,6 +63,8 @@ struct SettingsForm: Hashable, Sendable {
   var inputMode: InputMode
   /// HUD の見た目（REC-03, #311）
   var hudStyle: HUDStyle
+  var hudPlacement: HUDPlacement
+  var hudSize: HUDSize
   /// 録音の開始・停止・キャンセルで効果音を鳴らすか（REC-03）
   var sessionSoundsEnabled: Bool
   /// 最大録音時間（分, REC-05）。保存は秒（`AppSettings.maxRecordingDuration`）
@@ -134,6 +136,8 @@ struct SettingsForm: Hashable, Sendable {
     escapeCancelEnabled = settings.escapeCancelEnabled
     inputMode = settings.inputMode
     hudStyle = settings.hudStyle
+    hudPlacement = settings.hudPlacement
+    hudSize = settings.hudSize
     sessionSoundsEnabled = settings.sessionSoundsEnabled
     let minutes = Self.text(minutesOf: settings.maxRecordingDuration)
     maxRecordingMinutes = minutes
@@ -355,6 +359,8 @@ struct SettingsForm: Hashable, Sendable {
     settings.escapeCancelEnabled = escapeCancelEnabled
     settings.inputMode = inputMode
     settings.hudStyle = hudStyle
+    settings.hudPlacement = hudPlacement
+    settings.hudSize = hudSize
     settings.sessionSoundsEnabled = sessionSoundsEnabled
     settings.modelRetentionMode = modelRetentionMode
     settings.performanceRetentionAllowed = performanceRetentionAllowed

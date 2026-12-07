@@ -5,6 +5,16 @@ import UtterPersistence
 
 /// 表示を始めるときに読む HUD の見た目と、HUD の左のペット（#311, #320）
 struct HUDAppearanceTests {
+  @Test("REC-03: 場所と大きさを設定から読む。既定は上・小さめ")
+  func placementAndSize() {
+    let defaults = HUDAppearance(settings: AppSettings())
+    #expect(defaults.placement == .top)
+    #expect(defaults.size == .small)
+    let chosen = HUDAppearance(settings: AppSettings(hudPlacement: .bottom, hudSize: .standard))
+    #expect(chosen.placement == .bottom)
+    #expect(chosen.size == .standard)
+  }
+
   @Test("ペットが無効なときは今の HUD と同じ（ペットを出さない）")
   func petDisabled() {
     let appearance = HUDAppearance(settings: AppSettings(hudStyle: .detailed))

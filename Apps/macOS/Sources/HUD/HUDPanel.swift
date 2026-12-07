@@ -1,14 +1,12 @@
 import AppKit
+import UtterCore
 
 /// HUD を載せる非アクティブ化パネル（REC-03）。
 ///
 /// 表示してもアプリをアクティブにせず、キーウィンドウにもならないため、入力先アプリのフォーカスを奪わない。
 /// クリックも受けずに下のウィンドウへ通す。全 Space とフルスクリーンのアプリの上にも表示する。
-/// 画面の下部中央（Dock を除いた範囲の下端から間隔を空けた位置）に出す。
+/// 設定の場所（`HUDPlacement`）に出す。既定は上中央（メニューバーの下）で、入力欄の多い画面の下側と重ならない。
 final class HUDPanel: NSPanel {
-  /// 画面の下端（Dock を除いた範囲）からの間隔（仮置き）
-  private static let bottomMargin: CGFloat = 48
-
   convenience init() {
     self.init(
       contentRect: .zero,
@@ -34,16 +32,15 @@ final class HUDPanel: NSPanel {
 
   /// `contentView` の大きさに合わせて表示する。
   ///
-  /// 表示を始めるときはマウスポインターのある画面の下部中央に置く。中身の下に影の余白（`bottomInset`）があるときは、
-  /// その分だけ下げて、中身の下端の位置を余白がないときとそろえる（#320）。表示中は下端の中央を保ったまま大きさだけ変え
-  /// （上へ伸び縮みする）、内容の更新のたびに別の画面へ移らないようにする。
+  /// 表示を始めるときはマウスポインターのある画面の、設定の場所に置く。中身の四辺に影の余白（`inset`）があるときは、
+  /// その分だけ外へずらして、中身の位置を余白がないときとそろえる（#320）。表示中は、伸びる側の反対の端を保ったまま
+  /// 大きさだけ変え（上に置くときは上端を保って下へ、ほかは下端を保って上へ伸び縮みする）、内容の更新のたびに別の画面へ移らないようにする。
   /// `visibleFrame` を使うため、Dock とメニューバーには重ならない。
-  func present(bottomInset: CGFloat = 0) {
+  func present(placement: HUDPlacement, inset: CGFloat = 0) {
     guard let contentView else { return }
     let size = contentView.fittingSize
     if isVisible {
-      let next = NSRect(
-        x: frame.midX - size.width / 2, y: frame.minY, width: size.width, height: size.height)
+      let next = HUDPanelPlacement.resizedFrame(frame, to: size, placement: placement)
       // 経過時間・レベルメーターの更新では大きさが変わらないため、置き直さない
       guard next != frame else { return }
       setFrame(next, display: true)
@@ -52,11 +49,8 @@ final class HUDPanel: NSPanel {
     } else {
       let visibleFrame = Self.screenUnderPointer()?.visibleFrame ?? .zero
       setFrame(
-        NSRect(
-          x: visibleFrame.midX - size.width / 2,
-          y: visibleFrame.minY + Self.bottomMargin - bottomInset,
-          width: size.width,
-          height: size.height),
+        HUDPanelPlacement.initialFrame(
+          size: size, in: visibleFrame, placement: placement, inset: inset),
         display: true)
       // アプリをアクティブにせずに前面へ出す
       orderFrontRegardless()

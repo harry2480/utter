@@ -95,6 +95,23 @@ struct SettingsFormTests {
     #expect(SettingsForm(settings: AppSettings(hudStyle: .detailed)).hudStyle == .detailed)
   }
 
+  @Test("REC-03: HUD の位置と大きさを読み込み、選んだ値を保存する")
+  func hudPlacementAndSizeAreSaved() throws {
+    let base = AppSettings()
+    var form = SettingsForm(settings: base)
+    #expect(form.hudPlacement == .top)
+    #expect(form.hudSize == .small)
+
+    form.hudPlacement = .bottomTrailing
+    form.hudSize = .standard
+    let applied = try form.applied(to: base)
+    #expect(applied.hudPlacement == .bottomTrailing)
+    #expect(applied.hudSize == .standard)
+    let reloaded = SettingsForm(settings: AppSettings(hudPlacement: .bottom, hudSize: .standard))
+    #expect(reloaded.hudPlacement == .bottom)
+    #expect(reloaded.hudSize == .standard)
+  }
+
   @Test("REC-03: 効果音のオン・オフを読み込み、選んだ値を保存してセッションの設定に渡す")
   func sessionSoundsAreSaved() throws {
     let base = AppSettings()

@@ -307,6 +307,28 @@ private struct RecordingSettingsTab: View {
           .fixedSize()
         }
         UtterCardDivider()
+        UtterSettingRow(
+          title: "HUD の位置",
+          detail: "入力欄は画面の下にあることが多いため、上に出すと入れた文字と重なりません。マウスポインターのある画面に出します。次に HUD を出すときから変わります。"
+        ) {
+          Picker("HUD の位置", selection: $model.form.hudPlacement) {
+            ForEach(HUDPlacement.allCases, id: \.self) { Text($0.label).tag($0) }
+          }
+          .labelsHidden()
+          .fixedSize()
+        }
+        UtterCardDivider()
+        UtterSettingRow(
+          title: "HUD の大きさ",
+          detail: "コンパクトの幅です。詳細の見た目は幅 320 のまま変わりません。次に HUD を出すときから変わります。"
+        ) {
+          Picker("HUD の大きさ", selection: $model.form.hudSize) {
+            ForEach(HUDSize.allCases, id: \.self) { Text($0.label).tag($0) }
+          }
+          .labelsHidden()
+          .fixedSize()
+        }
+        UtterCardDivider()
         UtterToggleRow(
           title: "効果音を鳴らす",
           detail: "録音を始めたとき・止めたとき・キャンセルしたときに短い音を鳴らします。次の録音から変わります。",

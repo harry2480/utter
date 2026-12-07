@@ -239,6 +239,27 @@ struct AppSettingsTests {
     #expect(unknown.historyEnabled)
   }
 
+  @Test("REC-03: HUD は既定で上・小さめ。保存・復元でき、ない・読めない値は既定で読む")
+  func hudPlacementAndSizeDefaultsAndMigration() throws {
+    #expect(AppSettings().hudPlacement == .top)
+    #expect(AppSettings().hudSize == .small)
+    let saved = try roundTrip(AppSettings(hudPlacement: .bottomTrailing, hudSize: .standard))
+    #expect(saved.hudPlacement == .bottomTrailing)
+    #expect(saved.hudSize == .standard)
+
+    // 項目を足す前に保存した版 2 の値は、ほかの項目を変えずに既定で読む（版を上げない）
+    let stored = try decode(#"{"version": 2, "historyEnabled": true}"#)
+    #expect(stored.hudPlacement == .top)
+    #expect(stored.hudSize == .small)
+    #expect(stored.historyEnabled)
+
+    let unknown = try decode(
+      #"{"version": 2, "historyEnabled": true, "hudPlacement": "left", "hudSize": 3}"#)
+    #expect(unknown.hudPlacement == .top)
+    #expect(unknown.hudSize == .small)
+    #expect(unknown.historyEnabled)
+  }
+
   @Test("REC-03: 効果音は既定でオン。保存・復元でき、ない・読めない値はオンで読む")
   func sessionSoundsDefaultsAndMigration() throws {
     #expect(AppSettings().sessionSoundsEnabled)
@@ -1188,7 +1209,8 @@ struct AppSettingsTests {
         "yenPerDollarPublishedOn",
         "usageStatisticsEnabled", "modelRetentionMode",
         "performanceRetentionAllowed", "temporaryAudioRetentionHours",
-        "disabledStyleGroups", "hudStyle", "sessionSoundsEnabled", "petEnabled", "petID", "petSize",
+        "disabledStyleGroups", "hudStyle", "hudPlacement", "hudSize", "sessionSoundsEnabled",
+        "petEnabled", "petID", "petSize",
         "petPlacement",
         "petOnlyWhileActive", "petPosition", "spokenSymbolConversionEnabled",
         "disabledSpokenSymbols", "excludedApps",
