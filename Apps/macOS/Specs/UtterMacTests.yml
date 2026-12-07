@@ -25,6 +25,8 @@ targets:
       - path: Sources/HUD/HUDAppearance.swift
       - path: Sources/HUD/HUDView.swift
       - path: Sources/HUD/HUDContainerView.swift
+      # HUD のパネルを置く枠の計算（REC-03。パネルそのものは含めない）
+      - path: Sources/HUD/HUDPanelPlacement.swift
       # HUD の表示を複数の表示先へ伝える（#321）
       - path: Sources/HUD/HUDPresenterGroup.swift
       # 辞書の編集画面の状態（View を除く）

@@ -6,7 +6,9 @@ import UtterCore
 ///
 /// 「記録」を押した後の次のキー入力を `KeyCombination` にする。受け付けるのは、RegisterEventHotKey で登録できる
 /// 通常のキーの組み合わせ（`CarbonHotKeySpec`）と、録音ショートカットに限り修飾キー1つの単独（右 Option 等。左右を区別する, #390）。
-/// Fn を含む組み合わせと Fn 単独は扱わない（Fn 単独でシステム側の動作が一緒に起きるかを確かめていないため）。
+/// Fn は単独で、録音の操作方式が Toggle のときだけ受け付ける。Fn をほかのキーと組み合わせたもの、Push-to-talk の Fn 単独は扱わない
+/// （Push-to-talk は Fn の押下で録音を始めるため、Fn+← などの普段の操作でも始まる。システムのショートカットの一覧は
+/// F キー・矢印キーの項目の Fn のビットを外して照合するため、重なりとしても検出できない）。
 /// 修飾キーなしの Esc は記録の取り消しに使う。
 ///
 /// OS のイベントは受け取らない純粋な値型で、画面（`NSEvent` のローカルモニター）が `Event` にして渡す。
@@ -94,7 +96,10 @@ struct ShortcutRecorder: Sendable {
       pressedModifiers = []
       pressedKeys = []
       guard !released.isEmpty else { return nil }
-      if released.contains(.function) { return .rejected(.functionModifier) }
+      // Fn は単独（修飾キー単独を受け付けるとき）だけ。ほかの修飾キーと一緒なら対応しない
+      if released.contains(.function), released != .function || modifierOnlyMode == nil {
+        return .rejected(.functionModifier)
+      }
       guard modifierOnlyMode != nil else { return .rejected(.modifierOnly) }
       // 修飾キー単独は1つだけ。左右を含めて押したキーを決められなければ受け付けない
       guard keys.count == 1, let key = keys.first, key.modifier == released else {
@@ -161,10 +166,15 @@ struct ShortcutRecorder: Sendable {
     for combination: KeyCombination, systemShortcuts: [ShortcutBinding],
     mode: ShortcutTriggerMode?
   ) -> ShortcutRecordingIssue? {
-    if combination.modifiers.contains(.function) { return .functionModifier }
+    if combination.modifiers.contains(.function), combination.modifiers != .function || mode == nil
+    {
+      return .functionModifier
+    }
     guard let mode else { return .modifierOnly }
-    // 修飾キー1つで、左右を決めたものだけ（右 Option 等）
+    // 修飾キー1つで、左右を決めたもの（右 Option 等）か Fn だけ
     guard let key = ModifierOnlyKey(combination: combination) else { return .multipleModifiers }
+    // Fn 単独は Toggle だけ（Push-to-talk では Fn+← などの普段の操作で録音が始まる）
+    if key == .function, mode == .pushToTalk { return .functionPushToTalk }
     let issues = GlobalShortcutController.applicableIssues(
       ShortcutValidator(capabilities: .modifierOnlyKeys).issues(
         for: combination, bindingID: GlobalShortcutController.recordBindingID,
@@ -219,6 +229,8 @@ enum ShortcutRecordingIssue: Error, Hashable, Sendable {
   case conflictsWithSystemShortcut
   /// 修飾キー単独の Push-to-talk で、その修飾キーを含むシステムのショートカットと重なる（#390）
   case modifierOverlapsSystemShortcut
+  /// Fn 単独の Push-to-talk。Fn+← などの普段の操作で録音が始まるため受け付けない（Toggle だけ）
+  case functionPushToTalk
 
   init(_ issue: HotKeySpecIssue) {
     switch issue {
@@ -244,9 +256,9 @@ enum ShortcutRecordingIssue: Error, Hashable, Sendable {
     case .modifierOnly:
       "修飾キーだけでは割り当てられません。修飾キーを押しながらほかのキーを押してください。"
     case .multipleModifiers:
-      "修飾キーだけで割り当てるときは、右 Option などの修飾キーを1つだけ押して離してください。"
+      "修飾キーだけで割り当てるときは、Fn か右 Option などの修飾キーを1つだけ押して離してください。"
     case .functionModifier:
-      "Fn（地球儀キー）を含む組み合わせには対応していません。"
+      "Fn（地球儀キー）は、録音ショートカットの Toggle で単独のときだけ割り当てられます。ほかのキーとの組み合わせには対応していません。"
     case .unsupportedKey:
       "このキーには対応していません。英数字・Space・Return・Tab・Delete・矢印・F1〜F20 などを使ってください。"
     case .missingModifier:
@@ -257,6 +269,8 @@ enum ShortcutRecordingIssue: Error, Hashable, Sendable {
       "システムのショートカットと重なっています。システム設定で外すか、別の組み合わせにしてください。"
     case .modifierOverlapsSystemShortcut:
       "この修飾キーを含むシステムのショートカットと重なるため、Push-to-talk では使えません。Toggle にするか、別のキーにしてください。"
+    case .functionPushToTalk:
+      "Fn は Fn+← などの普段の操作にも使うため、Push-to-talk では使えません。Toggle にするか、別のキーにしてください。"
     }
   }
 }

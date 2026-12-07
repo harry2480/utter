@@ -216,6 +216,12 @@ public struct AppSettings: Hashable, Sendable {
   /// HUD の見た目（REC-03, #311）。既定はコンパクト
   public var hudStyle: HUDStyle
 
+  /// 録音中・認識中・整形中の HUD を出す場所（REC-03）。既定は下（Dock の上）。挿入中から後の表示は、これによらず上に出す
+  public var hudPlacement: HUDPlacement
+
+  /// HUD の大きさ（REC-03）。既定は小さめ
+  public var hudSize: HUDSize
+
   /// 録音の開始・停止・キャンセルで効果音を鳴らすか（REC-03）。macOS だけが使う。既定はオン
   public var sessionSoundsEnabled: Bool
 
@@ -296,6 +302,8 @@ public struct AppSettings: Hashable, Sendable {
     temporaryAudioRetentionHours: Int = AppSettings.defaultTemporaryAudioRetentionHours,
     disabledStyleGroups: [String] = [],
     hudStyle: HUDStyle = .compact,
+    hudPlacement: HUDPlacement = .bottom,
+    hudSize: HUDSize = .small,
     sessionSoundsEnabled: Bool = true,
     petEnabled: Bool = false,
     petID: String = AppSettings.defaultPetID,
@@ -341,6 +349,8 @@ public struct AppSettings: Hashable, Sendable {
     self.temporaryAudioRetentionHours = Self.normalizedRetentionHours(temporaryAudioRetentionHours)
     self.disabledStyleGroups = Self.normalizedIdentifiers(disabledStyleGroups)
     self.hudStyle = hudStyle
+    self.hudPlacement = hudPlacement
+    self.hudSize = hudSize
     self.sessionSoundsEnabled = sessionSoundsEnabled
     self.petEnabled = petEnabled
     self.petID = Self.normalizedPetID(petID)
@@ -480,6 +490,8 @@ extension AppSettings: CustomStringConvertible, CustomReflectable {
       ("temporaryAudioRetentionHours", settings.temporaryAudioRetentionHours),
       ("disabledStyleGroups", settings.disabledStyleGroups),
       ("hudStyle", settings.hudStyle),
+      ("hudPlacement", settings.hudPlacement),
+      ("hudSize", settings.hudSize),
       ("sessionSoundsEnabled", settings.sessionSoundsEnabled),
       ("petEnabled", settings.petEnabled),
       ("petID", settings.petID),
@@ -533,6 +545,8 @@ extension AppSettings: Codable {
     case temporaryAudioRetentionHours
     case disabledStyleGroups
     case hudStyle
+    case hudPlacement
+    case hudSize
     case sessionSoundsEnabled
     case petEnabled
     case petID
@@ -647,6 +661,9 @@ extension AppSettings: Codable {
     disabledStyleGroups = Self.normalizedIdentifiers((groupNames ?? []).compactMap(\.value))
     // 読めない・ない・知らない値はコンパクト（既定）で読む（#311）
     hudStyle = value(HUDStyle.self, .hudStyle) ?? hudStyle
+    // 読めない・ない・知らない値は既定（下・小さめ）で読む（REC-03）
+    hudPlacement = value(HUDPlacement.self, .hudPlacement) ?? hudPlacement
+    hudSize = value(HUDSize.self, .hudSize) ?? hudSize
     // 読めない・ない値はオン（既定）で読む（REC-03）
     sessionSoundsEnabled = value(Bool.self, .sessionSoundsEnabled) ?? sessionSoundsEnabled
     // 読めない・ない値は既定（オフ・ねこ・中・HUD の横・待機中も出す）で読む（#317）。
@@ -753,6 +770,8 @@ extension AppSettings: Codable {
     try container.encode(temporaryAudioRetentionHours, forKey: .temporaryAudioRetentionHours)
     try container.encode(disabledStyleGroups, forKey: .disabledStyleGroups)
     try container.encode(hudStyle, forKey: .hudStyle)
+    try container.encode(hudPlacement, forKey: .hudPlacement)
+    try container.encode(hudSize, forKey: .hudSize)
     try container.encode(sessionSoundsEnabled, forKey: .sessionSoundsEnabled)
     try container.encode(petEnabled, forKey: .petEnabled)
     try container.encode(petID, forKey: .petID)
