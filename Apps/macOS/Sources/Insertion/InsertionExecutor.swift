@@ -37,6 +37,9 @@ struct InsertionReport: Hashable, Sendable {
   let attempts: [InsertionResult]
   /// Pasteboard 経路を使ったときのクリップボード復元の結果
   let clipboardRestore: ClipboardRestoreOutcome?
+  /// 入力欄が取れない Electron 製のアプリで、アプリそのものを入力対象にしてクリップボード経由で入れたか。
+  /// このときは入力欄の中身を読めないため、読み戻しで確かめられない（INS-05）
+  var isApplicationLevelTarget = false
 }
 
 /// 挿入の待ち時間。既定値は AXInsertionProbe の既定値と同じで、Phase 0（#41）の実機結果で見直す。
@@ -162,7 +165,8 @@ final class InsertionExecutor {
       switch plan.nextStep(after: attempts, currentTarget: current?.id) {
       case .finish(let result):
         return InsertionReport(
-          outcome: .finished(result), attempts: attempts, clipboardRestore: clipboard)
+          outcome: .finished(result), attempts: attempts, clipboardRestore: clipboard,
+          isApplicationLevelTarget: initial?.isApplicationLevel == true)
       case .showPreview(let reason):
         return showPreview(text, cause: .plan(reason), attempts: attempts, clipboard: clipboard)
       case .tryRoute(let route):

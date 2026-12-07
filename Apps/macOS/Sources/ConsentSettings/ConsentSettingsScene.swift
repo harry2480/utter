@@ -4,7 +4,7 @@ import UtterPersistence
 
 /// クラウド送信の同意の画面（AC-06）。
 ///
-/// 整形の送信に加え、Edit Mode（AC-14）の選択テキストの送信と、クラウド STT（#188）の音声の送信の同意を、
+/// 整形の送信（Claude・ChatGPT を送信先ごとに別の行）に加え、Edit Mode（AC-14）の選択テキストの送信と、クラウド STT（#188）の音声の送信の同意を、
 /// 整形とは別の行で同意・撤回できるようにする。
 struct ConsentSettingsScene: Scene {
   static let windowID = "consentSettings"
@@ -18,8 +18,7 @@ struct ConsentSettingsScene: Scene {
       initialValue: ConsentSettingsModel(
         controller: ConsentSettingsController(
           store: store,
-          additionalScopes: ConsentScreenState.editModeScopes
-            + ConsentScreenState.cloudSpeechRecognitionScopes)))
+          additionalScopes: ConsentScreenState.macOSScopes)))
   }
 
   var body: some Scene {
