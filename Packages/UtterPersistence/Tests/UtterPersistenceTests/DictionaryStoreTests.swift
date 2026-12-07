@@ -78,6 +78,22 @@ struct DictionaryStoreTests {
       ])
   }
 
+  @Test("TXT-03: 読みつきで置き換えると渡した読みを保存し、読みのない語は保存済みの読みを残す")
+  func replaceAllWithEntriesStoresReadings() throws {
+    try store.addTerm("畔崎", reading: "くろさき")
+    try store.addTerm("utter", reading: "あったー")
+    try store.replaceAll(
+      entries: [
+        StoredDictionaryTerm(spelling: "畦崎", reading: "くろさき"),
+        StoredDictionaryTerm(spelling: "utter"),
+      ], rules: [])
+    #expect(
+      try store.termEntries() == [
+        StoredDictionaryTerm(spelling: "畦崎", reading: "くろさき"),
+        StoredDictionaryTerm(spelling: "utter", reading: "あったー"),
+      ])
+  }
+
   @Test("TXT-03: 取り込んだ辞書語は、ない表記を末尾に足し、ある表記は位置を変えずに読みを取り込んだもので置き換える")
   func importsTermsPreferringImportedReadings() throws {
     try store.addTerm("utter")

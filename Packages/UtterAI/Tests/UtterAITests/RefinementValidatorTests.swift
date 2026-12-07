@@ -211,4 +211,14 @@ struct RefinementValidatorTests {
       try RefinementValidationConfiguration(refusalPhrases: [""])
     }
   }
+
+  @Test("TXT-03: 発話の読みから辞書語の表記に直しただけの整形は、文字が重ならなくても関係の薄い内容とみなさない")
+  func readingConversionIsNotUnrelated() {
+    let request = RefinementRequest(
+      text: "おおなむち", mode: .natural, dictionaryTerms: ["大己貴"],
+      termReadings: ["大己貴": "おおなむち"])
+    #expect(validator.validate("大己貴", for: request) == nil)
+    // 読みが発話にない辞書語は数えない
+    #expect(validator.validate("大己貴", for: self.request("ほかのはなし", terms: ["大己貴"])) != nil)
+  }
 }

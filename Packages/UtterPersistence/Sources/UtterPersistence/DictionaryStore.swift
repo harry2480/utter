@@ -134,7 +134,13 @@ public struct DictionaryStore: Sendable {
   /// 重複する辞書語は最初のものだけを、同じパターンのルールは最初の位置に最後の内容を残す（`addTerm` / `saveRule` と同じ扱い）。
   /// 辞書語の読みは、同じ表記の語が保存済みならその読みを残す（読みを扱わない macOS の画面で保存しても、読みを消さない）
   public func replaceAll(terms: [String], rules: [StoredReplacementRule]) throws {
-    if terms.contains(where: \.isEmpty) { throw DictionaryStoreError.emptySpelling }
+    try replaceAll(entries: terms.map { StoredDictionaryTerm(spelling: $0) }, rules: rules)
+  }
+
+  /// 辞書語（読みを含む）と置換ルールを、渡した内容と順序に置き換える（`replaceAll(terms:rules:)` と同じ扱い）。
+  /// 読みが `nil` の語は、同じ表記の語が保存済みならその読みを残す
+  public func replaceAll(entries: [StoredDictionaryTerm], rules: [StoredReplacementRule]) throws {
+    if entries.contains(where: \.spelling.isEmpty) { throw DictionaryStoreError.emptySpelling }
     if rules.contains(where: \.pattern.isEmpty) { throw DictionaryStoreError.emptyPattern }
     try database.writer.write { db in
       let readings = Dictionary(
@@ -143,13 +149,14 @@ public struct DictionaryStore: Sendable {
         }, uniquingKeysWith: { first, _ in first })
       try db.execute(sql: "DELETE FROM dictionaryTerm")
       try db.execute(sql: "DELETE FROM replacementRule")
-      for spelling in terms {
+      for entry in entries {
+        let spelling = entry.spelling.normalized
         try db.execute(
           sql: """
             INSERT INTO dictionaryTerm (spelling, reading) VALUES (?, ?)
             ON CONFLICT(spelling) DO NOTHING
             """,
-          arguments: [spelling.normalized, readings[spelling.normalized]])
+          arguments: [spelling, entry.reading.storedReading ?? readings[spelling]])
       }
       for rule in rules {
         try db.execute(

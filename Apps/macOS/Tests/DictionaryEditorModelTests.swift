@@ -198,4 +198,39 @@ struct DictionaryEditorModelTests {
     #expect(model.errorMessage != nil)
     #expect(model.importMessage == nil)
   }
+
+  @Test("TXT-03: 読みのある辞書語の表記を画面で直しても、読みを引き継いで保存する")
+  func editingTermKeepsReading() async throws {
+    try store().addTerm("畔崎", reading: "くろさき")
+    let model = makeModel()
+    await model.load()
+
+    #expect(await model.updateTerm(at: 0, to: "畦崎"))
+
+    #expect(model.editor?.terms.first?.reading == "くろさき")
+    #expect(try store().termEntries() == [StoredDictionaryTerm(spelling: "畦崎", reading: "くろさき")])
+  }
+
+  @Test("TXT-03: ひらがなでない読みが保存されていても、その語を読みなしとして辞書を読み込む")
+  func invalidStoredReadingIsIgnored() async throws {
+    try store().addTerm("utter", reading: "UTTER")
+    try store().addTerm("畔崎", reading: "くろさき")
+    let model = makeModel()
+
+    await model.load()
+
+    #expect(model.editor?.terms.map(\.reading) == [nil, "くろさき"])
+  }
+
+  @Test("TXT-03: 大きすぎるファイルは読まずに、読めないとして扱う")
+  func rejectsOversizedFile() async throws {
+    let model = makeModel()
+    await model.load()
+    try FileManager.default.createDirectory(at: directory.url, withIntermediateDirectories: true)
+    let url = directory.url.appendingPathComponent("large.plist")
+    try Data(count: DictionaryEditorModel.maximumImportFileSize + 1).write(to: url)
+
+    #expect(!(await model.importTextReplacements(contentsOf: url)))
+    #expect(model.errorMessage != nil)
+  }
 }

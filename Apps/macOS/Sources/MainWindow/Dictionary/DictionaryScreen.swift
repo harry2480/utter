@@ -299,7 +299,6 @@ private struct DictionaryEmptyRow: View {
   }
 }
 
-/// 読み込み・保存の失敗の表示
 /// macOS のテキスト置換（日本語入力のユーザ辞書）を書き出したファイルから辞書語を取り込む行（TXT-03）。
 ///
 /// OS の保存先は公開されていないため、利用者がシステム設定から書き出したファイルを選んでもらう
@@ -312,7 +311,7 @@ private struct TextReplacementImportRow: View {
     VStack(alignment: .leading, spacing: UtterSpacing.small) {
       Button("macOS のユーザ辞書から読み込む…") { isPickingFile = true }
       Text(
-        "システム設定の「キーボード」→「テキスト置換…」で項目を選び（⌘A ですべて）、Finder へドラッグして書き出したファイルを選んでください。読みがひらがなの語を、読みつきの辞書語として取り込みます。同じ語があれば macOS 側の読みを優先します。読みはクラウド整形に辞書語と一緒に送ります。"
+        "システム設定の「キーボード」→「テキスト置換…」で項目を選び（⌘A ですべて）、Finder へドラッグして書き出したファイルを選んでください。読みがひらがなの語を、読みつきの辞書語として取り込みます（定型文・略語の展開・メールアドレスや電話番号は取り込みません）。同じ語があれば macOS 側の読みを優先します。読みはクラウド整形に辞書語と一緒に送ります。"
       )
       .font(UtterTypography.caption)
       .foregroundStyle(UtterTheme.windowText)
@@ -325,19 +324,12 @@ private struct TextReplacementImportRow: View {
     }
     .fileImporter(isPresented: $isPickingFile, allowedContentTypes: [.propertyList]) { result in
       guard case .success(let url) = result else { return }
-      Task {
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else {
-          await model.importTextReplacements(from: Data())
-          return
-        }
-        await model.importTextReplacements(from: data)
-      }
+      Task { await model.importTextReplacements(contentsOf: url) }
     }
   }
 }
 
+/// 読み込み・保存の失敗の表示
 private struct DictionaryScreenWarning: View {
   let message: String
 

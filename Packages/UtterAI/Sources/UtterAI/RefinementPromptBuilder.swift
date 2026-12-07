@@ -19,8 +19,7 @@ public struct RefinementPromptBuilder: Sendable {
   /// プロンプトを組み立てる。Raw モードは整形しないため `nil` を返す。
   public func build(_ request: RefinementRequest) -> RefinementPrompt? {
     guard let modeInstruction = Self.instruction(for: request.mode) else { return nil }
-    let terms = Self.termLines(
-      Self.sanitizedTerms(request.dictionaryTerms), readings: request.termReadings)
+    let terms = Self.termLines(request.dictionaryTerms, readings: request.termReadings)
     let nonce = Self.uniqueNonce(
       makeNonce, avoiding: [request.text] + terms + [request.customInstruction ?? ""])
 
@@ -86,29 +85,39 @@ public struct RefinementPromptBuilder: Sendable {
     return nonce
   }
 
-  /// 空の語と重複を除き、改行・制御文字を空白にして1行1語にする。`EditPromptBuilder` と共用する。
   /// 辞書語と読みの区切り。読みはひらがなだけで、この記号を含まない
   static let readingSeparator = "｜よみ："
 
-  /// プロンプトに書く辞書語の行。読みのある語は `表記｜よみ：読み` にする（TXT-03）
+  /// プロンプトに書く辞書語の行（`sanitizedTerms` と同じ規則で1行1語にする）。読みのある語は `表記｜よみ：読み` にする（TXT-03）。
+  ///
+  /// 読みは整える前の表記で引く（改行などを含む表記でも読みを落とさない）。表記に区切りの「｜」が含まれる語には、
+  /// 読みと取り違えないよう読みを付けない
   static func termLines(_ terms: [String], readings: [String: String]) -> [String] {
-    terms.map { term in
-      guard let reading = readings[term], DictionaryTerm.isValidReading(reading) else {
-        return term
-      }
-      return term + readingSeparator + reading
+    var seen: Set<String> = []
+    return terms.compactMap { term in
+      guard let line = sanitizedLine(term), seen.insert(line).inserted else { return nil }
+      guard let reading = readings[term], DictionaryTerm.isValidReading(reading),
+        !line.contains("｜")
+      else { return line }
+      return line + readingSeparator + reading
     }
   }
 
+  /// 空の語と重複を除き、改行・制御文字を空白にして1行1語にする。`EditPromptBuilder` と共用する。
   static func sanitizedTerms(_ terms: [String]) -> [String] {
     var seen: Set<String> = []
     return terms.compactMap { term in
-      let flattened = term.map { $0.isNewline || $0.isControlOrFormat ? " " : $0 }
-      let line = String(
-        flattened.drop(while: \.isWhitespace).reversed().drop(while: \.isWhitespace).reversed())
-      guard !line.isEmpty, seen.insert(line).inserted else { return nil }
+      guard let line = sanitizedLine(term), seen.insert(line).inserted else { return nil }
       return line
     }
+  }
+
+  /// 改行・制御文字を空白にし、前後の空白を除いた1行。空なら `nil`
+  private static func sanitizedLine(_ term: String) -> String? {
+    let flattened = term.map { $0.isNewline || $0.isControlOrFormat ? " " : $0 }
+    let line = String(
+      flattened.drop(while: \.isWhitespace).reversed().drop(while: \.isWhitespace).reversed())
+    return line.isEmpty ? nil : line
   }
 }
 

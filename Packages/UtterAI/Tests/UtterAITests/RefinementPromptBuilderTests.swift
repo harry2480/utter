@@ -205,6 +205,19 @@ struct RefinementPromptBuilderTests {
     #expect(prompt.system.contains("読みが同じで表記の違う語"))
   }
 
+  @Test("TXT-03: 表記に区切りの「｜」がある語には読みを付けず、改行を含む表記でも読みを落とさない")
+  func readingsWithSeparatorOrNewlineInSpelling() throws {
+    let prompt = try #require(
+      builder.build(
+        RefinementRequest(
+          text: "本文", mode: .natural, dictionaryTerms: ["A｜よみ：です", "畔\n崎"],
+          termReadings: ["A｜よみ：です": "えー", "畔\n崎": "くろさき"])))
+
+    #expect(prompt.user.contains("\nA｜よみ：です\n"))
+    #expect(!prompt.user.contains("えー"))
+    #expect(prompt.user.contains("畔 崎｜よみ：くろさき"))
+  }
+
   @Test("TXT-03: 読みのある辞書語がなければ、読みの指示を入れない")
   func noReadingInstructionWithoutReadings() throws {
     let prompt = try build("Go と Rust", terms: ["Go"])

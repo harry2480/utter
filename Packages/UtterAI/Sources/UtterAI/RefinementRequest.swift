@@ -39,7 +39,8 @@ public struct RefinementRequest: Hashable, Sendable {
     self.mode = mode
     self.style = style
     self.dictionaryTerms = dictionaryTerms
-    self.termReadings = termReadings.filter { dictionaryTerms.contains($0.key) }
+    let spellings = Set(dictionaryTerms)
+    self.termReadings = termReadings.filter { spellings.contains($0.key) }
     self.protectedTerms = protectedTerms
     self.customInstruction = Self.normalizedInstruction(customInstruction)
   }
