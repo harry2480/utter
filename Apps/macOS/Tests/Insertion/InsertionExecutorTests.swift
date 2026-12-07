@@ -427,18 +427,32 @@ struct InsertionExecutorTests {
     #expect(log.sentInsertions.isEmpty)
   }
 
-  @Test("INS-05: アプリそのものを入力対象にした Electron 製のアプリへ貼り付けたことを報告に残す（HUD の「貼り付けました」）")
-  func applicationLevelTargetIsReported() async {
+  @Test(
+    "INS-05: アプリそのものを入力対象にした Electron 製のアプリへ貼り付けたときだけ報告に残し（HUD の「貼り付けました」）、Cmd+V を送れなければ残さずにプレビューへ退避する",
+    arguments: [true, false])
+  func applicationLevelTargetIsReportedOnlyWhenPasted(pasteSucceeds: Bool) async {
     inspector.targets = [
       FocusedInsertionTarget(
         id: Self.recorded, app: Self.app, secureField: .off, isApplicationLevel: true)
     ]
     field.readable = false
+    keyEvents.pasteSucceeds = pasteSucceeds
 
     let report = await insert(executor: pasteboardFirst())
 
-    #expect(report.outcome == .finished(.unconfirmed(.pasteboard)))
-    #expect(report.isApplicationLevelTarget)
+    if pasteSucceeds {
+      #expect(report.outcome == .finished(.unconfirmed(.pasteboard)))
+      #expect(report.isApplicationLevelTarget)
+    } else {
+      #expect(report.attempts == [.failed(.pasteboard)])
+      #expect(log.previews.count == 1)
+      if case .preview = report.outcome {
+      } else {
+        Issue.record("プレビューに退避していない: \(report.outcome)")
+      }
+      #expect(!report.isApplicationLevelTarget)
+      #expect(log.sentInsertions.isEmpty)
+    }
   }
 
   @Test("INS-05: 入力欄を取れたアプリでは、読み戻せなくても貼り付けの報告にしない")
