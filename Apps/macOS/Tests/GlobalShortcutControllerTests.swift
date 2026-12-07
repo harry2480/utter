@@ -132,14 +132,15 @@ struct GlobalShortcutControllerTests {
     #expect(!harness.controller.usesEventTaps)
   }
 
-  @Test("REC-02, #390: 保存値の Fn 単独は、修飾キー単独を使う範囲でも登録しない（記録で受け付けないため）")
-  func savedFunctionModifierIsNotRegistered() throws {
+  @Test("REC-02, #390: 保存値の Fn 単独は、修飾キー単独を使う範囲でイベントタップで登録する")
+  func savedFunctionModifierIsRegisteredWithEventTap() throws {
     let harness = Harness(capabilities: .modifierOnlyKeys)
+    harness.permissions.granted = [.inputMonitoring]
     let target = try setting("fn")
 
-    #expect(
-      harness.controller.apply(target) == .unavailable(target, .unsupported(.functionModifier)))
-    #expect(harness.taps.created.isEmpty)
+    #expect(target.modifierKey == .function)
+    harness.controller.apply(target)
+    #expect(harness.controller.usesEventTaps)
     #expect(harness.registrar.registered.isEmpty)
   }
 
