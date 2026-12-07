@@ -47,7 +47,7 @@ struct UtterApp: App {
     claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
     chatGPTAccount: Self.chatGPTAccount, database: Self.database, usage: Self.usage,
     settingsStore: Self.settingsStore)
-  /// メニューの状態と切り替え（#197）。設定画面と同じ保存先・データベースを使う
+  /// メニューの状態と切り替え（#197）。設定画面と同じ保存先（UserDefaults の設定）を使う
   @State private var menuBar = MenuBarModel.standard()
   /// 設定画面の状態一式。本体ウィンドウの「設定」（#324）に出す。
   /// STT エンジンは `composition.sttEngine` と同じ `AppComposition.selectedEngine()` で決める（ビルド設定から決まり、起動中は変わらない）

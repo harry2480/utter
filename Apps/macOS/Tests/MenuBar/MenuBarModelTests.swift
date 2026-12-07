@@ -183,19 +183,46 @@ struct MenuBarModelTests {
     #expect(makeModel().select(provider: .openAIAPIKey) == .saved)
   }
 
-  @Test("AC-06: 文字を送る送信先にだけ「文字を送信」と示し、同意がなければ同意が要ることを添える")
-  func providerTitles() {
-    #expect(MenuBarModel.providerTitle(.localBasic, hasConsent: true) == "Local Basic（オフライン）")
-    #expect(MenuBarModel.providerTitle(.claude, hasConsent: true) == "Claude（文字を送信）")
-    #expect(MenuBarModel.providerTitle(.claude, hasConsent: false) == "Claude（文字を送信・同意が必要）")
-    #expect(
-      MenuBarModel.providerTitle(.chatGPTSignIn, hasConsent: false)
-        == "ChatGPT（Sign in with ChatGPT）（文字を送信・同意が必要）")
-    #expect(
-      MenuBarModel.providerTitle(.openAIAPIKey, hasConsent: false)
-        == "ChatGPT（OpenAI API キー方式）（文字を送信・同意が必要）")
+  @Test("AC-06: ポップアップの項目名は送信先の名前だけにする")
+  func providerNames() {
+    #expect(MenuBarModel.providerName(.localBasic) == "Local Basic")
+    #expect(MenuBarModel.providerName(.claude) == "Claude")
+    #expect(MenuBarModel.providerName(.chatGPTSignIn) == "ChatGPT（Sign in with ChatGPT）")
+    #expect(MenuBarModel.providerName(.openAIAPIKey) == "ChatGPT（OpenAI API キー方式）")
     let sending = RefinementProviderChoice.allCases.filter { MenuBarModel.sendsText($0) }
     #expect(sending == [.claude, .chatGPTSignIn, .openAIAPIKey])
+  }
+
+  @Test(
+    "AC-06: 選択中の実行先の注記は、Local Basic なら出さず、同意があれば送信先を、なければ同意が要ることを示す",
+    arguments: [
+      (RefinementProviderChoice.localBasic, true, String?.none),
+      (.localBasic, false, nil),
+      (.claude, true, "文字を Claude へ送信します"),
+      (.claude, false, "送信には同意が必要です"),
+      (.chatGPTSignIn, true, "文字を ChatGPT へ送信します"),
+      (.chatGPTSignIn, false, "送信には同意が必要です"),
+      (.openAIAPIKey, true, "文字を OpenAI へ送信します"),
+      (.openAIAPIKey, false, "送信には同意が必要です"),
+    ])
+  func providerNote(_ choice: RefinementProviderChoice, _ hasConsent: Bool, _ expected: String?) {
+    #expect(MenuBarModel.providerNote(choice, hasConsent: hasConsent) == expected)
+  }
+
+  @Test("AC-06: 注記は保存済みの実行先と同意から決める")
+  func providerNoteFollowsSavedSettings() throws {
+    #expect(makeModel().providerNote == nil)
+
+    let model = makeModel()
+    #expect(model.select(provider: .claude) == .consentRequired)
+    #expect(model.providerNote == "送信には同意が必要です")
+
+    try store.save(
+      AppSettings(
+        refinementEngine: .cloudAI, cloudRefinementProvider: .claude,
+        consentState: consent(.textRefinement(.claude))))
+    #expect(model.reload())
+    #expect(model.providerNote == "文字を Claude へ送信します")
   }
 
   // MARK: 設定画面との同期

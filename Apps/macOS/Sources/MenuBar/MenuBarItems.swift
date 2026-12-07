@@ -36,18 +36,21 @@ struct MenuBarSwitchItems: View {
       }
     }
     MenuSection(title: "整形の実行先") {
-      // 選択肢は1行のポップアップにまとめる。選んだときの扱い（同意の案内）はラジオボタンのときと同じ
+      // 選択肢は1行のポップアップにまとめ、項目名は送信先の名前だけにする（メニューの幅に収める）。
+      // 送信の有無・同意の要否は、選択中の実行先についてだけ下の注記で示す
       Picker("整形の実行先", selection: providerSelection) {
         ForEach(RefinementProviderChoice.allCases) { choice in
-          Text(title(of: choice)).tag(choice)
+          Text(MenuBarModel.providerName(choice)).tag(choice)
         }
       }
       .pickerStyle(.menu)
       .labelsHidden()
       .frame(maxWidth: .infinity, alignment: .leading)
-      Text("Claude・ChatGPT は文字を送信します（同意が必要）")
-        .font(.caption)
-        .foregroundStyle(.primary)
+      if let note = model.providerNote {
+        Text(note)
+          .font(.caption)
+          .foregroundStyle(.primary)
+      }
       if model.saveFailed {
         Text("設定を保存できませんでした")
           .font(.caption)
@@ -64,10 +67,6 @@ struct MenuBarSwitchItems: View {
 
   private var providerSelection: Binding<RefinementProviderChoice> {
     Binding(get: { model.provider }, set: { select($0) })
-  }
-
-  private func title(of choice: RefinementProviderChoice) -> String {
-    MenuBarModel.providerTitle(choice, hasConsent: model.hasConsent(for: choice))
   }
 
   private func select(_ choice: RefinementProviderChoice) {

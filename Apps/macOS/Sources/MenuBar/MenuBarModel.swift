@@ -119,6 +119,11 @@ final class MenuBarModel {
     transmission(of: choice) != nil
   }
 
+  /// 選択中の整形の実行先の注記。出さないときは `nil`（`providerNote(_:hasConsent:)`）
+  var providerNote: String? {
+    Self.providerNote(provider, hasConsent: hasConsent(for: provider))
+  }
+
   // MARK: 保存
 
   /// 保存先の最新の値に `change` を反映して保存する。保存できたら `true`
@@ -185,7 +190,9 @@ extension MenuBarModel {
     }
   }
 
-  /// 整形の実行先の短い名前（メニューの見出し）
+  /// 整形の実行先の短い名前（メニューのポップアップの項目名）。
+  ///
+  /// メニューの幅に収めるため、送信の有無・同意の要否は項目名に添えず、`providerNote` で選択中の実行先についてだけ示す
   static func providerName(_ choice: RefinementProviderChoice) -> String {
     switch choice {
     case .localBasic: "Local Basic"
@@ -195,17 +202,21 @@ extension MenuBarModel {
     }
   }
 
-  /// 整形の実行先の選択肢の項目名。文字を送る先には「文字を送信」、同意がなければ同意が要ることを添える
-  static func providerTitle(_ choice: RefinementProviderChoice, hasConsent: Bool) -> String {
-    var notes: [String] = []
-    if !sendsText(choice) {
-      notes.append("オフライン")
-    } else {
-      notes.append("文字を送信")
-      if !hasConsent {
-        notes.append("同意が必要")
-      }
+  /// 選択中の整形の実行先の注記（AC-06）。
+  ///
+  /// 文字を送らない実行先（Local Basic）は `nil`（出さない）。送信先で同意があれば送信先を、同意がなければ同意が要ることを示す
+  static func providerNote(_ choice: RefinementProviderChoice, hasConsent: Bool) -> String? {
+    guard let destination = destinationName(choice) else { return nil }
+    return hasConsent ? "文字を \(destination) へ送信します" : "送信には同意が必要です"
+  }
+
+  /// 文字の送信先の名前。文字を送らない選択肢は `nil`
+  private static func destinationName(_ choice: RefinementProviderChoice) -> String? {
+    switch choice {
+    case .localBasic: nil
+    case .claude: "Claude"
+    case .chatGPTSignIn: "ChatGPT"
+    case .openAIAPIKey: "OpenAI"
     }
-    return "\(providerName(choice))（\(notes.joined(separator: "・"))）"
   }
 }

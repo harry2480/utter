@@ -9,9 +9,9 @@ struct EditModeMenuItems: View {
 
   var body: some View {
     let editMode = composition.editMode
-    // ショートカットを割り当てていなければ（既定）Edit Mode を使わないため、行を出さない。割り当て方は設定画面で案内する
-    if composition.editModeShortcut.status != .unassigned {
-      Text(composition.editModeShortcut.status.text)
+    // ショートカットを割り当てていなければ（既定）Edit Mode を使わないため、行を出さない（`text` が `nil`）。割り当て方は設定画面で案内する
+    if let text = composition.editModeShortcut.status.text {
+      Text(text)
     }
     if editMode.canCancel {
       Button("Edit をキャンセル") {

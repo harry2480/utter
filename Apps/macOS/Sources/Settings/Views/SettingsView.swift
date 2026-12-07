@@ -66,7 +66,7 @@ struct SettingsView: View {
     .onAppear {
       // ほかに表示中の画面がなければ読み直す（閉じて開き直したら、保存していない入力を捨てる, #324）
       model.screenAppeared()
-      // メニューで変えた入力モード・文体・整形の実行先を、開いたままの画面にも反映する（#197）
+      // メニューで変えた文体・整形の実行先を、開いたままの画面にも反映する（#197）
       model.followStoreChanges()
       Task { await model.refreshCost() }
     }
