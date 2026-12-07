@@ -68,9 +68,9 @@ final class HUDPanelPresenter: HUDPresenting {
   }
 
   private func present(_ presentation: HUDPresentation, announcement: String?) {
-    // 入力完了・失敗・通知は設定によらず上に出す（入れた文字と重ねない）。ペットのそろえ方も置く場所に合わせる
+    // 挿入中・入力完了・失敗・通知は設定によらず上に出す（入れる文字と重ねない）。ペットのそろえ方も置く場所に合わせる
     var shown = currentAppearance
-    shown.placement = currentAppearance.placement.placement(for: presentation.indicator)
+    shown.placement = currentAppearance.placement.placement(for: presentation)
     let view = HUDContainerView(presentation: presentation, appearance: shown)
     if let hostingView {
       hostingView.rootView = view

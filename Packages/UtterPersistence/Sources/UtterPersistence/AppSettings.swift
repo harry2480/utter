@@ -216,7 +216,7 @@ public struct AppSettings: Hashable, Sendable {
   /// HUD の見た目（REC-03, #311）。既定はコンパクト
   public var hudStyle: HUDStyle
 
-  /// 録音中・処理中の HUD を出す場所（REC-03）。既定は下（Dock の上）。入力完了などセッションを終えた後の表示は、これによらず上に出す
+  /// 録音中・認識中・整形中の HUD を出す場所（REC-03）。既定は下（Dock の上）。挿入中から後の表示は、これによらず上に出す
   public var hudPlacement: HUDPlacement
 
   /// HUD の大きさ（REC-03）。既定は小さめ

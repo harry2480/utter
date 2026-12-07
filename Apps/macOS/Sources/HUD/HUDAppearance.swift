@@ -6,7 +6,7 @@ import UtterPersistence
 struct HUDAppearance: Equatable {
   /// コンパクト・詳細
   var style: HUDStyle = .compact
-  /// 録音中・処理中に画面のどこに出すか（セッションを終えた後の表示は `HUDPlacement.placement(for:)` で上）
+  /// 録音中・認識中・整形中に画面のどこに出すか（挿入中から後の表示は `HUDPlacement.placement(for:)` で上）
   var placement: HUDPlacement = .bottom
   /// コンパクトの幅
   var size: HUDSize = .small
