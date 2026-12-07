@@ -39,7 +39,7 @@ struct EventTapShortcutTests {
     #expect(harness.registrar.registered.isEmpty)
     let tap = try #require(harness.taps.live(.listen))
     // Toggle は他のキー・マウス操作を挟んだかを見る
-    #expect(tap.events == [.flagsChanged, .keyDown, .pointer])
+    #expect(tap.events == [.flagsChanged, .keyDown, .keyUp, .pointer])
     #expect(tap.isEnabled)
 
     // 監視ではイベントを止めない
@@ -52,14 +52,26 @@ struct EventTapShortcutTests {
   func modifierOnlyPushToTalk() throws {
     let harness = Harness(capabilities: allEnabled)
     harness.permissions.granted = [.inputMonitoring]
-    harness.controller.apply(modifierSetting(.function, .pushToTalk))
+    harness.controller.apply(modifierSetting(.rightOption, .pushToTalk))
     let tap = try #require(harness.taps.live(.listen))
     // 押下で渡すため、他のキー入力は見ない
     #expect(tap.events == [.flagsChanged])
-    tap.send(flagsChanged(.function, down: true))
+    tap.send(flagsChanged(.rightOption, down: true))
     #expect(harness.commands == [.startRecording])
-    tap.send(flagsChanged(.function, down: false))
+    tap.send(flagsChanged(.rightOption, down: false))
     #expect(harness.commands == [.startRecording, .stopRecording])
+  }
+
+  @Test("REC-02: 保存値が Fn 単独の Push-to-talk でも登録せず、理由を返す（Fn+← などで録音を始めない）")
+  func functionPushToTalkIsNotRegistered() {
+    let harness = Harness(capabilities: allEnabled)
+    harness.permissions.granted = [.inputMonitoring]
+    let target = modifierSetting(.function, .pushToTalk)
+    #expect(harness.controller.apply(target) == .unavailable(target, .functionPushToTalk))
+    #expect(harness.taps.created.isEmpty)
+    // Toggle なら登録する
+    #expect(
+      harness.controller.apply(modifierSetting(.function)) == .active(modifierSetting(.function)))
   }
 
   @Test("PERM-01 / PERM-02: 入力監視の許可がなければタップを作らず、理由を返す。権限は自分から求めない")
@@ -123,13 +135,13 @@ struct EventTapShortcutTests {
   func modifierTapDisabledByOS() throws {
     let harness = Harness(capabilities: allEnabled)
     harness.permissions.granted = [.inputMonitoring]
-    harness.controller.apply(modifierSetting(.function, .pushToTalk))
+    harness.controller.apply(modifierSetting(.rightOption, .pushToTalk))
     let tap = try #require(harness.taps.live(.listen))
-    tap.send(flagsChanged(.function, down: true))
+    tap.send(flagsChanged(.rightOption, down: true))
     tap.disableByOS()
     #expect(tap.isEnabled)
     // 無効化中に取りこぼした解放の後の押下は、録音中の押下として停止する（ShortcutInterpreter の回復）
-    tap.send(flagsChanged(.function, down: true))
+    tap.send(flagsChanged(.rightOption, down: true))
     #expect(harness.commands == [.startRecording, .stopRecording])
   }
 

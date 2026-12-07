@@ -37,10 +37,14 @@ public struct HUDInsertion: Hashable, Sendable {
   public let appName: String
   /// 挿入後の値を読み戻して確かめられたか。`false` は入った可能性があるが確かめられない（INS-05）
   public let isConfirmed: Bool
+  /// 入力欄を読めないアプリ（Electron 製など）へ、アプリ全体に向けて貼り付けたか。読み戻しはもともとできないため、
+  /// 確かめられないことは但し書きにせず、したこと（貼り付け）だけを言う（INS-05）
+  public let isPastedIntoApplication: Bool
 
-  public init(appName: String, isConfirmed: Bool) {
+  public init(appName: String, isConfirmed: Bool, isPastedIntoApplication: Bool = false) {
     self.appName = appName
     self.isConfirmed = isConfirmed
+    self.isPastedIntoApplication = isPastedIntoApplication
   }
 }
 

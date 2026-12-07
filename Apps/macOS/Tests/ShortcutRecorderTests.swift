@@ -54,15 +54,31 @@ struct ShortcutRecorderTests {
     #expect(recorder.handle(flags(kVK_Shift, [])) == .rejected(.modifierOnly))
   }
 
-  @Test("REC-01: Fn だけを押して離すと、Fn として受け付けない（修飾キー単独を受け付けるときも）")
-  func functionOnlyIsRejected() {
+  @Test("REC-01: Fn だけを押して離すと、修飾キー単独を Toggle で受け付けるときだけ Fn として記録する")
+  func functionOnlyIsRecordedWhenModifierOnlyIsAccepted() {
     var keyCombinations = ShortcutRecorder(systemShortcuts: [])
     var modifierOnly = ShortcutRecorder(systemShortcuts: [], modifierOnlyMode: .toggle)
+    var pushToTalk = ShortcutRecorder(systemShortcuts: [], modifierOnlyMode: .pushToTalk)
+
+    #expect(pushToTalk.handle(flags(kVK_Function, .function)) == nil)
+    #expect(pushToTalk.handle(flags(kVK_Function, [])) == .rejected(.functionPushToTalk))
 
     #expect(keyCombinations.handle(flags(kVK_Function, .function)) == nil)
     #expect(keyCombinations.handle(flags(kVK_Function, [])) == .rejected(.functionModifier))
     #expect(modifierOnly.handle(flags(kVK_Function, .function)) == nil)
-    #expect(modifierOnly.handle(flags(kVK_Function, [])) == .rejected(.functionModifier))
+    #expect(
+      modifierOnly.handle(flags(kVK_Function, []))
+        == .recorded(ModifierOnlyKey.function.combination))
+  }
+
+  @Test("REC-01: Fn とほかの修飾キーを一緒に押して離しても、修飾キー単独として受け付けない")
+  func functionWithOtherModifierIsRejected() {
+    var recorder = ShortcutRecorder(systemShortcuts: [], modifierOnlyMode: .toggle)
+
+    #expect(recorder.handle(flags(kVK_Function, .function)) == nil)
+    #expect(recorder.handle(flags(kVK_RightOption, [.function, .option])) == nil)
+    #expect(recorder.handle(flags(kVK_Function, .option)) == nil)
+    #expect(recorder.handle(flags(kVK_RightOption, [])) == .rejected(.functionModifier))
   }
 
   @Test("REC-01: キーを押した後に修飾キーを離しても、修飾キー単独として扱わない")
@@ -245,7 +261,9 @@ struct ShortcutRecorderTests {
       (ModifierOnlyKey.rightOption.combination, nil, .modifierOnly),
       (ModifierOnlyKey.rightOption.combination, .toggle, nil),
       (KeyCombination(modifierOnly: .option), .toggle, .multipleModifiers),
-      (ModifierOnlyKey.function.combination, .toggle, .functionModifier),
+      (ModifierOnlyKey.function.combination, .toggle, nil),
+      (ModifierOnlyKey.function.combination, .pushToTalk, .functionPushToTalk),
+      (ModifierOnlyKey.function.combination, nil, .functionModifier),
     ]
 
   @Test(

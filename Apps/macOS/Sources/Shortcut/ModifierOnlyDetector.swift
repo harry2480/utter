@@ -4,7 +4,8 @@ import UtterCore
 ///
 /// 判定結果は Carbon のホットキーと同じ `HotKeyPhase` にし、`HotKeyEventTranslator` → `ShortcutInterpreter` に渡す。
 /// 押下時に他の修飾キー（同じ種類の反対側を含む）が押されていれば、別のショートカットの途中とみなして扱わない。
-/// 通常のキーは「押下中に押されたか」だけを使い、どのキーかは保持しない。
+/// 通常のキーは「修飾キーの押下中に押されたか」と「修飾キーを押した時点で押されていたか」だけを使う。
+/// 後者のために、押されている間だけキーコードを持ち、離されたら捨てる（記録・ログには出さない）。
 struct ModifierOnlyDetector: Hashable, Sendable {
   /// いつショートカットとして扱うか
   enum Firing: Hashable, Sendable {
@@ -24,12 +25,19 @@ struct ModifierOnlyDetector: Hashable, Sendable {
 
   /// タップで受け取るイベント。押下で渡す Push-to-talk は、他のキー入力を見る必要がないため flagsChanged だけにする
   var observedEvents: Set<KeyTapEventKind> {
-    firing == .onPress ? [.flagsChanged] : [.flagsChanged, .keyDown, .pointer]
+    firing == .onPress ? [.flagsChanged] : [.flagsChanged, .keyDown, .keyUp, .pointer]
   }
   private(set) var isDown = false
   /// 今回の押下をショートカットとして扱っているか
   private var accepted = false
   private var otherKeyDuringHold = false
+  /// 今押されている通常のキー。先に通常のキーを押してから修飾キーを押した組み合わせ（← を押したまま Fn）を、
+  /// 単独の押下とみなさないために持つ。Toggle（`onCleanRelease`）のときだけ届く
+  private var heldKeys: Set<Int> = []
+  /// 今回の押下を、通常のキーが押されていたために扱わなかったか
+  private var rejectedByHeldKeys = false
+  /// 今回の押下中に、通常のキーの押下・解放が届いたか
+  private var keyEventDuringHold = false
 
   init(key: ModifierOnlyKey, firing: Firing) {
     self.key = key
@@ -39,11 +47,21 @@ struct ModifierOnlyDetector: Hashable, Sendable {
   /// イベントを判定する。ショートカットとして渡すものがなければ空。
   mutating func handle(_ event: KeyTapEvent) -> [HotKeyPhase] {
     switch event.kind {
-    case .keyDown, .pointer:
-      // 押下中の通常のキー・クリック・スクロール（⌘クリック、⌥ドラッグ等）は修飾キーとしての使用
+    case .keyDown:
+      // 押下中の通常のキーは修飾キーとしての使用
+      if isDown {
+        otherKeyDuringHold = true
+        keyEventDuringHold = true
+      }
+      heldKeys.insert(event.keyCode)
+      return []
+    case .pointer:
+      // 押下中のクリック・スクロール（⌘クリック、⌥ドラッグ等）は修飾キーとしての使用
       if isDown { otherKeyDuringHold = true }
       return []
     case .keyUp:
+      if isDown { keyEventDuringHold = true }
+      heldKeys.remove(event.keyCode)
       return []
     case .flagsChanged:
       return handleFlagsChanged(event)
@@ -55,6 +73,9 @@ struct ModifierOnlyDetector: Hashable, Sendable {
     isDown = false
     accepted = false
     otherKeyDuringHold = false
+    heldKeys.removeAll()
+    rejectedByHeldKeys = false
+    keyEventDuringHold = false
   }
 
   private mutating func handleFlagsChanged(_ event: KeyTapEvent) -> [HotKeyPhase] {
@@ -67,12 +88,18 @@ struct ModifierOnlyDetector: Hashable, Sendable {
     if downNow, !isDown {
       isDown = true
       otherKeyDuringHold = false
-      accepted = !key.othersDown(flags: event.flags)
+      keyEventDuringHold = false
+      rejectedByHeldKeys = !heldKeys.isEmpty
+      accepted = !key.othersDown(flags: event.flags) && heldKeys.isEmpty
       return accepted && firing == .onPress ? [.pressed] : []
     }
     if !downNow, isDown {
       isDown = false
       defer { accepted = false }
+      // 通常のキーの解放を取りこぼすと（セキュア入力の切り替わりなど）、押されたままと見なし続けてショートカットが効かなくなる。
+      // 押されていたために扱わなかった押下の間に、そのキーのリピートも解放も届かなければ、取りこぼしとみなして捨てる
+      if rejectedByHeldKeys, !keyEventDuringHold { heldKeys.removeAll() }
+      rejectedByHeldKeys = false
       switch firing {
       case .onPress:
         return accepted ? [.released] : []

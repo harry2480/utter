@@ -188,6 +188,13 @@ struct HUDSessionInfoPresentationTests {
     let unconfirmed = try presentation(
       nil, insertion: HUDInsertion(appName: "Slack", isConfirmed: false))
     #expect(unconfirmed.title == "Slack へ入力しました（反映を確認できません）")
+
+    // 入力欄を読めないアプリ（Electron 製）へ貼り付けたときは、但し書きを付けずに貼り付けたことだけを言う
+    let pasted = try presentation(
+      nil,
+      insertion: HUDInsertion(appName: "Claude", isConfirmed: false, isPastedIntoApplication: true))
+    #expect(pasted.title == "Claude に貼り付けました")
+    #expect(pasted.announcement == "Claude に貼り付けました")
   }
 
   @Test("REC-03, AC-16: 挿入完了に通知が重なれば2行目以降に出し、新しい1行目として読み上げる")
