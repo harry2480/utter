@@ -3,8 +3,9 @@ import SwiftUI
 
 /// メニューバーのメニュー（ウインドウ形式）。
 ///
-/// 上に今の状態と録音ショートカット、中に入力モード・文体・整形の実行先・認識モデルと費用、
-/// 下に設定などの操作を並べる。項目は機能のディレクトリに置き、ここには1機能1行で並べるだけにする。
+/// 上に今の状態と録音ショートカット、中に文体と整形の実行先、下に「utter を開く」「設定…」「その他」「終了」を並べる。
+/// たまにしか使わない項目（辞書・履歴・同意・初回セットアップ・アップデート・GitHub）は「その他」のサブメニューにまとめる。
+/// Edit Mode の行は、ショートカットを割り当てたときだけ出す。項目は機能のディレクトリに置き、ここには1機能1行で並べるだけにする。
 ///
 /// メニューのパネル（`MenuBarExtra` の `.window`）は、中身の理想の高さに合わせて開く。`ScrollView` には理想の高さが
 /// ないため、`ViewThatFits` で中身が上限を超えたときに `ScrollView` へ切り替えると、パネルの高さが 0 近くに潰れて
@@ -50,19 +51,42 @@ struct AppMenu: View {
       VStack(alignment: .leading, spacing: 2) {
         OpenMainWindowMenuItem()
         EditModeMenuItems()
-        PermissionOnboardingMenuItem()
         SettingsMenuItem()
-        DictionaryEditorMenuItem()
-        InputHistoryMenuItem()
-        ConsentSettingsMenuItem()
-        SoftwareUpdateMenuItem()
-        GitHubMenuItem()
+        OtherMenuItems()
         QuitMenuItem()
       }
       .buttonStyle(MenuRowButtonStyle())
     }
     .padding(16)
     .frame(width: 340)
+  }
+}
+
+/// メニューの「その他」。たまにしか使わない項目をサブメニューにまとめる
+private struct OtherMenuItems: View {
+  var body: some View {
+    Menu {
+      DictionaryEditorMenuItem()
+      InputHistoryMenuItem()
+      ConsentSettingsMenuItem()
+      PermissionOnboardingMenuItem()
+      SoftwareUpdateMenuItem()
+      GitHubMenuItem()
+    } label: {
+      HStack {
+        Text("その他")
+        Spacer()
+        Image(systemName: "chevron.right")
+          .foregroundStyle(.secondary)
+          .accessibilityHidden(true)
+      }
+      .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+      .padding(.horizontal, 6)
+      .contentShape(Rectangle())
+    }
+    .menuStyle(.button)
+    .buttonStyle(.plain)
+    .menuIndicator(.hidden)
   }
 }
 

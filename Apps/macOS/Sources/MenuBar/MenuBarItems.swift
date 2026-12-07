@@ -11,25 +11,16 @@ struct SessionStatusMenuItem: View {
   }
 }
 
-/// メニューの入力モード・文体・整形の実行先の切り替えと、認識モデルの状態・今月の推定費用（#197）。
+/// メニューの文体・整形の実行先の切り替え（#197）。
 ///
 /// 表示と保存は `MenuBarModel` が持ち、ここは並べるだけにする。保存先は設定画面と同じ。
+/// 入力モード・認識モデルの状態・推定費用はメニューに出さず、設定画面で扱う。
 /// 同意のない送信先を選んだら同意の画面を開く（同意がない間は送らない, AC-06）
 struct MenuBarSwitchItems: View {
   @Environment(MenuBarModel.self) private var model
   @Environment(\.openWindow) private var openWindow
 
   var body: some View {
-    let settings = model.settings
-    MenuSection(title: "入力モード") {
-      Picker("入力モード", selection: inputModeSelection) {
-        ForEach(model.inputModeChoices, id: \.self) { mode in
-          Text(MenuBarModel.inputModeName(mode)).tag(mode)
-        }
-      }
-      .pickerStyle(.segmented)
-      .labelsHidden()
-    }
     MenuSection(title: "文体") {
       Picker("文体", selection: refinementModeSelection) {
         ForEach(RefinementModeSetting.allCases, id: \.self) { mode in
@@ -45,54 +36,34 @@ struct MenuBarSwitchItems: View {
       }
     }
     MenuSection(title: "整形の実行先") {
-      VStack(alignment: .leading, spacing: 2) {
+      // 選択肢は1行のポップアップにまとめる。選んだときの扱い（同意の案内）はラジオボタンのときと同じ
+      Picker("整形の実行先", selection: providerSelection) {
         ForEach(RefinementProviderChoice.allCases) { choice in
-          Button {
-            select(choice)
-          } label: {
-            HStack(spacing: 8) {
-              Image(systemName: model.provider == choice ? "largecircle.fill.circle" : "circle")
-                .foregroundStyle(model.provider == choice ? UtterTheme.accent : Color.secondary)
-              Text(title(of: choice))
-              Spacer(minLength: 0)
-            }
-            .frame(minHeight: 28)
-            .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-          .accessibilityAddTraits(model.provider == choice ? .isSelected : [])
+          Text(title(of: choice)).tag(choice)
         }
       }
+      .pickerStyle(.menu)
+      .labelsHidden()
+      .frame(maxWidth: .infinity, alignment: .leading)
+      Text("Claude・ChatGPT は文字を送信します（同意が必要）")
+        .font(.caption)
+        .foregroundStyle(.secondary)
       if model.saveFailed {
         Text("設定を保存できませんでした")
           .font(.caption)
           .foregroundStyle(UtterTheme.warningText)
       }
     }
-    let speechRecognition = MenuBarModel.speechRecognitionText(
-      engine: model.sttEngine, cloudEnabled: settings.cloudSpeechRecognitionEnabled,
-      availability: model.speechModelAvailability)
-    MenuSection(title: nil) {
-      Text(speechRecognition)
-      Text(MenuBarModel.costText(model.cost, settings: model.settings))
-      if case .summary = model.cost {
-        Text(MenuBarModel.costEstimateNote)
-          .font(.caption)
-          .foregroundStyle(.secondary)
-      }
-    }
-  }
-
-  private var inputModeSelection: Binding<InputMode> {
-    Binding(
-      get: { model.settings.inputMode },
-      set: { _ = model.select(inputMode: $0) })
   }
 
   private var refinementModeSelection: Binding<RefinementModeSetting> {
     Binding(
       get: { model.settings.refinementMode },
       set: { _ = model.select(refinementMode: $0) })
+  }
+
+  private var providerSelection: Binding<RefinementProviderChoice> {
+    Binding(get: { model.provider }, set: { select($0) })
   }
 
   private func title(of choice: RefinementProviderChoice) -> String {
