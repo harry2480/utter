@@ -137,8 +137,13 @@ final class KeyboardViewController: UIInputViewController {
   /// 本体アプリを開く。上の行の切替の左に置く（iOS-03, iAC-05）
   private let openHostAppButton = KeyboardViewController.makeRoundButton(
     symbol: "arrow.up.forward.app", accessibilityLabel: "utter を開く")
-  /// 文字の面の入力方式（フリック・ローマ字）を切り替える。文字の面のときだけ、上の行の切替の左に出す（iOS-IME-01）
-  private let inputStyleButton = KeyboardViewController.makeInputStyleButton()
+  /// 文字の面の入力方式（フリック・ローマ字）のスイッチ。文字の面のときだけ、上の行の切替の左に出す（iOS-IME-01）。
+  /// 配列の形のアイコンを2つ並べ、今の方式の側を塗る
+  private let inputStyleSwitch = UIStackView()
+  private let flickStyleButton = KeyboardViewController.makeInputStyleSegment(
+    symbol: "circle.grid.3x3.fill", style: .flick)
+  private let romanStyleButton = KeyboardViewController.makeInputStyleSegment(
+    symbol: "keyboard", style: .roman)
   /// 文字の面のマイク。文字の面のときだけ、入力方式の切り替えの右に出す。音声入力の面のマイクと同じ操作をする（iOS-IME-01）
   private let keysMicButton = KeyboardViewController.makeRoundButton(
     symbol: "mic.fill", accessibilityLabel: "話す")
@@ -267,10 +272,12 @@ final class KeyboardViewController: UIInputViewController {
       self.appliedPane = nil
       self.applyPane(animated: false)
     }
-    // ライト・ダークが変わったら、文字の面のテーマを選び直す
+    // ライト・ダークが変わったら、文字の面のテーマと入力方式のスイッチの枠の色を選び直す
     registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
       (self: KeyboardViewController, _: UITraitCollection) in
       self.textPane.updateTheme(for: self.traitCollection)
+      self.inputStyleSwitch.layer.borderColor =
+        UtterPalette.line.resolvedColor(with: self.traitCollection).cgColor
     }
   }
 
@@ -1213,8 +1220,24 @@ final class KeyboardViewController: UIInputViewController {
       }, for: .touchUpInside)
     openHostAppButton.addAction(
       UIAction { [weak self] _ in self?.openHostApp() }, for: .touchUpInside)
-    inputStyleButton.addAction(
-      UIAction { [weak self] _ in self?.toggleInputStyle() }, for: .touchUpInside)
+    flickStyleButton.addAction(
+      UIAction { [weak self] _ in self?.chooseInputStyle(.flick) }, for: .touchUpInside)
+    romanStyleButton.addAction(
+      UIAction { [weak self] _ in self?.chooseInputStyle(.roman) }, for: .touchUpInside)
+    inputStyleSwitch.addArrangedSubview(flickStyleButton)
+    inputStyleSwitch.addArrangedSubview(romanStyleButton)
+    inputStyleSwitch.axis = .horizontal
+    inputStyleSwitch.spacing = 2
+    inputStyleSwitch.isLayoutMarginsRelativeArrangement = true
+    inputStyleSwitch.directionalLayoutMargins = NSDirectionalEdgeInsets(
+      top: 2, leading: 2, bottom: 2, trailing: 2)
+    // 面の切り替え（塗った帯）と見分けるよう、細い枠だけにする
+    inputStyleSwitch.layer.borderWidth = 1
+    inputStyleSwitch.layer.borderColor =
+      UtterPalette.line.resolvedColor(with: traitCollection).cgColor
+    inputStyleSwitch.layer.cornerRadius = 18
+    inputStyleSwitch.translatesAutoresizingMaskIntoConstraints = false
+    inputStyleSwitch.heightAnchor.constraint(equalToConstant: 36).isActive = true
     keysMicButton.configuration?.baseForegroundColor = UtterPalette.accent
     keysMicButton.addAction(
       UIAction { [weak self] _ in self?.tapTextPaneMic() }, for: .touchUpInside)
@@ -1420,7 +1443,7 @@ final class KeyboardViewController: UIInputViewController {
     spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
     bandElapsedLabel.isHidden = true
     for view in [
-      dismissButton, spacer, bandElapsedLabel, inputStyleButton, keysMicButton, openHostAppButton,
+      dismissButton, spacer, bandElapsedLabel, inputStyleSwitch, keysMicButton, openHostAppButton,
       paneTrack,
     ] {
       headerRow.addArrangedSubview(view)
@@ -1608,22 +1631,21 @@ final class KeyboardViewController: UIInputViewController {
     dismissKeyboard()
   }
 
-  /// 入力方式の切り替えと文字の面のマイクは、文字の面のときだけ出す。切り替えは押すと移る先の方式の名前を出す。
+  /// 入力方式のスイッチと文字の面のマイクは、文字の面のときだけ出す。スイッチは今の方式の側を塗る。
   /// マイクは話せる入力欄だけに出す（制限のある入力欄では録音しない, iOS-09）
   private func renderInputStyleButton() {
-    inputStyleButton.isHidden = pane != .keys || paneLocked
+    inputStyleSwitch.isHidden = pane != .keys || paneLocked
     keysMicButton.isHidden =
       pane != .keys || paneLocked || !currentInputField().restrictions.isEmpty
-    let target: KeyboardInputStyle = AzooKeyInputSettings.inputStyle == .roman ? .flick : .roman
-    inputStyleButton.configuration?.title = KeyboardMessages.inputStyleName(target)
-    inputStyleButton.accessibilityLabel = KeyboardMessages.switchInputStyle(to: target)
+    let current = AzooKeyInputSettings.inputStyle
+    Self.styleInputStyleSegment(flickStyleButton, selected: current == .flick)
+    Self.styleInputStyleSegment(romanStyleButton, selected: current == .roman)
   }
 
-  /// フリックとローマ字を入れ替え、選んだ方式を覚える（本体アプリの設定を後から変えたら、そちらを使う）
-  private func toggleInputStyle() {
-    guard pane == .keys, !paneLocked else { return }
-    let target: KeyboardInputStyle = AzooKeyInputSettings.inputStyle == .roman ? .flick : .roman
-    AzooKeyInputSettings.chooseInputStyle(target)
+  /// 入力方式を選び、覚える（本体アプリの設定を後から変えたら、そちらを使う）。今の方式を選んだときは何もしない
+  private func chooseInputStyle(_ style: KeyboardInputStyle) {
+    guard pane == .keys, !paneLocked, style != AzooKeyInputSettings.inputStyle else { return }
+    AzooKeyInputSettings.chooseInputStyle(style)
     textPane.showJapaneseLayout()
     renderInputStyleButton()
   }
@@ -1878,24 +1900,31 @@ final class KeyboardViewController: UIInputViewController {
     return button
   }
 
-  /// 入力方式を切り替えるボタン。移る先の方式の名前を出す
-  private static func makeInputStyleButton() -> UIButton {
-    var configuration = UIButton.Configuration.filled()
-    configuration.cornerStyle = .capsule
-    configuration.baseBackgroundColor = UtterPalette.functionKey
-    configuration.baseForegroundColor = UtterPalette.text
-    configuration.contentInsets = NSDirectionalEdgeInsets(
-      top: 0, leading: 12, bottom: 0, trailing: 12)
-    configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
-      var attributes = $0
-      attributes.font = .systemFont(ofSize: 14, weight: .medium)
-      return attributes
-    }
-    let button = UIButton(configuration: configuration)
+  /// 入力方式のスイッチの片側。アイコンだけで、方式の名前は読み上げに使う
+  private static func makeInputStyleSegment(symbol: String, style: KeyboardInputStyle) -> UIButton {
+    let button = UIButton(configuration: .plain())
+    button.configuration?.image = UIImage(
+      systemName: symbol,
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium))
+    button.accessibilityLabel = KeyboardMessages.inputStyleName(style)
     button.translatesAutoresizingMaskIntoConstraints = false
-    button.setContentCompressionResistancePriority(.required, for: .horizontal)
-    button.heightAnchor.constraint(equalToConstant: 36).isActive = true
+    button.widthAnchor.constraint(equalToConstant: 40).isActive = true
+    styleInputStyleSegment(button, selected: false)
     return button
+  }
+
+  /// 今の方式の側は青で塗り、もう片側は薄くする（面の切り替えの灰色の塗りと見分ける）
+  private static func styleInputStyleSegment(_ button: UIButton, selected: Bool) {
+    guard var configuration = button.configuration else { return }
+    configuration.baseForegroundColor = selected ? UtterPalette.accent : UtterPalette.secondaryText
+    configuration.background.backgroundColor = selected ? UtterPalette.highlight : .clear
+    configuration.background.cornerRadius = 16
+    button.configuration = configuration
+    if selected {
+      button.accessibilityTraits.insert(.selected)
+    } else {
+      button.accessibilityTraits.remove(.selected)
+    }
   }
 
   /// 上の切替のボタン（音声入力・キーボード）。アイコンだけで、名前は読み上げに使う
