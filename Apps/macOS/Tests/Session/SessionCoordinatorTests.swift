@@ -136,6 +136,27 @@ struct SessionCoordinatorTests {
     #expect(!presenter.isVisible)
   }
 
+  @Test(
+    "REC-03, INS-05: クリップボード経由で確かめられずに入れたとき、アプリそのものを入力対象にしたかを HUD の挿入完了に渡す",
+    arguments: [
+      (true, "エディター に貼り付けました"),
+      (false, "エディター へ入力しました（反映を確認できません）"),
+    ])
+  func passesApplicationLevelTargetToHUD(isApplicationLevel: Bool, title: String) async {
+    inserter.outcome = .finished(.unconfirmed(.pasteboard))
+    inserter.isApplicationLevelTarget = isApplicationLevel
+    let recorder = StubAudioRecorder()
+    let session = coordinator(recorder: recorder, appDisplayName: { _ in "エディター" })
+
+    session.toggle()
+    #expect(await feedUntilReceived(recorder, retention: retention))
+    session.toggle()
+    #expect(await eventually { session.phase == .idle })
+
+    #expect(presenter.current?.title == title)
+    #expect(presenter.current?.indicator == .completed)
+  }
+
   @Test("REC-03, AC-09: プレビューへ退避したときは、挿入完了を出さない")
   func noInsertedAppNameOnPreview() async {
     inserter.outcome = .preview(.plan(.targetChanged))
