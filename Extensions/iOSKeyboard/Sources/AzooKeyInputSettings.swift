@@ -56,7 +56,7 @@ enum AzooKeyInputSettings {
     var choice = inputStyleChoice(in: defaults)
     inputStyle = choice.resolve(appStyle: appStyle)
     save(choice, in: defaults)
-    JapaneseKeyboardLayout.value = inputStyle == .roman ? .qwerty : .flick
+    applyLayout(inputStyle)
     LiveConversionInputMode.value = resolution.settings.liveConversion
     // オフ（既定・読めないとき）は「新たに学習せず、これまでの学習も反映しない」
     LearningTypeSetting.value = resolution.usesLearning ? .inputAndOutput : .nothing
@@ -77,7 +77,14 @@ enum AzooKeyInputSettings {
     choice.choose(style)
     save(choice, in: defaults)
     inputStyle = style
+    applyLayout(style)
+  }
+
+  /// 日本語と英語の配列を、入力方式に合わせる（iOS-IME-01）。
+  /// azooKey は英語の配列を別の設定に持つため、日本語だけ変えると、ローマ字のときも英語はフリックのままになる
+  private static func applyLayout(_ style: KeyboardInputStyle) {
     JapaneseKeyboardLayout.value = style == .roman ? .qwerty : .flick
+    EnglishKeyboardLayout.value = JapaneseKeyboardLayout.value
   }
 
   private static func inputStyleChoice(in defaults: UserDefaults) -> KeyboardInputStyleChoice {
