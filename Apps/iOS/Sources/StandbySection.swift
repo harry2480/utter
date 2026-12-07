@@ -22,7 +22,7 @@ struct StandbySection: View {
   @State private var keepsRecording: Bool
   /// 「使い方」を開いているか
   @State private var showsSteps = false
-  /// 録音中・処理中に待機をやめるときの確認を出しているか
+  /// 録音中に待機をやめるときの確認を出しているか
   @State private var confirmsEnd = false
   private let preferences = StandbyPreferences()
   /// 閉じた後も続く録音の上限（分）。録音の上限の既定から求める
@@ -78,8 +78,10 @@ struct StandbySection: View {
         }
         .tint(Color.utterAccent)
         .disabled(driver.isStarting || (!driver.isStandingBy && isRecording))
+        // 1回のフォーカスで、オン・オフに加えて下の1行の状態も読み上げる
+        .accessibilityHint(summary.text)
       }
-      Text(summary)
+      Text(summary.text)
         .font(.system(size: 13))
         .lineSpacing(3)
         .foregroundStyle(Color.utterSecondary)
@@ -97,52 +99,44 @@ struct StandbySection: View {
     .confirmationDialog(
       "録音を捨てて待機をやめますか？", isPresented: $confirmsEnd, titleVisibility: .visible
     ) {
-      Button("録音を捨てて待機をやめる", role: .destructive) { Task { await driver.end() } }
+      Button("録音を捨てて待機をやめる", role: .destructive) { Task.immediate { await driver.end() } }
       Button("続ける", role: .cancel) {}
     } message: {
-      Text("いま録音中か、文字にしている途中です。待機をやめると、この録音は入りません。")
+      Text("いま録音中です。待機をやめると、この録音は入りません。")
     }
   }
 
   /// トグルの値。オンにすると待機を始め、オフにすると待機をやめる。
-  /// 録音中・処理中にオフにしたときは、録音を捨ててよいか確かめる（小さなトグルは誤って触りやすいため）
+  /// 録音中にオフにしたときは、録音を捨ててよいか確かめる（小さなトグルは誤って触りやすいため）。
+  /// 認識・整形中は結果が共有結果に保存されるため、確かめずに終える。
+  /// 同じ処理の中で始める途中（`isStarting`）にし、続けての操作でトグルが二重に効かないようにする
   private var standbyBinding: Binding<Bool> {
     Binding(
       get: { driver.isStandingBy || driver.isStarting },
       set: { isOn in
         if isOn {
           guard !driver.isStandingBy, !isRecording else { return }
-          Task { await driver.start() }
+          Task.immediate { await driver.start() }
         } else {
           guard driver.isStandingBy else { return }
-          switch driver.coordinator.hostPhase {
-          case .recording, .processing: confirmsEnd = true
-          default: Task { await driver.end() }
+          if summary.confirmsBeforeEnding {
+            confirmsEnd = true
+          } else {
+            Task.immediate { await driver.end() }
           }
         }
       })
   }
 
-  /// トグルの下の1行。知らせ（失敗など）があればそれを、なければ今の状態を出す
-  private var summary: String {
-    if driver.startFailed { return "待機を始められませんでした。マイクを使えない状態です。" }
+  /// トグルの下の1行と、オフにしたとき確かめるか
+  private var summary: StandbyStatusSummary {
     let coordinator = driver.coordinator
-    if !driver.isStandingBy {
-      if coordinator.endedByAudioLoss, coordinator.hostPhase == .off {
-        return "電話などの後にマイクを取り戻せなかったため、待機を終えました。"
-      }
-      if driver.isStarting { return "待機を始めています…" }
-      if isRecording { return "このアプリで録音中は、待機を始められません。" }
-      return "オンにすると、ほかのアプリでキーボードのマイクから話せます。何もしないまま \(idleTimeoutMinutes) 分で終わります。"
-    }
-    switch coordinator.hostPhase {
-    case .failed:
-      return coordinator.failure.map(Self.message) ?? "録音を捨てました。"
-    case .off, .standby:
-      return "マイクは止めています。キーボードのマイクを押すまで、音は拾いません。"
-    default:
-      return Self.busyDescription(coordinator.hostPhase, detached: coordinator.isRecordingDetached)
-    }
+    return StandbyStatusSummary(
+      isStandingBy: driver.isStandingBy, isStarting: driver.isStarting,
+      startFailed: driver.startFailed, endedByAudioLoss: coordinator.endedByAudioLoss,
+      isRecording: isRecording, hostPhase: coordinator.hostPhase, failure: coordinator.failure,
+      isRecordingDetached: coordinator.isRecordingDetached,
+      idleTimeoutMinutes: idleTimeoutMinutes, maxCaptureMinutes: Self.maxCaptureMinutes)
   }
 
   private var steps: some View {
@@ -231,38 +225,6 @@ struct StandbySection: View {
       .lineSpacing(3)
       .foregroundStyle(Color.utterSecondary)
       .padding(.horizontal, 4)
-    }
-  }
-
-  /// 待機のほかのフェーズ（録音の途中・処理中・済んだあと）の説明
-  private static func busyDescription(_ phase: StandbyHostState.Phase, detached: Bool) -> String {
-    switch phase {
-    case .recording where detached:
-      "キーボードが閉じた後も録音を続けています。キーボードに戻ってマイクを押すと止まります。最大\(Self.maxCaptureMinutes)分で捨てます。"
-    case .recording: "キーボードの操作で録音の途中です。終わると、また待機に戻ります。"
-    case .processing: "認識と整形を行っています。終わると、また待機に戻ります。"
-    case .done: "結果をキーボードへ渡しました。入力欄を確かめてください。"
-    case .failed: "録音は入っていません。もう一度、キーボードのマイクで話せます。"
-    case .off, .standby: "マイクは止めています。キーボードのマイクを押すまで、音は拾いません。"
-    }
-  }
-
-  private static func message(for failure: StandbyFailure) -> String {
-    switch failure {
-    case .keyboardDismissed: "キーボードが閉じられたため、録音を捨てました。"
-    case .keyboardHeartbeatLost: "キーボードの反応が途絶えたため、録音を捨てました。"
-    case .captureLimitExceeded: "録音の上限を超えたため、録音を捨てました。"
-    case .interrupted: "着信などで途切れたため、録音を捨てました。"
-    case .supersededBySession: "別の録音が始まったため、前の録音を捨てました。"
-    case .standbyEnded: "待機を終えたため、録音を捨てました。"
-    case .deviceLocked: "画面がロックされたため、録音を捨てました。"
-    case .noSpeech: "話した内容を認識できませんでした。"
-    case .processingFailed: "文字にできませんでした。"
-    case .refinementNotConfigured: "Claude の設定（同意・API キー・予算の単価表など）が足りないため、整形していません。"
-    case .refinementFailed: "Claude で整形できなかったため、入力していません。"
-    case .revisionFailed: "Claude で直せなかったため、直す前の文章のままにしました。"
-    case .revisionTargetMissing: "直す文章が見つかりませんでした。"
-    case .composeUnavailable: "Compose を使えない（同意・API キー）ため、録音しませんでした。"
     }
   }
 }
