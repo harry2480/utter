@@ -15,6 +15,12 @@ struct HUDPlacementTests {
     #expect(try placement(HUDContent(status: .recognizing, notice: nil)) == setting)
     #expect(try placement(HUDContent(status: .refining, notice: nil)) == setting)
     #expect(try placement(HUDContent(status: .inserting, notice: nil)) == .top)
+    let completed = try #require(
+      HUDPresentation(
+        HUDContent(
+          status: nil, notices: [], insertion: HUDInsertion(appName: "メモ", isConfirmed: true))))
+    #expect(completed.indicator == .completed)
+    #expect(setting.placement(for: completed) == .top)
     #expect(try placement(HUDContent(status: .failed(.insertion), notice: nil)) == .top)
     #expect(try placement(HUDContent(status: nil, notice: .maxRecordingDurationReached)) == .top)
   }

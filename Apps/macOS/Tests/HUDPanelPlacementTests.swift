@@ -62,4 +62,90 @@ struct HUDPanelPlacementTests {
     #expect(grownCorner.maxX == corner.maxX)
     #expect(grownCorner.minY == corner.minY)
   }
+
+  @Test("右下の隅は、画面の隅のペット（動かしていない右下）と重なるならペットの上へずらす", arguments: PetSize.allCases)
+  func bottomTrailingAvoidsCornerPet(petSize: PetSize) {
+    let pet = PetCornerPlacement.frame(size: petSize.footprint, in: visible)
+    for inset in [CGFloat(0), 12] {
+      let padded = CGSize(width: size.width + 2 * inset, height: size.height + 2 * inset)
+      let frame = HUDPanelPlacement.initialFrame(
+        size: padded, in: visible, placement: .bottomTrailing, inset: inset, cornerPet: pet)
+      let content = frame.insetBy(dx: inset, dy: inset)
+      #expect(!content.intersects(pet))
+      #expect(content.minY == pet.maxY + HUDPanelPlacement.petSpacing)
+      #expect(content.maxX == visible.maxX - HUDPanelPlacement.trailingMargin)
+    }
+  }
+
+  @Test("画面の隅のペットと重ならないとき・右下の隅以外では、ペットを避けずに置く")
+  func cornerPetIgnoredWhenApart() {
+    let farPet = CGRect(x: 100, y: 400, width: 60, height: 60)
+    let corner = HUDPanelPlacement.initialFrame(
+      size: size, in: visible, placement: .bottomTrailing, inset: 0, cornerPet: farPet)
+    #expect(corner.minY == visible.minY + HUDPanelPlacement.edgeMargin)
+
+    let pet = PetCornerPlacement.frame(size: PetSize.large.footprint, in: visible)
+    for placement in [HUDPlacement.top, .bottom] {
+      #expect(
+        HUDPanelPlacement.initialFrame(
+          size: size, in: visible, placement: placement, inset: 0, cornerPet: pet)
+          == HUDPanelPlacement.initialFrame(
+            size: size, in: visible, placement: placement, inset: 0))
+    }
+  }
+
+  @Test("HUD の横のペットを出しても、右下の隅のカプセルの右端は画面の右端から決まった間隔", arguments: PetSize.allCases)
+  func bottomTrailingWithPetColumn(petSize: PetSize) {
+    let pet = HUDPet(kind: .cat, size: petSize)
+    let inset = CGFloat(HUDPet.shadowInset)
+    let panel = HUDPanelPlacement.initialFrame(
+      size: pet.panelSize(hud: size, placement: .bottomTrailing), in: visible,
+      placement: .bottomTrailing, inset: inset)
+    // カプセルはパネルの影の余白とペットの列の内側、右の余白（右下の隅は 0）の左
+    let capsuleMaxX =
+      panel.maxX - inset - CGFloat(pet.trailingWidth(placement: .bottomTrailing))
+    let capsuleMinX = panel.minX + inset + CGFloat(pet.columnWidth)
+    #expect(capsuleMaxX == visible.maxX - HUDPanelPlacement.trailingMargin)
+    #expect(capsuleMaxX - capsuleMinX == size.width)
+
+    // 下中央はペットの列と同じ幅を右にも取るため、カプセルは画面の中央のまま
+    let centered = HUDPanelPlacement.initialFrame(
+      size: pet.panelSize(hud: size, placement: .bottom), in: visible, placement: .bottom,
+      inset: inset)
+    let centeredMinX = centered.minX + inset + CGFloat(pet.columnWidth)
+    #expect(centeredMinX + size.width / 2 == visible.midX)
+  }
+
+  /// ノッチのある 14 インチの画面（原点は左下。メニューバーとノッチの高さ 32pt を仮に置く）
+  private let notchScreen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+  private let notchHeight: CGFloat = 32
+
+  @Test("メニューバーを自動で隠していても、ノッチのある画面では上の HUD をノッチの下に置く")
+  func areaBelowNotchWhenMenuBarHidden() {
+    // メニューバーを隠すと visibleFrame の上端が画面の上端と同じになる
+    let visibleFrame = CGRect(x: 0, y: 80, width: 1512, height: 902)
+    let area = HUDPanelPlacement.area(
+      screenFrame: notchScreen, visibleFrame: visibleFrame, safeAreaTop: notchHeight)
+    #expect(area.maxY == notchScreen.maxY - notchHeight)
+    #expect(area.minY == visibleFrame.minY)
+    #expect(area.minX == visibleFrame.minX && area.maxX == visibleFrame.maxX)
+
+    let frame = HUDPanelPlacement.initialFrame(size: size, in: area, placement: .top, inset: 0)
+    #expect(frame.maxY == notchScreen.maxY - notchHeight - HUDPanelPlacement.topMargin)
+  }
+
+  @Test("メニューバーを出しているとき・ノッチのない画面では、visibleFrame の上端をそのまま使う")
+  func areaUsesVisibleFrameOtherwise() {
+    // メニューバー（37pt）がノッチより高い
+    let withMenuBar = CGRect(x: 0, y: 80, width: 1512, height: 865)
+    #expect(
+      HUDPanelPlacement.area(
+        screenFrame: notchScreen, visibleFrame: withMenuBar, safeAreaTop: notchHeight)
+        == withMenuBar)
+    // ノッチがなく、メニューバーを隠している
+    let hidden = CGRect(x: 0, y: 80, width: 1512, height: 902)
+    #expect(
+      HUDPanelPlacement.area(screenFrame: notchScreen, visibleFrame: hidden, safeAreaTop: 0)
+        == hidden)
+  }
 }

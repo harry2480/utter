@@ -5,27 +5,48 @@ import UtterCore
 enum HUDPanelPlacement {
   /// 画面の端（メニューバーと Dock を除いた範囲）からの間隔（仮置き）
   static let edgeMargin: CGFloat = 48
-  /// 上に置くときの、メニューバーの下からの間隔（仮置き。メニューバーに寄せすぎない程度）
+  /// 上に置くときの、メニューバー（ノッチ）の下からの間隔（仮置き。メニューバーに寄せすぎない程度）
   static let topMargin: CGFloat = 12
   /// 右下の隅に置くときの、画面の右端からの間隔（仮置き）
   static let trailingMargin: CGFloat = 20
+  /// 右下の隅に置くとき、画面の隅のペットの上へずらす場合の、ペットの上端からの間隔（仮置き）
+  static let petSpacing: CGFloat = 8
 
-  /// 表示を始めるときの枠。`visibleFrame` はメニューバーと Dock を除いた画面の範囲
+  /// HUD を置ける範囲。`visibleFrame`（メニューバーと Dock を除いた範囲）の上端を、メニューバーとノッチ（`safeAreaTop`）の
+  /// 下までに下げる。メニューバーを自動で隠す設定では `visibleFrame` の上端が画面の上端（`screenFrame.maxY`）と同じになり、
+  /// ノッチのある画面では上に置いた HUD がノッチに隠れるため
+  static func area(screenFrame: CGRect, visibleFrame: CGRect, safeAreaTop: CGFloat) -> CGRect {
+    let topInset = max(safeAreaTop, screenFrame.maxY - visibleFrame.maxY, 0)
+    var area = visibleFrame
+    area.size.height = max(screenFrame.maxY - topInset - visibleFrame.minY, 0)
+    return area
+  }
+
+  /// 表示を始めるときの枠。`area` は HUD を置ける範囲（`area(screenFrame:visibleFrame:safeAreaTop:)`）。
+  ///
+  /// 右下の隅に置くとき、HUD（影の余白 `inset` を除いた中身）が `cornerPet`（画面の隅に出ているペットの枠）と重なるなら、
+  /// ペットの上端から `petSpacing` 空けた高さまで上へずらす。ほかの場所ではペットを避けない
   static func initialFrame(
-    size: CGSize, in visibleFrame: CGRect, placement: HUDPlacement, inset: CGFloat
+    size: CGSize, in area: CGRect, placement: HUDPlacement, inset: CGFloat,
+    cornerPet: CGRect? = nil
   ) -> CGRect {
     let x: CGFloat
-    let y: CGFloat
+    var y: CGFloat
     switch placement {
     case .top:
-      x = visibleFrame.midX - size.width / 2
-      y = visibleFrame.maxY - topMargin - size.height + inset
+      x = area.midX - size.width / 2
+      y = area.maxY - topMargin - size.height + inset
     case .bottom:
-      x = visibleFrame.midX - size.width / 2
-      y = visibleFrame.minY + edgeMargin - inset
+      x = area.midX - size.width / 2
+      y = area.minY + edgeMargin - inset
     case .bottomTrailing:
-      x = visibleFrame.maxX - trailingMargin - size.width + inset
-      y = visibleFrame.minY + edgeMargin - inset
+      x = area.maxX - trailingMargin - size.width + inset
+      y = area.minY + edgeMargin - inset
+      let content = CGRect(x: x, y: y, width: size.width, height: size.height)
+        .insetBy(dx: inset, dy: inset)
+      if let cornerPet, content.intersects(cornerPet) {
+        y = cornerPet.maxY + petSpacing - inset
+      }
     }
     return CGRect(x: x, y: y, width: size.width, height: size.height)
   }

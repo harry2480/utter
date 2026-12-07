@@ -26,20 +26,22 @@ struct HUDContainerLayoutTests {
     NSHostingView(rootView: view).fittingSize
   }
 
-  @Test("ペットを置いたパネルの大きさは panelSize(hud:) と一致する", arguments: PetSize.allCases)
+  @Test("ペットを置いたパネルの大きさは、置く場所ごとに panelSize(hud:placement:) と一致する", arguments: PetSize.allCases)
   func layoutMatchesPanelSize(size: PetSize) throws {
     let pet = HUDPet(kind: .cat, size: size)
-    for style in HUDStyle.allCases {
-      for presentation in try Self.presentations() {
-        let hud = fittingSize(HUDView(presentation: presentation, style: style))
-        let panel = fittingSize(
-          HUDContainerView(
-            presentation: presentation, appearance: HUDAppearance(style: style, pet: pet)))
-        let expected = pet.panelSize(hud: hud)
-        #expect(
-          abs(panel.width - expected.width) < 0.5, "\(size) \(style) \(presentation.indicator)")
-        #expect(
-          abs(panel.height - expected.height) < 0.5, "\(size) \(style) \(presentation.indicator)")
+    for placement in HUDPlacement.allCases {
+      for style in HUDStyle.allCases {
+        for presentation in try Self.presentations() {
+          let hud = fittingSize(HUDView(presentation: presentation, style: style))
+          let panel = fittingSize(
+            HUDContainerView(
+              presentation: presentation,
+              appearance: HUDAppearance(style: style, placement: placement, pet: pet)))
+          let expected = pet.panelSize(hud: hud, placement: placement)
+          let label = "\(size) \(placement) \(style) \(presentation.indicator)"
+          #expect(abs(panel.width - expected.width) < 0.5, "\(label)")
+          #expect(abs(panel.height - expected.height) < 0.5, "\(label)")
+        }
       }
     }
   }

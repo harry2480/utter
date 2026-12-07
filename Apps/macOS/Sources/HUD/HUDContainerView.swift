@@ -4,8 +4,9 @@ import UtterCore
 
 /// パネルに載せる HUD。ペットを出すときは HUD の左に置く（#320）。
 ///
-/// ペットの列（`HUDPet.columnWidth`）と同じ幅の余白を HUD の右にも取り、HUD がパネルの中央に来るようにする。
-/// パネルは設定の場所（上中央・下中央・右下の隅）に置き、ペットの有無でカプセルの位置はずれない。ペットの動きは列の中で収まるため、
+/// 上中央・下中央に置くときは、ペットの列（`HUDPet.columnWidth`）と同じ幅の余白を HUD の右にも取り、HUD がパネルの中央に来るようにする。
+/// 右下の隅に置くときは右の余白を取らず、HUD の右端をパネルの右端（影の余白の内側）にそろえる（`HUDPet.trailingWidth(placement:)`）。
+/// どちらもペットの有無でカプセルの位置（中央、右下の隅なら画面の右端からの間隔）はずれない。ペットの動きは列の中で収まるため、
 /// 動いてもパネルの大きさ（`fittingSize`）は変わらない。ペットは装飾で、VoiceOver では読まない（`PetView`）。
 /// ペットを出す間はウィンドウの影の代わりに HUD に影を付け、その余白（`HUDPet.shadowInset`）を四辺に取る。
 ///
@@ -29,9 +30,12 @@ struct HUDContainerView: View {
           .padding(.trailing, HUDPet.spacing)
         HUDView(presentation: presentation, style: appearance.style, size: appearance.size)
           .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
-        Color.clear
-          .frame(width: pet.columnWidth, height: 1)
-          .accessibilityHidden(true)
+        let trailing = pet.trailingWidth(placement: appearance.placement)
+        if trailing > 0 {
+          Color.clear
+            .frame(width: trailing, height: 1)
+            .accessibilityHidden(true)
+        }
       }
       .padding(HUDPet.shadowInset)
     } else {

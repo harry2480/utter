@@ -35,6 +35,17 @@ struct HUDAppearanceTests {
     #expect(corner.pet == nil)
   }
 
+  @Test("画面の隅のペットは、右下の隅の HUD が避けるために読む。HUD の横・無効のときは持たない")
+  func cornerPet() {
+    let corner = HUDAppearance(
+      settings: AppSettings(petEnabled: true, petSize: .large, petPlacement: .screenCorner))
+    #expect(corner.cornerPet?.size == .large)
+    #expect(HUDAppearance(settings: AppSettings(petEnabled: true)).cornerPet == nil)
+    #expect(
+      HUDAppearance(settings: AppSettings(petEnabled: false, petPlacement: .screenCorner))
+        .cornerPet == nil)
+  }
+
   @Test("知らないペットの識別子はねこで出す")
   func unknownPetID() {
     let appearance = HUDAppearance(settings: AppSettings(petEnabled: true, petID: "custom-1"))
@@ -50,6 +61,18 @@ struct HUDAppearanceTests {
     let panel = pet.panelSize(hud: hud)
     // HUD の中心（影の余白 + 左のペットの列の幅 + HUD の幅の半分）がパネルの中心と一致する
     #expect(HUDPet.shadowInset + pet.columnWidth + Double(hud.width) / 2 == Double(panel.width) / 2)
+    #expect(pet.panelSize(hud: hud, placement: .top) == panel)
+  }
+
+  @Test("右下の隅では HUD の右に余白を取らず、HUD の右端がパネルの右端（影の余白の内側）に来る", arguments: PetSize.allCases)
+  func panelAlignsHUDTrailing(size: PetSize) {
+    let pet = HUDPet(kind: .cat, size: size)
+    let hud = CGSize(width: 300, height: 44)
+    let panel = pet.panelSize(hud: hud, placement: .bottomTrailing)
+    #expect(pet.trailingWidth(placement: .bottomTrailing) == 0)
+    #expect(
+      HUDPet.shadowInset + pet.columnWidth + Double(hud.width) + HUDPet.shadowInset
+        == Double(panel.width))
   }
 
   @Test("ペットの列は動きのはみ出しと HUD との間を含み、端数のない幅・高さにそろえる", arguments: PetSize.allCases)

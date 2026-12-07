@@ -80,9 +80,15 @@ final class HUDPanelPresenter: HUDPresenting {
       panel.contentView = hostingView
       self.hostingView = hostingView
     }
+    // 画面の隅のペット（#321）と重ならないよう、右下の隅の HUD はその上へずらす
+    let cornerPet = currentAppearance.cornerPet.map {
+      PetCornerPlacement.frame(
+        size: $0.size.footprint, position: $0.position,
+        screens: NSScreen.screens.map(\.visibleFrame))
+    }
     panel.present(
       placement: shown.placement,
-      inset: currentAppearance.pet == nil ? 0 : HUDPet.shadowInset)
+      inset: currentAppearance.pet == nil ? 0 : HUDPet.shadowInset, cornerPet: cornerPet)
     if let announcement {
       NSAccessibility.post(
         element: NSApplication.shared,
