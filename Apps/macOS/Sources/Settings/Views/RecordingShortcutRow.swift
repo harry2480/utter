@@ -23,9 +23,11 @@ struct RecordingShortcutRow: View {
   var acceptsModifierOnly = true
   /// 行の補足に出す説明
   var caption =
-    "Command・Option・Control のいずれかを含む組み合わせ、F1〜F20、または右 Option などの修飾キー1つ（押して離す）を割り当てられます。"
+    "Command・Option・Control のいずれかを含む組み合わせ、F1〜F20、または Fn や右 Option などの修飾キー1つ（押して離す）を割り当てられます。"
     + "修飾キー1つのときは、入力監視の許可が要ります。変更は「保存」で反映します。"
   @State private var recording = ShortcutRecordingMonitor()
+  /// 🌐キーのシステムの動作。Fn 単独を割り当てたときの注意に使う
+  @State private var globeKeyUsage: GlobeKeyUsage?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -59,7 +61,17 @@ struct RecordingShortcutRow: View {
         SettingsErrorText(issue.message)
       }
       IssueText(issues: model.issues(in: issueKinds))
+      if acceptsModifierOnly, model.form[keyPath: shortcut] == ModifierOnlyKey.function.combination,
+        let warning = GlobeKeyUsage.warning(for: globeKeyUsage)
+      {
+        SettingsErrorText(warning)
+      }
     }
+    .onAppear { globeKeyUsage = GlobeKeyUsage.current() }
+    // システム設定で変えて戻ってきたときに読み直す
+    .onReceive(
+      NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+    ) { _ in globeKeyUsage = GlobeKeyUsage.current() }
     // ウインドウを閉じた・タブを移ったときに、記録中のモニターを外す
     .onDisappear { recording.stop() }
     .onReceive(

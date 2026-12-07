@@ -94,7 +94,10 @@ struct ShortcutRecorder: Sendable {
       pressedModifiers = []
       pressedKeys = []
       guard !released.isEmpty else { return nil }
-      if released.contains(.function) { return .rejected(.functionModifier) }
+      // Fn は単独（修飾キー単独を受け付けるとき）だけ。ほかの修飾キーと一緒なら対応しない
+      if released.contains(.function), released != .function || modifierOnlyMode == nil {
+        return .rejected(.functionModifier)
+      }
       guard modifierOnlyMode != nil else { return .rejected(.modifierOnly) }
       // 修飾キー単独は1つだけ。左右を含めて押したキーを決められなければ受け付けない
       guard keys.count == 1, let key = keys.first, key.modifier == released else {
@@ -161,9 +164,12 @@ struct ShortcutRecorder: Sendable {
     for combination: KeyCombination, systemShortcuts: [ShortcutBinding],
     mode: ShortcutTriggerMode?
   ) -> ShortcutRecordingIssue? {
-    if combination.modifiers.contains(.function) { return .functionModifier }
+    if combination.modifiers.contains(.function), combination.modifiers != .function || mode == nil
+    {
+      return .functionModifier
+    }
     guard let mode else { return .modifierOnly }
-    // 修飾キー1つで、左右を決めたものだけ（右 Option 等）
+    // 修飾キー1つで、左右を決めたもの（右 Option 等）か Fn だけ
     guard let key = ModifierOnlyKey(combination: combination) else { return .multipleModifiers }
     let issues = GlobalShortcutController.applicableIssues(
       ShortcutValidator(capabilities: .modifierOnlyKeys).issues(
@@ -244,9 +250,9 @@ enum ShortcutRecordingIssue: Error, Hashable, Sendable {
     case .modifierOnly:
       "修飾キーだけでは割り当てられません。修飾キーを押しながらほかのキーを押してください。"
     case .multipleModifiers:
-      "修飾キーだけで割り当てるときは、右 Option などの修飾キーを1つだけ押して離してください。"
+      "修飾キーだけで割り当てるときは、Fn か右 Option などの修飾キーを1つだけ押して離してください。"
     case .functionModifier:
-      "Fn（地球儀キー）を含む組み合わせには対応していません。"
+      "Fn（地球儀キー）は単独でだけ割り当てられます。ほかのキーとの組み合わせには対応していません。"
     case .unsupportedKey:
       "このキーには対応していません。英数字・Space・Return・Tab・Delete・矢印・F1〜F20 などを使ってください。"
     case .missingModifier:

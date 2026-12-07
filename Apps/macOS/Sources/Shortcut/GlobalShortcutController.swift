@@ -389,14 +389,12 @@ struct GlobalShortcutSetting: Hashable, Sendable {
   /// （`ShortcutCapabilities.supportsEscapeCapture`, #51 の判定待ち）が有効なときだけ使い、ここでオンにしても有効にならない
   var cancelsWithEscape = true
 
-  /// 保存された組み合わせ。左右を決めた修飾キー単独（右 Option 等）は `modifierKey` を決める。
-  /// Fn 単独は記録で受け付けないため、保存値にあっても物理キーにしない（登録できない, #390）。
-  /// Fn 単独を試すときは Debug の起動引数（`init(modifierKey:mode:)`）を使う
+  /// 保存された組み合わせ。修飾キー単独（Fn・右 Option 等）は `modifierKey` を決める。
+  /// Fn 単独は、🌐キーのシステムの動作（`GlobeKeyUsage`）が一緒に起きうるため、設定画面で注意を出す
   init(combination: KeyCombination, mode: ShortcutTriggerMode) {
     self.combination = combination
     self.mode = mode
-    let key = ModifierOnlyKey(combination: combination)
-    modifierKey = key == .function ? nil : key
+    modifierKey = ModifierOnlyKey(combination: combination)
   }
 
   /// 修飾キー単独
