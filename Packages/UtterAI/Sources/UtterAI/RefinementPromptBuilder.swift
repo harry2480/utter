@@ -1,4 +1,5 @@
 import UtterCore
+import UtterText
 
 /// `RefinementRequest` から整形プロンプトを組み立てる（TXT-04, CTX-03）。
 ///
@@ -18,7 +19,8 @@ public struct RefinementPromptBuilder: Sendable {
   /// プロンプトを組み立てる。Raw モードは整形しないため `nil` を返す。
   public func build(_ request: RefinementRequest) -> RefinementPrompt? {
     guard let modeInstruction = Self.instruction(for: request.mode) else { return nil }
-    let terms = Self.sanitizedTerms(request.dictionaryTerms)
+    let terms = Self.termLines(
+      Self.sanitizedTerms(request.dictionaryTerms), readings: request.termReadings)
     let nonce = Self.uniqueNonce(
       makeNonce, avoiding: [request.text] + terms + [request.customInstruction ?? ""])
 
@@ -33,6 +35,9 @@ public struct RefinementPromptBuilder: Sendable {
     if !terms.isEmpty {
       system.append(
         "<terms-\(nonce)> の中は利用者の辞書語（1行に1語）。発話に同じ語（読みや表記の揺れを含む）があれば、ほかの規則より優先してこの表記で書く。発話にない辞書語は追加しない。"
+          + (terms.contains { $0.contains(Self.readingSeparator) }
+            ? "語の後ろの「\(Self.readingSeparator)」に続くひらがなはその語の読み。発話の中に読みが同じで表記の違う語（同音の別の漢字・ひらがな・カタカナ）があれば、辞書語の表記で書く。読みは出力に書かない。"
+            : "")
       )
       user += "\n<terms-\(nonce)>\n" + terms.joined(separator: "\n") + "\n</terms-\(nonce)>"
     }
@@ -82,6 +87,19 @@ public struct RefinementPromptBuilder: Sendable {
   }
 
   /// 空の語と重複を除き、改行・制御文字を空白にして1行1語にする。`EditPromptBuilder` と共用する。
+  /// 辞書語と読みの区切り。読みはひらがなだけで、この記号を含まない
+  static let readingSeparator = "｜よみ："
+
+  /// プロンプトに書く辞書語の行。読みのある語は `表記｜よみ：読み` にする（TXT-03）
+  static func termLines(_ terms: [String], readings: [String: String]) -> [String] {
+    terms.map { term in
+      guard let reading = readings[term], DictionaryTerm.isValidReading(reading) else {
+        return term
+      }
+      return term + readingSeparator + reading
+    }
+  }
+
   static func sanitizedTerms(_ terms: [String]) -> [String] {
     var seen: Set<String> = []
     return terms.compactMap { term in

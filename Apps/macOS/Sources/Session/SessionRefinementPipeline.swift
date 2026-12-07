@@ -517,8 +517,9 @@ final class SessionRefinementPipeline: SessionRefining {
   private func loadDictionary() async -> UserDictionary? {
     guard let database = try? await database() else { return nil }
     return await Task.detached {
-      guard let contents = try? DictionaryStore(database: database).contents() else { return nil }
-      return try? DictionaryEditorModel.dictionary(from: contents)
+      guard let contents = try? DictionaryStore(database: database).contentsWithReadings()
+      else { return nil }
+      return try? DictionaryEditorModel.dictionary(withReadings: contents)
     }.value
   }
 

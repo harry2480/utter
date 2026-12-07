@@ -163,12 +163,58 @@ public struct DictionaryStore: Sendable {
     }
   }
 
+  /// ほかの辞書から取り込んだ読みつきの辞書語を足す（macOS のテキスト置換の取り込み, TXT-03）。
+  ///
+  /// 1つのトランザクションで行い、失敗したら保存済みの内容を変えない。ない表記は末尾に足し、同じ表記が保存済みなら
+  /// 位置を変えずに読みを取り込んだもので置き換える（取り込み元の読みを優先する）。空の表記があれば何も保存せずに失敗する
+  /// - Returns: 足した数と、読みを置き換えた数（読みが同じだった語は数えない）
+  @discardableResult
+  public func importTerms(_ terms: [StoredDictionaryTerm]) throws -> DictionaryImportCount {
+    if terms.contains(where: \.spelling.isEmpty) { throw DictionaryStoreError.emptySpelling }
+    return try database.writer.write { db in
+      var count = DictionaryImportCount()
+      for term in terms {
+        let spelling = term.spelling.normalized
+        let reading = term.reading.storedReading
+        let stored = try Row.fetchOne(
+          db, sql: "SELECT reading FROM dictionaryTerm WHERE spelling = ?", arguments: [spelling])
+        guard let stored else {
+          try db.execute(
+            sql: "INSERT INTO dictionaryTerm (spelling, reading) VALUES (?, ?)",
+            arguments: [spelling, reading])
+          count.added += 1
+          continue
+        }
+        let current: String? = stored["reading"]
+        guard let reading, current != reading else { continue }
+        try db.execute(
+          sql: "UPDATE dictionaryTerm SET reading = ? WHERE spelling = ?",
+          arguments: [reading, spelling])
+        count.updatedReadings += 1
+      }
+      return count
+    }
+  }
+
   /// 辞書語と置換ルールをすべて削除する
   public func removeAll() throws {
     try database.writer.write { db in
       try db.execute(sql: "DELETE FROM dictionaryTerm")
       try db.execute(sql: "DELETE FROM replacementRule")
     }
+  }
+}
+
+/// 取り込んだ辞書語の数（`DictionaryStore.importTerms`）
+public struct DictionaryImportCount: Hashable, Sendable {
+  /// 新しく足した辞書語の数
+  public var added = 0
+  /// 保存済みの辞書語の読みを置き換えた数
+  public var updatedReadings = 0
+
+  public init(added: Int = 0, updatedReadings: Int = 0) {
+    self.added = added
+    self.updatedReadings = updatedReadings
   }
 }
 

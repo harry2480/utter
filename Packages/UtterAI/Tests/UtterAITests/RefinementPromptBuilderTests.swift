@@ -186,6 +186,32 @@ struct RefinementPromptBuilderTests {
     #expect(prompt.system.contains("<terms-n0nce>"))
   }
 
+  @Test("TXT-03: 読みのある辞書語は読みを添え、同音の別の表記を辞書語に直す指示を入れる")
+  func termsWithReadingsCarryReadings() throws {
+    let prompt = try #require(
+      builder.build(
+        RefinementRequest(
+          text: "黒崎さんと会った", mode: .natural, dictionaryTerms: ["畔崎", "utter"],
+          termReadings: ["畔崎": "くろさき"])))
+
+    #expect(
+      prompt.user.hasSuffix(
+        """
+        <terms-n0nce>
+        畔崎｜よみ：くろさき
+        utter
+        </terms-n0nce>
+        """))
+    #expect(prompt.system.contains("読みが同じで表記の違う語"))
+  }
+
+  @Test("TXT-03: 読みのある辞書語がなければ、読みの指示を入れない")
+  func noReadingInstructionWithoutReadings() throws {
+    let prompt = try build("Go と Rust", terms: ["Go"])
+
+    #expect(!prompt.system.contains("よみ"))
+  }
+
   @Test("CTX-03: 辞書語がなければ辞書の区切りも指示も入れない")
   func noTermsBlockWithoutTerms() throws {
     let prompt = try build("こんにちは")

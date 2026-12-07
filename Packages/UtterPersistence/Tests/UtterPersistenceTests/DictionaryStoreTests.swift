@@ -78,6 +78,39 @@ struct DictionaryStoreTests {
       ])
   }
 
+  @Test("TXT-03: 取り込んだ辞書語は、ない表記を末尾に足し、ある表記は位置を変えずに読みを取り込んだもので置き換える")
+  func importsTermsPreferringImportedReadings() throws {
+    try store.addTerm("utter")
+    try store.addTerm("畔崎", reading: "あぜさき")
+    try store.addTerm("大己貴", reading: "おおなむち")
+
+    let count = try store.importTerms([
+      StoredDictionaryTerm(spelling: "畔崎", reading: "くろさき"),
+      StoredDictionaryTerm(spelling: "大己貴", reading: "おおなむち"),
+      StoredDictionaryTerm(spelling: "豊橋", reading: "とよはし"),
+    ])
+
+    #expect(count == DictionaryImportCount(added: 1, updatedReadings: 1))
+    #expect(
+      try store.termEntries() == [
+        StoredDictionaryTerm(spelling: "utter"),
+        StoredDictionaryTerm(spelling: "畔崎", reading: "くろさき"),
+        StoredDictionaryTerm(spelling: "大己貴", reading: "おおなむち"),
+        StoredDictionaryTerm(spelling: "豊橋", reading: "とよはし"),
+      ])
+  }
+
+  @Test("TXT-03: 空の表記を含む取り込みは何も保存しない")
+  func importRejectsEmptySpellingWithoutSaving() throws {
+    #expect(throws: DictionaryStoreError.emptySpelling) {
+      try store.importTerms([
+        StoredDictionaryTerm(spelling: "豊橋", reading: "とよはし"),
+        StoredDictionaryTerm(spelling: "", reading: "から"),
+      ])
+    }
+    #expect(try store.termEntries().isEmpty)
+  }
+
   @Test("TXT-03: 空の辞書語・空のパターンは保存しない")
   func rejectsEmptyValues() throws {
     #expect(throws: DictionaryStoreError.emptySpelling) {

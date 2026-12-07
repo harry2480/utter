@@ -160,4 +160,42 @@ struct DictionaryEditorModelTests {
     #expect(try store().terms().count == results.filter { $0 }.count)
     #expect(model.editor?.terms.map(\.spelling) == (try store().terms()))
   }
+
+  @Test("TXT-03: テキスト置換の書き出したファイルを取り込み、読みつきの辞書語として保存して件数を示す")
+  func importsTextReplacements() async throws {
+    try store().addTerm("畔崎", reading: "あぜさき")
+    let model = makeModel()
+    await model.load()
+    let data = try PropertyListSerialization.data(
+      fromPropertyList: [
+        ["phrase": "畔崎", "shortcut": "くろさき"],
+        ["phrase": "大己貴", "shortcut": "おおなむち"],
+        ["phrase": "On my way!", "shortcut": "omw"],
+      ], format: .xml, options: 0)
+
+    #expect(await model.importTextReplacements(from: data))
+
+    #expect(
+      try store().termEntries() == [
+        StoredDictionaryTerm(spelling: "畔崎", reading: "くろさき"),
+        StoredDictionaryTerm(spelling: "大己貴", reading: "おおなむち"),
+      ])
+    #expect(model.editor?.terms.map(\.spelling) == ["畔崎", "大己貴"])
+    #expect(model.importMessage == "1 語を追加し、1 語の読みを更新しました。読みがひらがなでない 1 件は取り込んでいません。")
+    #expect(model.errorMessage == nil)
+    model.clearImportMessage()
+    #expect(model.importMessage == nil)
+  }
+
+  @Test("TXT-03: 読めないファイルは何も保存せず、エラーを出す")
+  func rejectsUnreadableTextReplacements() async throws {
+    let model = makeModel()
+    await model.load()
+
+    #expect(!(await model.importTextReplacements(from: Data())))
+
+    #expect(try store().terms().isEmpty)
+    #expect(model.errorMessage != nil)
+    #expect(model.importMessage == nil)
+  }
 }

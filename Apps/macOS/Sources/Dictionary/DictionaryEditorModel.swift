@@ -28,6 +28,8 @@ final class DictionaryEditorModel {
   private(set) var state: State = .loading
   /// 直前の操作が失敗した理由。利用者の入力は含めない
   private(set) var errorMessage: String?
+  /// 直前のテキスト置換の取り込みの結果（件数だけ）
+  private(set) var importMessage: String?
   /// 読み込み中・保存中は次の読み込みや編集を受け付けない。読み込みと保存が交錯して、保存した内容が画面から巻き戻るのを防ぐ
   private(set) var isBusy = false
 
@@ -52,19 +54,19 @@ final class DictionaryEditorModel {
     let result = await Task.detached {
       () -> Result<(DictionaryStore, UserDictionary), LoadFailure> in
       let opened: DictionaryStore
-      let contents: (terms: [String], rules: [StoredReplacementRule])
+      let contents: (terms: [StoredDictionaryTerm], rules: [StoredReplacementRule])
       do {
         if let store {
           opened = store
         } else {
           opened = try await openStore()
         }
-        contents = try opened.contents()
+        contents = try opened.contentsWithReadings()
       } catch {
         return .failure(.unreadable)
       }
       do {
-        return .success((opened, try Self.dictionary(from: contents)))
+        return .success((opened, try Self.dictionary(withReadings: contents)))
       } catch {
         return .failure(.inconsistent)
       }
@@ -124,6 +126,57 @@ final class DictionaryEditorModel {
     await apply { editor throws(DictionaryEditError) in try editor.removeRule(at: index) }
   }
 
+  /// macOS のテキスト置換（日本語入力のユーザ辞書）を書き出したファイルから、読みつきの辞書語を取り込む（TXT-03）。
+  ///
+  /// ない表記は末尾に足し、同じ表記があれば OS 側の読みを優先して置き換える。取り込めたら読み直し、結果を
+  /// `importMessage` に件数だけで出す。読めないファイル・保存できないときは `errorMessage` に出す
+  @discardableResult
+  func importTextReplacements(from data: Data) async -> Bool {
+    guard !isBusy, case .loaded = state, let store else { return false }
+    let imported: TextReplacementImport
+    do throws(TextReplacementImportError) {
+      imported = try TextReplacementImport(propertyList: data)
+    } catch {
+      errorMessage = "テキスト置換の書き出したファイルとして読めませんでした。"
+      importMessage = nil
+      return false
+    }
+    isBusy = true
+    let entries = imported.terms.map {
+      StoredDictionaryTerm(spelling: $0.spelling, reading: $0.reading)
+    }
+    let count: DictionaryImportCount
+    do {
+      count = try await Task.detached { try store.importTerms(entries) }.value
+    } catch {
+      isBusy = false
+      errorMessage = "辞書を保存できませんでした。"
+      importMessage = nil
+      return false
+    }
+    isBusy = false
+    await load()
+    errorMessage = nil
+    importMessage = Self.importMessage(for: imported, count: count)
+    return true
+  }
+
+  /// 取り込みの結果の文言。件数だけを示し、語は含めない
+  static func importMessage(
+    for imported: TextReplacementImport, count: DictionaryImportCount
+  ) -> String {
+    var parts = ["\(count.added) 語を追加し、\(count.updatedReadings) 語の読みを更新しました。"]
+    if imported.skippedNonReadingCount > 0 {
+      parts.append("読みがひらがなでない \(imported.skippedNonReadingCount) 件は取り込んでいません。")
+    }
+    return parts.joined()
+  }
+
+  /// 直前の取り込みの結果を消す
+  func clearImportMessage() {
+    importMessage = nil
+  }
+
   /// 編集を検証して保存し、保存できたら画面の内容を進める。成功したら true
   private func apply(
     _ edit: (inout DictionaryEditor) throws(DictionaryEditError) -> Void
@@ -155,6 +208,18 @@ final class DictionaryEditorModel {
   ) throws -> UserDictionary {
     try UserDictionary(
       terms: contents.terms.map(DictionaryTerm.init),
+      rules: contents.rules.map {
+        try ReplacementRule(
+          pattern: $0.pattern, replacement: $0.replacement, ignoresCase: $0.ignoresCase)
+      })
+  }
+
+  /// 保存した読みつきの辞書語とルールから辞書を組み立てる。辞書語の読みはクラウド整形に添える（TXT-03, CTX-03）
+  nonisolated static func dictionary(
+    withReadings contents: (terms: [StoredDictionaryTerm], rules: [StoredReplacementRule])
+  ) throws -> UserDictionary {
+    try UserDictionary(
+      terms: contents.terms.map { try DictionaryTerm($0.spelling, reading: $0.reading) },
       rules: contents.rules.map {
         try ReplacementRule(
           pattern: $0.pattern, replacement: $0.replacement, ignoresCase: $0.ignoresCase)
