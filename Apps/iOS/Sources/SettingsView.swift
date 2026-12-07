@@ -7,7 +7,7 @@ import UtteriOSKit
 ///
 /// キーボードの録音の設定（止めたら・待機を終えるまで・閉じても録音を続ける）と入力履歴、整形の API キー・送信の同意・
 /// モデルと月の予算・円での表示、音声認識の認識モデル、準備のやり直しと署名の期限を置く。
-/// 上の検索欄で、項目の名前とその先の画面にある設定の名前から探せる（`SettingsSearchEntry`）
+/// 上の検索欄で、項目の名前とその先の画面にある設定の名前から探せる（項目と検索の対象の語は `SettingsItem`）
 struct SettingsView: View {
   let refinementSettings: RefinementSettingsModel
   let consentSettings: ConsentSettingsModel
@@ -32,37 +32,6 @@ struct SettingsView: View {
 
   @State private var query = ""
 
-  /// 設定の項目。検索の結果にも同じ行を出す
-  private enum Item: Hashable, Sendable {
-    case standby, keyboardInput, customTab, theme, history
-    case apiKey, consent, refinement, yen
-    case speech
-    case restartSetup, signing
-  }
-
-  /// 検索の対象。名前のほかに、その先の画面にある設定の名前でも探せるようにする
-  private static let searchEntries: [SettingsSearchEntry<Item>] = [
-    SettingsSearchEntry(
-      id: .standby, title: "キーボードの録音",
-      keywords: ["キーボード", "待機", "止めたら", "自動で入れる", "確かめて入れる", "待機を終えるまで", "閉じても録音を続ける", "マイク"]),
-    SettingsSearchEntry(
-      id: .keyboardInput, title: "文字入力（入力方式・ライブ変換・学習）",
-      keywords: ["キーボード", "フリック", "ローマ字", "学習を消す"]),
-    SettingsSearchEntry(id: .customTab, title: "カスタムタブ", keywords: ["キーボード", "キー", "配列"]),
-    SettingsSearchEntry(
-      id: .theme, title: "着せ替え", keywords: ["キーボード", "テーマ", "背景", "画像", "色", "文字のキー"]),
-    SettingsSearchEntry(id: .history, title: "履歴を残す", keywords: ["キーボード", "入力履歴", "削除"]),
-    SettingsSearchEntry(id: .apiKey, title: "API キー", keywords: ["整形", "Claude", "保存", "削除"]),
-    SettingsSearchEntry(id: .consent, title: "送信の同意", keywords: ["整形", "Claude", "クラウド", "送信先"]),
-    SettingsSearchEntry(
-      id: .refinement, title: "モデル・月の予算・単価表",
-      keywords: ["整形", "Claude", "モデル名", "月次予算", "上限", "推定費用", "統計", "単価", "記号"]),
-    SettingsSearchEntry(id: .yen, title: "円での表示", keywords: ["整形", "ドル", "レート", "為替"]),
-    SettingsSearchEntry(id: .speech, title: "認識モデル", keywords: ["音声認識", "エンジン", "モデルを取得"]),
-    SettingsSearchEntry(id: .restartSetup, title: "準備をやり直す", keywords: ["その他", "セットアップ"]),
-    SettingsSearchEntry(id: .signing, title: "署名の期限", keywords: ["その他", "期限"]),
-  ]
-
   var body: some View {
     NavigationStack {
       List {
@@ -82,50 +51,46 @@ struct SettingsView: View {
   @ViewBuilder
   private var groupedRows: some View {
     Section {
-      row(.standby)
-      row(.keyboardInput)
-      row(.customTab)
-      row(.theme)
-      row(.history)
+      rows(of: .keyboard)
     } header: {
-      Text("キーボード")
+      Text(SettingsGroup.keyboard.title)
     }
     Section {
-      row(.apiKey)
-      row(.consent)
-      row(.refinement)
-      row(.yen)
+      rows(of: .refinement)
     } header: {
-      Text("整形（Claude）")
+      Text(SettingsGroup.refinement.title)
     } footer: {
       Text(
         "整形は Claude だけで行います。Claude への送信に同意し、API キーを保存すると使えます。月次予算は任意で、設定したときは単価表も必要になり、上限を超えないときだけ送ります。"
       )
     }
-    Section("音声認識") {
-      row(.speech)
+    Section(SettingsGroup.speech.title) {
+      rows(of: .speech)
     }
-    Section("その他") {
-      row(.restartSetup)
-      row(.signing)
+    Section(SettingsGroup.other.title) {
+      rows(of: .other)
     }
+  }
+
+  private func rows(of group: SettingsGroup) -> some View {
+    ForEach(group.items, id: \.self) { row($0) }
   }
 
   /// 検索の語に合う項目。出せない項目（待機・署名の期限がないとき）は除く
   @ViewBuilder
   private var searchResults: some View {
-    let items = Self.searchEntries.matching(query).map(\.id).filter(isAvailable)
+    let items = SettingsItem.searchEntries.matching(query).map(\.id).filter(isAvailable)
     if items.isEmpty {
       ContentUnavailableView.search(text: query)
         .listRowBackground(Color.clear)
     } else {
       Section("検索結果") {
-        ForEach(items, id: \.self) { row($0) }
+        ForEach(items, id: \.self) { row($0, showsCardHeading: true) }
       }
     }
   }
 
-  private func isAvailable(_ item: Item) -> Bool {
+  private func isAvailable(_ item: SettingsItem) -> Bool {
     switch item {
     case .standby: standby != nil
     case .signing: signingExpiry != nil
@@ -133,56 +98,64 @@ struct SettingsView: View {
     }
   }
 
+  /// 項目の行。`showsCardHeading` は検索の結果で使い、見出しのないカード（待機の設定）に項目の名前を添える
+  /// （グループの一覧ではグループの見出しがあるため添えない）
   @ViewBuilder
-  private func row(_ item: Item) -> some View {
+  private func row(_ item: SettingsItem, showsCardHeading: Bool = false) -> some View {
     switch item {
     case .standby:
       if let standby {
-        StandbySection(driver: standby, isRecording: isRecording, part: .settings)
-          .listRowInsets(EdgeInsets())
-          .listRowBackground(Color.clear)
+        VStack(alignment: .leading, spacing: 6) {
+          if showsCardHeading {
+            UtterSectionLabel(item.title)
+              .padding(.horizontal, 4)
+          }
+          StandbySection(driver: standby, isRecording: isRecording, part: .settings)
+        }
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
       }
     case .keyboardInput:
-      NavigationLink("文字入力（入力方式・ライブ変換・学習）") {
+      NavigationLink(item.title) {
         KeyboardInputSettingsView(model: keyboardInput)
       }
     case .customTab:
-      NavigationLink("カスタムタブ") {
+      NavigationLink(item.title) {
         CustomTabListView(model: keyboardCustomization)
       }
     case .theme:
-      NavigationLink("着せ替え") {
+      NavigationLink(item.title) {
         KeyboardThemeListView(model: keyboardCustomization)
       }
     case .history:
-      NavigationLink("履歴を残す") {
+      NavigationLink(item.title) {
         InputHistoryView(history: history)
       }
     case .apiKey:
-      NavigationLink("API キー") {
+      NavigationLink(item.title) {
         ClaudeAPIKeySettingsView(model: claudeAPIKeySettings)
       }
     case .consent:
-      NavigationLink("送信の同意") {
+      NavigationLink(item.title) {
         ConsentSettingsView(model: consentSettings)
       }
     case .refinement:
-      NavigationLink("モデル・月の予算・単価表") {
+      NavigationLink(item.title) {
         RefinementSettingsView(model: refinementSettings)
       }
     case .yen:
-      NavigationLink("円での表示") {
+      NavigationLink(item.title) {
         YenDisplaySettingsView()
       }
     case .speech:
-      NavigationLink("認識モデル") {
+      NavigationLink(item.title) {
         SpeechSettingsView(engine: speechEngine, model: speechModel)
       }
     case .restartSetup:
-      Button("準備をやり直す", action: restartSetup)
+      Button(item.title, action: restartSetup)
     case .signing:
       if let signingExpiry {
-        LabeledContent("署名の期限", value: Self.signingLabel(signingExpiry.status(at: Date())))
+        LabeledContent(item.title, value: Self.signingLabel(signingExpiry.status(at: Date())))
       }
     }
   }

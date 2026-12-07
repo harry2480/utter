@@ -43,4 +43,51 @@ struct SettingsSearchTests {
     #expect(entries.matching("claude").map(\.id) == [1, 3])
     #expect(entries.matching("").map(\.id) == [1, 2, 3])
   }
+
+  // MARK: - 設定画面の項目と検索の対象の語
+
+  @Test func everyItemHasSearchTerms() {
+    #expect(SettingsItem.searchEntries.map(\.id) == SettingsItem.allCases)
+    for item in SettingsItem.allCases {
+      #expect(!item.title.isEmpty)
+      #expect(!item.keywords.isEmpty, "\(item) に検索の対象の語がない")
+      #expect(item.searchEntry.matches(item.title))
+    }
+  }
+
+  @Test func everyItemBelongsToOneGroup() {
+    #expect(SettingsGroup.allCases.flatMap(\.items) == SettingsItem.allCases)
+  }
+
+  @Test(arguments: SettingsGroup.allCases)
+  func groupTitleFindsEveryItemInTheGroup(_ group: SettingsGroup) {
+    let found = Set(SettingsItem.searchEntries.matching(group.title).map(\.id))
+    #expect(found.isSuperset(of: group.items))
+  }
+
+  @Test func claudeFindsEveryRefinementItem() {
+    let found = Set(SettingsItem.searchEntries.matching("claude").map(\.id))
+    #expect(found.isSuperset(of: SettingsGroup.refinement.items))
+    #expect(found.contains(.yen))
+  }
+
+  /// その先の画面にある設定の名前で探せる
+  @Test(arguments: [
+    ("処理系", SettingsItem.refinement),
+    ("通貨", .refinement),
+    ("トークン", .refinement),
+    ("使用量", .refinement),
+    ("更新日", .refinement),
+    ("保存期間", .history),
+    ("履歴を出す", .history),
+    ("ライブ変換", .keyboardInput),
+    ("閉じても録音を続ける", .standby),
+    ("背景の画像", .theme),
+    ("送信先", .consent),
+    ("モデルを取得", .speech),
+    ("ドル", .yen),
+  ])
+  func findsSettingsOnTheNextScreen(_ query: String, _ item: SettingsItem) {
+    #expect(SettingsItem.searchEntries.matching(query).map(\.id).contains(item))
+  }
 }

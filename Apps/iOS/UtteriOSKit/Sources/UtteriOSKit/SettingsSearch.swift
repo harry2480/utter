@@ -43,3 +43,114 @@ extension Array {
     filter { $0.matches(query) }
   }
 }
+
+/// 設定画面のグループ（iOS-10）。並びは画面の並び
+public enum SettingsGroup: CaseIterable, Sendable, Hashable {
+  case keyboard, refinement, speech, other
+
+  /// 見出し
+  public var title: String {
+    switch self {
+    case .keyboard: "キーボード"
+    case .refinement: "整形（Claude）"
+    case .speech: "音声認識"
+    case .other: "その他"
+    }
+  }
+
+  /// 見出しのほかに、グループの項目すべてで探せる語
+  var keywords: [String] {
+    switch self {
+    case .refinement: ["整形", "Claude"]
+    case .keyboard, .speech, .other: []
+    }
+  }
+
+  /// グループの項目。並びは画面の並び
+  public var items: [SettingsItem] {
+    SettingsItem.allCases.filter { $0.group == self }
+  }
+}
+
+/// 設定画面の項目（iOS-10）。並びは画面の並び。検索の結果にも同じ行を出す
+public enum SettingsItem: CaseIterable, Sendable, Hashable {
+  case standby, keyboardInput, customTab, theme, history
+  case apiKey, consent, refinement, yen
+  case speech
+  case restartSetup, signing
+
+  public var group: SettingsGroup {
+    switch self {
+    case .standby, .keyboardInput, .customTab, .theme, .history: .keyboard
+    case .apiKey, .consent, .refinement, .yen: .refinement
+    case .speech: .speech
+    case .restartSetup, .signing: .other
+    }
+  }
+
+  /// 一覧に出す名前
+  public var title: String {
+    switch self {
+    case .standby: "キーボードの録音"
+    case .keyboardInput: "文字入力（入力方式・ライブ変換・学習）"
+    case .customTab: "カスタムタブ"
+    case .theme: "着せ替え"
+    case .history: "履歴を残す"
+    case .apiKey: "API キー"
+    case .consent: "送信の同意"
+    case .refinement: "モデル・月の予算・単価表"
+    case .yen: "円での表示"
+    case .speech: "認識モデル"
+    case .restartSetup: "準備をやり直す"
+    case .signing: "署名の期限"
+    }
+  }
+
+  /// 名前のほかに探す語。その先の画面の題・見出し・トグルなどの名前を置く（画面の文言を変えたらここも直す）
+  var keywords: [String] {
+    switch self {
+    case .standby:
+      [
+        "待機", "止めたら", "停止後の挿入", "自動で入れる", "確かめて入れる", "待機を終えるまで", "無操作で終える",
+        "閉じても録音を続ける", "マイク",
+      ]
+    case .keyboardInput:
+      ["文字入力", "入力方式", "フリック", "ローマ字", "ライブ変換", "学習", "学習を消す"]
+    case .customTab:
+      ["キー", "配列", "行", "列", "働き", "入れる文字", "フリック"]
+    case .theme:
+      [
+        "使う着せ替え", "作った着せ替え", "テーマ", "背景", "背景の画像", "画像", "色", "文字のキー", "キーの文字",
+        "削除・改行などのキー",
+      ]
+    case .history:
+      ["入力履歴", "保存期間", "キーボードに履歴を出す", "履歴をすべて削除", "削除", "コピー", "認識したまま"]
+    case .apiKey:
+      ["Claude API キー", "状態", "保存", "削除"]
+    case .consent:
+      ["クラウド送信の同意", "クラウド", "送る内容", "送信先", "送らないもの"]
+    case .refinement:
+      [
+        "整形と予算", "処理系", "整形用モデル名", "モデル名", "月次予算", "月次予算を設定する", "上限", "通貨",
+        "今月の推定費用", "推定費用", "予算の推定の残り", "使用量と費用の統計", "使用量", "統計を記録する", "統計を消す",
+        "トークン", "単価表", "単価", "単価を追加", "更新日", "単価表の更新日", "記号の名前", "話した記号の名前を記号にする",
+      ]
+    case .yen:
+      ["円も並べて表示", "円", "ドル", "レート", "為替"]
+    case .speech:
+      ["音声認識の設定", "エンジン", "音声認識モデル", "モデルを取得"]
+    case .restartSetup:
+      ["準備", "セットアップ"]
+    case .signing:
+      ["署名", "期限"]
+    }
+  }
+
+  /// 検索の対象。項目の名前と語に、グループの見出しと語を足す
+  public var searchEntry: SettingsSearchEntry<SettingsItem> {
+    SettingsSearchEntry(id: self, title: title, keywords: [group.title] + group.keywords + keywords)
+  }
+
+  /// すべての項目の検索の対象。並びは画面の並び
+  public static let searchEntries: [SettingsSearchEntry<SettingsItem>] = allCases.map(\.searchEntry)
+}
