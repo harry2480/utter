@@ -196,6 +196,11 @@ final class GlobalShortcutController {
     guard issues.isEmpty else {
       return .unavailable(setting, .invalid(issues))
     }
+    // Fn 単独の Push-to-talk は、Fn+← などの普段の操作で録音が始まるため登録しない。
+    // 記録・保存でも受け付けないが、保存値を直接書き換えた場合もここで止める
+    if setting.modifierKey == .function, setting.mode == .pushToTalk {
+      return .unavailable(setting, .functionPushToTalk)
+    }
     interpreter.mode = setting.mode
     interpreter.pressWhileProcessing = setting.pressWhileProcessing
     if let key = setting.modifierKey {
@@ -391,7 +396,7 @@ struct GlobalShortcutSetting: Hashable, Sendable {
 
   /// 保存された組み合わせ。修飾キー単独（Fn・右 Option 等）は `modifierKey` を決める。
   /// Fn 単独は、🌐キーのシステムの動作（`GlobeKeyUsage`）が一緒に起きうるため、設定画面で注意を出す。
-  /// Fn 単独の Push-to-talk は記録・保存で受け付けない（`ShortcutRecordingIssue.functionPushToTalk`）
+  /// Fn 単独の Push-to-talk は記録・保存で受け付けず（`ShortcutRecordingIssue.functionPushToTalk`）、登録もしない
   init(combination: KeyCombination, mode: ShortcutTriggerMode) {
     self.combination = combination
     self.mode = mode
@@ -425,6 +430,8 @@ enum GlobalShortcutUnavailableReason: Hashable, Sendable {
   case registrationFailed(HotKeyRegistrationFailure)
   /// 修飾キー単独の検出に使うイベントタップを使えない
   case eventTapUnavailable(EventTapUnavailableReason)
+  /// Fn 単独の Push-to-talk（Fn+← などの普段の操作で録音が始まるため使えない）
+  case functionPushToTalk
 }
 
 /// セッション中の Esc 捕捉の状態（REC-01）。

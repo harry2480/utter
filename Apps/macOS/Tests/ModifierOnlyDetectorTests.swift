@@ -60,7 +60,7 @@ struct ModifierOnlyDetectorTests {
   @Test("REC-02: Toggle で押下中にクリック・スクロールがあれば（⌘クリック等）渡さない")
   func toggleIgnoresPointerUse() {
     var detector = ModifierOnlyDetector(key: .rightCommand, firing: .onCleanRelease)
-    #expect(detector.observedEvents == [.flagsChanged, .keyDown, .pointer])
+    #expect(detector.observedEvents == [.flagsChanged, .keyDown, .keyUp, .pointer])
     _ = detector.handle(flagsChanged(.rightCommand, down: true))
     #expect(detector.handle(KeyTapEvent(kind: .pointer, keyCode: -1)).isEmpty)
     #expect(detector.handle(flagsChanged(.rightCommand, down: false)).isEmpty)
@@ -86,6 +86,42 @@ struct ModifierOnlyDetectorTests {
     // 次の単独押下は渡す
     _ = detector.handle(flagsChanged(.function, down: true))
     #expect(detector.handle(flagsChanged(.function, down: false)) == [.pressed, .released])
+  }
+
+  @Test("REC-02: 通常のキーを先に押したままの押下（← を押したまま Fn）は、単独の押下とみなさない")
+  func toggleIgnoresPressWhileOtherKeyHeld() {
+    var detector = ModifierOnlyDetector(key: .function, firing: .onCleanRelease)
+    let fnFlags = CGEventFlags.maskSecondaryFn.rawValue
+    _ = detector.handle(KeyTapEvent(kind: .keyDown, keyCode: kVK_LeftArrow))
+    #expect(detector.handle(flagsChanged(.function, down: true)).isEmpty)
+    _ = detector.handle(KeyTapEvent(kind: .keyUp, keyCode: kVK_LeftArrow, flags: fnFlags))
+    #expect(detector.handle(flagsChanged(.function, down: false)).isEmpty)
+
+    // 通常のキーを離した後の単独押下は渡す（キーリピートの押下が重なっても、離せば押されていない扱いに戻る）
+    _ = detector.handle(KeyTapEvent(kind: .keyDown, keyCode: kVK_LeftArrow))
+    _ = detector.handle(KeyTapEvent(kind: .keyDown, keyCode: kVK_LeftArrow, isRepeat: true))
+    _ = detector.handle(KeyTapEvent(kind: .keyUp, keyCode: kVK_LeftArrow))
+    _ = detector.handle(flagsChanged(.function, down: true))
+    #expect(detector.handle(flagsChanged(.function, down: false)) == [.pressed, .released])
+  }
+
+  @Test("REC-02: 通常のキーの解放を取りこぼしても、次の押下の間に何も届かなければ押されていない扱いに戻す")
+  func toggleRecoversFromMissedKeyUp() {
+    var detector = ModifierOnlyDetector(key: .function, firing: .onCleanRelease)
+    // 解放が届かなかったキー（セキュア入力の切り替わりなど）
+    _ = detector.handle(KeyTapEvent(kind: .keyDown, keyCode: kVK_Tab))
+    _ = detector.handle(flagsChanged(.function, down: true))
+    #expect(detector.handle(flagsChanged(.function, down: false)).isEmpty)
+    _ = detector.handle(flagsChanged(.function, down: true))
+    #expect(detector.handle(flagsChanged(.function, down: false)) == [.pressed, .released])
+
+    // 本当に押したままのキーは、リピートが届く間は押されている扱いのまま
+    _ = detector.handle(KeyTapEvent(kind: .keyDown, keyCode: kVK_LeftArrow))
+    for _ in 0..<2 {
+      _ = detector.handle(flagsChanged(.function, down: true))
+      _ = detector.handle(KeyTapEvent(kind: .keyDown, keyCode: kVK_LeftArrow, isRepeat: true))
+      #expect(detector.handle(flagsChanged(.function, down: false)).isEmpty)
+    }
   }
 
   @Test(
