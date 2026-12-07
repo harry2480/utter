@@ -6,15 +6,15 @@ import UtterPersistence
 struct HUDAppearance: Equatable {
   /// コンパクト・詳細
   var style: HUDStyle = .compact
-  /// 画面のどこに出すか
-  var placement: HUDPlacement = .top
+  /// 録音中・処理中に画面のどこに出すか（セッションを終えた後の表示は `HUDPlacement.placement(for:)` で上）
+  var placement: HUDPlacement = .bottom
   /// コンパクトの幅
   var size: HUDSize = .small
   /// HUD の左に出すペット。出さないときは `nil`
   var pet: HUDPet?
 
   init(
-    style: HUDStyle = .compact, placement: HUDPlacement = .top, size: HUDSize = .small,
+    style: HUDStyle = .compact, placement: HUDPlacement = .bottom, size: HUDSize = .small,
     pet: HUDPet? = nil
   ) {
     self.style = style

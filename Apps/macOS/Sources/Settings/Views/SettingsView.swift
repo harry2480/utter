@@ -308,10 +308,11 @@ private struct RecordingSettingsTab: View {
         }
         UtterCardDivider()
         UtterSettingRow(
-          title: "HUD の位置",
-          detail: "入力欄は画面の下にあることが多いため、上に出すと入れた文字と重なりません。マウスポインターのある画面に出します。次に HUD を出すときから変わります。"
+          title: "録音中の HUD の位置",
+          detail:
+            "録音中・処理中に HUD を出す場所です。入れ終えた後の表示（入力完了・失敗・お知らせ）は、入れた文字と重ならないよう、いつも上に出します。マウスポインターのある画面に出します。次に HUD を出すときから変わります。"
         ) {
-          Picker("HUD の位置", selection: $model.form.hudPlacement) {
+          Picker("録音中の HUD の位置", selection: $model.form.hudPlacement) {
             ForEach(HUDPlacement.allCases, id: \.self) { Text($0.label).tag($0) }
           }
           .labelsHidden()

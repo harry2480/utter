@@ -5,7 +5,8 @@ import UtterCore
 ///
 /// 表示してもアプリをアクティブにせず、キーウィンドウにもならないため、入力先アプリのフォーカスを奪わない。
 /// クリックも受けずに下のウィンドウへ通す。全 Space とフルスクリーンのアプリの上にも表示する。
-/// 設定の場所（`HUDPlacement`）に出す。既定は上中央（メニューバーの下）で、入力欄の多い画面の下側と重ならない。
+/// 録音中・処理中は設定の場所（`HUDPlacement`。既定は下中央）に、入力完了・失敗・通知は上中央（メニューバーの下）に出し、
+/// 入れた文字（入力欄の多い画面の下側）と重ならないようにする。
 final class HUDPanel: NSPanel {
   convenience init() {
     self.init(
@@ -27,19 +28,31 @@ final class HUDPanel: NSPanel {
     animationBehavior = .utilityWindow
   }
 
+  /// 今置いている場所。表示中に場所が変わったかを見る
+  private var currentPlacement: HUDPlacement?
+
   override var canBecomeKey: Bool { false }
   override var canBecomeMain: Bool { false }
 
   /// `contentView` の大きさに合わせて表示する。
   ///
-  /// 表示を始めるときはマウスポインターのある画面の、設定の場所に置く。中身の四辺に影の余白（`inset`）があるときは、
+  /// 表示を始めるときはマウスポインターのある画面の、指定の場所に置く。中身の四辺に影の余白（`inset`）があるときは、
   /// その分だけ外へずらして、中身の位置を余白がないときとそろえる（#320）。表示中は、伸びる側の反対の端を保ったまま
   /// 大きさだけ変え（上に置くときは上端を保って下へ、ほかは下端を保って上へ伸び縮みする）、内容の更新のたびに別の画面へ移らないようにする。
+  /// 表示中に場所が変わったとき（入力を終えて上へ移すとき・次の録音で戻すとき）は、今の画面のまま置き直す。
   /// `visibleFrame` を使うため、Dock とメニューバーには重ならない。
   func present(placement: HUDPlacement, inset: CGFloat = 0) {
     guard let contentView else { return }
     let size = contentView.fittingSize
-    if isVisible {
+    defer { currentPlacement = placement }
+    if isVisible, placement != currentPlacement {
+      let visibleFrame = screen?.visibleFrame ?? Self.screenUnderPointer()?.visibleFrame ?? .zero
+      setFrame(
+        HUDPanelPlacement.initialFrame(
+          size: size, in: visibleFrame, placement: placement, inset: inset),
+        display: true)
+      invalidateShadow()
+    } else if isVisible {
       let next = HUDPanelPlacement.resizedFrame(frame, to: size, placement: placement)
       // 経過時間・レベルメーターの更新では大きさが変わらないため、置き直さない
       guard next != frame else { return }

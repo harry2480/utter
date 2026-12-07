@@ -239,9 +239,9 @@ struct AppSettingsTests {
     #expect(unknown.historyEnabled)
   }
 
-  @Test("REC-03: HUD は既定で上・小さめ。保存・復元でき、ない・読めない値は既定で読む")
+  @Test("REC-03: HUD は既定で下・小さめ。保存・復元でき、ない・読めない値は既定で読む")
   func hudPlacementAndSizeDefaultsAndMigration() throws {
-    #expect(AppSettings().hudPlacement == .top)
+    #expect(AppSettings().hudPlacement == .bottom)
     #expect(AppSettings().hudSize == .small)
     let saved = try roundTrip(AppSettings(hudPlacement: .bottomTrailing, hudSize: .standard))
     #expect(saved.hudPlacement == .bottomTrailing)
@@ -249,13 +249,13 @@ struct AppSettingsTests {
 
     // 項目を足す前に保存した版 2 の値は、ほかの項目を変えずに既定で読む（版を上げない）
     let stored = try decode(#"{"version": 2, "historyEnabled": true}"#)
-    #expect(stored.hudPlacement == .top)
+    #expect(stored.hudPlacement == .bottom)
     #expect(stored.hudSize == .small)
     #expect(stored.historyEnabled)
 
     let unknown = try decode(
       #"{"version": 2, "historyEnabled": true, "hudPlacement": "left", "hudSize": 3}"#)
-    #expect(unknown.hudPlacement == .top)
+    #expect(unknown.hudPlacement == .bottom)
     #expect(unknown.hudSize == .small)
     #expect(unknown.historyEnabled)
   }

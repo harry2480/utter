@@ -1,14 +1,24 @@
-/// HUD を出す場所（REC-03）。
+/// 録音中・処理中の HUD を出す場所（REC-03）。
 ///
-/// チャット・メール・ターミナルは入力欄が画面の下にあり、下に出すと挿入した文字と重なるため、既定は上（メニューバーの下）。
+/// 入力完了・失敗・通知など、セッションを終えた後に残す表示は、この設定によらず上（メニューバーの下）に出す
+/// （`placement(for:)`）。チャット・メール・ターミナルは入力欄が画面の下にあり、入れた文字と重ならないようにするため。
+/// 録音中・処理中は文字がまだ入っていないため、既定は下（Dock の上）のまま。
 /// どれも表示を始めるときにマウスポインターのある画面を使う。
 public enum HUDPlacement: String, Codable, Hashable, Sendable, CaseIterable {
-  /// 画面の上中央（メニューバーの下）。内容が増えると下へ伸びる（既定）
+  /// 画面の上中央（メニューバーの下）。内容が増えると下へ伸びる
   case top
-  /// 画面の下中央（Dock の上）。内容が増えると上へ伸びる
+  /// 画面の下中央（Dock の上）。内容が増えると上へ伸びる（既定）
   case bottom
   /// 画面の右下の隅。内容が増えると上へ伸びる
   case bottomTrailing
+
+  /// 表示の種類に合わせた場所。セッションを終えた後に残す表示（入力完了・失敗・通知）は上、録音中・処理中はこの設定の場所
+  public func placement(for indicator: HUDIndicator) -> HUDPlacement {
+    switch indicator {
+    case .completed, .failure, .notice: .top
+    case .recording, .processing: self
+    }
+  }
 }
 
 /// HUD の大きさ（REC-03）。コンパクトの幅だけを変え、詳細のカードの幅は変えない

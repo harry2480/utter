@@ -12,7 +12,7 @@ import UtterCore
 /// Esc のイベントタップのコールバック（キャンセル）の中で、ウィンドウの操作をしないため（REC-01）。
 /// Realtime Preview の認識テキストが短い間隔で届いても、最後の内容だけを描画する（AC-03）。
 ///
-/// HUD の見た目（コンパクト・詳細, #311）・場所と大きさ（REC-03）と HUD の左のペット（#320）は、隠していた HUD を表示し始めるとき（`HUDDisplayQueue.Step.show` の `startsDisplay`）だけ
+/// HUD の見た目（コンパクト・詳細, #311）・録音中の場所と大きさ（REC-03）と HUD の左のペット（#320）は、隠していた HUD を表示し始めるとき（`HUDDisplayQueue.Step.show` の `startsDisplay`）だけ
 /// 設定から読み、表示している間は変えない（録音の途中で設定を変えても形やペットが入れ替わらない。チャンクごとの更新で設定を読み直さない）。
 /// 前のセッションの入力完了・通知を残している間に次の録音を始めたときは、HUD を隠さずに続けるため、次に隠すまで前の見た目のまま。
 @MainActor
@@ -68,7 +68,10 @@ final class HUDPanelPresenter: HUDPresenting {
   }
 
   private func present(_ presentation: HUDPresentation, announcement: String?) {
-    let view = HUDContainerView(presentation: presentation, appearance: currentAppearance)
+    // 入力完了・失敗・通知は設定によらず上に出す（入れた文字と重ねない）。ペットのそろえ方も置く場所に合わせる
+    var shown = currentAppearance
+    shown.placement = currentAppearance.placement.placement(for: presentation.indicator)
+    let view = HUDContainerView(presentation: presentation, appearance: shown)
     if let hostingView {
       hostingView.rootView = view
     } else {
@@ -78,7 +81,7 @@ final class HUDPanelPresenter: HUDPresenting {
       self.hostingView = hostingView
     }
     panel.present(
-      placement: currentAppearance.placement,
+      placement: shown.placement,
       inset: currentAppearance.pet == nil ? 0 : HUDPet.shadowInset)
     if let announcement {
       NSAccessibility.post(

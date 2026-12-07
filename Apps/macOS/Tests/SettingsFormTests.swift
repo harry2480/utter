@@ -99,7 +99,7 @@ struct SettingsFormTests {
   func hudPlacementAndSizeAreSaved() throws {
     let base = AppSettings()
     var form = SettingsForm(settings: base)
-    #expect(form.hudPlacement == .top)
+    #expect(form.hudPlacement == .bottom)
     #expect(form.hudSize == .small)
 
     form.hudPlacement = .bottomTrailing
@@ -107,8 +107,8 @@ struct SettingsFormTests {
     let applied = try form.applied(to: base)
     #expect(applied.hudPlacement == .bottomTrailing)
     #expect(applied.hudSize == .standard)
-    let reloaded = SettingsForm(settings: AppSettings(hudPlacement: .bottom, hudSize: .standard))
-    #expect(reloaded.hudPlacement == .bottom)
+    let reloaded = SettingsForm(settings: AppSettings(hudPlacement: .top, hudSize: .standard))
+    #expect(reloaded.hudPlacement == .top)
     #expect(reloaded.hudSize == .standard)
   }
 
