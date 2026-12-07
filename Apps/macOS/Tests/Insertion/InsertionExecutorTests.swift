@@ -427,6 +427,30 @@ struct InsertionExecutorTests {
     #expect(log.sentInsertions.isEmpty)
   }
 
+  @Test("INS-05: アプリそのものを入力対象にした Electron 製のアプリへ貼り付けたことを報告に残す（HUD の「貼り付けました」）")
+  func applicationLevelTargetIsReported() async {
+    inspector.targets = [
+      FocusedInsertionTarget(
+        id: Self.recorded, app: Self.app, secureField: .off, isApplicationLevel: true)
+    ]
+    field.readable = false
+
+    let report = await insert(executor: pasteboardFirst())
+
+    #expect(report.outcome == .finished(.unconfirmed(.pasteboard)))
+    #expect(report.isApplicationLevelTarget)
+  }
+
+  @Test("INS-05: 入力欄を取れたアプリでは、読み戻せなくても貼り付けの報告にしない")
+  func fieldTargetIsNotReportedAsApplicationLevel() async {
+    field.readable = false
+
+    let report = await insert(executor: pasteboardFirst())
+
+    #expect(report.outcome == .finished(.unconfirmed(.pasteboard)))
+    #expect(!report.isApplicationLevelTarget)
+  }
+
   @Test("AC-08: 本番の既定では、既知のターミナル系アプリに改行を含む文字列を自動挿入しない")
   func knownTerminalsAreTerminal() async {
     let policy = InsertionPolicy(profiles: KnownTerminalApps.profiles)
