@@ -77,6 +77,51 @@ struct HUDPanelPlacementTests {
     }
   }
 
+  @Test("右下の隅は、表示中に上へ伸びてペットと重なるならペットの上へずらし、ペットが離れたら Dock の上へ戻す")
+  func bottomTrailingReavoidsCornerPetWhileShown() {
+    // HUD の少し上にいるペット。短い HUD とは重ならない
+    let pet = CGRect(x: visible.maxX - 120, y: visible.minY + 120, width: 60, height: 60)
+    let short = HUDPanelPlacement.initialFrame(
+      size: size, in: visible, placement: .bottomTrailing, inset: 0, cornerPet: pet)
+    #expect(short.minY == visible.minY + HUDPanelPlacement.edgeMargin)
+
+    let taller = CGSize(width: size.width, height: 140)
+    let grown = HUDPanelPlacement.updatedFrame(
+      short, to: taller, in: visible, placement: .bottomTrailing, inset: 0, cornerPet: pet)
+    #expect(!grown.intersects(pet))
+    #expect(grown.minY == pet.maxY + HUDPanelPlacement.petSpacing)
+    #expect(grown.maxX == short.maxX)
+
+    // ペットを左へ動かした・隠した後は元の高さへ戻る
+    let movedPet = pet.offsetBy(dx: -600, dy: 0)
+    for next in [movedPet, nil] {
+      let back = HUDPanelPlacement.updatedFrame(
+        grown, to: taller, in: visible, placement: .bottomTrailing, inset: 0, cornerPet: next)
+      #expect(back.minY == visible.minY + HUDPanelPlacement.edgeMargin)
+    }
+    // 表示中にペットを HUD の場所へ動かしたら、その上へずらす
+    let cornerPet = PetCornerPlacement.frame(size: PetSize.large.footprint, in: visible)
+    let lifted = HUDPanelPlacement.updatedFrame(
+      short, to: size, in: visible, placement: .bottomTrailing, inset: 0, cornerPet: cornerPet)
+    #expect(lifted.minY == cornerPet.maxY + HUDPanelPlacement.petSpacing)
+  }
+
+  @Test("表示中の更新は、右下の隅以外と画面が分からないときは大きさだけ変え、ペットを避けない")
+  func updatedFrameKeepsEdgeElsewhere() {
+    let pet = PetCornerPlacement.frame(size: PetSize.large.footprint, in: visible)
+    let taller = CGSize(width: size.width, height: 140)
+    for placement in HUDPlacement.allCases {
+      let frame = HUDPanelPlacement.initialFrame(
+        size: size, in: visible, placement: placement, inset: 0)
+      for area in placement == .bottomTrailing ? [CGRect?.none] : [visible, nil] {
+        #expect(
+          HUDPanelPlacement.updatedFrame(
+            frame, to: taller, in: area, placement: placement, inset: 0, cornerPet: pet)
+            == HUDPanelPlacement.resizedFrame(frame, to: taller, placement: placement))
+      }
+    }
+  }
+
   @Test("画面の隅のペットと重ならないとき・右下の隅以外では、ペットを避けずに置く")
   func cornerPetIgnoredWhenApart() {
     let farPet = CGRect(x: 100, y: 400, width: 60, height: 60)

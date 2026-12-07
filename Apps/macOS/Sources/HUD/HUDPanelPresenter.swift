@@ -21,11 +21,19 @@ final class HUDPanelPresenter: HUDPresenting {
   private var hostingView: NSHostingView<HUDContainerView>?
   private var queue = HUDDisplayQueue()
   private let appearance: @MainActor () -> HUDAppearance
+  private let cornerPetFrame: @MainActor () -> CGRect?
   private var currentAppearance = HUDAppearance()
 
-  /// - Parameter appearance: 設定の HUD の見た目とペット。表示を始めるときに読む
-  init(appearance: @escaping @MainActor () -> HUDAppearance = { HUDAppearance() }) {
+  /// - Parameters:
+  ///   - appearance: 設定の HUD の見た目とペット。表示を始めるときに読む
+  ///   - cornerPetFrame: 画面の隅に今出ているペットの枠（`PetCornerPresenter.visibleFrame`）。出ていなければ `nil`。
+  ///     表示の更新のたびに読み、表示中にペットを動かしても避ける
+  init(
+    appearance: @escaping @MainActor () -> HUDAppearance = { HUDAppearance() },
+    cornerPetFrame: @escaping @MainActor () -> CGRect? = { nil }
+  ) {
     self.appearance = appearance
+    self.cornerPetFrame = cornerPetFrame
   }
 
   func show(_ presentation: HUDPresentation) {
@@ -80,12 +88,15 @@ final class HUDPanelPresenter: HUDPresenting {
       panel.contentView = hostingView
       self.hostingView = hostingView
     }
-    // 画面の隅のペット（#321）と重ならないよう、右下の隅の HUD はその上へずらす
-    let cornerPet = currentAppearance.cornerPet.map {
-      PetCornerPlacement.frame(
-        size: $0.size.footprint, position: $0.position,
-        screens: NSScreen.screens.map(\.visibleFrame))
-    }
+    // 画面の隅のペット（#321）と重ならないよう、右下の隅の HUD はその上へずらす。ペットが出ていればその枠（動かした後の位置）、
+    // まだ出ていなければ（録音中だけ出す設定で、HUD より後に出るとき）設定から求めた枠で避ける
+    let cornerPet =
+      cornerPetFrame()
+      ?? currentAppearance.cornerPet.map {
+        PetCornerPlacement.frame(
+          size: $0.size.footprint, position: $0.position,
+          screens: NSScreen.screens.map(\.visibleFrame))
+      }
     panel.present(
       placement: shown.placement,
       inset: currentAppearance.pet == nil ? 0 : HUDPet.shadowInset, cornerPet: cornerPet)

@@ -51,6 +51,21 @@ enum HUDPanelPlacement {
     return CGRect(x: x, y: y, width: size.width, height: size.height)
   }
 
+  /// 表示中に内容を更新したときの枠。`area` は今載っている画面の HUD を置ける範囲（分からなければ `nil`）。
+  ///
+  /// 右下の隅は、今の大きさとペットの枠（`cornerPet`）で置き直す。HUD が上へ伸びてペットと重なるとき・表示中にペットを
+  /// 動かしたときにも避け、ペットが離れたら元の高さ（Dock の上）へ戻す。ほかの場所と、画面が分からないときは大きさだけ変える
+  static func updatedFrame(
+    _ frame: CGRect, to size: CGSize, in area: CGRect?, placement: HUDPlacement, inset: CGFloat,
+    cornerPet: CGRect?
+  ) -> CGRect {
+    guard placement == .bottomTrailing, let area else {
+      return resizedFrame(frame, to: size, placement: placement)
+    }
+    return initialFrame(
+      size: size, in: area, placement: placement, inset: inset, cornerPet: cornerPet)
+  }
+
   /// 表示中に大きさが変わったときの枠。横は中央（右下の隅なら右端）を、縦は伸びる側の反対の端を保つ
   static func resizedFrame(_ frame: CGRect, to size: CGSize, placement: HUDPlacement) -> CGRect {
     let x =

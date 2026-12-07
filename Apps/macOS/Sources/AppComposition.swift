@@ -87,7 +87,9 @@ final class AppComposition {
       })
     let hud = HUDController(
       presenter: HUDPresenterGroup([
-        HUDPanelPresenter(appearance: { HUDAppearance(settings: settingsStore.load()) }),
+        HUDPanelPresenter(
+          appearance: { HUDAppearance(settings: settingsStore.load()) },
+          cornerPetFrame: { [weak petCorner] in petCorner?.visibleFrame }),
         petCorner,
       ]),
       scheduler: TaskHUDRefreshScheduler()

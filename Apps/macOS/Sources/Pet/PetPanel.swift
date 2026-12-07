@@ -177,6 +177,11 @@ final class PetCornerPresenter: HUDPresenting {
     enqueue(.hide)
   }
 
+  /// 今出しているペットの枠（ドラッグ中は動かしている位置）。出していなければ `nil`。右下の隅の HUD が避けるのに使う（REC-03）
+  var visibleFrame: CGRect? {
+    panel.isVisible ? panel.frame : nil
+  }
+
   /// 設定を読み直して反映する（設定の画面で変えたとき, #319・#332）。HUD を出している間は、隠すときに反映する
   func reloadSettings() {
     enqueue(.reload)

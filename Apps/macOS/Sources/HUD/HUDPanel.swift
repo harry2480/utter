@@ -42,7 +42,8 @@ final class HUDPanel: NSPanel {
   /// 表示中に場所が変わったとき（挿入を始めて上へ移すとき・入力完了を残している間に次の録音を始めて設定の場所へ戻すとき）は、
   /// 今パネルが載っている画面（分からなければマウスポインターのある画面）のまま置き直す。
   /// `visibleFrame` とノッチの高さ（`safeAreaInsets.top`）を使うため、Dock・メニューバー・ノッチには重ならない（`HUDPanelPlacement.area`）。
-  /// 右下の隅では、画面の隅に出ているペットの枠（`cornerPet`）と重なるならその上へずらす。
+  /// 右下の隅では、画面の隅に出ているペットの枠（`cornerPet`）と重なるならその上へずらす。表示中も内容の更新のたびに見直し、
+  /// HUD が伸びたとき・ペットを動かしたときにも避ける（`HUDPanelPlacement.updatedFrame`）。
   func present(placement: HUDPlacement, inset: CGFloat = 0, cornerPet: CGRect? = nil) {
     guard let contentView else { return }
     let size = contentView.fittingSize
@@ -55,8 +56,10 @@ final class HUDPanel: NSPanel {
         display: true)
       invalidateShadow()
     } else if isVisible {
-      let next = HUDPanelPlacement.resizedFrame(frame, to: size, placement: placement)
-      // 経過時間・レベルメーターの更新では大きさが変わらないため、置き直さない
+      let next = HUDPanelPlacement.updatedFrame(
+        frame, to: size, in: screen.map(Self.area(of:)), placement: placement, inset: inset,
+        cornerPet: cornerPet)
+      // 経過時間・レベルメーターの更新では大きさもペットの位置も変わらないため、置き直さない
       guard next != frame else { return }
       setFrame(next, display: true)
       // 透明な枠なしウィンドウの影は中身の形から作るため、大きさが変わったら描き直す
