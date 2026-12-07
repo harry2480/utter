@@ -193,9 +193,11 @@ final class KeyboardViewController: UIInputViewController {
   private var paneLocked = false
   /// 最後に画面へ反映した面と固定。変わったときだけ描き直す
   private var appliedPane: (pane: Pane, locked: Bool)?
-  /// 上の行（左に名前、右に面の小さな切替。録音中は切替の代わりに経過時間）
+  /// 上の行（左にキーボードを下げるボタン、右に面の小さな切替。録音中は切替の代わりに経過時間）
   private let headerRow = UIStackView()
-  private let brandLabel = UILabel()
+  /// キーボードを下げる。どちらの面からでも使えるよう上の行の左端に置く。録音中・処理中は出さない（閉じると録音を捨てうる）
+  private let dismissButton = KeyboardViewController.makeRoundButton(
+    symbol: "keyboard.chevron.compact.down", accessibilityLabel: "キーボードを下げる", filled: false)
   private let paneTrack = UIView()
   private let paneVoiceButton = KeyboardViewController.makePaneButton(
     title: "音声入力", symbol: "waveform")
@@ -1402,12 +1404,10 @@ final class KeyboardViewController: UIInputViewController {
     applyPane(animated: false)
   }
 
-  /// 上の行。左に名前、右に面の小さな切替（音声入力・キーボード）。録音中は切替の代わりに経過時間を出す
+  /// 上の行。左にキーボードを下げるボタン、右に面の小さな切替（音声入力・キーボード）。録音中は切替の代わりに経過時間を出す
   private func buildHeader(in root: UIView) {
-    brandLabel.text = "utter"
-    brandLabel.font = .systemFont(ofSize: 16, weight: .bold)
-    brandLabel.textColor = UtterPalette.text
-    brandLabel.isAccessibilityElement = false
+    dismissButton.addAction(
+      UIAction { [weak self] _ in self?.dismissFromHeader() }, for: .touchUpInside)
     paneTrack.backgroundColor = UtterPalette.segmentTrack
     paneTrack.layer.cornerRadius = 22
     paneTrack.translatesAutoresizingMaskIntoConstraints = false
@@ -1420,7 +1420,7 @@ final class KeyboardViewController: UIInputViewController {
     spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
     bandElapsedLabel.isHidden = true
     for view in [
-      brandLabel, spacer, bandElapsedLabel, inputStyleButton, keysMicButton, openHostAppButton,
+      dismissButton, spacer, bandElapsedLabel, inputStyleButton, keysMicButton, openHostAppButton,
       paneTrack,
     ] {
       headerRow.addArrangedSubview(view)
@@ -1436,6 +1436,8 @@ final class KeyboardViewController: UIInputViewController {
       paneKeysButton.widthAnchor.constraint(equalToConstant: 52),
       openHostAppButton.widthAnchor.constraint(equalToConstant: 44),
       openHostAppButton.heightAnchor.constraint(equalToConstant: 44),
+      dismissButton.widthAnchor.constraint(equalToConstant: 44),
+      dismissButton.heightAnchor.constraint(equalToConstant: 44),
       keysMicButton.widthAnchor.constraint(equalToConstant: 44),
       keysMicButton.heightAnchor.constraint(equalToConstant: 44),
     ]
@@ -1595,7 +1597,15 @@ final class KeyboardViewController: UIInputViewController {
     paneKeysButton.isEnabled = !paneLocked
     // 録音中・処理中は切り替えられないので、切替を隠す（録音中は代わりに経過時間を出す）
     paneTrack.isHidden = paneLocked
+    dismissButton.isHidden = paneLocked
     renderInputStyleButton()
+  }
+
+  /// キーボードを下げる。入力中の文字は表示のまま確定してから下げる
+  private func dismissFromHeader() {
+    guard !paneLocked else { return }
+    leaveTextPaneIfNeeded()
+    dismissKeyboard()
   }
 
   /// 入力方式の切り替えと文字の面のマイクは、文字の面のときだけ出す。切り替えは押すと移る先の方式の名前を出す。
