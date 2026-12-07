@@ -8,7 +8,8 @@ import SwiftUI
 /// Edit Mode の行は、ショートカットを割り当てたときだけ出す。項目は機能のディレクトリに置き、ここには1機能1行で並べるだけにする。
 ///
 /// 文字は見出し・注記・ショートカットの表示も含めて標準の文字色（`.primary`）で書く。灰色（`.secondary`）はメニューの暗い背景で読みにくいため使わない。
-/// 使えない操作が薄くなるのは、標準のボタンの表示のまま。
+/// 使えない操作が薄くなるのは、標準のボタンの表示のまま。アプリの濃い青（`UtterTheme.accent`）は暗い背景で読めないため、
+/// メニューには付けない（選択中の表示はシステムのアクセントカラー）。
 ///
 /// メニューのパネル（`MenuBarExtra` の `.window`）は、中身の理想の高さに合わせて開く。`ScrollView` には理想の高さが
 /// ないため、`ViewThatFits` で中身が上限を超えたときに `ScrollView` へ切り替えると、パネルの高さが 0 近くに潰れて
@@ -34,7 +35,6 @@ struct AppMenu: View {
         contentHeight: contentHeight,
         screenVisibleHeight: NSScreen.main?.visibleFrame.height)
     )
-    .tint(UtterTheme.accent)
   }
 
   private var content: some View {
@@ -78,6 +78,7 @@ private struct OtherMenuItems: View {
     } label: {
       HStack {
         Text("その他")
+          .foregroundStyle(.primary)
         Spacer()
         Image(systemName: "chevron.right")
           .foregroundStyle(.primary)
@@ -97,6 +98,7 @@ private struct OtherMenuItems: View {
 private struct MenuRowButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
+      .foregroundStyle(.primary)
       .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
       .padding(.horizontal, 6)
       .background(
