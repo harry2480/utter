@@ -101,7 +101,7 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   /// 文字の面（azooKey の画面とかな漢字変換, iOS-IME-01〜03）
-  private lazy var textPane = AzooKeyTextPane(onMic: { [weak self] in self?.tapTextPaneMic() })
+  private lazy var textPane = AzooKeyTextPane()
   /// 最後の描画で、音声入力の面にマイクの行を出したか（文字の面のマイクを押したときに録音を始めてよいか）
   private var offersMicRow = false
   private let noticesLabel = KeyboardViewController.makeLabel()
@@ -139,6 +139,9 @@ final class KeyboardViewController: UIInputViewController {
     symbol: "arrow.up.forward.app", accessibilityLabel: "utter を開く")
   /// 文字の面の入力方式（フリック・ローマ字）を切り替える。文字の面のときだけ、上の行の切替の左に出す（iOS-IME-01）
   private let inputStyleButton = KeyboardViewController.makeInputStyleButton()
+  /// 文字の面のマイク。文字の面のときだけ、入力方式の切り替えの右に出す。音声入力の面のマイクと同じ操作をする（iOS-IME-01）
+  private let keysMicButton = KeyboardViewController.makeRoundButton(
+    symbol: "mic.fill", accessibilityLabel: "話す")
   private let primaryButtons = UIStackView()
   private let sharedResultSection = UIStackView()
   private let fullAccessSection = UIStackView()
@@ -931,7 +934,7 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
-  /// 文字の面の候補バーのマイク。音声入力の面に移り、マイクの行を出せるときは録音を始める（iOS-IME-01）。
+  /// 文字の面のマイク（上の行）。音声入力の面に移り、マイクの行を出せるときは録音を始める（iOS-IME-01）。
   /// 出せないとき（待機の状態を使えない・挿入前の結果がある）は、音声入力の面の案内・操作に任せる
   private func tapTextPaneMic() {
     guard !isBusy else { return }
@@ -1151,8 +1154,7 @@ final class KeyboardViewController: UIInputViewController {
     // 挿入前の結果を出している間はマイクの行を隠し、結果の操作だけを出す（入れるか消すと戻る）
     offersMicRow = offersMic && !hasResultToHandle && !showsRecentHistory
     renderMicRow(standbyState, visible: offersMicRow)
-    // 文字の面の候補バーのマイクは、話せる入力欄だけに出す（制限のある入力欄では録音しない, iOS-09）
-    textPane.setMicVisible(currentInputField().restrictions.isEmpty)
+    renderInputStyleButton()
     // 待機セッションでは状態を読み直し続けるため「更新」は要らない。読み込みに失敗したときは、案内どおり読み直せるよう出す
     reloadButton.isHidden = offersMic && !previewLoadFailed
     secondaryButtons.isHidden = reloadButton.isHidden
@@ -1205,6 +1207,9 @@ final class KeyboardViewController: UIInputViewController {
       UIAction { [weak self] _ in self?.openHostApp() }, for: .touchUpInside)
     inputStyleButton.addAction(
       UIAction { [weak self] _ in self?.toggleInputStyle() }, for: .touchUpInside)
+    keysMicButton.configuration?.baseForegroundColor = UtterPalette.accent
+    keysMicButton.addAction(
+      UIAction { [weak self] _ in self?.tapTextPaneMic() }, for: .touchUpInside)
     micButton.addAction(
       UIAction { [weak self] _ in self?.tapMic() }, for: .touchUpInside)
 
@@ -1409,7 +1414,8 @@ final class KeyboardViewController: UIInputViewController {
     spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
     bandElapsedLabel.isHidden = true
     for view in [
-      brandLabel, spacer, bandElapsedLabel, inputStyleButton, openHostAppButton, paneTrack,
+      brandLabel, spacer, bandElapsedLabel, inputStyleButton, keysMicButton, openHostAppButton,
+      paneTrack,
     ] {
       headerRow.addArrangedSubview(view)
     }
@@ -1424,6 +1430,8 @@ final class KeyboardViewController: UIInputViewController {
       paneKeysButton.widthAnchor.constraint(equalToConstant: 52),
       openHostAppButton.widthAnchor.constraint(equalToConstant: 44),
       openHostAppButton.heightAnchor.constraint(equalToConstant: 44),
+      keysMicButton.widthAnchor.constraint(equalToConstant: 44),
+      keysMicButton.heightAnchor.constraint(equalToConstant: 44),
     ]
     for constraint in widths { constraint.priority = .almostRequired }
     NSLayoutConstraint.activate(
@@ -1584,9 +1592,12 @@ final class KeyboardViewController: UIInputViewController {
     renderInputStyleButton()
   }
 
-  /// 入力方式の切り替えは、文字の面のときだけ出す。押すと移る先の方式の名前を出す
+  /// 入力方式の切り替えと文字の面のマイクは、文字の面のときだけ出す。切り替えは押すと移る先の方式の名前を出す。
+  /// マイクは話せる入力欄だけに出す（制限のある入力欄では録音しない, iOS-09）
   private func renderInputStyleButton() {
     inputStyleButton.isHidden = pane != .keys || paneLocked
+    keysMicButton.isHidden =
+      pane != .keys || paneLocked || !currentInputField().restrictions.isEmpty
     let target: KeyboardInputStyle = AzooKeyInputSettings.inputStyle == .roman ? .flick : .roman
     inputStyleButton.configuration?.title = KeyboardMessages.inputStyleName(target)
     inputStyleButton.accessibilityLabel = KeyboardMessages.switchInputStyle(to: target)
@@ -1907,7 +1918,7 @@ extension KeyboardViewController: UIGestureRecognizerDelegate {
     gestureRecognizer is UISwipeGestureRecognizer
   }
 
-  /// 文字の面ではフリック入力と区別できないため、横になぞって面を切り替えない（上の切替か、候補バーのマイクで移る）
+  /// 文字の面ではフリック入力と区別できないため、横になぞって面を切り替えない（上の切替か、上の行のマイクで移る）
   func gestureRecognizer(
     _ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch
   ) -> Bool {

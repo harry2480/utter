@@ -12,7 +12,6 @@ import UIKit
 ///   フルアクセスがなく読めないときは既定（フリック・ライブ変換オン・学習オフ）
 /// - 標準辞書はキーボードを表示した後に読み込み、読み込みが終わるまでは変換せずにかなのまま入れる（iOS-PERF-01）
 /// - 入力欄の文脈（`documentContextBeforeInput` など）は変換に渡すだけで、保存・記録・送信しない（iOS-IME-02）
-/// - 候補バーの入力していないときの場所にマイクを置く。押すと音声入力の面に移って録音を始める（iOS-IME-01）
 @MainActor
 final class AzooKeyTextPane {
   /// 変換の状態と画面の状態。キーボードのビューコントローラーが作り直されても辞書を読み直さないよう、拡張の中で1つだけ持つ（上流と同じ）
@@ -30,8 +29,6 @@ final class AzooKeyTextPane {
 
   /// 文字の面のビュー。音声入力の面と同じ場所に重ねる
   var view: UIView { host.view }
-  /// 候補バーのマイクを出すか・押したときの操作
-  private let mic: AzooKeyMicAccessory
   private let host: UIHostingController<AzooKeyKeyboardRoot>
   /// 最後に反映した領域の大きさ。変わったときだけ azooKey に伝える
   private var appliedSize: CGSize = .zero
@@ -40,12 +37,11 @@ final class AzooKeyTextPane {
   /// 表示した後に、キーボードの種類を伝えたか（伝える前の `textDidChange` では伝えない）
   private var hasAppliedKeyboardType = false
 
-  init(onMic: @escaping @MainActor () -> Void) {
+  init() {
     Self.discardStandardOutputUnlessRequested()
-    mic = AzooKeyMicAccessory(onTap: onMic)
     host = UIHostingController(
       rootView: AzooKeyKeyboardRoot(
-        theme: AzooKeySpecificTheme.default, mic: mic, action: Self.action,
+        theme: AzooKeySpecificTheme.default, action: Self.action,
         variableStates: Self.variableStates))
     host.view.backgroundColor = .clear
     // 背景はキーボードの面に任せ、azooKey の画面の大きさに合わせて広げない
@@ -169,11 +165,6 @@ final class AzooKeyTextPane {
     Self.action.setTextDocumentProxy(.preference(.main))
   }
 
-  /// 候補バーにマイクを出すか（制限のある入力欄では出さない, iOS-09）
-  func setMicVisible(_ visible: Bool) {
-    if mic.isVisible != visible { mic.isVisible = visible }
-  }
-
   /// 文字の面を出したときに、ダークモードなどに合わせてテーマを選び直す
   func updateTheme(for traitCollection: UITraitCollection) {
     host.rootView.theme = Self.currentTheme(for: traitCollection)
@@ -242,21 +233,9 @@ final class AzooKeyTextPane {
   }
 }
 
-/// 候補バーのマイクの状態
-@MainActor
-final class AzooKeyMicAccessory: ObservableObject {
-  @Published var isVisible = false
-  let onTap: @MainActor () -> Void
-
-  init(onTap: @escaping @MainActor () -> Void) {
-    self.onTap = onTap
-  }
-}
-
-/// azooKey の画面に、テーマ・操作・状態と、候補バーのマイクを渡す
+/// azooKey の画面に、テーマ・操作・状態を渡す
 struct AzooKeyKeyboardRoot: View {
   var theme: AzooKeyTheme
-  @ObservedObject var mic: AzooKeyMicAccessory
   let action: KeyboardActionManager
   let variableStates: VariableStates
 
@@ -265,25 +244,5 @@ struct AzooKeyKeyboardRoot: View {
       .themeEnvironment(theme)
       .environment(\.userActionManager, action)
       .environmentObject(variableStates)
-      .environment(
-        \.keyboardBarIdleAccessory,
-        mic.isVisible ? AnyView(AzooKeyMicButton(action: mic.onTap)) : nil)
-  }
-}
-
-/// 候補バーのマイク。音声入力の面のマイクと同じ操作（待機セッションの録音を始める・本体アプリを開く）をする
-private struct AzooKeyMicButton: View {
-  let action: @MainActor () -> Void
-
-  var body: some View {
-    Button(action: action) {
-      Image(systemName: "mic.fill")
-        .font(.system(size: 17, weight: .semibold))
-        .foregroundStyle(Color(uiColor: UtterPalette.accent))
-        .frame(width: 44, height: 36)
-        .contentShape(Rectangle())
-    }
-    .accessibilityLabel("話す")
-    .padding(.trailing, 6)
   }
 }
