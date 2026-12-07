@@ -7,6 +7,9 @@ import SwiftUI
 /// たまにしか使わない項目（辞書・履歴・同意・初回セットアップ・アップデート・GitHub）は「その他」のサブメニューにまとめる。
 /// Edit Mode の行は、ショートカットを割り当てたときだけ出す。項目は機能のディレクトリに置き、ここには1機能1行で並べるだけにする。
 ///
+/// 文字は見出し・注記・ショートカットの表示も含めて標準の文字色（`.primary`）で書く。灰色（`.secondary`）はメニューの暗い背景で読みにくいため使わない。
+/// 使えない操作が薄くなるのは、標準のボタンの表示のまま。
+///
 /// メニューのパネル（`MenuBarExtra` の `.window`）は、中身の理想の高さに合わせて開く。`ScrollView` には理想の高さが
 /// ないため、`ViewThatFits` で中身が上限を超えたときに `ScrollView` へ切り替えると、パネルの高さが 0 近くに潰れて
 /// 何も見えなくなる（項目が増えて 600pt を超えた後に起きた）。そのため常に `ScrollView` に入れ、中身の高さを測って
@@ -42,7 +45,7 @@ struct AppMenu: View {
           .font(.headline)
         ShortcutStatusMenuItem()
           .font(.caption)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(.primary)
       }
       SessionMenuItems()
       Divider()
@@ -77,7 +80,7 @@ private struct OtherMenuItems: View {
         Text("その他")
         Spacer()
         Image(systemName: "chevron.right")
-          .foregroundStyle(.secondary)
+          .foregroundStyle(.primary)
           .accessibilityHidden(true)
       }
       .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)

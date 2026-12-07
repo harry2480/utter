@@ -32,7 +32,7 @@ struct MenuBarSwitchItems: View {
       if let app = model.frontmostApp {
         Text("\(app.name) の自動スタイル: \(model.autoStyle(forBundleID: app.bundleID).label)")
           .font(.caption)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(.primary)
       }
     }
     MenuSection(title: "整形の実行先") {
@@ -47,7 +47,7 @@ struct MenuBarSwitchItems: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       Text("Claude・ChatGPT は文字を送信します（同意が必要）")
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(.primary)
       if model.saveFailed {
         Text("設定を保存できませんでした")
           .font(.caption)
@@ -92,7 +92,7 @@ struct MenuSection<Content: View>: View {
       if let title {
         Text(title)
           .font(.caption.weight(.bold))
-          .foregroundStyle(.secondary)
+          .foregroundStyle(.primary)
       }
       content
     }
