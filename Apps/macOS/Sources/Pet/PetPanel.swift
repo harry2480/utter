@@ -177,6 +177,20 @@ final class PetCornerPresenter: HUDPresenting {
     enqueue(.hide)
   }
 
+  /// ペットの枠が変わった（動かし終えた・置き直した・出した・隠した）。表示中の HUD が避け直すのに使う（REC-03）
+  var onFrameChanged: (@MainActor () -> Void)?
+
+  /// 右下の隅の HUD が避ける枠（REC-03）。出していればその枠（ドラッグ中は動かしている位置）。
+  /// まだ出していなければ（録音中だけ出す設定で、HUD より後に出るとき）、`settings` のペットを次に出す枠。
+  /// この起動の間に動かした位置（保存に失敗していても）を、設定の位置より優先する
+  func avoidanceFrame(for settings: PetCornerSettings?) -> CGRect? {
+    if panel.isVisible { return panel.frame }
+    guard let settings else { return nil }
+    return PetCornerPlacement.frame(
+      size: settings.size.footprint, position: movedPosition ?? settings.position,
+      screens: NSScreen.screens.map(\.visibleFrame))
+  }
+
   /// 設定を読み直して反映する（設定の画面で変えたとき, #319・#332）。HUD を出している間は、隠すときに反映する
   func reloadSettings() {
     enqueue(.reload)
@@ -199,6 +213,7 @@ final class PetCornerPresenter: HUDPresenting {
     state.move(to: position)
     appliedPosition = position
     onMoved(position)
+    onFrameChanged?()
   }
 
   private func enqueue(_ event: PetCornerState.Event) {
@@ -243,6 +258,7 @@ final class PetCornerPresenter: HUDPresenting {
       panel.orderOut(nil)
       // 隠している間はペットを外し、動きを止める
       hostingView?.rootView = PetCornerView(display: nil)
+      onFrameChanged?()
       return
     }
     let view = PetCornerView(display: next)
@@ -256,5 +272,6 @@ final class PetCornerPresenter: HUDPresenting {
       self.hostingView = hostingView
     }
     panel.present(size: next.size.footprint, position: state.position)
+    onFrameChanged?()
   }
 }

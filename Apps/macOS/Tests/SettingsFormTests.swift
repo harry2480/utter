@@ -95,6 +95,23 @@ struct SettingsFormTests {
     #expect(SettingsForm(settings: AppSettings(hudStyle: .detailed)).hudStyle == .detailed)
   }
 
+  @Test("REC-03: HUD の位置と大きさを読み込み、選んだ値を保存する")
+  func hudPlacementAndSizeAreSaved() throws {
+    let base = AppSettings()
+    var form = SettingsForm(settings: base)
+    #expect(form.hudPlacement == .bottom)
+    #expect(form.hudSize == .small)
+
+    form.hudPlacement = .bottomTrailing
+    form.hudSize = .standard
+    let applied = try form.applied(to: base)
+    #expect(applied.hudPlacement == .bottomTrailing)
+    #expect(applied.hudSize == .standard)
+    let reloaded = SettingsForm(settings: AppSettings(hudPlacement: .top, hudSize: .standard))
+    #expect(reloaded.hudPlacement == .top)
+    #expect(reloaded.hudSize == .standard)
+  }
+
   @Test("REC-03: 効果音のオン・オフを読み込み、選んだ値を保存してセッションの設定に渡す")
   func sessionSoundsAreSaved() throws {
     let base = AppSettings()
@@ -155,9 +172,8 @@ struct SettingsFormTests {
   }
 
   @Test(
-    "REC-01: 登録できない保存済みのショートカット（左右を決めていない修飾キー単独・Fn・修飾キーなし）は保存せず、問題にする",
+    "REC-01: 登録できない保存済みのショートカット（左右を決めていない修飾キー単独・Fn を含む組み合わせ・修飾キーなし）は保存せず、問題にする",
     arguments: [
-      KeyCombination(modifierOnly: .function),
       KeyCombination(modifierOnly: .option),
       KeyCombination(key: .space, modifiers: [.function, .command]),
       KeyCombination(key: .space),
@@ -182,6 +198,39 @@ struct SettingsFormTests {
 
     #expect(saved.recordingShortcut == rightOption)
     #expect(GlobalShortcutSetting.fromSettings(saved)?.modifierKey == .rightOption)
+  }
+
+  @Test("REC-02: Fn 単独の録音ショートカットは Toggle で保存でき、Fn の修飾キー単独として登録する")
+  func functionRecordingShortcutIsSavedWithToggle() throws {
+    let fn = ModifierOnlyKey.function.combination
+    var form = SettingsForm(settings: AppSettings())
+    form.recordingShortcut = fn
+    form.recordingTrigger = .toggle
+
+    let saved = try form.applied(to: AppSettings())
+
+    #expect(saved.recordingShortcut == fn)
+    #expect(GlobalShortcutSetting.fromSettings(saved)?.modifierKey == .function)
+    #expect(form.recordingTriggerIssue(systemShortcuts: []) == nil)
+  }
+
+  @Test("REC-02: Fn 単独の録音ショートカットは Push-to-talk では保存せず、操作方式の欄に理由を出す")
+  func functionRecordingShortcutIsRejectedWithPushToTalk() {
+    let base = AppSettings(recordingShortcut: ModifierOnlyKey.function.combination)
+    var form = SettingsForm(settings: base)
+    // Toggle で記録した後に Push-to-talk に変えたときも同じ
+    form.recordingTrigger = .pushToTalk
+
+    #expect(issues(form, base: base) == [.recordingShortcut])
+    #expect(form.recordingTriggerIssue(systemShortcuts: []) == .functionPushToTalk)
+  }
+
+  @Test("AC-14: Edit Mode のショートカットに Fn 単独が入っていたら保存せず、問題にする")
+  func functionEditModeShortcutIsRejected() {
+    var form = SettingsForm(settings: AppSettings())
+    form.editModeShortcut = ModifierOnlyKey.function.combination
+
+    #expect(issues(form) == [.editModeShortcut])
   }
 
   // MARK: - クラウド STT（#188）

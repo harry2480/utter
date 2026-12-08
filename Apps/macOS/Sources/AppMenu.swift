@@ -3,8 +3,13 @@ import SwiftUI
 
 /// メニューバーのメニュー（ウインドウ形式）。
 ///
-/// 上に今の状態と録音ショートカット、中に入力モード・文体・整形の実行先・認識モデルと費用、
-/// 下に設定などの操作を並べる。項目は機能のディレクトリに置き、ここには1機能1行で並べるだけにする。
+/// 上に今の状態と録音ショートカット、中に文体と整形の実行先、下に「utter を開く」「設定…」「その他」「終了」を並べる。
+/// たまにしか使わない項目（辞書・履歴・同意・初回セットアップ・アップデート・GitHub）は「その他」のサブメニューにまとめる。
+/// Edit Mode の行は、ショートカットを割り当てたときだけ出す。項目は機能のディレクトリに置き、ここには1機能1行で並べるだけにする。
+///
+/// 文字は見出し・注記・ショートカットの表示も含めて標準の文字色（`.primary`）で書く。灰色（`.secondary`）はメニューの暗い背景で読みにくいため使わない。
+/// 使えない操作が薄くなるのは、標準のボタンの表示のまま。アプリの濃い青（`UtterTheme.accent`）は暗い背景で読めないため、
+/// メニューには付けない（選択中の表示はシステムのアクセントカラー）。
 ///
 /// メニューのパネル（`MenuBarExtra` の `.window`）は、中身の理想の高さに合わせて開く。`ScrollView` には理想の高さが
 /// ないため、`ViewThatFits` で中身が上限を超えたときに `ScrollView` へ切り替えると、パネルの高さが 0 近くに潰れて
@@ -30,7 +35,6 @@ struct AppMenu: View {
         contentHeight: contentHeight,
         screenVisibleHeight: NSScreen.main?.visibleFrame.height)
     )
-    .tint(UtterTheme.accent)
   }
 
   private var content: some View {
@@ -41,7 +45,7 @@ struct AppMenu: View {
           .font(.headline)
         ShortcutStatusMenuItem()
           .font(.caption)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(.primary)
       }
       SessionMenuItems()
       Divider()
@@ -50,13 +54,8 @@ struct AppMenu: View {
       VStack(alignment: .leading, spacing: 2) {
         OpenMainWindowMenuItem()
         EditModeMenuItems()
-        PermissionOnboardingMenuItem()
         SettingsMenuItem()
-        DictionaryEditorMenuItem()
-        InputHistoryMenuItem()
-        ConsentSettingsMenuItem()
-        SoftwareUpdateMenuItem()
-        GitHubMenuItem()
+        OtherMenuItems()
         QuitMenuItem()
       }
       .buttonStyle(MenuRowButtonStyle())
@@ -66,10 +65,40 @@ struct AppMenu: View {
   }
 }
 
+/// メニューの「その他」。たまにしか使わない項目をサブメニューにまとめる
+private struct OtherMenuItems: View {
+  var body: some View {
+    Menu {
+      DictionaryEditorMenuItem()
+      InputHistoryMenuItem()
+      ConsentSettingsMenuItem()
+      PermissionOnboardingMenuItem()
+      SoftwareUpdateMenuItem()
+      GitHubMenuItem()
+    } label: {
+      HStack {
+        Text("その他")
+          .foregroundStyle(.primary)
+        Spacer()
+        Image(systemName: "chevron.right")
+          .foregroundStyle(.primary)
+          .accessibilityHidden(true)
+      }
+      .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+      .padding(.horizontal, 6)
+      .contentShape(Rectangle())
+    }
+    .menuStyle(.button)
+    .buttonStyle(.plain)
+    .menuIndicator(.hidden)
+  }
+}
+
 /// メニュー下部の操作の行。幅いっぱいを押せる
 private struct MenuRowButtonStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
+      .foregroundStyle(.primary)
       .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
       .padding(.horizontal, 6)
       .background(

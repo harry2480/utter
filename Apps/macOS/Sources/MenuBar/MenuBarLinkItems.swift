@@ -14,7 +14,7 @@ struct OpenMainWindowMenuItem: View {
         Text("utter を開く")
         Spacer()
         Text("⌘O")
-          .foregroundStyle(.secondary)
+          .foregroundStyle(.primary)
           .accessibilityHidden(true)
       }
     }

@@ -142,7 +142,7 @@ final class AzooKeyTextPane {
 
   /// 入力欄の文字の変更の前。文脈は変換に使うだけで、保存・記録しない
   func textWillChange(_ proxy: any UITextDocumentProxy) {
-    useInputField(proxy)
+    useInputField(proxy, resetsInputTarget: false)
     Self.action.notifySomethingWillChange(
       left: proxy.documentContextBeforeInput ?? "", center: proxy.selectedText ?? "",
       right: proxy.documentContextAfterInput ?? "")
@@ -172,10 +172,16 @@ final class AzooKeyTextPane {
   /// 文字を書き込む入力欄を、今の入力欄にする。
   ///
   /// 変換の状態は拡張の中で1つを使い回すため、表示する前に渡した入力欄の参照が、後で書き込み先として効かなくなることがある
-  /// （実機の iOS 27 で、候補は出るのに入力欄に文字が入らなかった）。表示した後・入力欄の変更の前後・文字の面に移るときに渡し直す
-  func useInputField(_ proxy: any UITextDocumentProxy) {
+  /// （実機の iOS 27 で、候補は出るのに入力欄に文字が入らなかった）。表示した後・入力欄の変更の前後・文字の面に移るときに渡し直す。
+  ///
+  /// 入力欄の参照の更新と、入力先の優先順位（ホストの入力欄か、キーボードの中の検索欄か）の変更は分けて扱う。
+  /// - Parameter resetsInputTarget: 入力先をホストの入力欄に戻すか。キーボードの中の検索欄に入力している間に
+  ///   描き直すだけのとき（文字の大きさの変更）や、変更の前の知らせでは `false` にし、検索欄への入力を横取りしない
+  func useInputField(_ proxy: any UITextDocumentProxy, resetsInputTarget: Bool = true) {
     Self.action.setTextDocumentProxy(.mainProxy(proxy))
-    Self.action.setTextDocumentProxy(.preference(.main))
+    if resetsInputTarget {
+      Self.action.setTextDocumentProxy(.preference(.main))
+    }
     inputField = proxy
     let hasSelection = proxy.selectedText?.isEmpty == false
     if tools.hasSelection != hasSelection { tools.hasSelection = hasSelection }

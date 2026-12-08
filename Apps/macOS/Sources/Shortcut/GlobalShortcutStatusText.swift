@@ -72,6 +72,8 @@ enum GlobalShortcutStatusText {
       return "\(permissionName(permission))の許可がありません。許可するか、通常のキー組み合わせを割り当ててください"
     case .eventTapUnavailable(.tapCreationFailed):
       return "キー入力の監視を開始できません。utter を再起動するか、通常のキー組み合わせを割り当ててください"
+    case .functionPushToTalk:
+      return "Fn は Push-to-talk では使えません。録音の操作を Toggle にするか、別のキーを割り当ててください"
     }
   }
 

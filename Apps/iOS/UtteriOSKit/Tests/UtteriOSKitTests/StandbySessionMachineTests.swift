@@ -235,6 +235,15 @@ struct StandbySessionMachineTests {
     #expect(machine.endStandby(at: at(2)).isEmpty)
   }
 
+  @Test("iOS-04: 認識・整形中に利用者が待機を終えても、録音を捨てない（結果は共有結果に保存される）")
+  func endWhileProcessingKeepsResult() {
+    var machine = standby()
+    _ = machine.receive(command(1, .start), at: at(0))
+    _ = machine.receive(command(2, .stop), at: at(1))
+
+    #expect(machine.endStandby(at: at(2)) == [.endStandby(.userRequested)])
+  }
+
   @Test("iOS-04: 失敗した処理は理由つきの失敗の状態になり、別のセッションの完了の知らせは無視する")
   func processingFailure() {
     var machine = standby()
