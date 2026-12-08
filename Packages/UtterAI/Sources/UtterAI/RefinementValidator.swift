@@ -111,30 +111,51 @@ public struct RefinementValidator: Sendable {
     original: String, refined: String, refinedCharacters: [Character],
     request: RefinementRequest, minimumOverlap: Double
   ) -> Bool {
-    guard
-      let converted = originalWithTermsSpokenByReading(
-        original, refined: refined, request: request),
-      let overlap = transliterationAwareOverlap(
-        of: refinedCharacters, in: contentCharacters(of: converted))
-    else { return false }
-    return overlap >= minimumOverlap
+    originalsWithTermsSpokenByReading(original, refined: refined, request: request).contains {
+      converted in
+      guard
+        let overlap = transliterationAwareOverlap(
+          of: refinedCharacters, in: contentCharacters(of: converted))
+      else { return false }
+      return overlap >= minimumOverlap
+    }
   }
 
-  /// 発話の中の辞書語の読みを、その表記に置き換えた文（TXT-03）。置き換えた読みがなければ `nil`。
+  /// 発話の中の辞書語の読みを、その表記に置き換えた文（TXT-03）。置き換えた読みがなければ空。
   ///
   /// 読みはひらがなのままか、カタカナに直した形で発話に現れたときだけ置き換える。同じ読みの別の漢字（安倍 → 阿部）は、
   /// 漢字の読みを確かめられないため認めない（通常の重なりで判定し、弾かれたら整形前に戻る）。
   /// 表記の一部の文字だけを使った応答（あべ → 部屋）を通さないよう、応答に表記の全体がない語は置き換えない。
-  /// 長い読みから置き換える
-  private static func originalWithTermsSpokenByReading(
+  /// すべての語を長い読みから順に置き換えた文に加え、同じ読みの語が先に読みを置き換えてしまう場合
+  /// （翔／しょう と ショウ／しょう）に備えて、語ごとに元の発話から置き換えた文も返す
+  private static func originalsWithTermsSpokenByReading(
     _ original: String, refined: String, request: RefinementRequest
-  ) -> String? {
-    var converted = original
-    var replaced = false
+  ) -> [String] {
     let candidates = request.termReadings
       .filter { term, reading in !reading.isEmpty && refined.contains(term) }
       .sorted { ($0.value.count, $0.key) > ($1.value.count, $1.key) }
-    for (term, reading) in candidates {
+    var results: [String] = []
+    if let all = replacingReadings(of: candidates, in: original) {
+      results.append(all)
+    }
+    if candidates.count > 1 {
+      for candidate in candidates {
+        if let single = replacingReadings(of: [candidate], in: original), !results.contains(single)
+        {
+          results.append(single)
+        }
+      }
+    }
+    return results
+  }
+
+  /// 語の読み（ひらがなとカタカナ）を、並びの順に表記へ置き換えた文。置き換えた読みがなければ `nil`
+  private static func replacingReadings(
+    of terms: [(key: String, value: String)], in original: String
+  ) -> String? {
+    var converted = original
+    var replaced = false
+    for (term, reading) in terms {
       let katakana = reading.applyingTransform(.hiraganaToKatakana, reverse: false) ?? reading
       for spoken in Set([reading, katakana]) where converted.contains(spoken) {
         converted = converted.replacingOccurrences(of: spoken, with: term)

@@ -259,4 +259,12 @@ struct RefinementValidatorTests {
       termReadings: ["阿部": "あべ"])
     #expect(validator.validate("Microsoftの阿部", for: request) == nil)
   }
+
+  @Test("TXT-03: 同じ読みの辞書語が2つあっても、それぞれを書き分けた応答を通す")
+  func sameReadingTermsBothUsed() {
+    let request = RefinementRequest(
+      text: "しょう、しょう", mode: .natural, dictionaryTerms: ["翔", "ショウ"],
+      termReadings: ["翔": "しょう", "ショウ": "しょう"])
+    #expect(validator.validate("翔、ショウ", for: request) == nil)
+  }
 }
