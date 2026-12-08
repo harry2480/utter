@@ -23,6 +23,25 @@ extension HUDStyle {
   }
 }
 
+extension HUDPlacement {
+  var label: String {
+    switch self {
+    case .top: "上（メニューバーの下）"
+    case .bottom: "下（Dock の上）"
+    case .bottomTrailing: "右下の隅"
+    }
+  }
+}
+
+extension HUDSize {
+  var label: String {
+    switch self {
+    case .small: "小さめ（幅 240）"
+    case .standard: "標準（幅 300）"
+    }
+  }
+}
+
 extension RefinementModeSetting {
   var label: String {
     switch self {

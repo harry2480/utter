@@ -24,6 +24,8 @@ struct EditModeShortcutTests {
     let recording = try combination("option+cmd+r")
     #expect(editMode.apply(nil, recordingShortcut: recording, heldByRecording: nil) == .unassigned)
     #expect(registrar.registered.isEmpty)
+    // 未割り当てはメニューに出さない
+    #expect(editMode.status.text == nil)
   }
 
   @Test("AC-14: 割り当てると登録し、押下でだけ始める（解放では何もしない）")
@@ -69,7 +71,7 @@ struct EditModeShortcutTests {
     #expect(
       editMode.apply(key, recordingShortcut: key, heldByRecording: key)
         == .unavailable(key, .sameAsRecording))
-    #expect(editMode.status.text.contains("録音と同じキーのため使えません"))
+    #expect(editMode.status.text?.contains("録音と同じキーのため使えません") == true)
   }
 
   @Test("AC-14, REC-02: Esc・修飾キーなしのキー・システムのショートカットと重なるキーは登録しない")

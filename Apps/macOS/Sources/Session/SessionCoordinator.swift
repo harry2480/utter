@@ -537,7 +537,10 @@ final class SessionCoordinator {
     // 入力先へ挿入したら、挿入先のアプリ名を挿入完了として残す（プレビューへの退避・空の本文では出さない）
     if case .finished(let result) = report.outcome, let appName {
       hud.recordInsertion(
-        HUDInsertion(appName: appName, isConfirmed: Self.isConfirmed(result)), for: session)
+        HUDInsertion(
+          appName: appName, isConfirmed: Self.isConfirmed(result),
+          isPastedIntoApplication: report.isApplicationLevelTarget),
+        for: session)
     }
     let inserted: Bool
     if case .finished = report.outcome { inserted = true } else { inserted = false }

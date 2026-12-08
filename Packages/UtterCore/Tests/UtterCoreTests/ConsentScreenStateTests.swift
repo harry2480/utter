@@ -81,6 +81,33 @@ struct ConsentScreenStateTests {
     #expect(screen.rows.map(\.statusLabel) == ["未同意", "撤回済み"])
   }
 
+  @Test("AC-06, #50: ChatGPT への整形のある画面では、ChatGPT への送信の行を Claude の行とは別に表示し、個別に同意できる")
+  func chatGPTRefinementScopesAreShownSeparately() {
+    var screen = ConsentScreenState(
+      additionalScopes: ConsentScreenState.chatGPTRefinementScopes
+        + ConsentScreenState.editModeScopes)
+
+    #expect(
+      screen.rows.map(\.scope) == [
+        .transmission(.textRefinement(.claude)), .transmission(.textRefinement(.chatGPT)),
+        .transmission(.editSelection(.claude)),
+      ])
+
+    screen.setGranted(true, for: .transmission(.textRefinement(.chatGPT)))
+    #expect(screen.consent.allows(.textRefinement(.chatGPT)))
+    #expect(!screen.consent.allows(.textRefinement(.claude)))
+    #expect(screen.rows.map(\.statusLabel) == ["未同意", "同意済み", "未同意"])
+
+    // macOS の同意の画面の構成にも ChatGPT への整形の行がある
+    #expect(
+      ConsentScreenState(additionalScopes: ConsentScreenState.macOSScopes).rows.map(\.scope)
+        .contains(.transmission(.textRefinement(.chatGPT))))
+
+    screen.setGranted(false, for: .transmission(.textRefinement(.chatGPT)))
+    #expect(!screen.consent.allows(.textRefinement(.chatGPT)))
+    #expect(screen.rows.map(\.statusLabel) == ["未同意", "撤回済み", "未同意"])
+  }
+
   @Test("AC-06, #188: クラウド STT のある画面では、音声の送信の行を整形・選択テキストの行とは別に表示する")
   func cloudSpeechRecognitionScopesAreShownSeparately() {
     var screen = ConsentScreenState(

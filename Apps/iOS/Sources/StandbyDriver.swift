@@ -26,8 +26,9 @@ final class StandbyDriver {
   @ObservationIgnored private var commandObservation: StandbyDarwinObservation?
   @ObservationIgnored private var interruptionObserver: (any NSObjectProtocol)?
   @ObservationIgnored private var mediaServicesResetObserver: (any NSObjectProtocol)?
-  /// 待機を始める途中か。この間は、待機していなくても観測をやめない（協調役が受けた通知を始めた後に取り戻すため）
-  @ObservationIgnored private var isStarting = false
+  /// 待機を始める途中か。この間は、待機していなくても観測をやめない（協調役が受けた通知を始めた後に取り戻すため）。
+  /// ホームのトグルは、この間は押せないようにする
+  private(set) var isStarting = false
   @ObservationIgnored private var lockObserver: (any NSObjectProtocol)?
   @ObservationIgnored private var unlockObserver: (any NSObjectProtocol)?
 

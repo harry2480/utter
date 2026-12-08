@@ -5,9 +5,8 @@
 public struct ConsentScreenState: Hashable, Sendable {
   /// 画面に常に表示する同意対象（macOS・iOS 共通）。送信する機能がある対象に限る。
   ///
-  /// 送信する機能がまだないもの（ChatGPT への整形、別のクラウド AI への自動切り替え）は
-  /// 同意を求めない。それらは機能を実装するときにここへ加える。クラウド音声認識は macOS だけにあるため、
-  /// 画面ごとの対象（`cloudSpeechRecognitionScopes`）で足す。
+  /// 送信する機能がまだないもの（別のクラウド AI への自動切り替え）は同意を求めない。ChatGPT への整形と
+  /// クラウド音声認識は macOS だけにあるため、画面ごとの対象（`chatGPTRefinementScopes` など）で足す。
   /// 同意済みの状態を読んだ場合だけ、撤回できるよう行を表示する
   public static let presentedScopes: [ConsentScope] = [.transmission(.textRefinement(.claude))]
 
@@ -19,11 +18,22 @@ public struct ConsentScreenState: Hashable, Sendable {
   /// 文章作成のための指示の送信は、整形の送信とは別に同意・撤回する（AC-06）。Compose のない macOS では表示しない
   public static let composeScopes: [ConsentScope] = [.transmission(.compose(.claude))]
 
+  /// ChatGPT への整形（Sign in with ChatGPT・OpenAI API キー, #50 / #58）がある画面（macOS）で、`presentedScopes` の後ろに
+  /// 常に表示する同意対象。どちらの方式も OpenAI へ送るため、同じ1行で同意・撤回する。この行がないと、ChatGPT を選んでも
+  /// 同意できず、送らずにローカル整形になる。ChatGPT への整形のない iOS では表示しない
+  public static let chatGPTRefinementScopes: [ConsentScope] = [
+    .transmission(.textRefinement(.chatGPT))
+  ]
+
   /// クラウド STT（#188）がある画面（macOS）で、`presentedScopes` の後ろに常に表示する同意対象。
   /// 音声の送信は、整形・選択テキストの送信とは別に同意・撤回する（AC-06）。クラウド STT のない iOS では表示しない
   public static let cloudSpeechRecognitionScopes: [ConsentScope] = [
     .transmission(.speechRecognition)
   ]
+
+  /// macOS の同意の画面で `presentedScopes` の後ろに常に表示する同意対象（ChatGPT への整形・Edit Mode・クラウド STT）
+  public static let macOSScopes: [ConsentScope] =
+    chatGPTRefinementScopes + editModeScopes + cloudSpeechRecognitionScopes
 
   /// 画面全体の説明（7章, CTX-03）
   public static let summary =
