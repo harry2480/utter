@@ -148,10 +148,14 @@ public struct HUDPresentation: Hashable, Sendable {
     }
   }
 
-  /// 挿入完了の1行目。読み戻しで確かめられなかったときは、入ったと言い切らない（INS-05）
+  /// 挿入完了の1行目。読み戻しで確かめられなかったときは、入ったと言い切らない（INS-05）。
+  /// 入力欄を読めないアプリへ貼り付けたときは、したこと（貼り付け）だけを言い、毎回の但し書きは出さない
   static func insertionText(for insertion: HUDInsertion) -> String {
     if insertion.isConfirmed {
       return "\(insertion.appName) に挿入しました"
+    }
+    if insertion.isPastedIntoApplication {
+      return "\(insertion.appName) に貼り付けました"
     }
     return "\(insertion.appName) へ入力しました（反映を確認できません）"
   }

@@ -164,7 +164,7 @@ struct ShortcutAssignmentsTests {
     // 録音は待機に戻るまで a を登録したまま。Edit Mode は a を登録しない
     #expect(rig.shortcuts.registeredCombination == a)
     #expect(rig.editMode.status == .unavailable(a, .waitingForRecordingRelease))
-    #expect(rig.editMode.status.text.contains("録音の終了後に使えます"))
+    #expect(rig.editMode.status.text?.contains("録音の終了後に使えます") == true)
 
     rig.finishSession()
 

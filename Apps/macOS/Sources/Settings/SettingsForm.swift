@@ -63,6 +63,8 @@ struct SettingsForm: Hashable, Sendable {
   var inputMode: InputMode
   /// HUD の見た目（REC-03, #311）
   var hudStyle: HUDStyle
+  var hudPlacement: HUDPlacement
+  var hudSize: HUDSize
   /// 録音の開始・停止・キャンセルで効果音を鳴らすか（REC-03）
   var sessionSoundsEnabled: Bool
   /// 最大録音時間（分, REC-05）。保存は秒（`AppSettings.maxRecordingDuration`）
@@ -134,6 +136,8 @@ struct SettingsForm: Hashable, Sendable {
     escapeCancelEnabled = settings.escapeCancelEnabled
     inputMode = settings.inputMode
     hudStyle = settings.hudStyle
+    hudPlacement = settings.hudPlacement
+    hudSize = settings.hudSize
     sessionSoundsEnabled = settings.sessionSoundsEnabled
     let minutes = Self.text(minutesOf: settings.maxRecordingDuration)
     maxRecordingMinutes = minutes
@@ -320,13 +324,17 @@ struct SettingsForm: Hashable, Sendable {
   ///
   /// 修飾キー単独の Push-to-talk は、押した時点で録音を始めるため、その修飾キーを含む有効なシステムのショートカットと重なると使えない
   /// （`docs/既知の制限.md`）。記録した後に操作方式を Push-to-talk に変えたときも、保存する前に設定画面で理由を出すために使う。
-  /// システムのショートカットは変わり得るため保存は止めない（登録時に `GlobalShortcutController` が照合し、メニューにも理由を出す）
+  /// システムのショートカットは変わり得るため保存は止めない（登録時に `GlobalShortcutController` が照合し、メニューにも理由を出す）。
+  /// Fn 単独の Push-to-talk（`functionPushToTalk`）はシステムの状態によらず使えないため、ここで理由を出し、保存も止める（`applied(to:)`）
   /// - Parameter systemShortcuts: 有効なシステムのショートカット
   func recordingTriggerIssue(systemShortcuts: [ShortcutBinding]) -> ShortcutRecordingIssue? {
     guard let shortcut = recordingShortcut, shortcut.isModifierOnly else { return nil }
     let issue = ShortcutRecorder.issue(
       for: shortcut, systemShortcuts: systemShortcuts, modifierOnlyMode: recordingTrigger)
-    return issue == .modifierOverlapsSystemShortcut ? issue : nil
+    switch issue {
+    case .modifierOverlapsSystemShortcut, .functionPushToTalk: return issue
+    default: return nil
+    }
   }
 
   // MARK: - 検証と保存する値
@@ -339,7 +347,7 @@ struct SettingsForm: Hashable, Sendable {
 
     // 記録で受け付けた組み合わせは通るが、保存済みの値が登録できない組み合わせのときに知らせる。
     // システムのショートカットは変わり得るため、ここでは照合しない（登録時に `GlobalShortcutController` が照合する）。
-    // 修飾キー単独（#390）は、選んでいる録音の操作方式で割り当てられるかを見る
+    // 修飾キー単独（#390）は、選んでいる録音の操作方式で割り当てられるかを見る（Fn 単独は Toggle だけ）
     if let shortcut = recordingShortcut,
       ShortcutRecorder.issue(
         for: shortcut, systemShortcuts: [], modifierOnlyMode: recordingTrigger) != nil
@@ -355,6 +363,8 @@ struct SettingsForm: Hashable, Sendable {
     settings.escapeCancelEnabled = escapeCancelEnabled
     settings.inputMode = inputMode
     settings.hudStyle = hudStyle
+    settings.hudPlacement = hudPlacement
+    settings.hudSize = hudSize
     settings.sessionSoundsEnabled = sessionSoundsEnabled
     settings.modelRetentionMode = modelRetentionMode
     settings.performanceRetentionAllowed = performanceRetentionAllowed
