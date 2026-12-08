@@ -1,3 +1,4 @@
+import Foundation
 import UtterText
 
 /// クラウド整形の応答が整形結果として使えるかを判定する（4.1節, TXT-04）。
@@ -40,9 +41,14 @@ public struct RefinementValidator: Sendable {
     if !checker.violations(original: original, refined: refined).isEmpty {
       return .protectedContentChanged
     }
+    // 英字への書き換えの判定は発話の文字だけで行い、読みで補った辞書語の文字は別の重なりにだけ使う
+    // （補った英字を発話にあった英字とみなすと、カタカナから英字への書き換えを弾いてしまう）
     if let overlap = Self.transliterationAwareOverlap(
       of: refinedCharacters, in: originalCharacters),
-      overlap < configuration.minimumOverlap
+      overlap < configuration.minimumOverlap,
+      !Self.isReadingConversion(
+        original: original, refined: refined, refinedCharacters: refinedCharacters,
+        request: request, minimumOverlap: configuration.minimumOverlap)
     {
       return .unrelatedContent
     }
@@ -95,6 +101,68 @@ public struct RefinementValidator: Sendable {
       return false
     }
     return questionParticlePredecessors.contains(predecessor)
+  }
+
+  /// 読みから辞書語の表記に直した整形として、発話と重なるか（TXT-03）。
+  ///
+  /// 発話の中の読みを辞書語の表記に置き換えた文を整形前とみなし、英字への書き換えも含めて重なりを測る
+  /// （マイクロソフトのあべ → Microsoftの阿部）
+  private static func isReadingConversion(
+    original: String, refined: String, refinedCharacters: [Character],
+    request: RefinementRequest, minimumOverlap: Double
+  ) -> Bool {
+    originalsWithTermsSpokenByReading(original, refined: refined, request: request).contains {
+      converted in
+      guard
+        let overlap = transliterationAwareOverlap(
+          of: refinedCharacters, in: contentCharacters(of: converted))
+      else { return false }
+      return overlap >= minimumOverlap
+    }
+  }
+
+  /// 発話の中の辞書語の読みを、その表記に置き換えた文（TXT-03）。置き換えた読みがなければ空。
+  ///
+  /// 読みはひらがなのままか、カタカナに直した形で発話に現れたときだけ置き換える。同じ読みの別の漢字（安倍 → 阿部）は、
+  /// 漢字の読みを確かめられないため認めない（通常の重なりで判定し、弾かれたら整形前に戻る）。
+  /// 表記の一部の文字だけを使った応答（あべ → 部屋）を通さないよう、応答に表記の全体がない語は置き換えない。
+  /// すべての語を長い読みから順に置き換えた文に加え、同じ読みの語が先に読みを置き換えてしまう場合
+  /// （翔／しょう と ショウ／しょう）に備えて、語ごとに元の発話から置き換えた文も返す
+  private static func originalsWithTermsSpokenByReading(
+    _ original: String, refined: String, request: RefinementRequest
+  ) -> [String] {
+    let candidates = request.termReadings
+      .filter { term, reading in !reading.isEmpty && refined.contains(term) }
+      .sorted { ($0.value.count, $0.key) > ($1.value.count, $1.key) }
+    var results: [String] = []
+    if let all = replacingReadings(of: candidates, in: original) {
+      results.append(all)
+    }
+    if candidates.count > 1 {
+      for candidate in candidates {
+        if let single = replacingReadings(of: [candidate], in: original), !results.contains(single)
+        {
+          results.append(single)
+        }
+      }
+    }
+    return results
+  }
+
+  /// 語の読み（ひらがなとカタカナ）を、並びの順に表記へ置き換えた文。置き換えた読みがなければ `nil`
+  private static func replacingReadings(
+    of terms: [(key: String, value: String)], in original: String
+  ) -> String? {
+    var converted = original
+    var replaced = false
+    for (term, reading) in terms {
+      let katakana = reading.applyingTransform(.hiraganaToKatakana, reverse: false) ?? reading
+      for spoken in Set([reading, katakana]) where converted.contains(spoken) {
+        converted = converted.replacingOccurrences(of: spoken, with: term)
+        replaced = true
+      }
+    }
+    return replaced ? converted : nil
   }
 
   /// 比較に使う文字（文字と数字）。空白・句読点・記号は除く。

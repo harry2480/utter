@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import UtterText
 
 /// 本体ウィンドウの「辞書」画面（TXT-03, AC-07, CTX-03, #314）。
@@ -40,6 +41,7 @@ struct DictionaryScreen: View {
         switch form.section {
         case .terms:
           DictionaryTermsCard(model: model, editor: editor, form: $form)
+          TextReplacementImportRow(model: model)
         case .rules:
           DictionaryRulesCard(model: model, editor: editor, form: $form)
         }
@@ -53,7 +55,10 @@ struct DictionaryScreen: View {
       form.reconcile(terms: editor.termSpellings, rules: editor.ruleSnapshots)
     }
     // 前の一覧の検証エラーを、切り替えた先の一覧に残さない
-    .onChange(of: form.section) { model.clearError() }
+    .onChange(of: form.section) {
+      model.clearError()
+      model.clearImportMessage()
+    }
   }
 }
 
@@ -74,12 +79,19 @@ private struct DictionaryTermsCard: View {
           onEdit: { form.editTerm(spelling: term.spelling) },
           onDelete: { delete(term.spelling) }
         ) {
-          Text(term.spelling)
-            .font(UtterTypography.rowTitle)
-            .foregroundStyle(UtterTheme.windowText)
-            .textSelection(.enabled)
+          HStack(alignment: .firstTextBaseline, spacing: UtterSpacing.small) {
+            Text(term.spelling)
+              .font(UtterTypography.rowTitle)
+              .foregroundStyle(UtterTheme.windowText)
+              .textSelection(.enabled)
+            if let reading = term.reading {
+              Text(reading)
+                .font(UtterTypography.caption)
+                .foregroundStyle(UtterTheme.windowText)
+            }
+          }
         }
-        .accessibilityLabel(term.spelling)
+        .accessibilityLabel(term.reading.map { "\(term.spelling)、読み \($0)" } ?? term.spelling)
         UtterCardDivider()
       }
       HStack(spacing: UtterSpacing.small) {
@@ -284,6 +296,36 @@ private struct DictionaryEmptyRow: View {
       .foregroundStyle(UtterTheme.windowSecondaryText)
       .frame(maxWidth: .infinity, minHeight: UtterMetrics.rowMinHeight, alignment: .leading)
     UtterCardDivider()
+  }
+}
+
+/// macOS のテキスト置換（日本語入力のユーザ辞書）を書き出したファイルから辞書語を取り込む行（TXT-03）。
+///
+/// OS の保存先は公開されていないため、利用者がシステム設定から書き出したファイルを選んでもらう
+private struct TextReplacementImportRow: View {
+  let model: DictionaryEditorModel
+
+  @State private var isPickingFile = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: UtterSpacing.small) {
+      Button("macOS のユーザ辞書から読み込む…") { isPickingFile = true }
+      Text(
+        "システム設定の「キーボード」→「テキスト置換…」で項目を選び（⌘A ですべて）、Finder へドラッグして書き出したファイルを選んでください。読みがひらがなの語を、読みつきの辞書語として取り込みます（定型文・略語の展開・メールアドレスや電話番号は取り込みません）。同じ語があれば macOS 側の読みを優先します。読みはクラウド整形に辞書語と一緒に送ります。"
+      )
+      .font(UtterTypography.caption)
+      .foregroundStyle(UtterTheme.windowText)
+      .fixedSize(horizontal: false, vertical: true)
+      if let message = model.importMessage {
+        Text(message)
+          .font(UtterTypography.caption)
+          .foregroundStyle(UtterTheme.windowText)
+      }
+    }
+    .fileImporter(isPresented: $isPickingFile, allowedContentTypes: [.propertyList]) { result in
+      guard case .success(let url) = result else { return }
+      Task { await model.importTextReplacements(contentsOf: url) }
+    }
   }
 }
 

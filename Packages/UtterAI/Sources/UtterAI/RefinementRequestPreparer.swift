@@ -16,6 +16,8 @@ public struct RefinementRequestPreparer: Sendable {
   public let customInstruction: String?
   /// 定義順に重複を除いた辞書語
   private let dictionaryTerms: [String]
+  /// 辞書語の読み（表記 → 読み）。同じ表記が複数あれば先の語の読み
+  private let termReadings: [String: String]
 
   public init(
     dictionary: UserDictionary?,
@@ -29,6 +31,9 @@ public struct RefinementRequestPreparer: Sendable {
     self.customInstruction = customInstruction
     var seen: Set<String> = []
     dictionaryTerms = (dictionary?.terms ?? []).map(\.spelling).filter { seen.insert($0).inserted }
+    termReadings = Dictionary(
+      (dictionary?.terms ?? []).compactMap { term in term.reading.map { (term.spelling, $0) } },
+      uniquingKeysWith: { first, _ in first })
   }
 
   /// 整形の入力を組み立てる。スタイルは前面アプリの bundle ID から決める。
@@ -60,7 +65,8 @@ public struct RefinementRequestPreparer: Sendable {
   ) -> RefinementRequest {
     guard mode != .raw else {
       return RefinementRequest(
-        text: transcript, mode: mode, style: style, dictionaryTerms: dictionaryTerms)
+        text: transcript, mode: mode, style: style, dictionaryTerms: dictionaryTerms,
+        termReadings: termReadings)
     }
     let replaced =
       dictionary?.applyingReplacementsWithRanges(to: transcript)
@@ -76,6 +82,7 @@ public struct RefinementRequestPreparer: Sendable {
       mode: mode,
       style: style,
       dictionaryTerms: dictionaryTerms,
+      termReadings: termReadings,
       protectedTerms: Self.merge(
         symbolTerms: converted.protectedTerms, letterTerms: letters.protectedTerms,
         in: converted.text),

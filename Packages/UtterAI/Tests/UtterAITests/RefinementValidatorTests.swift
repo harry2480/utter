@@ -211,4 +211,60 @@ struct RefinementValidatorTests {
       try RefinementValidationConfiguration(refusalPhrases: [""])
     }
   }
+
+  @Test("TXT-03: 発話の読みから辞書語の表記に直しただけの整形は、文字が重ならなくても関係の薄い内容とみなさない")
+  func readingConversionIsNotUnrelated() {
+    let request = RefinementRequest(
+      text: "おおなむち", mode: .natural, dictionaryTerms: ["大己貴"],
+      termReadings: ["大己貴": "おおなむち"])
+    #expect(validator.validate("大己貴", for: request) == nil)
+    // 読みが発話にない辞書語は数えない
+    #expect(validator.validate("大己貴", for: self.request("ほかのはなし", terms: ["大己貴"])) != nil)
+  }
+
+  @Test("TXT-03: 読みがカタカナで発話に現れても、辞書語の表記に直した整形を関係の薄い内容とみなさない")
+  func katakanaReadingConversionIsNotUnrelated() {
+    let request = RefinementRequest(
+      text: "オオナムチ", mode: .natural, dictionaryTerms: ["大己貴"],
+      termReadings: ["大己貴": "おおなむち"])
+    #expect(validator.validate("大己貴", for: request) == nil)
+  }
+
+  @Test("TXT-03: 辞書語の表記の一部の文字だけを使った応答は、読みが発話にあっても関係の薄い内容とみなす")
+  func partialTermCharactersAreUnrelated() {
+    let request = RefinementRequest(
+      text: "あべ", mode: .natural, dictionaryTerms: ["阿部"], termReadings: ["阿部": "あべ"])
+    #expect(validator.validate("阿部", for: request) == nil)
+    #expect(validator.validate("部屋", for: request) == .unrelatedContent)
+  }
+
+  @Test("TXT-03: 同じ読みの別の漢字からの書き換えは、読みを確かめられないため救済しない")
+  func homophoneKanjiIsNotRescued() {
+    let request = RefinementRequest(
+      text: "安倍", mode: .natural, dictionaryTerms: ["阿部"], termReadings: ["阿部": "あべ"])
+    #expect(validator.validate("阿部", for: request) == .unrelatedContent)
+  }
+
+  @Test("TXT-02・03: 読みのある辞書語の英字があっても、カタカナから英字への書き換えの判定を変えない")
+  func readingTermDoesNotBreakTransliteration() {
+    let request = RefinementRequest(
+      text: "エックスワイゼットエー", mode: .natural, dictionaryTerms: ["A"], termReadings: ["A": "えー"])
+    #expect(validator.validate("XYZA", for: request) == nil)
+  }
+
+  @Test("TXT-02・03: カタカナから英字への書き換えと、読みから辞書語の表記への書き換えが混ざっていても受け入れる")
+  func transliterationAndReadingConversionTogether() {
+    let request = RefinementRequest(
+      text: "マイクロソフトのあべ", mode: .natural, dictionaryTerms: ["阿部"],
+      termReadings: ["阿部": "あべ"])
+    #expect(validator.validate("Microsoftの阿部", for: request) == nil)
+  }
+
+  @Test("TXT-03: 同じ読みの辞書語が2つあっても、それぞれを書き分けた応答を通す")
+  func sameReadingTermsBothUsed() {
+    let request = RefinementRequest(
+      text: "しょう、しょう", mode: .natural, dictionaryTerms: ["翔", "ショウ"],
+      termReadings: ["翔": "しょう", "ショウ": "しょう"])
+    #expect(validator.validate("翔、ショウ", for: request) == nil)
+  }
 }

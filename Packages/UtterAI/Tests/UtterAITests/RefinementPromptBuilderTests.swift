@@ -186,6 +186,54 @@ struct RefinementPromptBuilderTests {
     #expect(prompt.system.contains("<terms-n0nce>"))
   }
 
+  @Test("TXT-03: 読みのある辞書語は読みを添え、同音の別の表記を辞書語に直す指示を入れる")
+  func termsWithReadingsCarryReadings() throws {
+    let prompt = try #require(
+      builder.build(
+        RefinementRequest(
+          text: "黒崎さんと会った", mode: .natural, dictionaryTerms: ["畔崎", "utter"],
+          termReadings: ["畔崎": "くろさき"])))
+
+    #expect(
+      prompt.user.hasSuffix(
+        """
+        <terms-n0nce>
+        畔崎\tよみ：くろさき
+        utter
+        </terms-n0nce>
+        """))
+    #expect(prompt.system.contains("読みが同じで表記の違う語"))
+  }
+
+  @Test("TXT-03: 表記の中の「｜よみ：」を読みと取り違えず、改行を含む表記でも読みを落とさない")
+  func readingsWithSeparatorLikeTextOrNewlineInSpelling() throws {
+    let prompt = try #require(
+      builder.build(
+        RefinementRequest(
+          text: "本文", mode: .natural, dictionaryTerms: ["A｜よみ：です", "畔\n崎"],
+          termReadings: ["畔\n崎": "くろさき"])))
+
+    // 読みのない語は表記のまま（タブを付けない）
+    #expect(prompt.user.contains("\nA｜よみ：です\n"))
+    #expect(prompt.user.contains("畔 崎\tよみ：くろさき"))
+  }
+
+  @Test("TXT-03: 表記に「｜よみ：」がある語しかなく読みがなければ、読みの指示を入れない")
+  func separatorLikeSpellingDoesNotEnableReadingInstruction() throws {
+    let prompt = try #require(
+      builder.build(
+        RefinementRequest(text: "本文", mode: .natural, dictionaryTerms: ["A｜よみ：です"])))
+    #expect(prompt.user.contains("\nA｜よみ：です\n"))
+    #expect(!prompt.system.contains("読みが同じで表記の違う語"))
+  }
+
+  @Test("TXT-03: 読みのある辞書語がなければ、読みの指示を入れない")
+  func noReadingInstructionWithoutReadings() throws {
+    let prompt = try build("Go と Rust", terms: ["Go"])
+
+    #expect(!prompt.system.contains("よみ"))
+  }
+
   @Test("CTX-03: 辞書語がなければ辞書の区切りも指示も入れない")
   func noTermsBlockWithoutTerms() throws {
     let prompt = try build("こんにちは")

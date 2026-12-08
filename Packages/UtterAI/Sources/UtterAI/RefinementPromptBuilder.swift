@@ -1,4 +1,5 @@
 import UtterCore
+import UtterText
 
 /// `RefinementRequest` から整形プロンプトを組み立てる（TXT-04, CTX-03）。
 ///
@@ -18,7 +19,8 @@ public struct RefinementPromptBuilder: Sendable {
   /// プロンプトを組み立てる。Raw モードは整形しないため `nil` を返す。
   public func build(_ request: RefinementRequest) -> RefinementPrompt? {
     guard let modeInstruction = Self.instruction(for: request.mode) else { return nil }
-    let terms = Self.sanitizedTerms(request.dictionaryTerms)
+    let (terms, hasReadings) = Self.termLines(
+      request.dictionaryTerms, readings: request.termReadings)
     let nonce = Self.uniqueNonce(
       makeNonce, avoiding: [request.text] + terms + [request.customInstruction ?? ""])
 
@@ -33,6 +35,9 @@ public struct RefinementPromptBuilder: Sendable {
     if !terms.isEmpty {
       system.append(
         "<terms-\(nonce)> の中は利用者の辞書語（1行に1語）。発話に同じ語（読みや表記の揺れを含む）があれば、ほかの規則より優先してこの表記で書く。発話にない辞書語は追加しない。"
+          + (hasReadings
+            ? "語の後ろのタブと「よみ：」に続くひらがなはその語の読み（タブより前が表記）。発話の中に読みが同じで表記の違う語（同音の別の漢字・ひらがな・カタカナ）があれば、辞書語の表記で書く。読みは出力に書かない。"
+            : "")
       )
       user += "\n<terms-\(nonce)>\n" + terms.joined(separator: "\n") + "\n</terms-\(nonce)>"
     }
@@ -81,16 +86,46 @@ public struct RefinementPromptBuilder: Sendable {
     return nonce
   }
 
+  /// 辞書語と読みの区切り。読みはひらがなだけで、この記号を含まない
+  /// 表記と読みの区切り。表記は1行に整えるときにタブを空白にするため、表記の中の文字と取り違えない
+  static let readingSeparator = "\tよみ："
+
+  /// プロンプトに書く辞書語の行（`sanitizedTerms` と同じ規則で1行1語にする）と、読みを付けた語があるか。
+  /// 読みのある語は `表記<タブ>よみ：読み` にする（TXT-03）。
+  ///
+  /// 読みは整える前の表記で引く（改行などを含む表記でも読みを落とさない）。表記にタブは残らないため、
+  /// 表記の中に「よみ：」などがあっても読みと取り違えない
+  static func termLines(_ terms: [String], readings: [String: String]) -> (
+    lines: [String], hasReadings: Bool
+  ) {
+    var seen: Set<String> = []
+    var hasReadings = false
+    let lines = terms.compactMap { term -> String? in
+      guard let line = sanitizedLine(term), seen.insert(line).inserted else { return nil }
+      guard let reading = readings[term], DictionaryTerm.isValidReading(reading) else {
+        return line
+      }
+      hasReadings = true
+      return line + readingSeparator + reading
+    }
+    return (lines, hasReadings)
+  }
+
   /// 空の語と重複を除き、改行・制御文字を空白にして1行1語にする。`EditPromptBuilder` と共用する。
   static func sanitizedTerms(_ terms: [String]) -> [String] {
     var seen: Set<String> = []
     return terms.compactMap { term in
-      let flattened = term.map { $0.isNewline || $0.isControlOrFormat ? " " : $0 }
-      let line = String(
-        flattened.drop(while: \.isWhitespace).reversed().drop(while: \.isWhitespace).reversed())
-      guard !line.isEmpty, seen.insert(line).inserted else { return nil }
+      guard let line = sanitizedLine(term), seen.insert(line).inserted else { return nil }
       return line
     }
+  }
+
+  /// 改行・制御文字を空白にし、前後の空白を除いた1行。空なら `nil`
+  private static func sanitizedLine(_ term: String) -> String? {
+    let flattened = term.map { $0.isNewline || $0.isControlOrFormat ? " " : $0 }
+    let line = String(
+      flattened.drop(while: \.isWhitespace).reversed().drop(while: \.isWhitespace).reversed())
+    return line.isEmpty ? nil : line
   }
 }
 

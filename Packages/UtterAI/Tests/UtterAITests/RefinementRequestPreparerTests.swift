@@ -39,6 +39,20 @@ struct RefinementRequestPreparerTests {
     #expect(received.dictionaryTerms == ["SwiftUI", "Xcode"])
   }
 
+  @Test("TXT-03: 読みのある辞書語は読みも渡す（Raw を含む。同じ表記は先の語の読み）", arguments: RefinementMode.allCases)
+  func passesReadingsOfTerms(_ mode: RefinementMode) throws {
+    let dictionary = try UserDictionary(terms: [
+      DictionaryTerm("畔崎", reading: "くろさき"), DictionaryTerm("utter"),
+      DictionaryTerm("畔崎", reading: "あぜさき"),
+    ])
+
+    let request = RefinementRequestPreparer(dictionary: dictionary)
+      .prepare(transcript: "黒崎さん", mode: mode)
+
+    #expect(request.dictionaryTerms == ["畔崎", "utter"])
+    #expect(request.termReadings == ["畔崎": "くろさき"])
+  }
+
   @Test("CTX-02, AC-07: 利用者のアプリ別上書きが既定の対応表に優先する")
   func overrideTakesPrecedence() throws {
     let preparer = try makePreparer(overrides: [slackBundleID: .polite])
