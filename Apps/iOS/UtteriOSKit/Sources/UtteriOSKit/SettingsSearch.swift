@@ -1,4 +1,5 @@
 import Foundation
+import UtterCore
 
 /// 設定画面の検索（iOS-10）。項目の名前と、その先の画面にある設定の名前から探す。
 ///
@@ -72,6 +73,19 @@ public enum SettingsGroup: CaseIterable, Sendable, Hashable {
   }
 }
 
+/// ビルドの設定によって、その先の画面に出ない設定（iOS-10）。出ない設定の名前では探せないようにする
+public struct SettingsSearchAvailability: Sendable, Hashable {
+  /// 入力履歴の画面の「キーボードに履歴を出す」（App Group を設定したときだけ）
+  public var keyboardHistory: Bool
+  /// 音声認識の画面のモデルの取得（取得できるモデルがあるエンジンのときだけ）
+  public var speechModel: Bool
+
+  public init(keyboardHistory: Bool = true, speechModel: Bool = true) {
+    self.keyboardHistory = keyboardHistory
+    self.speechModel = speechModel
+  }
+}
+
 /// 設定画面の項目（iOS-10）。並びは画面の並び。検索の結果にも同じ行を出す
 public enum SettingsItem: CaseIterable, Sendable, Hashable {
   case standby, keyboardInput, customTab, theme, history
@@ -106,8 +120,21 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
     }
   }
 
-  /// 名前のほかに探す語。その先の画面の題・見出し・トグルなどの名前を置く（画面の文言を変えたらここも直す）
-  var keywords: [String] {
+  /// 名前のほかに探す語。その先の画面の題・見出し・トグルなどの名前を置く（画面の文言を変えたらここも直す）。
+  /// ビルドの設定で出ない設定の名前は除く
+  func keywords(_ availability: SettingsSearchAvailability = .init()) -> [String] {
+    switch self {
+    case .history where !availability.keyboardHistory:
+      ["入力履歴", "保存期間", "履歴をすべて削除", "削除", "コピー", "認識したまま"]
+    case .speech where !availability.speechModel:
+      ["音声認識の設定", "エンジン"]
+    default:
+      allKeywords
+    }
+  }
+
+  /// 出せる設定がすべてそろっているときの語
+  private var allKeywords: [String] {
     switch self {
     case .standby:
       [
@@ -128,7 +155,10 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
     case .apiKey:
       ["Claude API キー", "状態", "保存", "削除"]
     case .consent:
+      // 同意の画面の行の見出し（整形・文章作成）は同意の画面と同じ文言から作る
       ["クラウド送信の同意", "クラウド", "送る内容", "送信先", "送らないもの"]
+        + ConsentScreenState(additionalScopes: ConsentScreenState.composeScopes).rows.map(
+          \.disclosure.title)
     case .refinement:
       [
         "整形と予算", "処理系", "整形用モデル名", "モデル名", "月次予算", "月次予算を設定する", "上限", "通貨",
@@ -147,10 +177,17 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
   }
 
   /// 検索の対象。項目の名前と語に、グループの見出しと語を足す
-  public var searchEntry: SettingsSearchEntry<SettingsItem> {
-    SettingsSearchEntry(id: self, title: title, keywords: [group.title] + group.keywords + keywords)
+  public func searchEntry(_ availability: SettingsSearchAvailability = .init())
+    -> SettingsSearchEntry<SettingsItem>
+  {
+    SettingsSearchEntry(
+      id: self, title: title, keywords: [group.title] + group.keywords + keywords(availability))
   }
 
   /// すべての項目の検索の対象。並びは画面の並び
-  public static let searchEntries: [SettingsSearchEntry<SettingsItem>] = allCases.map(\.searchEntry)
+  public static func searchEntries(_ availability: SettingsSearchAvailability = .init())
+    -> [SettingsSearchEntry<SettingsItem>]
+  {
+    allCases.map { $0.searchEntry(availability) }
+  }
 }

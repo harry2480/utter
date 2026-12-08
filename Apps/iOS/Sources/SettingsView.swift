@@ -79,7 +79,10 @@ struct SettingsView: View {
   /// 検索の語に合う項目。出せない項目（待機・署名の期限がないとき）は除く
   @ViewBuilder
   private var searchResults: some View {
-    let items = SettingsItem.searchEntries.matching(query).map(\.id).filter(isAvailable)
+    let availability = SettingsSearchAvailability(
+      keyboardHistory: history.offersKeyboardHistory, speechModel: speechModel != nil)
+    let items = SettingsItem.searchEntries(availability).matching(query).map(\.id).filter(
+      isAvailable)
     if items.isEmpty {
       ContentUnavailableView.search(text: query)
         .listRowBackground(Color.clear)

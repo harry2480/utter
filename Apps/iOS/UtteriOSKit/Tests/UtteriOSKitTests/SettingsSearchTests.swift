@@ -47,11 +47,11 @@ struct SettingsSearchTests {
   // MARK: - 設定画面の項目と検索の対象の語
 
   @Test func everyItemHasSearchTerms() {
-    #expect(SettingsItem.searchEntries.map(\.id) == SettingsItem.allCases)
+    #expect(SettingsItem.searchEntries().map(\.id) == SettingsItem.allCases)
     for item in SettingsItem.allCases {
       #expect(!item.title.isEmpty)
-      #expect(!item.keywords.isEmpty, "\(item) に検索の対象の語がない")
-      #expect(item.searchEntry.matches(item.title))
+      #expect(!item.keywords().isEmpty, "\(item) に検索の対象の語がない")
+      #expect(item.searchEntry().matches(item.title))
     }
   }
 
@@ -61,12 +61,12 @@ struct SettingsSearchTests {
 
   @Test(arguments: SettingsGroup.allCases)
   func groupTitleFindsEveryItemInTheGroup(_ group: SettingsGroup) {
-    let found = Set(SettingsItem.searchEntries.matching(group.title).map(\.id))
+    let found = Set(SettingsItem.searchEntries().matching(group.title).map(\.id))
     #expect(found.isSuperset(of: group.items))
   }
 
   @Test func claudeFindsEveryRefinementItem() {
-    let found = Set(SettingsItem.searchEntries.matching("claude").map(\.id))
+    let found = Set(SettingsItem.searchEntries().matching("claude").map(\.id))
     #expect(found.isSuperset(of: SettingsGroup.refinement.items))
     #expect(found.contains(.yen))
   }
@@ -86,8 +86,23 @@ struct SettingsSearchTests {
     ("送信先", .consent),
     ("モデルを取得", .speech),
     ("ドル", .yen),
+    ("文章作成", .consent),
+    ("compose", .consent),
+    ("文章整形", .consent),
   ])
   func findsSettingsOnTheNextScreen(_ query: String, _ item: SettingsItem) {
-    #expect(SettingsItem.searchEntries.matching(query).map(\.id).contains(item))
+    #expect(SettingsItem.searchEntries().matching(query).map(\.id).contains(item))
+  }
+
+  /// ビルドの設定でその先の画面に出ない設定の名前では探せない。項目そのものは名前で探せる
+  @Test func excludesSettingsMissingFromTheBuild() {
+    let limited = SettingsItem.searchEntries(
+      SettingsSearchAvailability(keyboardHistory: false, speechModel: false))
+    #expect(!limited.matching("履歴を出す").map(\.id).contains(.history))
+    #expect(!limited.matching("モデルを取得").map(\.id).contains(.speech))
+    #expect(limited.matching("保存期間").map(\.id).contains(.history))
+    #expect(limited.matching("エンジン").map(\.id).contains(.speech))
+    #expect(limited.matching("音声認識").map(\.id).contains(.speech))
+    #expect(limited.map(\.id) == SettingsItem.allCases)
   }
 }
