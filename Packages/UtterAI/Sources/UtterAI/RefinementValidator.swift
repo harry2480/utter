@@ -1,3 +1,4 @@
+import Foundation
 import UtterText
 
 /// クラウド整形の応答が整形結果として使えるかを判定する（4.1節, TXT-04）。
@@ -42,7 +43,8 @@ public struct RefinementValidator: Sendable {
     }
     if let overlap = Self.transliterationAwareOverlap(
       of: refinedCharacters,
-      in: originalCharacters + Self.termCharactersSpokenByReading(in: original, request: request)),
+      in: originalCharacters
+        + Self.termCharactersSpokenByReading(in: original, refined: refined, request: request)),
       overlap < configuration.minimumOverlap
     {
       return .unrelatedContent
@@ -98,13 +100,22 @@ public struct RefinementValidator: Sendable {
     return questionParticlePredecessors.contains(predecessor)
   }
 
-  /// 発話に読みが現れる辞書語の表記の文字（TXT-03）。読みから辞書語の表記に直した整形（くろさき → 畔崎）を、
-  /// 発話と関係の薄い内容とみなさないよう、重なりを測るときだけ整形前の文字に加える
+  /// 発話に読みが現れ、応答に表記の全体が現れる辞書語の表記の文字（TXT-03）。読みから辞書語の表記に直した整形
+  /// （くろさき・クロサキ → 畔崎）を、発話と関係の薄い内容とみなさないよう、重なりを測るときだけ整形前の文字に加える。
+  ///
+  /// 読みはひらがなのままか、カタカナに直した形で発話に現れたときだけ認める。同じ読みの別の漢字（安倍 → 阿部）は、
+  /// 漢字の読みを確かめられないため認めない（通常の重なりで判定し、弾かれたら整形前に戻る）。
+  /// 表記の一部の文字だけを使った応答（あべ → 部屋）を通さないよう、応答に表記の全体がないときは加えない
   private static func termCharactersSpokenByReading(
-    in original: String, request: RefinementRequest
+    in original: String, refined: String, request: RefinementRequest
   ) -> [Character] {
     request.termReadings
-      .filter { !$0.value.isEmpty && original.contains($0.value) }
+      .filter { term, reading in
+        guard !reading.isEmpty, refined.contains(term) else { return false }
+        if original.contains(reading) { return true }
+        let katakana = reading.applyingTransform(.hiraganaToKatakana, reverse: false) ?? reading
+        return katakana != reading && original.contains(katakana)
+      }
       .keys.sorted()
       .flatMap { contentCharacters(of: $0) }
   }
