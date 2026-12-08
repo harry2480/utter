@@ -60,6 +60,7 @@ struct KeyboardInputSettingsModelTests {
       store: store, makeInputStyleChangeID: { ids[counter.next()] })
     model.setInputStyle(.roman)
     #expect(try store.load()?.inputStyleChangeID == ids[0])
+    #expect(try store.load()?.inputStyleChangedAt != nil)
     model.setInputStyle(.roman)
     #expect(try store.load()?.inputStyleChangeID == ids[1])
     #expect(try store.load()?.inputStyle == .roman)

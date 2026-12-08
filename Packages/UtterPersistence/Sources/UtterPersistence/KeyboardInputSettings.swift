@@ -27,6 +27,9 @@ public struct KeyboardInputSettings: Codable, Hashable, Sendable {
   /// 本体アプリで入力方式を選ぶたびに（今の値を選び直したときも）新しくなる。キーボードは前回に読んだものと違えば、
   /// キーボード上で選んだ方式より本体アプリの設定を使う（`KeyboardInputStyleChoice`）。古い保存形式にはない
   public var inputStyleChangeID: UUID?
+  /// 本体アプリで最後に入力方式を選んだ時刻。キーボードが初めて設定を読めたとき（フルアクセスがなかった間にキーボード上で選んでいたなど）に、
+  /// キーボード上で選んだ時刻と比べて後から変えたほうを使う（`KeyboardInputStyleChoice`）。古い保存形式にはない
+  public var inputStyleChangedAt: Date?
   /// ライブ変換
   public var liveConversion: Bool
   /// 学習（選んだ候補で並びを変える）。既定はオフ
@@ -37,6 +40,7 @@ public struct KeyboardInputSettings: Codable, Hashable, Sendable {
   public init(
     inputStyle: KeyboardInputStyle = .flick,
     inputStyleChangeID: UUID? = nil,
+    inputStyleChangedAt: Date? = nil,
     liveConversion: Bool = true,
     learningEnabled: Bool = false,
     learningResetID: UUID? = nil
@@ -44,13 +48,16 @@ public struct KeyboardInputSettings: Codable, Hashable, Sendable {
     self.version = Self.currentVersion
     self.inputStyle = inputStyle
     self.inputStyleChangeID = inputStyleChangeID
+    self.inputStyleChangedAt = inputStyleChangedAt
     self.liveConversion = liveConversion
     self.learningEnabled = learningEnabled
     self.learningResetID = learningResetID
   }
 
   private enum CodingKeys: String, CodingKey {
-    case version, inputStyle, inputStyleChangeID, liveConversion, learningEnabled, learningResetID
+    case version, inputStyle, inputStyleChangeID, inputStyleChangedAt, liveConversion,
+      learningEnabled
+    case learningResetID
   }
 
   /// ない値・知らない値（新しい版で足した入力方式など）は既定で読む
@@ -62,6 +69,7 @@ public struct KeyboardInputSettings: Codable, Hashable, Sendable {
       (try? container.decodeIfPresent(KeyboardInputStyle.self, forKey: .inputStyle))
       ?? defaults.inputStyle
     inputStyleChangeID = try? container.decodeIfPresent(UUID.self, forKey: .inputStyleChangeID)
+    inputStyleChangedAt = try? container.decodeIfPresent(Date.self, forKey: .inputStyleChangedAt)
     liveConversion =
       (try? container.decodeIfPresent(Bool.self, forKey: .liveConversion))
       ?? defaults.liveConversion
@@ -76,6 +84,7 @@ public struct KeyboardInputSettings: Codable, Hashable, Sendable {
     try container.encode(Self.currentVersion, forKey: .version)
     try container.encode(inputStyle, forKey: .inputStyle)
     try container.encodeIfPresent(inputStyleChangeID, forKey: .inputStyleChangeID)
+    try container.encodeIfPresent(inputStyleChangedAt, forKey: .inputStyleChangedAt)
     try container.encode(liveConversion, forKey: .liveConversion)
     try container.encode(learningEnabled, forKey: .learningEnabled)
     try container.encodeIfPresent(learningResetID, forKey: .learningResetID)
@@ -95,6 +104,8 @@ public struct KeyboardInputSettingsResolution: Hashable, Sendable {
   public let appInputStyle: KeyboardInputStyle?
   /// 本体アプリで最後に入力方式を選んだときの識別子。読めなかったとき・古い保存形式のときは `nil`
   public let appInputStyleChangeID: UUID?
+  /// 本体アプリで最後に入力方式を選んだ時刻。読めなかったとき・古い保存形式のときは `nil`
+  public let appInputStyleChangedAt: Date?
 
   /// App Group のファイルを読んで、使う値を決める（キーボードが表示のたびに呼ぶ）
   /// - Parameters:
@@ -131,14 +142,15 @@ public struct KeyboardInputSettingsResolution: Hashable, Sendable {
     guard hasFullAccess, case .success(let stored) = loaded else {
       return KeyboardInputSettingsResolution(
         settings: .default, usesLearning: false, learningResetToPerform: nil,
-        appInputStyle: nil, appInputStyleChangeID: nil)
+        appInputStyle: nil, appInputStyleChangeID: nil, appInputStyleChangedAt: nil)
     }
     let settings = stored ?? .default
     let reset = settings.learningResetID.flatMap { $0 == performedLearningResetID ? nil : $0 }
     return KeyboardInputSettingsResolution(
       settings: settings, usesLearning: settings.learningEnabled, learningResetToPerform: reset,
       appInputStyle: isStoreAvailable ? settings.inputStyle : nil,
-      appInputStyleChangeID: isStoreAvailable ? settings.inputStyleChangeID : nil)
+      appInputStyleChangeID: isStoreAvailable ? settings.inputStyleChangeID : nil,
+      appInputStyleChangedAt: isStoreAvailable ? settings.inputStyleChangedAt : nil)
   }
 }
 

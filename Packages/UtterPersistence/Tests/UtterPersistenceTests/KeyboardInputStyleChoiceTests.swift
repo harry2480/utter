@@ -113,6 +113,34 @@ struct KeyboardInputStyleChoiceTests {
     #expect(choice.lastSeenAppChangeID == changeID)
   }
 
+  @Test("初めて読めたときは、本体アプリでキーボード上の選択より後に選んでいれば本体アプリの設定を使う")
+  func firstReadAfterLaterAppChoiceUsesApp() {
+    let chosenAt = Date(timeIntervalSince1970: 1_000)
+    var choice = KeyboardInputStyleChoice()
+    // フルアクセスがない間にキーボード上で選んだ
+    choice.choose(.roman, at: chosenAt)
+    #expect(choice.resolve(appStyle: nil) == .roman)
+    // その後に本体アプリでフリックを選び、フルアクセスを許可した
+    #expect(
+      choice.resolve(
+        appStyle: .flick, appChangeID: UUID(), appChangedAt: chosenAt.addingTimeInterval(60))
+        == .flick)
+    #expect(choice.chosenOnKeyboard == nil)
+    #expect(choice.chosenOnKeyboardAt == nil)
+  }
+
+  @Test("初めて読めたときは、本体アプリで選んだのがキーボード上の選択より前ならキーボード上の選択を使う")
+  func firstReadAfterEarlierAppChoiceKeepsChoice() {
+    let chosenAt = Date(timeIntervalSince1970: 1_000)
+    var choice = KeyboardInputStyleChoice()
+    choice.choose(.roman, at: chosenAt)
+    #expect(
+      choice.resolve(
+        appStyle: .flick, appChangeID: UUID(), appChangedAt: chosenAt.addingTimeInterval(-60))
+        == .roman)
+    #expect(choice.chosenOnKeyboard == .roman)
+  }
+
   @Test("読めない間は、覚えている識別子を変えない")
   func unreadableKeepsChangeID() {
     let changeID = UUID()

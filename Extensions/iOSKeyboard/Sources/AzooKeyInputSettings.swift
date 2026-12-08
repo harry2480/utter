@@ -18,6 +18,8 @@ enum AzooKeyInputSettings {
 
   /// キーボード上で選んだ入力方式（キーボード拡張自身の UserDefaults）。選んでいなければ値がない
   static let chosenInputStyleKey = "utter.keyboard.chosenInputStyle"
+  /// キーボード上で入力方式を選んだ時刻（キーボード拡張自身の UserDefaults）。選んでいなければ値がない
+  static let chosenInputStyleAtKey = "utter.keyboard.chosenInputStyleAt"
   /// 最後に読めた本体アプリの入力方式（キーボード拡張自身の UserDefaults）
   static let lastSeenAppInputStyleKey = "utter.keyboard.lastSeenAppInputStyle"
   /// 最後に読めた本体アプリの入力方式の変更の識別子（キーボード拡張自身の UserDefaults）。古い保存形式のときは値がない
@@ -50,7 +52,8 @@ enum AzooKeyInputSettings {
     // 設定を読めなかったとき（フルアクセスがない・App Group がない・壊れている）は、本体アプリの設定が変わったとは見なさない
     var choice = inputStyleChoice(in: defaults)
     inputStyle = choice.resolve(
-      appStyle: resolution.appInputStyle, appChangeID: resolution.appInputStyleChangeID)
+      appStyle: resolution.appInputStyle, appChangeID: resolution.appInputStyleChangeID,
+      appChangedAt: resolution.appInputStyleChangedAt)
     save(choice, in: defaults)
     applyLayout(inputStyle)
     LiveConversionInputMode.value = resolution.settings.liveConversion
@@ -90,6 +93,7 @@ enum AzooKeyInputSettings {
     KeyboardInputStyleChoice(
       chosenOnKeyboard: defaults.string(forKey: chosenInputStyleKey).flatMap(
         KeyboardInputStyle.init(rawValue:)),
+      chosenOnKeyboardAt: defaults.object(forKey: chosenInputStyleAtKey) as? Date,
       lastSeenAppStyle: defaults.string(forKey: lastSeenAppInputStyleKey).flatMap(
         KeyboardInputStyle.init(rawValue:)),
       lastSeenAppChangeID: defaults.string(forKey: lastSeenAppInputStyleChangeKey).flatMap(
@@ -101,6 +105,11 @@ enum AzooKeyInputSettings {
       defaults.set(chosen.rawValue, forKey: chosenInputStyleKey)
     } else {
       defaults.removeObject(forKey: chosenInputStyleKey)
+    }
+    if let chosenAt = choice.chosenOnKeyboardAt {
+      defaults.set(chosenAt, forKey: chosenInputStyleAtKey)
+    } else {
+      defaults.removeObject(forKey: chosenInputStyleAtKey)
     }
     if let seen = choice.lastSeenAppStyle {
       defaults.set(seen.rawValue, forKey: lastSeenAppInputStyleKey)

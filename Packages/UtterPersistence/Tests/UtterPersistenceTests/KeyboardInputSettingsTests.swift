@@ -83,12 +83,17 @@ struct KeyboardInputSettingsTests {
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = KeyboardInputSettingsStore(directory: directory, fileProtection: .none)
     let changeID = UUID()
-    try store.save(KeyboardInputSettings(inputStyle: .roman, inputStyleChangeID: changeID))
+    let changedAt = Date(timeIntervalSince1970: 1_000)
+    try store.save(
+      KeyboardInputSettings(
+        inputStyle: .roman, inputStyleChangeID: changeID, inputStyleChangedAt: changedAt))
     #expect(try store.load()?.inputStyleChangeID == changeID)
+    #expect(try store.load()?.inputStyleChangedAt == changedAt)
     let old = #"{"version": 1, "inputStyle": "roman", "liveConversion": true}"#
     let decoded = try JSONDecoder().decode(KeyboardInputSettings.self, from: Data(old.utf8))
     #expect(decoded.inputStyle == .roman)
     #expect(decoded.inputStyleChangeID == nil)
+    #expect(decoded.inputStyleChangedAt == nil)
   }
 
   @Test("本体アプリの入力方式は、フルアクセスがあり App Group のファイルを読めたときだけ使う")
