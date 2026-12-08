@@ -90,6 +90,12 @@ struct SettingsSearchTests {
     ("文章作成", .consent),
     ("compose", .consent),
     ("文章整形", .consent),
+    ("タブの名前", .customTab),
+    ("キーに出す文字", .customTab),
+    ("着せ替え 名前", .theme),
+    ("単価表 入力", .refinement),
+    ("単価表 出力", .refinement),
+    ("円での表示", .yen),
   ])
   func findsSettingsOnTheNextScreen(_ query: String, _ item: SettingsItem) {
     #expect(SettingsItem.searchEntries().matching(query).map(\.id).contains(item))
