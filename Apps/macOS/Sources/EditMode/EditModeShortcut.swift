@@ -142,7 +142,7 @@ final class EditModeShortcut {
   }
 }
 
-/// Edit Mode のショートカットの状態。メニューに表示する。
+/// Edit Mode のショートカットの状態。割り当てたときだけメニューに表示する（未割り当てのときはメニューに出さない）。
 enum EditModeShortcutStatus: Hashable, Sendable {
   /// 割当なし（既定）。Edit Mode を使わない
   case unassigned
@@ -167,11 +167,12 @@ enum EditModeShortcutUnavailableReason: Hashable, Sendable {
 }
 
 extension EditModeShortcutStatus {
-  /// メニューに出す文言。キーの組み合わせは割当の表示（`ShortcutNotation`）だけを使う
-  var text: String {
+  /// メニューに出す文言。キーの組み合わせは割当の表示（`ShortcutNotation`）だけを使う。
+  /// 未割り当て（既定）は Edit Mode を使わないため、メニューに出さない（`nil`。割り当て方は設定画面で案内する）
+  var text: String? {
     switch self {
     case .unassigned:
-      "Edit Mode: ショートカット未割り当て（設定画面で割り当てると使えます）"
+      nil
     case .active(let shortcut):
       "Edit Mode: \(ShortcutNotation.display(shortcut))"
     case .unavailable(let shortcut, .sameAsRecording):

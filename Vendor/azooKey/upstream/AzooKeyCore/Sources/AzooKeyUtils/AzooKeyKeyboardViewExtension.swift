@@ -78,8 +78,10 @@ public enum AzooKeyKeyboardViewExtension: ApplicationSpecificKeyboardViewExtensi
         EnablePasteButton.value
     }
 
+    // utter: 候補欄が空のときのタブバーボタンを出さない。ロゴ用のフォント（AzooKeyIcon-Regular）を同梱しないため
+    // ロゴの代わりに「1」が出る。入力方式の切り替えは utter のキーボードの上の行のボタンで行う（iOS-IME-01）
     public static var displayTabBarButton: Bool {
-        true
+        false
     }
 
     public static var hideResetButtonInOneHandedMode: Bool {

@@ -1,0 +1,54 @@
+diff --git a/AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/ResultBar.swift b/AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/ResultBar.swift
+index 7eea91c..5a18c8d 100644
+--- a/AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/ResultBar.swift
++++ b/AzooKeyCore/Sources/KeyboardViews/View/KeyboardBar/ResultBar.swift
+@@ -41,6 +41,19 @@ struct ResultBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
+     @EnvironmentObject private var variableStates: VariableStates
+     @Binding private var isResultViewExpanded: Bool
+     @State private var undoButtonAction: VariableStates.UndoAction?
++
++    /// utter: 候補をしまえるか。予測変換の候補か、入力欄で選んだ文字の再変換の候補（入力中の文字の変換候補ではない）を出しているとき
++    private var isDismissible: Bool {
++        switch variableStates.resultModel.displayState {
++        case .predictions:
++            true
++        case .results:
++            !variableStates.surroundingText.centerText.isEmpty
++        case .nothing:
++            false
++        }
++    }
++
+     private var displayTabBarButton: Bool {
+         Extension.SettingProvider.displayTabBarButton
+     }
+@@ -177,6 +190,29 @@ struct ResultBar<Extension: ApplicationSpecificKeyboardViewExtension>: View {
+                         .padding(.horizontal, 5)
+                     }
+                     .zIndex(0)
++                    // utter: 予測変換の候補か、選んだ文字の再変換の候補を出しているときだけ、候補をしまうボタンを出す。
++                    // しまうと入力していないときの表示（選んだ文字のコピーなど）に戻る
++                    if isDismissible {
++                        Button {
++                            KeyboardFeedback<Extension>.click()
++                            if variableStates.resultModel.displayState == .predictions {
++                                variableStates.resultModel.setPredictionResults([])
++                            } else {
++                                variableStates.resultModel.setResults([])
++                            }
++                        } label: {
++                            ZStack {
++                                Color(white: 1, opacity: 0.001)
++                                    .frame(width: buttonWidth)
++                                Image(systemName: "xmark")
++                                    .font(Design.fonts.iconImageFont(keyViewFontSizePreference: Extension.SettingProvider.keyViewFontSize, theme: theme))
++                                    .frame(height: 18)
++                            }
++                        }
++                        .buttonStyle(ResultButtonStyle<Extension>(height: buttonHeight))
++                        .accessibilityLabel("予測候補をしまう")
++                        .padding(.trailing, 10)
++                    }
+                     if variableStates.resultModel.displayState == .results {
+                         // 候補を展開するボタン
+                         Button {

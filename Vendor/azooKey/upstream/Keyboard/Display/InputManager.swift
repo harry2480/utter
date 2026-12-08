@@ -864,7 +864,8 @@ final class InputManager {
     @MainActor func moveCursor(count: Int, requireSetResult: Bool = true) {
         if self.isSelected {
             // ただ横に動かす(選択解除)
-            self.displayedTextManager.moveCursor(count: 1)
+            // utter: 左へ動かすときは左へ動かす（候補バーの ◀ で選択を解除するとき）
+            self.displayedTextManager.moveCursor(count: count < 0 ? count : 1)
             // 解除する
             self.stopComposition()
             return

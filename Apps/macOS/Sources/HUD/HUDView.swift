@@ -11,7 +11,7 @@ import UtterCore
 /// - 失敗・通知だけを残している間、または処理中・入力完了に通知が重なったとき: 理由を出す広がったカード（#327）
 ///
 /// カプセルの下には、Realtime Preview の認識テキスト・チップ・停止とキャンセルのキー（録音中は通知も）を小さな枠にまとめる。
-/// コンパクトでは、カプセル・枠・カードの幅はどれも同じ（`width`）で、状態が変わってもパネルの幅は変わらない。
+/// コンパクトでは、カプセル・枠・カードの幅はどれも同じ（`width`。設定の大きさで 240pt か 300pt）で、状態が変わってもパネルの幅は変わらない。
 /// Realtime Preview（2.2節, AC-03）の認識テキストは、確定済みは通常の色、暫定は淡い色と点線の下線
 /// （かな漢字変換の未確定文字と同じ見せ方）で区別する。長くなったら新しい側を残して先頭を省く。
 /// 要素のラベルは `accessibilityLabel` だけで、認識テキストを VoiceOver に読ませない（録音中の読み上げがマイクに入るため）。
@@ -19,15 +19,19 @@ import UtterCore
 /// 認識テキスト・チップ・キーの案内を幅 320pt の1枚のカードにまとめる。認識テキストの長さで高さが変わる（幅は変わらない）。
 /// 操作部品は置かない（パネルはクリックを受けない）。
 struct HUDView: View {
-  /// 認識テキストの最大行数（仮置き。幅 300pt〈詳細は 320pt〉で、入力先の画面を大きく覆わない程度）
+  /// 認識テキストの最大行数（仮置き。幅 240〜300pt〈詳細は 320pt〉で、入力先の画面を大きく覆わない程度）
   private static let transcriptLineLimit = 3
   /// レベルメーターの各バーの高さ（仮置き。左から右へ波形のように並べる）
   private static let levelBarHeights: [CGFloat] = [6, 14, 10, 16, 8]
-  /// カプセル・その下の枠・カードの幅（仮置き）
-  private static let width: CGFloat = 300
+  /// 標準の大きさのカプセル・その下の枠・カードの幅（仮置き）
+  private static let standardWidth: CGFloat = 300
+  /// 小さめのカプセル・その下の枠・カードの幅（仮置き。既定）
+  private static let smallWidth: CGFloat = 240
   /// 波形の大きさ（仮置き。バー 40 本 × 2pt と間隔 1.5pt が収まる幅）
   private static let waveformSize = CGSize(width: 140, height: 20)
   private static let waveformBarWidth: CGFloat = 2
+  /// 小さめのときの波形の幅（バー 40 本 × 1.25pt と間隔 0.75pt が収まる幅。経過時間「00:00 / 00:00」を省かずに並べる）
+  private static let smallWaveformWidth: CGFloat = 80
 
   /// 詳細なカードの幅（仮置き）
   private static let detailedWidth: CGFloat = 320
@@ -36,6 +40,8 @@ struct HUDView: View {
 
   let presentation: HUDPresentation
   var style: HUDStyle = .compact
+  /// コンパクトの幅（詳細のカードの幅は変えない）
+  var size: HUDSize = .small
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
@@ -51,7 +57,7 @@ struct HUDView: View {
             details
               .padding(.horizontal, 14)
               .padding(.vertical, 10)
-              .frame(width: Self.width, alignment: .leading)
+              .frame(width: width, alignment: .leading)
               .background(
                 UtterTheme.hudSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
           }
@@ -65,6 +71,9 @@ struct HUDView: View {
     .accessibilityLabel(presentation.accessibilityLabel)
   }
 
+  /// コンパクトのカプセル・その下の枠・カードの幅
+  private var width: CGFloat { size == .small ? Self.smallWidth : Self.standardWidth }
+
   /// 1行のカプセル。録音中はマイク・波形・経過時間、それ以外は記号・文言・送信先
   private func capsule(layout: HUDLayout) -> some View {
     HStack(spacing: 10) {
@@ -75,10 +84,16 @@ struct HUDView: View {
           if reduceMotion {
             levelMeter(bars: presentation.inputLevelBars ?? 0)
           } else {
-            waveformBars(waveform)
+            if size == .small {
+              waveformBars(waveform, barWidth: 1.25, spacing: 0.75)
+            } else {
+              waveformBars(waveform)
+            }
           }
         }
-        .frame(width: Self.waveformSize.width, height: Self.waveformSize.height)
+        .frame(
+          width: size == .small ? Self.smallWaveformWidth : Self.waveformSize.width,
+          height: Self.waveformSize.height)
         Spacer(minLength: 0)
         if let time = presentation.recordingTimeText {
           Text(time)
@@ -99,7 +114,7 @@ struct HUDView: View {
     }
     .padding(.horizontal, 16)
     .padding(.vertical, 10)
-    .frame(width: Self.width)
+    .frame(width: width)
     .background(UtterTheme.hudSurface, in: Capsule())
   }
 
@@ -133,7 +148,7 @@ struct HUDView: View {
     }
     .padding(.horizontal, 16)
     .padding(.vertical, 12)
-    .frame(width: Self.width, alignment: .leading)
+    .frame(width: width, alignment: .leading)
     .background(UtterTheme.hudSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
   }
 

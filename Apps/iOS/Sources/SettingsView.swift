@@ -6,7 +6,8 @@ import UtteriOSKit
 /// 「設定」のタブ（iOS-10, #298）。キーボード・整形（Claude）・音声認識・その他の4つのグループにまとめる。
 ///
 /// キーボードの録音の設定（止めたら・待機を終えるまで・閉じても録音を続ける）と入力履歴、整形の API キー・送信の同意・
-/// モデルと月の予算・円での表示、音声認識の認識モデル、準備のやり直しと署名の期限を置く
+/// モデルと月の予算・円での表示、音声認識の認識モデル、準備のやり直しと署名の期限を置く。
+/// 上の検索欄で、項目の名前とその先の画面にある設定の名前から探せる（項目と検索の対象の語は `SettingsItem`）
 struct SettingsView: View {
   let refinementSettings: RefinementSettingsModel
   let consentSettings: ConsentSettingsModel
@@ -29,64 +30,136 @@ struct SettingsView: View {
   /// 準備の画面を開き直す
   let restartSetup: () -> Void
 
+  @State private var query = ""
+
   var body: some View {
     NavigationStack {
       List {
-        Section {
-          if let standby {
-            StandbySection(driver: standby, isRecording: isRecording, part: .settings)
-              .listRowInsets(EdgeInsets())
-              .listRowBackground(Color.clear)
-          }
-          NavigationLink("文字入力（入力方式・ライブ変換・学習）") {
-            KeyboardInputSettingsView(model: keyboardInput)
-          }
-          NavigationLink("カスタムタブ") {
-            CustomTabListView(model: keyboardCustomization)
-          }
-          NavigationLink("着せ替え") {
-            KeyboardThemeListView(model: keyboardCustomization)
-          }
-          NavigationLink("履歴を残す") {
-            InputHistoryView(history: history)
-          }
-        } header: {
-          Text("キーボード")
-        }
-        Section {
-          NavigationLink("API キー") {
-            ClaudeAPIKeySettingsView(model: claudeAPIKeySettings)
-          }
-          NavigationLink("送信の同意") {
-            ConsentSettingsView(model: consentSettings)
-          }
-          NavigationLink("モデル・月の予算・単価表") {
-            RefinementSettingsView(model: refinementSettings)
-          }
-          NavigationLink("円での表示") {
-            YenDisplaySettingsView()
-          }
-        } header: {
-          Text("整形（Claude）")
-        } footer: {
-          Text(
-            "整形は Claude だけで行います。Claude への送信に同意し、API キーを保存すると使えます。月次予算は任意で、設定したときは単価表も必要になり、上限を超えないときだけ送ります。"
-          )
-        }
-        Section("音声認識") {
-          NavigationLink("認識モデル") {
-            SpeechSettingsView(engine: speechEngine, model: speechModel)
-          }
-        }
-        Section("その他") {
-          Button("準備をやり直す", action: restartSetup)
-          if let signingExpiry {
-            LabeledContent("署名の期限", value: Self.signingLabel(signingExpiry.status(at: Date())))
-          }
+        if query.trimmingCharacters(in: .whitespaces).isEmpty {
+          groupedRows
+        } else {
+          searchResults
         }
       }
       .utterListStyle()
       .navigationTitle("設定")
+      .searchable(text: $query, prompt: "設定を検索")
+    }
+  }
+
+  /// 検索していないときの、グループに分けた一覧
+  @ViewBuilder
+  private var groupedRows: some View {
+    Section {
+      rows(of: .keyboard)
+    } header: {
+      Text(SettingsGroup.keyboard.title)
+    }
+    Section {
+      rows(of: .refinement)
+    } header: {
+      Text(SettingsGroup.refinement.title)
+    } footer: {
+      Text(
+        "整形は Claude だけで行います。Claude への送信に同意し、API キーを保存すると使えます。月次予算は任意で、設定したときは単価表も必要になり、上限を超えないときだけ送ります。"
+      )
+    }
+    Section(SettingsGroup.speech.title) {
+      rows(of: .speech)
+    }
+    Section(SettingsGroup.other.title) {
+      rows(of: .other)
+    }
+  }
+
+  private func rows(of group: SettingsGroup) -> some View {
+    ForEach(group.items, id: \.self) { row($0) }
+  }
+
+  /// 検索の語に合う項目。出せない項目（待機・署名の期限がないとき）は除く
+  @ViewBuilder
+  private var searchResults: some View {
+    let availability = SettingsSearchAvailability(
+      keyboardHistory: history.offersKeyboardHistory, speechModel: speechModel != nil)
+    let items = SettingsItem.searchEntries(availability).matching(query).map(\.id).filter(
+      isAvailable)
+    if items.isEmpty {
+      ContentUnavailableView.search(text: query)
+        .listRowBackground(Color.clear)
+    } else {
+      Section("検索結果") {
+        ForEach(items, id: \.self) { row($0, showsCardHeading: true) }
+      }
+    }
+  }
+
+  private func isAvailable(_ item: SettingsItem) -> Bool {
+    switch item {
+    case .standby: standby != nil
+    case .signing: signingExpiry != nil
+    default: true
+    }
+  }
+
+  /// 項目の行。`showsCardHeading` は検索の結果で使い、見出しのないカード（待機の設定）に項目の名前を添える
+  /// （グループの一覧ではグループの見出しがあるため添えない）
+  @ViewBuilder
+  private func row(_ item: SettingsItem, showsCardHeading: Bool = false) -> some View {
+    switch item {
+    case .standby:
+      if let standby {
+        VStack(alignment: .leading, spacing: 6) {
+          if showsCardHeading {
+            UtterSectionLabel(item.title)
+              .padding(.horizontal, 4)
+          }
+          StandbySection(driver: standby, isRecording: isRecording, part: .settings)
+        }
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+      }
+    case .keyboardInput:
+      NavigationLink(item.title) {
+        KeyboardInputSettingsView(model: keyboardInput)
+      }
+    case .customTab:
+      NavigationLink(item.title) {
+        CustomTabListView(model: keyboardCustomization)
+      }
+    case .theme:
+      NavigationLink(item.title) {
+        KeyboardThemeListView(model: keyboardCustomization)
+      }
+    case .history:
+      NavigationLink(item.title) {
+        InputHistoryView(history: history)
+      }
+    case .apiKey:
+      NavigationLink(item.title) {
+        ClaudeAPIKeySettingsView(model: claudeAPIKeySettings)
+      }
+    case .consent:
+      NavigationLink(item.title) {
+        ConsentSettingsView(model: consentSettings)
+      }
+    case .refinement:
+      NavigationLink(item.title) {
+        RefinementSettingsView(model: refinementSettings)
+      }
+    case .yen:
+      NavigationLink(item.title) {
+        YenDisplaySettingsView()
+      }
+    case .speech:
+      NavigationLink(item.title) {
+        SpeechSettingsView(engine: speechEngine, model: speechModel)
+      }
+    case .restartSetup:
+      Button(item.title, action: restartSetup)
+    case .signing:
+      if let signingExpiry {
+        LabeledContent(item.title, value: Self.signingLabel(signingExpiry.status(at: Date())))
+      }
     }
   }
 

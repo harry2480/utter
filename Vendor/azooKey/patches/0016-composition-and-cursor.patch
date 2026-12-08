@@ -1,0 +1,31 @@
+diff --git a/Keyboard/Display/InputManager.swift b/Keyboard/Display/InputManager.swift
+index fe50bf1..c680449 100644
+--- a/Keyboard/Display/InputManager.swift
++++ b/Keyboard/Display/InputManager.swift
+@@ -864,7 +864,8 @@ final class InputManager {
+     @MainActor func moveCursor(count: Int, requireSetResult: Bool = true) {
+         if self.isSelected {
+             // ただ横に動かす(選択解除)
+-            self.displayedTextManager.moveCursor(count: 1)
++            // utter: 左へ動かすときは左へ動かす（候補バーの ◀ で選択を解除するとき）
++            self.displayedTextManager.moveCursor(count: count < 0 ? count : 1)
+             // 解除する
+             self.stopComposition()
+             return
+diff --git a/Keyboard/Display/KeyboardActionManager.swift b/Keyboard/Display/KeyboardActionManager.swift
+index 51cc290..6b6b5eb 100644
+--- a/Keyboard/Display/KeyboardActionManager.swift
++++ b/Keyboard/Display/KeyboardActionManager.swift
+@@ -54,6 +54,12 @@ public final class KeyboardActionManager: UserActionManager, @unchecked Sendable
+         guard !self.inputManager.composingText.isEmpty else {
+             return
+         }
++        // カーソルが入力中の文字の途中にあると、enter はカーソルまでしか確定しないため、先に末尾へ動かす（ライブ変換がオンのときはいつも末尾にある）
++        let composingText = self.inputManager.composingText
++        let remaining = composingText.convertTarget.count - composingText.convertTargetCursorPosition
++        if remaining > 0 {
++            self.inputManager.moveCursor(count: remaining)
++        }
+         let actions = self.inputManager.enter()
+         self.registerActions(actions, variableStates: variableStates)
+     }

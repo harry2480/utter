@@ -160,9 +160,7 @@ struct ComposeConsentRowTests {
   func rows() {
     let ios = ConsentScreenState(additionalScopes: ConsentScreenState.composeScopes)
     #expect(ios.rows.map(\.scope).contains(.transmission(.compose(.claude))))
-    let macOS = ConsentScreenState(
-      additionalScopes: ConsentScreenState.editModeScopes
-        + ConsentScreenState.cloudSpeechRecognitionScopes)
+    let macOS = ConsentScreenState(additionalScopes: ConsentScreenState.macOSScopes)
     #expect(!macOS.rows.map(\.scope).contains(.transmission(.compose(.claude))))
     let disclosure = ConsentDisclosure(scope: .transmission(.compose(.claude)))
     #expect(disclosure.title.contains("Compose"))

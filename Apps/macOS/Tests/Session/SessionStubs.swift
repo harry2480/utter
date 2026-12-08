@@ -91,6 +91,8 @@ final class StubSessionInserter: SessionTextInserting {
   var target = RecordedInsertionTarget(
     id: InsertionTargetID(rawValue: "field"), app: "com.example.editor")
   var outcome = InsertionOutcome.finished(.verified(.accessibility))
+  /// 報告に載せる、アプリそのものを入力対象にしたか（入力欄を取れない Electron 製のアプリ, INS-05）
+  var isApplicationLevelTarget = false
   var holdsInsertion = false
   private(set) var recordCount = 0
   private(set) var inserted: [(text: String, target: RecordedInsertionTarget)] = []
@@ -110,7 +112,9 @@ final class StubSessionInserter: SessionTextInserting {
     if holdsInsertion {
       await withCheckedContinuation { pending = $0 }
     }
-    return InsertionReport(outcome: outcome, attempts: [], clipboardRestore: nil)
+    return InsertionReport(
+      outcome: outcome, attempts: [], clipboardRestore: nil,
+      isApplicationLevelTarget: isApplicationLevelTarget)
   }
 
   func resumeInsertion() {
