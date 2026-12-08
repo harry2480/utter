@@ -251,4 +251,12 @@ struct RefinementValidatorTests {
       text: "エックスワイゼットエー", mode: .natural, dictionaryTerms: ["A"], termReadings: ["A": "えー"])
     #expect(validator.validate("XYZA", for: request) == nil)
   }
+
+  @Test("TXT-02・03: カタカナから英字への書き換えと、読みから辞書語の表記への書き換えが混ざっていても受け入れる")
+  func transliterationAndReadingConversionTogether() {
+    let request = RefinementRequest(
+      text: "マイクロソフトのあべ", mode: .natural, dictionaryTerms: ["阿部"],
+      termReadings: ["阿部": "あべ"])
+    #expect(validator.validate("Microsoftの阿部", for: request) == nil)
+  }
 }

@@ -47,8 +47,8 @@ public struct RefinementValidator: Sendable {
       of: refinedCharacters, in: originalCharacters),
       overlap < configuration.minimumOverlap,
       !Self.isReadingConversion(
-        refinedCharacters, originalCharacters: originalCharacters, original: original,
-        refined: refined, request: request, minimumOverlap: configuration.minimumOverlap)
+        original: original, refined: refined, refinedCharacters: refinedCharacters,
+        request: request, minimumOverlap: configuration.minimumOverlap)
     {
       return .unrelatedContent
     }
@@ -103,37 +103,45 @@ public struct RefinementValidator: Sendable {
     return questionParticlePredecessors.contains(predecessor)
   }
 
-  /// 読みから辞書語の表記に直した整形として、発話と重なるか（TXT-03）
+  /// 読みから辞書語の表記に直した整形として、発話と重なるか（TXT-03）。
+  ///
+  /// 発話の中の読みを辞書語の表記に置き換えた文を整形前とみなし、英字への書き換えも含めて重なりを測る
+  /// （マイクロソフトのあべ → Microsoftの阿部）
   private static func isReadingConversion(
-    _ refinedCharacters: [Character], originalCharacters: [Character], original: String,
-    refined: String, request: RefinementRequest, minimumOverlap: Double
+    original: String, refined: String, refinedCharacters: [Character],
+    request: RefinementRequest, minimumOverlap: Double
   ) -> Bool {
-    let termCharacters = termCharactersSpokenByReading(
-      in: original, refined: refined, request: request)
-    guard !termCharacters.isEmpty,
-      let overlap = characterOverlap(of: refinedCharacters, in: originalCharacters + termCharacters)
+    guard
+      let converted = originalWithTermsSpokenByReading(
+        original, refined: refined, request: request),
+      let overlap = transliterationAwareOverlap(
+        of: refinedCharacters, in: contentCharacters(of: converted))
     else { return false }
     return overlap >= minimumOverlap
   }
 
-  /// 発話に読みが現れ、応答に表記の全体が現れる辞書語の表記の文字（TXT-03）。読みから辞書語の表記に直した整形
-  /// （くろさき・クロサキ → 畔崎）を、発話と関係の薄い内容とみなさないよう、重なりを測るときだけ整形前の文字に加える。
+  /// 発話の中の辞書語の読みを、その表記に置き換えた文（TXT-03）。置き換えた読みがなければ `nil`。
   ///
-  /// 読みはひらがなのままか、カタカナに直した形で発話に現れたときだけ認める。同じ読みの別の漢字（安倍 → 阿部）は、
+  /// 読みはひらがなのままか、カタカナに直した形で発話に現れたときだけ置き換える。同じ読みの別の漢字（安倍 → 阿部）は、
   /// 漢字の読みを確かめられないため認めない（通常の重なりで判定し、弾かれたら整形前に戻る）。
-  /// 表記の一部の文字だけを使った応答（あべ → 部屋）を通さないよう、応答に表記の全体がないときは加えない
-  private static func termCharactersSpokenByReading(
-    in original: String, refined: String, request: RefinementRequest
-  ) -> [Character] {
-    request.termReadings
-      .filter { term, reading in
-        guard !reading.isEmpty, refined.contains(term) else { return false }
-        if original.contains(reading) { return true }
-        let katakana = reading.applyingTransform(.hiraganaToKatakana, reverse: false) ?? reading
-        return katakana != reading && original.contains(katakana)
+  /// 表記の一部の文字だけを使った応答（あべ → 部屋）を通さないよう、応答に表記の全体がない語は置き換えない。
+  /// 長い読みから置き換える
+  private static func originalWithTermsSpokenByReading(
+    _ original: String, refined: String, request: RefinementRequest
+  ) -> String? {
+    var converted = original
+    var replaced = false
+    let candidates = request.termReadings
+      .filter { term, reading in !reading.isEmpty && refined.contains(term) }
+      .sorted { ($0.value.count, $0.key) > ($1.value.count, $1.key) }
+    for (term, reading) in candidates {
+      let katakana = reading.applyingTransform(.hiraganaToKatakana, reverse: false) ?? reading
+      for spoken in Set([reading, katakana]) where converted.contains(spoken) {
+        converted = converted.replacingOccurrences(of: spoken, with: term)
+        replaced = true
       }
-      .keys.sorted()
-      .flatMap { contentCharacters(of: $0) }
+    }
+    return replaced ? converted : nil
   }
 
   /// 比較に使う文字（文字と数字）。空白・句読点・記号は除く。
