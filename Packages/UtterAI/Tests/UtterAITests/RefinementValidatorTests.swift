@@ -244,4 +244,11 @@ struct RefinementValidatorTests {
       text: "安倍", mode: .natural, dictionaryTerms: ["阿部"], termReadings: ["阿部": "あべ"])
     #expect(validator.validate("阿部", for: request) == .unrelatedContent)
   }
+
+  @Test("TXT-02・03: 読みのある辞書語の英字があっても、カタカナから英字への書き換えの判定を変えない")
+  func readingTermDoesNotBreakTransliteration() {
+    let request = RefinementRequest(
+      text: "エックスワイゼットエー", mode: .natural, dictionaryTerms: ["A"], termReadings: ["A": "えー"])
+    #expect(validator.validate("XYZA", for: request) == nil)
+  }
 }

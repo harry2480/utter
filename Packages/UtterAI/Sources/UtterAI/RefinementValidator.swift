@@ -41,11 +41,14 @@ public struct RefinementValidator: Sendable {
     if !checker.violations(original: original, refined: refined).isEmpty {
       return .protectedContentChanged
     }
+    // 英字への書き換えの判定は発話の文字だけで行い、読みで補った辞書語の文字は別の重なりにだけ使う
+    // （補った英字を発話にあった英字とみなすと、カタカナから英字への書き換えを弾いてしまう）
     if let overlap = Self.transliterationAwareOverlap(
-      of: refinedCharacters,
-      in: originalCharacters
-        + Self.termCharactersSpokenByReading(in: original, refined: refined, request: request)),
-      overlap < configuration.minimumOverlap
+      of: refinedCharacters, in: originalCharacters),
+      overlap < configuration.minimumOverlap,
+      !Self.isReadingConversion(
+        refinedCharacters, originalCharacters: originalCharacters, original: original,
+        refined: refined, request: request, minimumOverlap: configuration.minimumOverlap)
     {
       return .unrelatedContent
     }
@@ -98,6 +101,19 @@ public struct RefinementValidator: Sendable {
       return false
     }
     return questionParticlePredecessors.contains(predecessor)
+  }
+
+  /// 読みから辞書語の表記に直した整形として、発話と重なるか（TXT-03）
+  private static func isReadingConversion(
+    _ refinedCharacters: [Character], originalCharacters: [Character], original: String,
+    refined: String, request: RefinementRequest, minimumOverlap: Double
+  ) -> Bool {
+    let termCharacters = termCharactersSpokenByReading(
+      in: original, refined: refined, request: request)
+    guard !termCharacters.isEmpty,
+      let overlap = characterOverlap(of: refinedCharacters, in: originalCharacters + termCharacters)
+    else { return false }
+    return overlap >= minimumOverlap
   }
 
   /// 発話に読みが現れ、応答に表記の全体が現れる辞書語の表記の文字（TXT-03）。読みから辞書語の表記に直した整形

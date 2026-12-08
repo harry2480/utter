@@ -132,7 +132,7 @@ final class DictionaryEditorModel {
   nonisolated static let maximumImportFileSize = 5 * 1024 * 1024
 
   /// テキスト置換を書き出したファイル `url` を読んで取り込む（`importTextReplacements(from:)`）。
-  /// ファイルの読み込みは画面を止めないよう別のスレッドで行い、大きすぎるファイルは読まない
+  /// ファイルの読み込みは画面を止めないよう別のスレッドで行い、大きすぎるファイルは読まない（読む量にも上限を設ける）
   @discardableResult
   func importTextReplacements(contentsOf url: URL) async -> Bool {
     let data = await Task.detached { () -> Data? in
@@ -140,9 +140,15 @@ final class DictionaryEditorModel {
       defer { if accessing { url.stopAccessingSecurityScopedResource() } }
       guard
         let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-        size <= Self.maximumImportFileSize
+        size <= Self.maximumImportFileSize,
+        let handle = try? FileHandle(forReadingFrom: url)
       else { return nil }
-      return try? Data(contentsOf: url)
+      defer { try? handle.close() }
+      // 大きさを調べた後にファイルが書き換えられても上限を超えて読まないよう、上限より1バイト多くまでだけ読む
+      guard let data = try? handle.read(upToCount: Self.maximumImportFileSize + 1),
+        data.count <= Self.maximumImportFileSize
+      else { return nil }
+      return data
     }.value
     return await importTextReplacements(from: data ?? Data())
   }
