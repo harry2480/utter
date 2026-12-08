@@ -55,7 +55,7 @@ public struct StandbyStatusSummary: Hashable, Sendable {
   public var text: String {
     guard isStandingBy else {
       if isStarting { return "待機を始めています…" }
-      if isRecording { return "このアプリで録音中は、待機を始められません。" }
+      if isRecording { return "このアプリで録音・処理している間は、待機を始められません。" }
       if startFailed { return "待機を始められませんでした。マイクを使えない状態です。" }
       if endedByAudioLoss, hostPhase == .off {
         return "電話などの後にマイクを取り戻せなかったため、待機を終えました。"
