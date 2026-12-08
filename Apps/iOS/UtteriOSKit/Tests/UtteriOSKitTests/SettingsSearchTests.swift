@@ -81,6 +81,7 @@ struct SettingsSearchTests {
     ("保存期間", .history),
     ("履歴を出す", .history),
     ("ライブ変換", .keyboardInput),
+    ("学習する", .keyboardInput),
     ("閉じても録音を続ける", .standby),
     ("背景の画像", .theme),
     ("送信先", .consent),

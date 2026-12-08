@@ -142,7 +142,7 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
         "閉じても録音を続ける", "マイク",
       ]
     case .keyboardInput:
-      ["文字入力", "入力方式", "フリック", "ローマ字", "ライブ変換", "学習", "学習を消す"]
+      ["文字入力", "入力方式", "フリック", "ローマ字", "ライブ変換", "学習", "学習する", "学習を消す"]
     case .customTab:
       ["キー", "配列", "行", "列", "働き", "入れる文字", "フリック"]
     case .theme:
