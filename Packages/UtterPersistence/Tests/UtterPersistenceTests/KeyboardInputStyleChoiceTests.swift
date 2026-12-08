@@ -141,6 +141,28 @@ struct KeyboardInputStyleChoiceTests {
     #expect(choice.chosenOnKeyboard == .roman)
   }
 
+  @Test("読めない間に本体アプリで選び、その後キーボード上で選んでいたら、キーボード上の選択を使う")
+  func rereadAfterLaterKeyboardChoiceKeepsChoice() {
+    let appChangedAt = Date(timeIntervalSince1970: 1_000)
+    var choice = KeyboardInputStyleChoice(lastSeenAppStyle: .flick, lastSeenAppChangeID: UUID())
+    choice.choose(.roman, at: appChangedAt.addingTimeInterval(60))
+    #expect(
+      choice.resolve(appStyle: .flick, appChangeID: UUID(), appChangedAt: appChangedAt) == .roman)
+    #expect(choice.chosenOnKeyboard == .roman)
+  }
+
+  @Test("キーボード上で選んだ後に本体アプリで選び直したら、本体アプリの設定を使う")
+  func rereadAfterLaterAppChoiceUsesApp() {
+    let chosenAt = Date(timeIntervalSince1970: 1_000)
+    var choice = KeyboardInputStyleChoice(lastSeenAppStyle: .flick, lastSeenAppChangeID: UUID())
+    choice.choose(.roman, at: chosenAt)
+    #expect(
+      choice.resolve(
+        appStyle: .flick, appChangeID: UUID(), appChangedAt: chosenAt.addingTimeInterval(60))
+        == .flick)
+    #expect(choice.chosenOnKeyboard == nil)
+  }
+
   @Test("読めない間は、覚えている識別子を変えない")
   func unreadableKeepsChangeID() {
     let changeID = UUID()

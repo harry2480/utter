@@ -5,7 +5,8 @@ import Foundation
 /// キーボード拡張は、上の行のボタンで選んだ方式と、最後に読めた本体アプリの設定を自分の領域に覚える。
 /// 後から変えたほうを使う：
 /// - 本体アプリで入力方式を選び直していれば（`KeyboardInputSettings.inputStyleChangeID` が最後に読めたときと違えば）、
-///   本体アプリの設定を使う（キーボード上の選択は捨てる）。値が同じでも選び直せば本体アプリの設定を使う
+///   本体アプリの設定を使う（キーボード上の選択は捨てる）。値が同じでも選び直せば本体アプリの設定を使う。
+///   ただし両方の時刻があり、キーボード上で選んだほうが後なら（本体アプリの設定を読めない間に両方で選んだなど）、キーボード上の選択を使う
 /// - 選び直していなければ、キーボード上の選択があればそれを、なければ本体アプリの設定を使う
 /// - 初めて本体アプリの設定を読めたとき（フルアクセスがなかった間にキーボード上で選んでいたなど）は、本体アプリで選んだ時刻が
 ///   キーボード上で選んだ時刻より後なら本体アプリの設定を使う。どちらかの時刻がなければキーボード上の選択を使う
@@ -71,7 +72,10 @@ public struct KeyboardInputStyleChoice: Hashable, Sendable {
     }
     if let appChangeID {
       // 識別子が初めて現れたとき（前に読んだのは古い保存形式）も、その間に本体アプリで選んだことになる
-      return appChangeID != lastSeenAppChangeID
+      guard appChangeID != lastSeenAppChangeID else { return false }
+      // 読めない間に本体アプリで選び、その後キーボード上で選んでいたときは、後から選んだキーボード上の選択を使う
+      if let appChangedAt, let chosenOnKeyboardAt { return appChangedAt > chosenOnKeyboardAt }
+      return true
     }
     return lastSeenAppStyle != appStyle
   }
