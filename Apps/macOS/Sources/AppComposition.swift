@@ -85,11 +85,13 @@ final class AppComposition {
           Logger(subsystem: "utter.mac", category: "pet").error("ペットの位置を保存できませんでした")
         }
       })
+    let hudPanel = HUDPanelPresenter(
+      appearance: { HUDAppearance(settings: settingsStore.load()) },
+      cornerPetFrame: { [weak petCorner] in petCorner?.avoidanceFrame(for: $0) })
+    // ペットを動かしたら、表示中の HUD（右下の隅）を置き直す（REC-03）
+    petCorner.onFrameChanged = { [weak hudPanel] in hudPanel?.cornerPetFrameDidChange() }
     let hud = HUDController(
-      presenter: HUDPresenterGroup([
-        HUDPanelPresenter(appearance: { HUDAppearance(settings: settingsStore.load()) }),
-        petCorner,
-      ]),
+      presenter: HUDPresenterGroup([hudPanel, petCorner]),
       scheduler: TaskHUDRefreshScheduler()
     )
     let preview = InsertionPreviewPanel()

@@ -2,26 +2,41 @@ import CoreGraphics
 import UtterCore
 import UtterPersistence
 
-/// 表示を始めるときに設定から読む HUD の見た目（#311, #320）。表示している間は変えない
+/// 表示を始めるときに設定から読む HUD の見た目・場所・大きさ（REC-03, #311, #320）。表示している間は変えない
 struct HUDAppearance: Equatable {
   /// コンパクト・詳細
   var style: HUDStyle = .compact
+  /// 録音中・認識中・整形中に画面のどこに出すか（挿入中から後の表示は `HUDPlacement.placement(for:)` で上）
+  var placement: HUDPlacement = .bottom
+  /// コンパクトの幅
+  var size: HUDSize = .small
   /// HUD の左に出すペット。出さないときは `nil`
   var pet: HUDPet?
+  /// 画面の隅に出すペット（#321）。右下の隅の HUD を、このペットと重ならないよう上へずらすために読む。出さないときは `nil`
+  var cornerPet: PetCornerSettings?
 
-  init(style: HUDStyle = .compact, pet: HUDPet? = nil) {
+  init(
+    style: HUDStyle = .compact, placement: HUDPlacement = .bottom, size: HUDSize = .small,
+    pet: HUDPet? = nil, cornerPet: PetCornerSettings? = nil
+  ) {
     self.style = style
+    self.placement = placement
+    self.size = size
     self.pet = pet
+    self.cornerPet = cornerPet
   }
 
   /// 設定から決める。ペットは有効で、置く場所が「HUD の横」のときだけ出す（画面の隅は #321）
   init(settings: AppSettings) {
     style = settings.hudStyle
+    placement = settings.hudPlacement
+    size = settings.hudSize
     if settings.petEnabled, settings.petPlacement == .besideHUD {
       pet = HUDPet(
         kind: PetKind(id: settings.petID), size: settings.petSize,
         custom: CustomPetID(rawValue: settings.petID))
     }
+    cornerPet = PetCornerSettings(settings: settings)
   }
 }
 
@@ -43,16 +58,22 @@ struct HUDPet: Equatable {
   static let spacing: Double = 8
   /// ペットを出す間は、動くペットにウィンドウの影が追いつかないため（影は中身の形から作り、大きさが変わるときだけ作り直す）、
   /// ウィンドウの影をやめて HUD に SwiftUI の影を付ける。その影を描く余白を、パネルの四辺に取る。
-  /// 下の余白の分だけパネルを下げ、カプセルの位置はペットがないときと同じにする（`HUDPanel.present(bottomInset:)`）
+  /// 余白の分だけパネルを外へずらし、カプセルの位置はペットがないときと同じにする（`HUDPanel.present(placement:inset:)`）
   static let shadowInset: Double = 12
 
   /// ペットの一辺（pt）
   var side: Double { size.points }
 
   /// HUD の左に取るペットの列の幅。動きではみ出す分を含むペットの大きさ（`PetSize.footprint`）と HUD との間。
-  /// カプセルを画面の下中央からずらさないよう、HUD の右にも同じ幅の余白を取る
+  /// カプセルを画面の中央からずらさないよう、中央に置くときは HUD の右にも同じ幅の余白を取る（`trailingWidth(placement:)`）
   var columnWidth: Double {
     size.footprint.width + Self.spacing
+  }
+
+  /// HUD の右に取る余白の幅。上中央・下中央は左の列と同じ幅を取って HUD をパネルの中央に置き、
+  /// 右下の隅は取らない（取るとカプセルの右端が画面の右端からその幅だけ離れる）
+  func trailingWidth(placement: HUDPlacement) -> Double {
+    placement == .bottomTrailing ? 0 : columnWidth
   }
 
   /// ペットの列の高さ。跳ねて上へはみ出す分を含む
@@ -60,10 +81,11 @@ struct HUDPet: Equatable {
     size.footprint.height
   }
 
-  /// HUD の大きさ `hud` に、ペットの列・反対側の余白・影の余白を足したパネルの大きさ。HUD とペットは下端をそろえる
-  func panelSize(hud: CGSize) -> CGSize {
+  /// HUD の大きさ `hud` に、ペットの列・反対側の余白（`trailingWidth(placement:)`）・影の余白を足したパネルの大きさ。
+  /// HUD とペットは、HUD が伸びる側の反対の端をそろえる（下に置くときは下端、上に置くときは上端）
+  func panelSize(hud: CGSize, placement: HUDPlacement = .bottom) -> CGSize {
     CGSize(
-      width: hud.width + 2 * columnWidth + 2 * Self.shadowInset,
+      width: hud.width + columnWidth + trailingWidth(placement: placement) + 2 * Self.shadowInset,
       height: max(hud.height, columnHeight) + 2 * Self.shadowInset)
   }
 }

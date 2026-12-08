@@ -23,8 +23,8 @@ struct RecordingShortcutRow: View {
   var acceptsModifierOnly = true
   /// 行の補足に出す説明
   var caption =
-    "Command・Option・Control のいずれかを含む組み合わせ、F1〜F20、または右 Option などの修飾キー1つ（押して離す）を割り当てられます。"
-    + "修飾キー1つのときは、入力監視の許可が要ります。変更は「保存」で反映します。"
+    "Command・Option・Control のいずれかを含む組み合わせ、F1〜F20、または Fn や右 Option などの修飾キー1つ（押して離す）を割り当てられます。"
+    + "Fn は Toggle のときだけ使えます。修飾キー1つのときは、入力監視の許可が要ります。変更は「保存」で反映します。"
   @State private var recording = ShortcutRecordingMonitor()
 
   var body: some View {
@@ -59,6 +59,12 @@ struct RecordingShortcutRow: View {
         SettingsErrorText(issue.message)
       }
       IssueText(issues: model.issues(in: issueKinds))
+      // Fn 単独のときの🌐キーの注意（録音ショートカットだけ。Edit Mode のショートカットは Fn 単独を受け付けない）
+      if acceptsModifierOnly {
+        GlobeKeyUsageNotice(recordingShortcut: model.form[keyPath: shortcut]) {
+          SettingsErrorText($0)
+        }
+      }
     }
     // ウインドウを閉じた・タブを移ったときに、記録中のモニターを外す
     .onDisappear { recording.stop() }

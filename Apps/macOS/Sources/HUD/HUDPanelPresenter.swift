@@ -12,7 +12,7 @@ import UtterCore
 /// Esc のイベントタップのコールバック（キャンセル）の中で、ウィンドウの操作をしないため（REC-01）。
 /// Realtime Preview の認識テキストが短い間隔で届いても、最後の内容だけを描画する（AC-03）。
 ///
-/// HUD の見た目（コンパクト・詳細, #311）と HUD の左のペット（#320）は、隠していた HUD を表示し始めるとき（`HUDDisplayQueue.Step.show` の `startsDisplay`）だけ
+/// HUD の見た目（コンパクト・詳細, #311）・録音中の場所と大きさ（REC-03）と HUD の左のペット（#320）は、隠していた HUD を表示し始めるとき（`HUDDisplayQueue.Step.show` の `startsDisplay`）だけ
 /// 設定から読み、表示している間は変えない（録音の途中で設定を変えても形やペットが入れ替わらない。チャンクごとの更新で設定を読み直さない）。
 /// 前のセッションの入力完了・通知を残している間に次の録音を始めたときは、HUD を隠さずに続けるため、次に隠すまで前の見た目のまま。
 @MainActor
@@ -21,11 +21,27 @@ final class HUDPanelPresenter: HUDPresenting {
   private var hostingView: NSHostingView<HUDContainerView>?
   private var queue = HUDDisplayQueue()
   private let appearance: @MainActor () -> HUDAppearance
+  private let cornerPetFrame: @MainActor (PetCornerSettings?) -> CGRect?
   private var currentAppearance = HUDAppearance()
+  /// 今置いている場所。隠している間は `nil`
+  private var shownPlacement: HUDPlacement?
 
-  /// - Parameter appearance: 設定の HUD の見た目とペット。表示を始めるときに読む
-  init(appearance: @escaping @MainActor () -> HUDAppearance = { HUDAppearance() }) {
+  /// - Parameters:
+  ///   - appearance: 設定の HUD の見た目とペット。表示を始めるときに読む
+  ///   - cornerPetFrame: 右下の隅の HUD が避けるペットの枠（`PetCornerPresenter.avoidanceFrame(for:)`）。引数は表示を始めるときに
+  ///     読んだ画面の隅のペットの設定。表示の更新のたびに読み、表示中にペットを動かしても避ける
+  init(
+    appearance: @escaping @MainActor () -> HUDAppearance = { HUDAppearance() },
+    cornerPetFrame: @escaping @MainActor (PetCornerSettings?) -> CGRect? = { settings in
+      settings.map {
+        PetCornerPlacement.frame(
+          size: $0.size.footprint, position: $0.position,
+          screens: NSScreen.screens.map(\.visibleFrame))
+      }
+    }
+  ) {
     self.appearance = appearance
+    self.cornerPetFrame = cornerPetFrame
   }
 
   func show(_ presentation: HUDPresentation) {
@@ -50,6 +66,7 @@ final class HUDPanelPresenter: HUDPresenting {
       switch step {
       case .hide:
         panel.orderOut(nil)
+        shownPlacement = nil
         // 隠している間はペットを置かない（動きを止め、次の表示で起点から始める, #320）
         if let hostingView {
           let current = hostingView.rootView
@@ -68,7 +85,10 @@ final class HUDPanelPresenter: HUDPresenting {
   }
 
   private func present(_ presentation: HUDPresentation, announcement: String?) {
-    let view = HUDContainerView(presentation: presentation, appearance: currentAppearance)
+    // 挿入中・入力完了・失敗・通知は設定によらず上に出す（入れる文字と重ねない）。ペットのそろえ方も置く場所に合わせる
+    var shown = currentAppearance
+    shown.placement = currentAppearance.placement.placement(for: presentation)
+    let view = HUDContainerView(presentation: presentation, appearance: shown)
     if let hostingView {
       hostingView.rootView = view
     } else {
@@ -77,7 +97,8 @@ final class HUDPanelPresenter: HUDPresenting {
       panel.contentView = hostingView
       self.hostingView = hostingView
     }
-    panel.present(bottomInset: currentAppearance.pet == nil ? 0 : HUDPet.shadowInset)
+    shownPlacement = shown.placement
+    place(shown.placement)
     if let announcement {
       NSAccessibility.post(
         element: NSApplication.shared,
@@ -87,5 +108,20 @@ final class HUDPanelPresenter: HUDPresenting {
           .priority: NSAccessibilityPriorityLevel.medium.rawValue,
         ])
     }
+  }
+
+  /// 画面の隅のペットの枠が変わった（`PetCornerPresenter.onFrameChanged`）。表示中なら、内容を変えずに置き直す。
+  /// 認識中・整形中は表示の更新が来ないため、ペットを動かしたその場で避ける。設定は読み直さず、読み上げもしない。隠している HUD は出さない
+  func cornerPetFrameDidChange() {
+    guard panel.isVisible, let shownPlacement else { return }
+    place(shownPlacement)
+  }
+
+  /// 画面の隅のペット（#321）と重ならないよう、右下の隅の HUD はその上へずらす
+  private func place(_ placement: HUDPlacement) {
+    panel.present(
+      placement: placement,
+      inset: currentAppearance.pet == nil ? 0 : HUDPet.shadowInset,
+      cornerPet: cornerPetFrame(currentAppearance.cornerPet))
   }
 }

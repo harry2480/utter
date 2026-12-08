@@ -63,6 +63,7 @@ scripts/update-azookey.sh v3.1.1 754a9ad17cf300596d761845466b9faa652835f5
 | `0009-reload-settings.patch` | 本体アプリで変えた設定（ライブ変換など）を表示の前に読み直させる `KeyboardActionManager.reloadSettings()` を足す。上流はライブ変換の設定を入力を止めたときにだけ読み直すため（iOS-IME-07, #283） |
 | `0010-user-dictionary.patch` | 本体アプリの辞書の読みのある語を変換の候補に足す `KeyboardActionManager.importUserWords(_:)` を足す。上流の動的なユーザー辞書（`importDynamicUserDictionary`）に、固有名詞の品詞・コスト -5 で渡す（iOS-IME-05, iAC-16, #285） |
 | `0011-reload-custom-tab.patch` | キーボードを出し直したとき、前回のカスタムタブ（保存されたタブ）を保存先から読み直して出す。本体アプリで変えた・消したタブの古い内容を出さない（消えていれば既定の日本語のタブにする）（iOS-IME-06, iAC-17, #284） |
+| `0012-upstream-ios27-key-touch-surface.patch` | 上流の main の修正（azooKey/azooKey#766、コミット `5da43881`）の先取り。v3.1.1 で入った iOS 27 向けのキーのタッチ処理は、タッチの開始がキーに届かないことがある（実機の iOS 27.2.1 で、確定・空白が何回かに1回しか効かなかった）。キーごとに透明な UIView を置いてタッチを受ける形にする。上流のテスト（`azooKeyTests/`）は写さない。この修正を含む正式版を取り込むときに外す |
 
 ## 既知の制限
 
