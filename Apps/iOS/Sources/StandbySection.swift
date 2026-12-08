@@ -99,10 +99,19 @@ struct StandbySection: View {
     .confirmationDialog(
       "録音を捨てて待機をやめますか？", isPresented: $confirmsEnd, titleVisibility: .visible
     ) {
-      Button("録音を捨てて待機をやめる", role: .destructive) { Task.immediate { await driver.end() } }
+      Button("録音を捨てて待機をやめる", role: .destructive) {
+        // 押した時点で待機が終わっていれば何もしない
+        guard driver.isStandingBy else { return }
+        Task.immediate { await driver.end() }
+      }
       Button("続ける", role: .cancel) {}
     } message: {
       Text("いま録音中です。待機をやめると、この録音は入りません。")
+    }
+    // 確かめている間に録音が終わったら（上限・割り込み・キーボードを閉じた・処理に進んだ）、確認を閉じる。
+    // 捨てる録音がもうないため、「録音中」と出し続けない。待機は続けたままにし、やめるならもう一度トグルを押す
+    .onChange(of: summary.confirmsBeforeEnding) { _, confirms in
+      if !confirms { confirmsEnd = false }
     }
   }
 

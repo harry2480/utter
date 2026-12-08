@@ -112,6 +112,17 @@ struct StandbyStatusSummaryTests {
         == "録音は入っていません。もう一度、キーボードのマイクで話せます。")
   }
 
+  @Test("iOS-04: 確かめている間に録音が上限・割り込みなどで終わったら、確かめる対象がなくなる（確認を閉じる）")
+  func confirmationEndsWhenRecordingEnds() {
+    #expect(summary(standingBy: true, phase: .recording).confirmsBeforeEnding)
+    for failure in [StandbyFailure.captureLimitExceeded, .interrupted, .keyboardDismissed] {
+      let failed = summary(standingBy: true, phase: .failed, failure: failure)
+      #expect(!failed.confirmsBeforeEnding)
+    }
+    #expect(!summary(standingBy: true, phase: .processing).confirmsBeforeEnding)
+    #expect(!summary(standingBy: false, phase: .off).confirmsBeforeEnding)
+  }
+
   @Test("iOS-04: オフにしたとき確かめるのは録音中だけ。処理中の結果は保存されるため確かめない")
   func confirmsOnlyWhileRecording() {
     #expect(summary(standingBy: true, phase: .recording).confirmsBeforeEnding)
