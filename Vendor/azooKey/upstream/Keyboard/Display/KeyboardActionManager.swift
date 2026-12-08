@@ -54,6 +54,12 @@ public final class KeyboardActionManager: UserActionManager, @unchecked Sendable
         guard !self.inputManager.composingText.isEmpty else {
             return
         }
+        // カーソルが入力中の文字の途中にあると、enter はカーソルまでしか確定しないため、先に末尾へ動かす（ライブ変換がオンのときはいつも末尾にある）
+        let composingText = self.inputManager.composingText
+        let remaining = composingText.convertTarget.count - composingText.convertTargetCursorPosition
+        if remaining > 0 {
+            self.inputManager.moveCursor(count: remaining)
+        }
         let actions = self.inputManager.enter()
         self.registerActions(actions, variableStates: variableStates)
     }

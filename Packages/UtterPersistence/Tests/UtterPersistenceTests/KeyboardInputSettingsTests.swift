@@ -77,6 +77,68 @@ struct KeyboardInputSettingsTests {
     }
   }
 
+  @Test("入力方式の変更の識別子を保存して読み直せ、古い保存形式（識別子なし）は nil で読む")
+  func inputStyleChangeIDRoundTrip() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = KeyboardInputSettingsStore(directory: directory, fileProtection: .none)
+    let changeID = UUID()
+    let changedAt = Date(timeIntervalSince1970: 1_000)
+    try store.save(
+      KeyboardInputSettings(
+        inputStyle: .roman, inputStyleChangeID: changeID, inputStyleChangedAt: changedAt))
+    #expect(try store.load()?.inputStyleChangeID == changeID)
+    #expect(try store.load()?.inputStyleChangedAt == changedAt)
+    let old = #"{"version": 1, "inputStyle": "roman", "liveConversion": true}"#
+    let decoded = try JSONDecoder().decode(KeyboardInputSettings.self, from: Data(old.utf8))
+    #expect(decoded.inputStyle == .roman)
+    #expect(decoded.inputStyleChangeID == nil)
+    #expect(decoded.inputStyleChangedAt == nil)
+  }
+
+  @Test("本体アプリの入力方式は、フルアクセスがあり App Group のファイルを読めたときだけ使う")
+  func appInputStyleOnlyWhenReadable() throws {
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = KeyboardInputSettingsStore(directory: directory, fileProtection: .none)
+
+    // ファイルがない（一度も保存していない）: 本体アプリの設定は既定（フリック）として読めた
+    let neverSaved = KeyboardInputSettingsResolution.resolve(
+      store: store, hasFullAccess: true, performedLearningResetID: nil)
+    #expect(neverSaved.appInputStyle == .flick)
+    #expect(neverSaved.appInputStyleChangeID == nil)
+
+    let changeID = UUID()
+    try store.save(KeyboardInputSettings(inputStyle: .roman, inputStyleChangeID: changeID))
+    let readable = KeyboardInputSettingsResolution.resolve(
+      store: store, hasFullAccess: true, performedLearningResetID: nil)
+    #expect(readable.appInputStyle == .roman)
+    #expect(readable.appInputStyleChangeID == changeID)
+
+    // フルアクセスがない: ファイルがあっても読めないとする
+    let noFullAccess = KeyboardInputSettingsResolution.resolve(
+      store: store, hasFullAccess: false, performedLearningResetID: nil)
+    #expect(noFullAccess.appInputStyle == nil)
+    #expect(noFullAccess.appInputStyleChangeID == nil)
+    #expect(noFullAccess.settings == .default)
+
+    // App Group がない（store が nil）: 読めないとする
+    let noStore = KeyboardInputSettingsResolution.resolve(
+      store: nil, hasFullAccess: true, performedLearningResetID: nil)
+    #expect(noStore.appInputStyle == nil)
+    #expect(noStore.appInputStyleChangeID == nil)
+    #expect(noStore.settings == .default)
+
+    // 読み込みに失敗（壊れている）: 読めないとする
+    try Data("not json".utf8).write(to: directory.appendingPathComponent("settings.json"))
+    let corrupted = KeyboardInputSettingsResolution.resolve(
+      store: store, hasFullAccess: true, performedLearningResetID: nil)
+    #expect(corrupted.appInputStyle == nil)
+    #expect(corrupted.appInputStyleChangeID == nil)
+    #expect(corrupted.settings == .default)
+    #expect(!corrupted.usesLearning)
+  }
+
   @Test("一度も保存していなければ既定の設定で、読めないとはしない")
   func neverSavedUsesDefaults() {
     let resolution = KeyboardInputSettingsResolution.resolve(

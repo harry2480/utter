@@ -1,0 +1,26 @@
+diff --git a/AzooKeyCore/Sources/KeyboardViews/Custard/QwertyCustards.swift b/AzooKeyCore/Sources/KeyboardViews/Custard/QwertyCustards.swift
+index 5478d73..77fb030 100644
+--- a/AzooKeyCore/Sources/KeyboardViews/Custard/QwertyCustards.swift
++++ b/AzooKeyCore/Sources/KeyboardViews/Custard/QwertyCustards.swift
+@@ -79,7 +79,8 @@ private enum DefaultQwertyCustards {
+                 variations: [".", ",", "!", "?", "'", "\""]
+             )
+         } else if shiftKeyPlacement == .none {
+-            .system(.upperLower)
++            // utter: 「Aa」の代わりに言語の切り替え（Aあ）を L の右に置く。Z の左は Shift にする（下）
++            .system(.qwertyLanguageSwitch)
+         } else {
+             nil
+         }
+@@ -89,7 +90,10 @@ private enum DefaultQwertyCustards {
+             secondRowLeadingKey: secondRowLeadingKey,
+             secondRowTrailingKey: secondRowTrailingKey
+         )
+-        keys[position(0, 2, width: 1.4)] = .system(.qwertyLanguageSwitch)
++        // utter: Shift キーを使わない設定（既定）でも、標準のキーボードと同じく Z の左に Shift を置く
++        keys[position(0, 2, width: 1.4)] = shiftKeyPlacement == .none
++            ? .system(.qwertyShift)
++            : .system(.qwertyLanguageSwitch)
+         addThirdRowLetters(to: &keys)
+         addBottomRow(
+             to: &keys,

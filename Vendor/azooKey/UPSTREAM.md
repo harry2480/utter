@@ -64,6 +64,10 @@ scripts/update-azookey.sh v3.1.1 754a9ad17cf300596d761845466b9faa652835f5
 | `0010-user-dictionary.patch` | 本体アプリの辞書の読みのある語を変換の候補に足す `KeyboardActionManager.importUserWords(_:)` を足す。上流の動的なユーザー辞書（`importDynamicUserDictionary`）に、固有名詞の品詞・コスト -5 で渡す（iOS-IME-05, iAC-16, #285） |
 | `0011-reload-custom-tab.patch` | キーボードを出し直したとき、前回のカスタムタブ（保存されたタブ）を保存先から読み直して出す。本体アプリで変えた・消したタブの古い内容を出さない（消えていれば既定の日本語のタブにする）（iOS-IME-06, iAC-17, #284） |
 | `0012-upstream-ios27-key-touch-surface.patch` | 上流の main の修正（azooKey/azooKey#766、コミット `5da43881`）の先取り。v3.1.1 で入った iOS 27 向けのキーのタッチ処理は、タッチの開始がキーに届かないことがある（実機の iOS 27.2.1 で、確定・空白が何回かに1回しか効かなかった）。キーごとに透明な UIView を置いてタッチを受ける形にする。上流のテスト（`azooKeyTests/`）は写さない。この修正を含む正式版を取り込むときに外す |
+| `0013-hide-tab-bar-button.patch` | 候補欄が空のときのタブバーボタン（azooKey のロゴのボタン）を出さない。ロゴ用のフォント（`AzooKeyIcon-Regular`）を同梱しないためロゴの代わりに「1」が出ていた。入力方式の切り替えは utter のキーボードの上の行のボタンで行う（iOS-IME-01） |
+| `0014-qwerty-english-shift-key.patch` | 英字の QWERTY 配列で、標準のキーボードと同じく Z の左に Shift を置き（1回で次の1文字、2回か長押しで大文字固定）、L の右の「Aa」の代わりに言語の切り替え（Aあ）を置く。上流の「シフトキーを使う」がオフ（既定）のときの並びだけを変える（iOS-IME-01） |
+| `0015-dismiss-predictions.patch` | 予測変換の候補か、入力欄で選んだ文字の再変換の候補を出しているときだけ、候補バーの右に候補をしまうボタン（×）を出す。しまうと入力していないときの表示（utter のコピー・ペースト・カーソルのボタン）に戻り、選んだ文字をコピーできる（iOS-IME-01） |
+| `0016-composition-and-cursor.patch` | 入力中の文字を確定するとき（`KeyboardActionManager.commitComposition`。入力方式の切り替え・音声の面へ移るとき）、カーソルが入力中の文字の途中にあっても、先に末尾へ動かしてから全体を確定する。文字を選んでいる間にカーソルを左へ動かす操作（候補バーの ◀）で、選択を解除して左へ動かす（上流は向きによらず右へ動かす）（iOS-IME-01） |
 
 ## 既知の制限
 

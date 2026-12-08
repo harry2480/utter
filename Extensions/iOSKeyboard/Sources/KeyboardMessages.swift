@@ -281,4 +281,12 @@ enum KeyboardMessages {
     case .busy: nil
     }
   }
+
+  /// 入力方式の名前（上の行の入力方式のスイッチの読み上げに使う）
+  static func inputStyleName(_ style: KeyboardInputStyle) -> String {
+    switch style {
+    case .flick: "フリック"
+    case .roman: "ローマ字"
+    }
+  }
 }
