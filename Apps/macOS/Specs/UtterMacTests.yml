@@ -12,6 +12,8 @@ targets:
       - path: Sources/Insertion
       - path: Sources/RealtimeDirect
       - path: Sources/EditMode
+      # 翻訳・気軽に聞くのパネルの土台（調停・置く位置・キー入力を受けるパネル, #438）
+      - path: Sources/Panels
       - path: Sources/Session
       # Session が使う性能計測の区間（#52）。区間名・Signpost の発行・整形の送信の計測
       - path: Sources/Performance
