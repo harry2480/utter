@@ -176,10 +176,11 @@ extension ClaudeProvider {
       switch type {
       case "content_block_delta":
         let delta = try Self.decode(ContentBlockDelta.self, from: payload).delta
-        guard delta.type == "text_delta", let text = delta.text, !text.isEmpty else {
-          return nil
-        }
-        return .event(.text(text))
+        // 本文以外の delta（thinking など）は読み飛ばす
+        guard delta.type == "text_delta" else { return nil }
+        // text_delta なのに本文がないのは形の崩れとして、成功にしない
+        guard let text = delta.text else { throw .invalidResponse }
+        return text.isEmpty ? nil : .event(.text(text))
       case "message_delta":
         let event = try Self.decode(MessageDelta.self, from: payload)
         if let reason = event.delta.stopReason {

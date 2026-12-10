@@ -275,7 +275,7 @@ struct ClaudeStreamingTests {
     }
   }
 
-  @Test("7章: 本文を文字列表現・リフレクションに出さない（依頼・やり取りの1件・出来事）")
+  @Test("AI-06, 7章: 本文を文字列表現・リフレクションに出さない（依頼・やり取りの1件・出来事）")
   func descriptionsHideContent() {
     #expect(!String(describing: request).contains("Good morning"))
     #expect(!String(reflecting: request).contains("Good morning"))
@@ -313,5 +313,35 @@ struct ClaudeStreamingTests {
     let events = await collect(provider(transport).stream(request))
     #expect(events.last == .failed(.provider(.invalidResponse)))
     #expect(!events.contains(.finished(nil)))
+  }
+
+  @Test("TRN-03, ASK-05: text_delta の本文が欠けた応答は失敗にし、空の本文は読み飛ばす")
+  func textDeltaWithoutText() async {
+    let missing = #"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta"}}"#
+    let broken = await collect(
+      provider(
+        StubTransport(
+          .response(
+            status: 200,
+            body: Self.sse([
+              Self.messageStart, missing, Self.messageDelta("end_turn"), Self.messageStop,
+            ])))
+      ).stream(request))
+    #expect(broken.last == .failed(.provider(.invalidResponse)))
+    #expect(!broken.contains(.finished(nil)))
+
+    let empty = await collect(
+      provider(
+        StubTransport(
+          .response(
+            status: 200,
+            body: Self.sse([
+              Self.messageStart, Self.textDelta(""), Self.textDelta("答え"),
+              Self.messageDelta("end_turn"), Self.messageStop,
+            ])))
+      ).stream(request))
+    #expect(empty.contains(.text("答え")))
+    #expect(!empty.contains(.text("")))
+    #expect(!empty.contains { if case .failed = $0 { true } else { false } })
   }
 }
