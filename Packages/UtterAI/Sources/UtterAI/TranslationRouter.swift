@@ -1,0 +1,171 @@
+import Synchronization
+import UtterCore
+
+/// 翻訳の出来事（TRN-03, #439）。`finished` か `failed` で終わる
+public enum TranslationEvent: Hashable, Sendable {
+  /// 途中の訳案。届くたびに、それまでに届いた全体を返す
+  case partial(TranslationDraft)
+  /// 全体が届いて検証した結果
+  case finished(TranslationResult)
+  case failed(TranslationFailure)
+}
+
+/// 翻訳できなかった理由（TRN-08）。本文は持たない
+public enum TranslationFailure: Error, Hashable, Sendable {
+  /// 送る前に分かった理由（文字数の上限など）。送っていない
+  case request(TranslationRequestIssue)
+  /// 送れなかった・届かなかった（同意なし・機密入力・予算・通信・打ち切り・拒否など）
+  case stream(AIStreamFailure)
+  /// 届いたが訳案として使えない
+  case validation(TranslationValidationFailure)
+}
+
+/// 翻訳を1回送り、訳案を届いた順に返す（本番は `TranslationRouter`、テストは `StubTranslationSender`）
+public protocol TranslationSending: Sendable {
+  /// - Parameters:
+  ///   - consent: 最新の同意状態。翻訳の同意（`.translation`）がなければ送らない（AC-06）。予約の前と送る直前に呼ぶ
+  ///   - budget: 予算上限の設定（AI-04, AI-05）。`nil` なら予約しない
+  ///   - sensitivity: 選択を読んだ入力欄と前面のアプリで判定し直した結果。送る前と送る直前に呼ぶ（7章）
+  ///   - didSend: 送って予約を確定した後に1回だけ呼ぶ（統計の記録, AI-08）。送らなかったときは呼ばない
+  func translate(
+    _ request: TranslationRequest,
+    consent: @escaping @Sendable () -> ConsentState,
+    budget: RefinementBudget?,
+    sensitivity: @escaping @Sendable () -> SensitiveInputDecision,
+    didSend: @escaping @Sendable (CloudSendReport) -> Void
+  ) -> AsyncStream<TranslationEvent>
+}
+
+/// 翻訳の送信経路（TRN-03・06・07, #439）。
+///
+/// 最初の翻訳・追い調整・戻し訳・言語の切り替えのどれも、`translate` の1回で Claude へ1回だけ送る。
+/// - 文字数の上限などを先に確かめ、送れない依頼は送らない
+/// - 同意（翻訳の同意だけ。整形・Edit・質問の同意では送らない）・機密・予算は `AIStreamingSender` が送る前と送る直前に確かめる
+/// - 訳案は届いた順に `partial` で返し、全体が届いてから検証して `finished` か `failed` を返す
+/// - 失敗しても自動で送り直さず、別の送信先へ切り替えない（AI-04）。読む側が並びを捨てると通信を止める
+/// - 原文・訳案はログ・エラーに出さない（TRN-11）
+public struct TranslationRouter: TranslationSending {
+  public let sender: AIStreamingSender
+  public let builder: TranslationPromptBuilder
+  public let validator: TranslationValidator
+
+  public init(
+    sender: AIStreamingSender, builder: TranslationPromptBuilder = TranslationPromptBuilder(),
+    validator: TranslationValidator = TranslationValidator()
+  ) {
+    self.sender = sender
+    self.builder = builder
+    self.validator = validator
+  }
+
+  public func translate(
+    _ request: TranslationRequest,
+    consent: @escaping @Sendable () -> ConsentState,
+    budget: RefinementBudget?,
+    sensitivity: @escaping @Sendable () -> SensitiveInputDecision,
+    didSend: @escaping @Sendable (CloudSendReport) -> Void = { _ in }
+  ) -> AsyncStream<TranslationEvent> {
+    let sender = sender
+    let builder = builder
+    let validator = validator
+    return AsyncStream { continuation in
+      let task = Task {
+        defer { continuation.finish() }
+        if let issue = request.issue {
+          continuation.yield(.failed(.request(issue)))
+          return
+        }
+        let (messages, nonce) = builder.messages(request)
+        var parser = TranslationStreamParser(nonce: nonce)
+        var lastDraft: TranslationDraft?
+        let events = sender.send(
+          messages, as: request.transmission, consent: consent, budget: budget,
+          sensitivity: sensitivity, didSend: didSend)
+        for await event in events {
+          switch event {
+          case .text(let text):
+            parser.append(text)
+            let draft = parser.parse(final: false).draft
+            if draft != lastDraft, !draft.isEmpty {
+              lastDraft = draft
+              continuation.yield(.partial(draft))
+            }
+          case .usage:
+            break
+          case .finished(let usage):
+            let parsed = parser.parse(final: true)
+            if let failure = validator.validate(parsed, for: request) {
+              continuation.yield(.failed(.validation(failure)))
+            } else {
+              continuation.yield(.finished(Self.result(parsed, for: request, usage: usage)))
+            }
+            return
+          case .failed(let failure):
+            continuation.yield(.failed(.stream(failure)))
+            return
+          }
+        }
+      }
+      continuation.onTermination = { _ in task.cancel() }
+    }
+  }
+
+  static func result(
+    _ parsed: ParsedTranslation, for request: TranslationRequest, usage: TokenUsage?
+  ) -> TranslationResult {
+    switch request.kind {
+    case .translate, .adjust:
+      TranslationResult(
+        candidates: request.tones.compactMap { tone in
+          parsed.text(of: .tone(tone)).map { TranslationCandidate(tone: tone, text: $0) }
+        },
+        note: parsed.text(of: .note).flatMap { $0.isEmpty ? nil : $0 }, backTranslation: nil,
+        usage: usage)
+    case .backTranslate:
+      TranslationResult(
+        candidates: [], note: nil, backTranslation: parsed.text(of: .backTranslation),
+        usage: usage)
+    }
+  }
+}
+
+extension TranslationDraft {
+  var isEmpty: Bool {
+    candidates.allSatisfy(\.text.isEmpty) && (note ?? "").isEmpty && (backTranslation ?? "").isEmpty
+  }
+}
+
+/// テスト用の翻訳の送信。決めた出来事を返し、受け取った依頼を記録する。ネットワークに出ず、同意も確かめない
+/// （同意・機密・予算の確認は `TranslationRouter` のテストで確かめる）
+public final class StubTranslationSender: TranslationSending {
+  private let events: @Sendable (TranslationRequest) -> [TranslationEvent]
+  private let received = Mutex<[TranslationRequest]>([])
+
+  public init(events: @escaping @Sendable (TranslationRequest) -> [TranslationEvent]) {
+    self.events = events
+  }
+
+  public convenience init(_ events: [TranslationEvent]) {
+    self.init { _ in events }
+  }
+
+  /// 受け取った依頼（呼び出し順）
+  public var receivedRequests: [TranslationRequest] {
+    received.withLock { $0 }
+  }
+
+  public func translate(
+    _ request: TranslationRequest,
+    consent: @escaping @Sendable () -> ConsentState,
+    budget: RefinementBudget?,
+    sensitivity: @escaping @Sendable () -> SensitiveInputDecision,
+    didSend: @escaping @Sendable (CloudSendReport) -> Void
+  ) -> AsyncStream<TranslationEvent> {
+    received.withLock { $0.append(request) }
+    let events = events(request)
+    return AsyncStream { continuation in
+      for event in events { continuation.yield(event) }
+      continuation.finish()
+    }
+  }
+}

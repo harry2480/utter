@@ -1,0 +1,238 @@
+import Foundation
+import UtterCore
+
+/// 届いた途中の訳案（TRN-03）。届いたトーンから画面に出すために使う。検証前の値
+public struct TranslationDraft: Hashable, Sendable {
+  /// 届いた訳案（届いた順）。最後の訳案は書きかけのことがある
+  public let candidates: [TranslationCandidate]
+  /// 書きかけの区切り。届き終えていれば `nil`
+  public let inProgress: TranslationTone?
+  /// 解説
+  public let note: String?
+  /// 戻し訳
+  public let backTranslation: String?
+}
+
+/// 全体が届いて検証した翻訳の結果
+public struct TranslationResult: Hashable, Sendable {
+  /// 訳案（求めたトーンの順）。戻し訳では空
+  public let candidates: [TranslationCandidate]
+  public let note: String?
+  /// 戻し訳。翻訳・追い調整では `nil`
+  public let backTranslation: String?
+  public let usage: TokenUsage?
+}
+
+/// 区切りの行で分けた応答。`TranslationStreamParser` が作る
+struct ParsedTranslation: Hashable, Sendable {
+  /// 区切りごとの本文（届いた順）
+  var sections: [(section: TranslationSection, text: String)] = []
+  /// 最初の区切りより前の本文
+  var leading = ""
+  /// 同じ区切りが2回以上あった
+  var hasDuplicate = false
+  /// 届き終えていない区切り
+  var inProgress: TranslationSection?
+
+  static func == (lhs: ParsedTranslation, rhs: ParsedTranslation) -> Bool {
+    lhs.sections.map(\.section) == rhs.sections.map(\.section)
+      && lhs.sections.map(\.text) == rhs.sections.map(\.text) && lhs.leading == rhs.leading
+      && lhs.hasDuplicate == rhs.hasDuplicate && lhs.inProgress == rhs.inProgress
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine(sections.map(\.section))
+    hasher.combine(sections.map(\.text))
+    hasher.combine(leading)
+  }
+
+  func text(of section: TranslationSection) -> String? {
+    sections.first { $0.section == section }?.text
+  }
+
+  var draft: TranslationDraft {
+    var candidates: [TranslationCandidate] = []
+    for (section, text) in sections {
+      if case .tone(let tone) = section { candidates.append(.init(tone: tone, text: text)) }
+    }
+    let tone: TranslationTone? =
+      if case .tone(let tone) = inProgress { tone } else { nil }
+    return TranslationDraft(
+      candidates: candidates, inProgress: tone, note: text(of: .note),
+      backTranslation: text(of: .backTranslation))
+  }
+}
+
+/// 届いた断片をためて、区切りの行（`@@NONCE:natural` など）で分ける（#439）。
+///
+/// 書きかけの行が区切りの行の書き始めかもしれないときは、その行を本文に入れずに待つ
+struct TranslationStreamParser: Sendable {
+  let nonce: String
+  private(set) var buffer = ""
+
+  init(nonce: String) {
+    self.nonce = nonce
+  }
+
+  mutating func append(_ text: String) {
+    buffer += text
+  }
+
+  /// 今までに届いた分を分ける。`final` なら最後の行も届き終えたものとして扱う
+  func parse(final: Bool) -> ParsedTranslation {
+    var lines = buffer.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    if !final, let last = lines.last, couldBeMarker(last) {
+      lines.removeLast()
+    }
+    var result = ParsedTranslation()
+    var current: TranslationSection?
+    var currentLines: [String] = []
+    var seen: Set<TranslationSection> = []
+
+    func flush() {
+      guard let section = current else {
+        result.leading = currentLines.joined(separator: "\n")
+        return
+      }
+      result.sections.append((section, Self.trimmed(currentLines.joined(separator: "\n"))))
+    }
+
+    for line in lines {
+      if let section = marker(line) {
+        flush()
+        if !seen.insert(section).inserted { result.hasDuplicate = true }
+        current = section
+        currentLines = []
+      } else {
+        currentLines.append(line)
+      }
+    }
+    flush()
+    result.inProgress = final ? nil : current
+    return result
+  }
+
+  /// 区切りの行なら、その区切り
+  private func marker(_ line: String) -> TranslationSection? {
+    let trimmed = line.trimmingCharacters(in: .whitespaces)
+    let prefix = "@@\(nonce):"
+    guard trimmed.hasPrefix(prefix) else { return nil }
+    return TranslationSection(identifier: String(trimmed.dropFirst(prefix.count)))
+  }
+
+  /// 書きかけの行が、区切りの行の書き始めかもしれないか
+  private func couldBeMarker(_ line: String) -> Bool {
+    let trimmed = line.drop(while: { $0 == " " || $0 == "\t" })
+    guard !trimmed.isEmpty else { return false }
+    let prefix = "@@\(nonce):"
+    return prefix.hasPrefix(trimmed) || trimmed.hasPrefix(prefix)
+  }
+
+  /// 前後の改行と空白を除く
+  static func trimmed(_ text: String) -> String {
+    text.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+}
+
+/// 翻訳の応答を訳案として使えるかを判定する（TRN-03, TXT-04, #439）
+public struct TranslationValidator: Sendable {
+  public static let defaultPreamblePhrases =
+    RefinementValidationConfiguration.defaultPreamblePhrases + [
+      "翻訳しました", "訳しました", "翻訳結果", "Here's the translation", "Here is the translation",
+    ]
+
+  public let preamblePhrases: [String]
+  public let refusalPhrases: [String]
+
+  public init() {
+    preamblePhrases = Self.defaultPreamblePhrases
+    refusalPhrases = RefinementValidationConfiguration.defaultRefusalPhrases
+  }
+
+  /// 使えない応答なら最初に見つかった理由を返す
+  func validate(_ parsed: ParsedTranslation, for request: TranslationRequest)
+    -> TranslationValidationFailure?
+  {
+    if !parsed.leading.allSatisfy(\.isWhitespace) || parsed.hasDuplicate {
+      return .malformed
+    }
+    var source = request.source
+    if let situation = request.situation { source += "\n" + situation }
+    switch request.kind {
+    case .translate, .adjust:
+      // 形（求めたトーンがそろっているか・空でないか）を先に確かめてから、中身を確かめる
+      for tone in request.tones {
+        guard let text = parsed.text(of: .tone(tone)) else { return .missingCandidate(tone) }
+        if text.isEmpty { return .empty }
+      }
+      for tone in request.tones {
+        let text = parsed.text(of: .tone(tone)) ?? ""
+        if containsAddedPhrase(text, source: source) { return .preambleOrRefusal }
+        if TranslationStreamParser.trimmed(text) == TranslationStreamParser.trimmed(request.source)
+        {
+          return .unchanged
+        }
+        for kept in TranslationPromptBuilder.keptSpans(in: request.source)
+        where !text.contains(kept) {
+          return .protectedSpanChanged
+        }
+      }
+    case .backTranslate(let candidate):
+      guard let text = parsed.text(of: .backTranslation) else { return .malformed }
+      if text.isEmpty { return .empty }
+      if containsAddedPhrase(text, source: source + "\n" + candidate.text) {
+        return .preambleOrRefusal
+      }
+    }
+    return nil
+  }
+
+  private func containsAddedPhrase(_ text: String, source: String) -> Bool {
+    RefinementValidator.containsAddedPhrase(
+      preamblePhrases, in: text, original: source, prefixOnly: true)
+      || RefinementValidator.containsAddedPhrase(
+        refusalPhrases, in: text, original: source, prefixOnly: false)
+  }
+}
+
+/// 翻訳の応答を使えないと判定した理由。本文は持たない
+public enum TranslationValidationFailure: Hashable, Sendable {
+  /// 区切りの行の形が違う（区切りより前の本文・同じ区切りの重複）
+  case malformed
+  /// 求めたトーンの訳案がない
+  case missingCandidate(TranslationTone)
+  /// 空の訳案
+  case empty
+  /// 前置き・拒否文などの翻訳以外の出力
+  case preambleOrRefusal
+  /// 原文のままの訳案
+  case unchanged
+  /// 原文の URL・コードが訳案に残っていない
+  case protectedSpanChanged
+}
+
+// 訳案をログに出さないよう、文字列表現とリフレクションには件数・文字数だけを出す（TRN-11）
+extension TranslationDraft: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "TranslationDraft(candidates: \(candidates.map(\.tone.rawValue)), noteLength: \(note?.count ?? 0))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(self, children: ["candidates": candidates.count, "noteLength": note?.count ?? 0])
+  }
+}
+
+extension TranslationResult: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "TranslationResult(candidates: \(candidates.map(\.tone.rawValue)), noteLength: \(note?.count ?? 0), backTranslationLength: \(backTranslation?.count ?? 0))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "candidates": candidates.count, "noteLength": note?.count ?? 0,
+        "backTranslationLength": backTranslation?.count ?? 0,
+      ])
+  }
+}
