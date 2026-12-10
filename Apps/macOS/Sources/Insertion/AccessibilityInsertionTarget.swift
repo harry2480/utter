@@ -13,7 +13,7 @@ import os
 /// Accessibility が未許可なら、フォーカス中の要素は取れず（`nil`）、書き込みは送信前の失敗になる。
 @MainActor
 final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDirectFieldAccess,
-  EditFieldAccess
+  SelectionFieldAccess
 {
   /// 応答しないアプリで固まらないように、問い合わせの待ち時間を短くする（秒）
   static let messagingTimeout: Float = 1.0
@@ -120,7 +120,7 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
       ? .succeeded : .failedAfterSend
   }
 
-  // MARK: EditFieldAccess（Edit Mode, AC-14）
+  // MARK: SelectionFieldAccess（Edit Mode・翻訳, AC-14, #437）
 
   func selectedText(of target: InsertionTargetID) -> String? {
     registry.element(for: target).flatMap { string($0.element, Attribute.selectedText) }

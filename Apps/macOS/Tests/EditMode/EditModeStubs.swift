@@ -3,7 +3,7 @@ import UtterAI
 import UtterCore
 import UtterText
 
-/// Edit Mode の入力欄の Stub。`FakeTextField` の値と選択範囲を AX の代わりに読み書きする。
+/// Edit Mode・翻訳（`SelectionReplacer`, #437）の入力欄の Stub。`FakeTextField` の値と選択範囲を AX の代わりに読み書きする。
 @MainActor
 final class StubEditField: EditFieldAccess {
   let field: FakeTextField
@@ -47,7 +47,7 @@ final class StubEditField: EditFieldAccess {
       return nil
     }
     if let selectedTextOverride { return selectedTextOverride }
-    return EditModeCoordinator.text(in: field.value, at: selection)
+    return SelectionReplacer.text(in: field.value, at: selection)
   }
 
   func select(_ range: FieldSnapshot.Selection, in target: InsertionTargetID) -> Bool {
