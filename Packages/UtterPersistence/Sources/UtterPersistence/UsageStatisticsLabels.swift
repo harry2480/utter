@@ -20,6 +20,8 @@ extension UsageEvent.Purpose {
     case .cloudSpeechRecognition: "クラウド音声認識"
     case .edit: "Edit"
     case .compose: "Compose"
+    case .translation: "翻訳"
+    case .ask: "質問"
     }
   }
 }

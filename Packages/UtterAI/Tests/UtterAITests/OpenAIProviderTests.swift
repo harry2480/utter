@@ -17,8 +17,8 @@ struct OpenAIProviderTests {
       case response(
         status: Int, body: String, contentType: String = "text/event-stream",
         failure: URLError.Code? = nil)
-      /// 同じ本文を限りなく返し続ける
-      case endless(String)
+      /// `prefix` のあと、同じ本文を限りなく返し続ける
+      case endless(String, prefix: String = "")
       case failure(URLError.Code)
       case cancellation
     }
@@ -36,6 +36,7 @@ struct OpenAIProviderTests {
     ) {
       requests.withLock { $0.append(request) }
       let source: [UInt8]
+      var replyPrefixBytes: [UInt8] = []
       let isEndless: Bool
       let failure: URLError.Code?
       let status: Int
@@ -44,8 +45,9 @@ struct OpenAIProviderTests {
       case .response(let replyStatus, let body, let replyContentType, let replyFailure):
         (source, isEndless, failure) = (Array(body.utf8), false, replyFailure)
         (status, contentType) = (replyStatus, replyContentType)
-      case .endless(let chunk):
+      case .endless(let chunk, let replyPrefix):
         (source, isEndless, failure) = (Array(chunk.utf8), true, nil)
+        replyPrefixBytes = Array(replyPrefix.utf8)
         (status, contentType) = (200, "text/event-stream")
       case .failure(let code):
         throw URLError(code)
@@ -55,20 +57,26 @@ struct OpenAIProviderTests {
       let response = HTTPURLResponse(
         url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
         headerFields: ["Content-Type": contentType])!
+      let prefix = replyPrefixBytes
       let index = Counter()
       let stream = AsyncThrowingStream<UInt8, any Error> {
         let position = index.value.withLock { index in
           defer { index += 1 }
           return index
         }
-        guard isEndless || position < source.count else {
+        if position < prefix.count {
+          self.bytesRead.withLock { $0 += 1 }
+          return prefix[position]
+        }
+        let offset = position - prefix.count
+        guard isEndless || offset < source.count else {
           if let failure {
             throw URLError(failure)
           }
           return nil
         }
         self.bytesRead.withLock { $0 += 1 }
-        return source[position % source.count]
+        return source[offset % source.count]
       }
       return (stream, response)
     }

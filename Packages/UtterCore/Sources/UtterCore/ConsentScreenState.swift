@@ -31,9 +31,17 @@ public struct ConsentScreenState: Hashable, Sendable {
     .transmission(.speechRecognition)
   ]
 
-  /// macOS の同意の画面で `presentedScopes` の後ろに常に表示する同意対象（ChatGPT への整形・Edit Mode・クラウド STT）
+  /// 翻訳（TRN-*, #439）と気軽に聞く（ASK-*, #444）がある画面（macOS）で、`presentedScopes` の後ろに常に表示する同意対象。
+  /// 翻訳の選択テキストの送信と、質問の送信は、整形・Edit Mode の送信とも互いとも別に同意・撤回する（7章, AC-26, AC-27）。
+  /// どちらも送信先は Claude だけ。翻訳・質問のない iOS では表示しない
+  public static let translationAndAskScopes: [ConsentScope] = [
+    .transmission(.translation(.claude)), .transmission(.ask(.claude)),
+  ]
+
+  /// macOS の同意の画面で `presentedScopes` の後ろに常に表示する同意対象（ChatGPT への整形・Edit Mode・クラウド STT・翻訳・質問）
   public static let macOSScopes: [ConsentScope] =
     chatGPTRefinementScopes + editModeScopes + cloudSpeechRecognitionScopes
+    + translationAndAskScopes
 
   /// 画面全体の説明（7章, CTX-03）
   public static let summary =

@@ -29,6 +29,11 @@ public struct ClaudeProvider: AIProvider, AIEditProvider, AIComposeProvider {
     public var endpoint: URL
     /// HTTP の待ち時間の上限。整形全体の上限は `RefinementRouter.timeout` で別に設ける
     public var requestTimeout: Duration
+    /// 届いた順に受け取る送信（`stream`, #436）の受信量の上限（バイト）
+    public var maxStreamResponseBytes: Int
+
+    /// `maxStreamResponseBytes` の既定値。翻訳の訳案・質問の回答の最大トークン数に、SSE の枠と途中経過の出来事を見込んでも十分な量
+    public static let defaultMaxStreamResponseBytes = 4 * 1024 * 1024
 
     /// - Throws: モデル名が空、最大トークン数・待ち時間が 0 以下、エンドポイントが https でないか
     ///   Claude API のホストでない場合
@@ -37,11 +42,13 @@ public struct ClaudeProvider: AIProvider, AIEditProvider, AIComposeProvider {
       maxTokens: Int = 4096,
       effort: String? = nil,
       endpoint: URL = ClaudeProvider.defaultEndpoint,
-      requestTimeout: Duration = .seconds(30)
+      requestTimeout: Duration = .seconds(30),
+      maxStreamResponseBytes: Int = Configuration.defaultMaxStreamResponseBytes
     ) throws(ClaudeProviderConfigurationError) {
       guard !model.isEmpty else { throw .emptyModel }
       guard maxTokens > 0 else { throw .nonPositiveMaxTokens }
       guard requestTimeout > .zero else { throw .nonPositiveRequestTimeout }
+      guard maxStreamResponseBytes > 0 else { throw .nonPositiveMaxStreamResponseBytes }
       // API キーを平文で送らない
       guard endpoint.scheme?.lowercased() == "https" else { throw .insecureEndpoint }
       // 同意は送信先（`destination`）ごとに確認するため、Claude 以外のホストへ発話と API キーを送らない（AC-06）
@@ -53,6 +60,7 @@ public struct ClaudeProvider: AIProvider, AIEditProvider, AIComposeProvider {
       self.effort = effort
       self.endpoint = endpoint
       self.requestTimeout = requestTimeout
+      self.maxStreamResponseBytes = maxStreamResponseBytes
     }
   }
 
@@ -61,6 +69,8 @@ public struct ClaudeProvider: AIProvider, AIEditProvider, AIComposeProvider {
   public let configuration: Configuration
   private let credential: Credential
   private let transport: any HTTPTransport
+  /// 応答を届いた順に受け取る送信（`stream`, #436）に使う送信部
+  let streamingTransport: any HTTPStreamingTransport
   private let promptBuilder: RefinementPromptBuilder
   private let editPromptBuilder: EditPromptBuilder
   private let composePromptBuilder = ComposePromptBuilder()
@@ -69,12 +79,14 @@ public struct ClaudeProvider: AIProvider, AIEditProvider, AIComposeProvider {
     apiKey: String,
     configuration: Configuration,
     transport: any HTTPTransport = URLSessionTransport(),
+    streamingTransport: any HTTPStreamingTransport = URLSessionStreamingTransport(),
     promptBuilder: RefinementPromptBuilder = RefinementPromptBuilder(),
     editPromptBuilder: EditPromptBuilder = EditPromptBuilder()
   ) {
     self.init(
       credential: .fixed(apiKey), configuration: configuration, transport: transport,
-      promptBuilder: promptBuilder, editPromptBuilder: editPromptBuilder)
+      streamingTransport: streamingTransport, promptBuilder: promptBuilder,
+      editPromptBuilder: editPromptBuilder)
   }
 
   /// 整形のたびに `apiKeyStore` からキーを読み出す。
@@ -82,24 +94,28 @@ public struct ClaudeProvider: AIProvider, AIEditProvider, AIComposeProvider {
     apiKeyStore: any APIKeyStore,
     configuration: Configuration,
     transport: any HTTPTransport = URLSessionTransport(),
+    streamingTransport: any HTTPStreamingTransport = URLSessionStreamingTransport(),
     promptBuilder: RefinementPromptBuilder = RefinementPromptBuilder(),
     editPromptBuilder: EditPromptBuilder = EditPromptBuilder()
   ) {
     self.init(
       credential: .store(apiKeyStore), configuration: configuration, transport: transport,
-      promptBuilder: promptBuilder, editPromptBuilder: editPromptBuilder)
+      streamingTransport: streamingTransport, promptBuilder: promptBuilder,
+      editPromptBuilder: editPromptBuilder)
   }
 
   private init(
     credential: Credential,
     configuration: Configuration,
     transport: any HTTPTransport,
+    streamingTransport: any HTTPStreamingTransport,
     promptBuilder: RefinementPromptBuilder,
     editPromptBuilder: EditPromptBuilder
   ) {
     self.credential = credential
     self.configuration = configuration
     self.transport = transport
+    self.streamingTransport = streamingTransport
     self.promptBuilder = promptBuilder
     self.editPromptBuilder = editPromptBuilder
   }
@@ -151,7 +167,7 @@ public struct ClaudeProvider: AIProvider, AIEditProvider, AIComposeProvider {
   }
 
   /// 送信に使う API キー。未設定・読み出せないときは送信しない。
-  private func resolveAPIKey() throws(AIProviderError) -> String {
+  func resolveAPIKey() throws(AIProviderError) -> String {
     switch credential {
     case .fixed(let apiKey):
       return apiKey
@@ -167,18 +183,25 @@ public struct ClaudeProvider: AIProvider, AIEditProvider, AIComposeProvider {
   func makeURLRequest(_ prompt: RefinementPrompt, apiKey: String) throws(AIProviderError)
     -> URLRequest
   {
+    try makeURLRequest(
+      MessagesRequest(
+        model: configuration.model,
+        maxTokens: configuration.maxTokens,
+        system: prompt.system,
+        messages: [.init(role: "user", content: prompt.user)],
+        outputConfig: configuration.effort.map { .init(effort: $0) }),
+      apiKey: apiKey)
+  }
+
+  func makeURLRequest(_ body: MessagesRequest, apiKey: String) throws(AIProviderError)
+    -> URLRequest
+  {
     var request = URLRequest(url: configuration.endpoint)
     request.httpMethod = "POST"
     request.timeoutInterval = configuration.requestTimeout.timeInterval
     request.setValue("application/json", forHTTPHeaderField: "content-type")
     request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
     request.setValue(Self.apiVersion, forHTTPHeaderField: "anthropic-version")
-    let body = MessagesRequest(
-      model: configuration.model,
-      maxTokens: configuration.maxTokens,
-      system: prompt.system,
-      messages: [.init(role: "user", content: prompt.user)],
-      outputConfig: configuration.effort.map { .init(effort: $0) })
     guard let encoded = try? JSONEncoder().encode(body) else {
       throw .invalidResponse
     }
@@ -243,6 +266,7 @@ public enum ClaudeProviderConfigurationError: Error, Hashable, Sendable {
   case emptyModel
   case nonPositiveMaxTokens
   case nonPositiveRequestTimeout
+  case nonPositiveMaxStreamResponseBytes
   /// https 以外のエンドポイント
   case insecureEndpoint
   /// Claude API 以外のホストのエンドポイント
@@ -277,6 +301,8 @@ struct MessagesRequest: Encodable {
   let system: String
   let messages: [Message]
   let outputConfig: OutputConfig?
+  /// 届いた順に受け取るとき（#436）だけ `true`。`nil` なら送らない
+  var stream: Bool? = nil
 
   enum CodingKeys: String, CodingKey {
     case model
@@ -284,6 +310,7 @@ struct MessagesRequest: Encodable {
     case system
     case messages
     case outputConfig = "output_config"
+    case stream
   }
 }
 
