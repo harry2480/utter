@@ -261,7 +261,7 @@ struct AskRouterTests {
     return output
   }
 
-  @Test("#444: Stub は決めた出来事を返し、依頼を記録する")
+  @Test("ASK-05: Stub は決めた出来事を返し、依頼を記録する")
   func stub() async {
     let stub = StubAskSender([.partial("a"), .finished(AskAnswer(text: "a", usage: nil))])
     var events: [AskEvent] = []
