@@ -26,7 +26,7 @@ struct PanelFoundationTests {
 
   // MARK: 調停
 
-  @Test("#438: 録音・整形・挿入の間は、翻訳・聞くを始めない")
+  @Test("TRN-01, ASK-01: 録音・整形・挿入の間は、翻訳・聞くを始めない")
   func doesNotStartDuringSession() {
     let gate = StubGate()
     gate.idle = false
@@ -37,7 +37,7 @@ struct PanelFoundationTests {
     #expect(arbiter.active == nil)
   }
 
-  @Test("#438: Edit Mode の間（録音の開始を止めている）は始めず、翻訳・聞くの間は Edit Mode も録音も始まらない")
+  @Test("TRN-01, ASK-01: Edit Mode の間（録音の開始を止めている）は始めず、翻訳・聞くの間は Edit Mode も録音も始まらない")
   func excludesEditMode() {
     let gate = StubGate()
     // Edit Mode が先に止めている
@@ -53,7 +53,7 @@ struct PanelFoundationTests {
     #expect(gate.suspendIfIdle())
   }
 
-  @Test("#438: 翻訳と聞くは同時に動かず、終えたら録音の開始を受け付け直す")
+  @Test("TRN-01, ASK-01: 翻訳と聞くは同時に動かず、終えたら録音の開始を受け付け直す")
   func translationAndAskAreExclusive() {
     let gate = StubGate()
     let arbiter = PanelFeatureArbiter(gate: gate)
@@ -76,7 +76,7 @@ struct PanelFoundationTests {
   private let screen = CGRect(x: 0, y: 0, width: 1440, height: 875)
   private let size = CGSize(width: 400, height: 200)
 
-  @Test("#438: 選択範囲が分かれば、その下に左端をそろえて置く")
+  @Test("TRN-01, ASK-01: 選択範囲が分かれば、その下に左端をそろえて置く")
   func placesBelowSelection() {
     let anchor = CGRect(x: 300, y: 500, width: 120, height: 18)
     let frame = FloatingPanelPlacement.frame(
@@ -84,7 +84,7 @@ struct PanelFoundationTests {
     #expect(frame == CGRect(x: 300, y: 500 - 8 - 200, width: 400, height: 200))
   }
 
-  @Test("#438: 下に入らなければ選択範囲の上に置き、右端・上端からはみ出さない")
+  @Test("TRN-01, ASK-01: 下に入らなければ選択範囲の上に置き、右端・上端からはみ出さない")
   func placesAboveAndClamps() {
     let nearBottom = CGRect(x: 1300, y: 100, width: 100, height: 18)
     let frame = FloatingPanelPlacement.frame(
@@ -94,7 +94,7 @@ struct PanelFoundationTests {
     #expect(screen.contains(frame))
   }
 
-  @Test("#438: 選択範囲を読めないときは、画面の上中央に置く")
+  @Test("TRN-01, ASK-01: 選択範囲を読めないときは、画面の上中央に置く")
   func placesTopCenterWithoutAnchor() {
     let frame = FloatingPanelPlacement.frame(
       size: size, anchor: nil, screens: [screen], fallbackScreen: screen)
@@ -102,7 +102,7 @@ struct PanelFoundationTests {
     #expect(frame.maxY == screen.maxY - screen.height * FloatingPanelPlacement.topInsetRatio)
   }
 
-  @Test("#438: 複数の画面では選択範囲のある画面に置き、どの画面にもなければ上中央に置く")
+  @Test("TRN-01, ASK-01: 複数の画面では選択範囲のある画面に置き、どの画面にもなければ上中央に置く")
   func usesScreenOfSelection() {
     let second = CGRect(x: 1440, y: 0, width: 1920, height: 1055)
     let anchor = CGRect(x: 3300, y: 300, width: 50, height: 18)
@@ -117,13 +117,13 @@ struct PanelFoundationTests {
     #expect(fallback.midX == screen.midX)
   }
 
-  @Test("#438: 幅 0 の挿入位置も、その画面の選択範囲として扱う")
+  @Test("TRN-01, ASK-01: 幅 0 の挿入位置も、その画面の選択範囲として扱う")
   func caretAnchor() {
     let caret = CGRect(x: 200, y: 600, width: 0, height: 18)
     #expect(FloatingPanelPlacement.screen(containing: caret, in: [screen]) == screen)
   }
 
-  @Test("#438: 画面より大きいパネルは左上をそろえる")
+  @Test("TRN-01, ASK-01: 画面より大きいパネルは左上をそろえる")
   func clampsLargePanel() {
     let large = CGSize(width: 2000, height: 1000)
     let frame = FloatingPanelPlacement.frame(
@@ -132,7 +132,7 @@ struct PanelFoundationTests {
     #expect(frame.maxY == screen.maxY)
   }
 
-  @Test("#438: Accessibility の画面座標（左上が原点）を AppKit の画面座標に直す")
+  @Test("TRN-01, ASK-01: Accessibility の画面座標（左上が原点）を AppKit の画面座標に直す")
   func convertsAccessibilityRect() {
     let rect = CGRect(x: 100, y: 50, width: 80, height: 20)
     #expect(
@@ -140,7 +140,7 @@ struct PanelFoundationTests {
         == CGRect(x: 100, y: 830, width: 80, height: 20))
   }
 
-  @Test("#438: アプリが位置を返さなかった範囲は使わない")
+  @Test("TRN-01, ASK-01: アプリが位置を返さなかった範囲は使わない")
   func rejectsEmptyBounds() {
     #expect(SelectionBounds.accessibilityRect(.zero) == nil)
     #expect(
@@ -150,7 +150,7 @@ struct PanelFoundationTests {
 
   // MARK: Esc
 
-  @Test("#438: 修飾キーのない Esc で閉じ、日本語入力の変換中の Esc では閉じない")
+  @Test("TRN-01, ASK-01: 修飾キーのない Esc で閉じ、日本語入力の変換中の Esc では閉じない")
   func escapeCloses() {
     #expect(InteractivePanel.closesOnKey(keyCode: 53, modifiers: [], hasMarkedText: false))
     #expect(!InteractivePanel.closesOnKey(keyCode: 53, modifiers: [], hasMarkedText: true))
@@ -160,7 +160,7 @@ struct PanelFoundationTests {
     #expect(InteractivePanel.closesOnKey(keyCode: 53, modifiers: [.capsLock], hasMarkedText: false))
   }
 
-  @Test("#438: パネルはアプリを前面にせずにキー入力を受け、閉じたら中身を外して1回だけ知らせる")
+  @Test("TRN-01, ASK-01: パネルはアプリを前面にせずにキー入力を受け、閉じたら中身を外して1回だけ知らせる")
   func panelBehavior() {
     let panel = InteractivePanel(title: "確認")
     #expect(panel.styleMask.contains(.nonactivatingPanel))

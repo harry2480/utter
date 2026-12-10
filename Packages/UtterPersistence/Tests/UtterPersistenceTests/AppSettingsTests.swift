@@ -109,7 +109,7 @@ struct AppSettingsTests {
     #expect(settings.recordingShortcut == nil)
   }
 
-  @Test("#438: 翻訳・気軽に聞くは既定でオフ・未割り当てで、保存・復元でき、ない・読めない値はオフ・未割り当てで読む")
+  @Test("TRN-01, ASK-01: 翻訳・気軽に聞くは既定でオフ・未割り当てで、保存・復元でき、ない・読めない値はオフ・未割り当てで読む")
   func translationAndAskDefaults() throws {
     let defaults = AppSettings()
     #expect(!defaults.translationEnabled)

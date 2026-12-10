@@ -43,7 +43,7 @@ struct FeatureShortcutAssignmentsTests {
         askEnabled: askEnabled, askShortcut: ask))
   }
 
-  @Test("#438: 既定（オフ・未割り当て）では何も登録せず、メニューにも出さない")
+  @Test("TRN-01, ASK-01: 既定（オフ・未割り当て）では何も登録せず、メニューにも出さない")
   func defaultsRegisterNothing() {
     assignments.update(from: AppSettings())
     #expect(translation.status == .unassigned)
@@ -53,7 +53,7 @@ struct FeatureShortcutAssignmentsTests {
     #expect(registrar.registered.isEmpty)
   }
 
-  @Test("#438: 機能をオフにしている間は、割り当てていてもショートカットを登録しない")
+  @Test("TRN-01, ASK-01: 機能をオフにしている間は、割り当てていてもショートカットを登録しない")
   func disabledFeaturesAreNotRegistered() throws {
     let t = try Self.combination("ctrl+shift+t")
     let a = try Self.combination("ctrl+shift+a")
@@ -73,7 +73,7 @@ struct FeatureShortcutAssignmentsTests {
     #expect(registrar.registered.count == 1)
   }
 
-  @Test("#438: 録音・Edit Mode・先の機能と同じ組み合わせは登録しない")
+  @Test("TRN-01, ASK-01: 録音・Edit Mode・先の機能と同じ組み合わせは登録しない")
   func rejectsDuplicates() throws {
     let r = try Self.combination("ctrl+option+r")
     let e = try Self.combination("ctrl+option+e")
@@ -99,7 +99,7 @@ struct FeatureShortcutAssignmentsTests {
     #expect(registrar.duplicateAttempts == 0)
   }
 
-  @Test("#438: 機能どうしで割当を入れ替えても二重に登録せず、どれも使える")
+  @Test("TRN-01, ASK-01: 機能どうしで割当を入れ替えても二重に登録せず、どれも使える")
   func swapsWithoutDoubleRegistration() throws {
     let a = try Self.combination("ctrl+option+a")
     let b = try Self.combination("ctrl+option+b")
@@ -115,7 +115,7 @@ struct FeatureShortcutAssignmentsTests {
     #expect(registrar.registered.count == 3)
   }
 
-  @Test("#438: 押すと、その機能の onPress だけを呼ぶ")
+  @Test("TRN-01, ASK-01: 押すと、その機能の onPress だけを呼ぶ")
   func pressCallsOwnHandler() throws {
     var pressed: [String] = []
     let registrar = StubHotKeyRegistrar()
