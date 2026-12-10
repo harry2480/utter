@@ -51,7 +51,10 @@ struct EditRouterTests {
         #expect(outcome == EditOutcome(content: .notEdited(.consentNotGranted)))
       }
     }
-    #expect(sentStates == 2187)
+    #expect(
+      sentStates
+        == ConsentTransmissionTests.grantedStateCount(of: .transmission(.editSelection(.claude))))
+    #expect(sentStates > 0)
   }
 
   @Test(

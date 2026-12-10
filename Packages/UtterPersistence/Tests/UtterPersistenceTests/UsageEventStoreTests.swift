@@ -78,6 +78,27 @@ struct UsageEventStoreTests {
     #expect(records.allSatisfy { $0.month == (try? month(2026, 12)) })
   }
 
+  @Test("AI-08, #435: どの用途の記録も読み戻せる（翻訳・質問を含む）", arguments: UsageEvent.Purpose.allCases)
+  func roundTripsEveryPurpose(_ purpose: UsageEvent.Purpose) throws {
+    let event = UsageEvent(
+      occurredAt: UsageTestClock.date(2026, 12, 5), purpose: purpose, destination: .claude,
+      model: "claude-haiku-5-5", inputTokens: 10, outputTokens: 5, outcome: .succeeded)
+    try store.record(event, calendar: calendar)
+
+    let records = try store.records(from: month(2026, 12), through: month(2026, 12))
+
+    #expect(records.map(\.event) == [event])
+  }
+
+  @Test("AI-08, #435: 用途の保存値は変えない（前に記録した統計を読める）")
+  func purposeRawValuesAreStable() {
+    #expect(
+      UsageEvent.Purpose.allCases.map(\.rawValue) == [
+        "dictation", "refinement", "cloudSpeechRecognition", "edit", "compose", "translation",
+        "ask",
+      ])
+  }
+
   @Test("AI-08: 期間で絞り、用途・送信先・モデル・結果・日・月の区分ごとに合計する")
   func totalsByGrouping() throws {
     try store.record(refinement(at: UsageTestClock.date(2026, 11, 30)), calendar: calendar)
