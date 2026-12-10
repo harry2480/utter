@@ -7,7 +7,7 @@ struct LanguageDetectionTests {
   private let detector = NaturalLanguageDetector()
 
   @Test(
-    "#440: 日本語・英語・韓国語・中国語（簡体字）・スペイン語を判定する",
+    "TRN-03: 日本語・英語・韓国語・中国語（簡体字）・スペイン語を判定する",
     arguments: [
       ("明日の会議は10時からに変更になりました。資料は前日までに共有します。", TextLanguage.japanese),
       (
@@ -25,37 +25,37 @@ struct LanguageDetectionTests {
     #expect(detector.detect(text) == .language(expected))
   }
 
-  @Test("#440: 短い日本語も判定する")
+  @Test("TRN-03: 短い日本語も判定する")
   func detectsShortJapanese() {
     #expect(detector.detect("ありがとうございます") == .language(.japanese))
   }
 
   @Test(
-    "#440: 短すぎる・文字がないときは判定しない",
+    "TRN-03: 短すぎる・文字がないときは判定しない",
     arguments: ["", "  ", "a", "123 456", "!!?", "😀😀"])
   func unknownForTooShort(_ text: String) {
     #expect(detector.detect(text) == .unknown)
   }
 
   @Test(
-    "#440: 複数の言語が混ざっているときは判定しない",
+    "TRN-03: 複数の言語が混ざっているときは判定しない",
     arguments: ["Hello there こんにちは 안녕하세요 hola amigo", "Thanks! ありがとう", "OK です"])
   func unknownForMixed(_ text: String) {
     #expect(detector.detect(text) == .unknown)
   }
 
-  @Test("#440: 確からしさが足りないときは判定しない")
+  @Test("TRN-03: 確からしさが足りないときは判定しない")
   func unknownForLowConfidence() {
     let strict = NaturalLanguageDetector(minimumConfidence: 0.999_999)
     #expect(strict.detect("Muy bien, gracias") == .unknown)
   }
 
-  @Test("#440: 日本語の文に短い英字が混ざっていても日本語と判定する")
+  @Test("TRN-03: 日本語の文に短い英字が混ざっていても日本語と判定する")
   func japaneseWithSomeLatin() {
     #expect(detector.detect("この PR をマージしておいてください。よろしくお願いします。") == .language(.japanese))
   }
 
-  @Test("#440: URL・コードは手がかりにせず、本文の言語で判定する")
+  @Test("TRN-03: URL・コードは手がかりにせず、本文の言語で判定する")
   func ignoresURLsAndCode() {
     let text =
       "詳しくは https://example.com/docs/getting-started/install を見てください `npm install --save-dev`"
@@ -67,7 +67,7 @@ struct LanguageDetectionTests {
     #expect(detector.detect("https://example.com/path") == .unknown)
   }
 
-  @Test("#440: 原文がすでに訳す先の言語なら送らない。判定できないときは送ってよい")
+  @Test("TRN-03: 原文がすでに訳す先の言語なら送らない。判定できないときは送ってよい")
   func alreadyInTarget() {
     #expect(TranslationLanguageCheck.isAlreadyInTarget(.language(.japanese), target: .japanese))
     #expect(!TranslationLanguageCheck.isAlreadyInTarget(.language(.english), target: .japanese))
@@ -98,7 +98,7 @@ struct LanguageDetectionTests {
         .language(.simplifiedChinese), target: TextLanguage(rawValue: "zh")))
   }
 
-  @Test("#440: Stub は決めた結果を返す")
+  @Test("TRN-03: Stub は決めた結果を返す")
   func stub() {
     #expect(StubLanguageDetector(.language(.korean)).detect("x") == .language(.korean))
     #expect(
