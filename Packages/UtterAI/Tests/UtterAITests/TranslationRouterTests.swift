@@ -213,6 +213,20 @@ struct TranslationRouterTests {
     #expect(result.note == "C")
   }
 
+  @Test("#439: 原文のコードブロックが CRLF でも、そのまま残した訳案を受け入れる")
+  func acceptsCRLFCodeBlock() async {
+    let source = "次を実行して:\r\n```\r\nnpm test\r\nnpm run build\r\n```"
+    let code = "```\r\nnpm test\r\nnpm run build\r\n```"
+    let stub = StubAIStreamingProvider.chunks([
+      "@@N1:natural\r\nRun this:\r\n\(code)\r\n@@N1:polite\r\nPlease run:\r\n\(code)\r\n"
+    ])
+    let events = await collect(router(stub), request(source))
+    guard case .finished = events.last else {
+      Issue.record("受け入れなかった: \(String(describing: events.last))")
+      return
+    }
+  }
+
   @Test("#439: 解説がなくても訳案がそろえば使う")
   func noteIsOptional() async {
     let stub = StubAIStreamingProvider.chunks(["@@N1:natural\nA\n@@N1:polite\nB\n"])

@@ -175,8 +175,10 @@ public struct TranslationValidator: Sendable {
         {
           return .unchanged
         }
+        // 応答の本文は改行を LF にそろえて分けるため、原文の URL・コードも LF にそろえて比べる
+        let normalized = Self.lineFeedNormalized(text)
         for kept in TranslationPromptBuilder.keptSpans(in: request.source)
-        where !text.contains(kept) {
+        where !normalized.contains(Self.lineFeedNormalized(kept)) {
           return .protectedSpanChanged
         }
       }
@@ -188,6 +190,12 @@ public struct TranslationValidator: Sendable {
       }
     }
     return nil
+  }
+
+  /// CRLF・CR を LF にそろえる
+  static func lineFeedNormalized(_ text: String) -> String {
+    text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(
+      separator: "\n")
   }
 
   private func containsAddedPhrase(_ text: String, source: String) -> Bool {
