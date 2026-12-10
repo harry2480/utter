@@ -1,0 +1,94 @@
+import Testing
+
+@testable import UtterText
+
+/// 選択テキストの言語の判定（TRN-03, #440）。端末の中だけで判定する
+struct LanguageDetectionTests {
+  private let detector = NaturalLanguageDetector()
+
+  @Test(
+    "#440: 日本語・英語・韓国語・中国語（簡体字）・スペイン語を判定する",
+    arguments: [
+      ("明日の会議は10時からに変更になりました。資料は前日までに共有します。", TextLanguage.japanese),
+      (
+        "The meeting tomorrow has been moved to ten o'clock. I will share the slides beforehand.",
+        .english
+      ),
+      ("내일 회의는 10시로 변경되었습니다. 자료는 전날까지 공유하겠습니다.", .korean),
+      ("明天的会议改到十点了。我会在前一天把资料发给大家。", .simplifiedChinese),
+      (
+        "La reunión de mañana se ha cambiado a las diez. Compartiré los documentos el día anterior.",
+        .spanish
+      ),
+    ])
+  func detectsLanguages(_ text: String, _ expected: TextLanguage) {
+    #expect(detector.detect(text) == .language(expected))
+  }
+
+  @Test("#440: 短い日本語も判定する")
+  func detectsShortJapanese() {
+    #expect(detector.detect("ありがとうございます") == .language(.japanese))
+  }
+
+  @Test(
+    "#440: 短すぎる・文字がないときは判定しない",
+    arguments: ["", "  ", "a", "123 456", "!!?", "😀😀"])
+  func unknownForTooShort(_ text: String) {
+    #expect(detector.detect(text) == .unknown)
+  }
+
+  @Test(
+    "#440: 複数の言語が混ざっているときは判定しない",
+    arguments: ["Hello there こんにちは 안녕하세요 hola amigo", "Thanks! ありがとう", "OK です"])
+  func unknownForMixed(_ text: String) {
+    #expect(detector.detect(text) == .unknown)
+  }
+
+  @Test("#440: 確からしさが足りないときは判定しない")
+  func unknownForLowConfidence() {
+    let strict = NaturalLanguageDetector(minimumConfidence: 0.999_999)
+    #expect(strict.detect("Muy bien, gracias") == .unknown)
+  }
+
+  @Test("#440: 日本語の文に短い英字が混ざっていても日本語と判定する")
+  func japaneseWithSomeLatin() {
+    #expect(detector.detect("この PR をマージしておいてください。よろしくお願いします。") == .language(.japanese))
+  }
+
+  @Test("#440: URL・コードは手がかりにせず、本文の言語で判定する")
+  func ignoresURLsAndCode() {
+    let text =
+      "詳しくは https://example.com/docs/getting-started/install を見てください `npm install --save-dev`"
+    #expect(detector.detect(text) == .language(.japanese))
+    #expect(
+      NaturalLanguageDetector.removingUnhelpfulSpans("見て https://example.com ください")
+        .contains("example") == false)
+    // URL だけの文は判定しない
+    #expect(detector.detect("https://example.com/path") == .unknown)
+  }
+
+  @Test("#440: 原文がすでに訳す先の言語なら送らない。判定できないときは送ってよい")
+  func alreadyInTarget() {
+    #expect(TranslationLanguageCheck.isAlreadyInTarget(.language(.japanese), target: .japanese))
+    #expect(!TranslationLanguageCheck.isAlreadyInTarget(.language(.english), target: .japanese))
+    #expect(!TranslationLanguageCheck.isAlreadyInTarget(.unknown, target: .japanese))
+    // 地域の違いは同じ言語とみなす
+    #expect(
+      TranslationLanguageCheck.isAlreadyInTarget(
+        .language(.english), target: TextLanguage(rawValue: "en-US")))
+    // 中国語の簡体字と繁体字は別の言語として扱う（訳し分けられるようにする）
+    #expect(
+      !TranslationLanguageCheck.isAlreadyInTarget(
+        .language(.simplifiedChinese), target: .traditionalChinese))
+    #expect(
+      TranslationLanguageCheck.isAlreadyInTarget(
+        .language(.simplifiedChinese), target: TextLanguage(rawValue: "zh")))
+  }
+
+  @Test("#440: Stub は決めた結果を返す")
+  func stub() {
+    #expect(StubLanguageDetector(.language(.korean)).detect("x") == .language(.korean))
+    #expect(
+      StubLanguageDetector { $0.isEmpty ? .unknown : .language(.english) }.detect("") == .unknown)
+  }
+}
