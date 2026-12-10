@@ -196,7 +196,7 @@ struct ComposeConsentRowTests {
 
 /// 翻訳（TRN-*）と質問（ASK-*）の同意（#435）
 struct TranslationAndAskConsentTests {
-  @Test("7章: 翻訳と質問は、整形・Edit・Compose とも互いとも別の同意")
+  @Test("AC-06, 7章: 翻訳と質問は、整形・Edit・Compose とも互いとも別の同意")
   func separateConsents() {
     #expect(CloudTransmission.allCases.contains(.translation(.claude)))
     #expect(CloudTransmission.allCases.contains(.ask(.claude)))
@@ -220,7 +220,7 @@ struct TranslationAndAskConsentTests {
     #expect(state.allows(.ask(.claude)))
   }
 
-  @Test("同意の状態は、すべての送信の種類で保存して読み戻せる", arguments: CloudTransmission.allCases)
+  @Test("AC-06: 同意の状態は、すべての送信の種類で保存して読み戻せる", arguments: CloudTransmission.allCases)
   func roundTrips(_ transmission: CloudTransmission) throws {
     var state = ConsentState()
     state.grant(.transmission(transmission))
@@ -230,7 +230,7 @@ struct TranslationAndAskConsentTests {
     #expect(decoded.allows(transmission))
   }
 
-  @Test("#435 より前に保存した同意を読める。翻訳・質問は未同意のまま")
+  @Test("AC-06: 翻訳・質問を足す前に保存した同意を読める。翻訳・質問は未同意のまま（#435）")
   func readsConsentSavedBeforeTranslationAndAsk() throws {
     // #435 より前の形式で、Edit と Compose に同意した状態
     let saved = #"""
@@ -244,7 +244,7 @@ struct TranslationAndAskConsentTests {
     #expect(!state.allows(.ask(.claude)))
   }
 
-  @Test("macOS の同意の画面には翻訳と質問の行が出て、iOS の画面には出ない")
+  @Test("AC-06, TRN-07, ASK-06: macOS の同意の画面には翻訳と質問の行が出て、iOS の画面には出ない")
   func rows() {
     let macOS = ConsentScreenState(additionalScopes: ConsentScreenState.macOSScopes).rows.map(
       \.scope)
