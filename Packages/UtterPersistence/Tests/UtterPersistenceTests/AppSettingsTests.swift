@@ -77,6 +77,27 @@ struct AppSettingsTests {
     #expect(settings.usageStatisticsEnabled == false)
   }
 
+  @Test("ASK-08: 質問の履歴は既定で残さず、保持期間は7日。ない・知らない・読めない保存値も既定で読み、選んだ値は保存・復元できる")
+  func askHistoryDefaults() throws {
+    #expect(AppSettings().askHistoryEnabled == false)
+    #expect(AppSettings().askHistoryRetention == .sevenDays)
+    #expect(try decode(#"{"version": 2}"#).askHistoryEnabled == false)
+    #expect(try decode(#"{"version": 2, "askHistoryEnabled": "yes"}"#).askHistoryEnabled == false)
+    #expect(
+      try decode(#"{"version": 2, "askHistoryRetention": "forever"}"#).askHistoryRetention
+        == .sevenDays)
+    // 版 1 の保存値は質問の履歴を残さない
+    #expect(try decode(#"{"historyEnabled": true}"#).askHistoryEnabled == false)
+    for retention in AskHistoryRetention.allCases {
+      let settings = try roundTrip(
+        AppSettings(askHistoryEnabled: true, askHistoryRetention: retention))
+      #expect(settings.askHistoryEnabled)
+      #expect(settings.askHistoryRetention == retention)
+    }
+    // 入力履歴の設定とは別に持つ
+    #expect(try roundTrip(AppSettings(historyEnabled: true)).askHistoryEnabled == false)
+  }
+
   @Test("REC-05: 最大録音時間の既定値は状態機械の既定値（暫定5分）とそろう")
   func defaultRecordingDurationMatchesSessionConfiguration() {
     #expect(AppSettings().maxRecordingDuration == 300)
@@ -1242,6 +1263,7 @@ struct AppSettingsTests {
         "siteIdentificationAllowed",
         "siteStyleOverrides", "refinementModel",
         "priceTable", "monthlyBudget", "consentState", "historyEnabled", "historyRetention",
+        "askHistoryEnabled", "askHistoryRetention",
         "keyboardHistoryEnabled", "customInstruction", "yenDisplayEnabled", "yenPerDollar",
         "yenPerDollarPublishedOn",
         "usageStatisticsEnabled", "modelRetentionMode",
