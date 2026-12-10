@@ -56,8 +56,19 @@ extension TextLanguage {
   }
 
   /// 用字の部分（`zh-Hans` の `hans`）。小文字。なければ `nil`
+  ///
+  /// BCP 47 では用字は言語（と最大3つの拡張言語）のすぐ後ろにしか置けない。
+  /// それより後ろ（地域・変種・拡張・`x-` の私用部分）の4文字は用字として扱わない
   var script: Substring? {
-    subtags.dropFirst().first { $0.count == 4 }
+    var rest = subtags.dropFirst()
+    var extlangs = 0
+    while extlangs < 3, let next = rest.first, next.count == 3, next.allSatisfy(\.isLetter) {
+      rest = rest.dropFirst()
+      extlangs += 1
+    }
+    guard let candidate = rest.first, candidate.count == 4, candidate.allSatisfy(\.isLetter)
+    else { return nil }
+    return candidate
   }
 }
 
