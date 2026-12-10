@@ -10,11 +10,18 @@ public enum CloudTransmission: Hashable, Sendable, CaseIterable, Codable {
   case editSelection(CloudAIProviderKind)
   /// Compose（iOS-11）のため、話した指示の STT テキストをクラウド AI へ送信し、文章を作ってもらう。整形とは別の同意
   case compose(CloudAIProviderKind)
+  /// 翻訳（TRN-*, #439）のため、選択テキストをクラウド AI へ送信する。整形・Edit・質問とは別の同意
+  case translation(CloudAIProviderKind)
+  /// 気軽に聞く（ASK-*, #444）のため、打った質問と、添えた選択テキスト・クリップボードをクラウド AI へ送信する。
+  /// 整形・Edit・翻訳とは別の同意
+  case ask(CloudAIProviderKind)
 
   public static var allCases: [CloudTransmission] {
     CloudAIProviderKind.allCases.map(Self.textRefinement)
       + [.speechRecognition]
       + CloudAIProviderKind.allCases.map(Self.editSelection)
       + CloudAIProviderKind.allCases.map(Self.compose)
+      + CloudAIProviderKind.allCases.map(Self.translation)
+      + CloudAIProviderKind.allCases.map(Self.ask)
   }
 }
