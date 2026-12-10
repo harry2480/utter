@@ -310,7 +310,10 @@ public struct AIStreamingSender: Sendable {
     case .failed(.provider(let error)) where error.isUnbilled:
       await budget.guard.cancel(reservation)
       return nil
-    case .failed, .timedOut, .stopped:
+    case .stopped:
+      // 利用者が止めた。届いた使用量で確定する（ASK-05）。使用量が届く前に止めたときは、予約の扱い（settle の既定）に任せる
+      return await budget.guard.settle(reservation, actualUsage: usage)
+    case .failed, .timedOut:
       // 出力がどこまで課金されたか分からない。入力は届いた使用量、出力は見込み以上で数える
       let conservative = usage.map {
         TokenUsage(
@@ -390,7 +393,8 @@ extension CloudTransmission {
   /// 送信先のクラウド AI。クラウド STT は `nil`
   var cloudAIProvider: CloudAIProviderKind? {
     switch self {
-    case .textRefinement(let provider), .editSelection(let provider), .compose(let provider):
+    case .textRefinement(let provider), .editSelection(let provider), .compose(let provider),
+      .translation(let provider), .ask(let provider):
       provider
     case .speechRecognition:
       nil
