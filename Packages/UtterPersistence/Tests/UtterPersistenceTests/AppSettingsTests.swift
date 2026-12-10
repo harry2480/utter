@@ -130,6 +130,40 @@ struct AppSettingsTests {
     #expect(settings.recordingShortcut == nil)
   }
 
+  @Test("TRN-01, ASK-01: 翻訳・気軽に聞くは既定でオフ・未割り当てで、保存・復元でき、ない・読めない値はオフ・未割り当てで読む")
+  func translationAndAskDefaults() throws {
+    let defaults = AppSettings()
+    #expect(!defaults.translationEnabled)
+    #expect(defaults.translationShortcut == nil)
+    #expect(!defaults.askEnabled)
+    #expect(defaults.askShortcut == nil)
+
+    let translation = KeyCombination(key: .space, modifiers: [.control, .shift])
+    let ask = KeyCombination(key: .space, modifiers: [.command, .shift])
+    let decoded = try roundTrip(
+      AppSettings(
+        translationEnabled: true, translationShortcut: translation, askEnabled: true,
+        askShortcut: ask))
+    #expect(decoded.translationEnabled)
+    #expect(decoded.translationShortcut == translation)
+    #expect(decoded.askEnabled)
+    #expect(decoded.askShortcut == ask)
+
+    let stored = try decode(#"{"version": 2, "historyEnabled": true}"#)
+    #expect(!stored.translationEnabled)
+    #expect(stored.translationShortcut == nil)
+    #expect(!stored.askEnabled)
+    #expect(stored.askShortcut == nil)
+    #expect(stored.historyEnabled)
+
+    let broken = try decode(
+      #"{"version": 2, "translationEnabled": "yes", "askShortcut": {"key": "", "modifiers": 0}, "historyEnabled": true}"#
+    )
+    #expect(!broken.translationEnabled)
+    #expect(broken.askShortcut == nil)
+    #expect(broken.historyEnabled)
+  }
+
   @Test("AC-14: Edit Mode のショートカットは既定で未割り当て（Edit Mode を使わない）")
   func editModeShortcutDefaultsToUnassigned() {
     #expect(AppSettings().editModeShortcut == nil)
@@ -1212,6 +1246,8 @@ struct AppSettingsTests {
       AppSettings(
         recordingShortcut: KeyCombination(key: .space),
         editModeShortcut: KeyCombination(key: .space, modifiers: [.command, .option]),
+        translationShortcut: KeyCombination(key: .space, modifiers: [.control, .shift]),
+        askShortcut: KeyCombination(key: .space, modifiers: [.command, .shift]),
         monthlyBudget: budget, petPosition: PetPosition(x: 10, y: 20)))
     let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
 
@@ -1220,7 +1256,8 @@ struct AppSettingsTests {
       Set(object.keys) == [
         "version", "maxRecordingDuration", "recordingTrigger", "recordingShortcut",
         "recordingPressWhileProcessing", "escapeCancelEnabled",
-        "editModeShortcut", "inputMode", "cloudSpeechRecognitionEnabled",
+        "editModeShortcut", "translationEnabled", "translationShortcut", "askEnabled",
+        "askShortcut", "inputMode", "cloudSpeechRecognitionEnabled",
         "refinementMode", "refinementEngine", "cloudRefinementProvider", "chatGPTRefinementModel",
         "openAIRefinementModel", "cloudRefinementFallbackEnabled", "appStyleOverrides",
         "siteIdentificationAllowed",

@@ -220,6 +220,9 @@ final class AppComposition {
       store: settingsStore, source: FrankfurterExchangeRateSource())
     exchangeRates.start()
     self.exchangeRates = exchangeRates
+    #if DEBUG
+      InteractivePanelProbe.showIfRequested()
+    #endif
   }
 
   /// Edit Mode の組み立て（AC-14）。選択範囲の読み取り・置き換えは挿入と同じ AX のアダプター、退避は挿入と同じパネルを使う。

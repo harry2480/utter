@@ -89,6 +89,18 @@ public struct AppSettings: Hashable, Sendable {
   /// 録音ショートカットと同じキーかは保存時（設定画面）と登録時に判定し、同じなら登録しない
   public var editModeShortcut: KeyCombination?
 
+  /// 翻訳（TRN-01, #438）を使うか。既定はオフで、オフの間はショートカットもメニューの項目も出さない
+  public var translationEnabled: Bool
+
+  /// 翻訳を始めるショートカット（#438）。既定は未割り当て（`nil`）。録音・Edit Mode と同じキーなら登録しない
+  public var translationShortcut: KeyCombination?
+
+  /// 気軽に聞く（ASK-01, #438）を使うか。既定はオフで、オフの間はショートカットもメニューの項目も出さない
+  public var askEnabled: Bool
+
+  /// 気軽に聞くを始めるショートカット（#438）。既定は未割り当て（`nil`）。録音・Edit Mode・翻訳と同じキーなら登録しない
+  public var askShortcut: KeyCombination?
+
   /// 入力モード（2.2節）。既定は Instant（MVP 標準）
   public var inputMode: InputMode
 
@@ -280,6 +292,10 @@ public struct AppSettings: Hashable, Sendable {
     recordingPressWhileProcessing: ShortcutPressWhileProcessing = .ignore,
     escapeCancelEnabled: Bool = true,
     editModeShortcut: KeyCombination? = nil,
+    translationEnabled: Bool = false,
+    translationShortcut: KeyCombination? = nil,
+    askEnabled: Bool = false,
+    askShortcut: KeyCombination? = nil,
     inputMode: InputMode = .instant,
     cloudSpeechRecognitionEnabled: Bool = false,
     refinementMode: RefinementModeSetting = .natural,
@@ -329,6 +345,10 @@ public struct AppSettings: Hashable, Sendable {
     self.recordingPressWhileProcessing = recordingPressWhileProcessing
     self.escapeCancelEnabled = escapeCancelEnabled
     self.editModeShortcut = editModeShortcut
+    self.translationEnabled = translationEnabled
+    self.translationShortcut = translationShortcut
+    self.askEnabled = askEnabled
+    self.askShortcut = askShortcut
     self.inputMode = inputMode
     self.cloudSpeechRecognitionEnabled = cloudSpeechRecognitionEnabled
     self.refinementMode = refinementMode
@@ -472,6 +492,10 @@ extension AppSettings: CustomStringConvertible, CustomReflectable {
       ("recordingPressWhileProcessing", settings.recordingPressWhileProcessing),
       ("escapeCancelEnabled", settings.escapeCancelEnabled),
       ("editModeShortcut", settings.editModeShortcut as Any),
+      ("translationEnabled", settings.translationEnabled),
+      ("translationShortcut", settings.translationShortcut as Any),
+      ("askEnabled", settings.askEnabled),
+      ("askShortcut", settings.askShortcut as Any),
       ("inputMode", settings.inputMode),
       ("cloudSpeechRecognitionEnabled", settings.cloudSpeechRecognitionEnabled),
       ("refinementMode", settings.refinementMode),
@@ -529,6 +553,10 @@ extension AppSettings: Codable {
     case recordingPressWhileProcessing
     case escapeCancelEnabled
     case editModeShortcut
+    case translationEnabled
+    case translationShortcut
+    case askEnabled
+    case askShortcut
     case inputMode
     case cloudSpeechRecognitionEnabled
     case refinementMode
@@ -639,6 +667,11 @@ extension AppSettings: Codable {
     escapeCancelEnabled = value(Bool.self, .escapeCancelEnabled) ?? escapeCancelEnabled
     // 読めない・ない Edit Mode のショートカットは未割り当てに戻す（AC-14。割り当てを推測で作らない）
     editModeShortcut = value(KeyCombination.self, .editModeShortcut)
+    // 読めない・ない値はオフ・未割り当て（既定, #438）で読む
+    translationEnabled = value(Bool.self, .translationEnabled) ?? false
+    translationShortcut = value(KeyCombination.self, .translationShortcut)
+    askEnabled = value(Bool.self, .askEnabled) ?? false
+    askShortcut = value(KeyCombination.self, .askShortcut)
     inputMode = value(InputMode.self, .inputMode) ?? inputMode
     // 読めない・ない値は無効に倒す（#188。明示的に選んだときだけクラウド STT を使う）
     cloudSpeechRecognitionEnabled =
@@ -755,6 +788,10 @@ extension AppSettings: Codable {
     try container.encode(recordingPressWhileProcessing, forKey: .recordingPressWhileProcessing)
     try container.encode(escapeCancelEnabled, forKey: .escapeCancelEnabled)
     try container.encodeIfPresent(editModeShortcut, forKey: .editModeShortcut)
+    try container.encode(translationEnabled, forKey: .translationEnabled)
+    try container.encodeIfPresent(translationShortcut, forKey: .translationShortcut)
+    try container.encode(askEnabled, forKey: .askEnabled)
+    try container.encodeIfPresent(askShortcut, forKey: .askShortcut)
     try container.encode(inputMode, forKey: .inputMode)
     try container.encode(cloudSpeechRecognitionEnabled, forKey: .cloudSpeechRecognitionEnabled)
     try container.encode(refinementMode, forKey: .refinementMode)
