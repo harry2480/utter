@@ -179,12 +179,18 @@ struct AskHistoryStoreTests {
   func redactsText() {
     let value = conversation(
       [("秘密の質問", "秘密の回答")], attachments: [.init(kind: .selection, text: "秘密の選択")])
-    let outputs = [
-      String(describing: value), String(reflecting: value), String(describing: value.turns),
-      String(describing: value.turns[0].attachments),
-      "\(Mirror(reflecting: value).children.map(\.value))",
-      "\(Mirror(reflecting: value.turns[0]).children.map(\.value))",
-    ]
+    let turn = value.turns[0]
+    let attachment = turn.attachments[0]
+    let subjects: [Any] = [value, turn, attachment]
+    var outputs = [String(describing: value.turns), String(describing: turn.attachments)]
+    for subject in subjects {
+      var dumped = ""
+      dump(subject, to: &dumped)
+      outputs += [
+        String(describing: subject), String(reflecting: subject),
+        "\(Mirror(reflecting: subject).children.map(\.value))", dumped,
+      ]
+    }
     for output in outputs {
       #expect(!output.contains("秘密"))
     }
