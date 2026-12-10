@@ -5,8 +5,10 @@ import UtterCore
 
 @testable import UtterPersistence
 
-/// 「気軽に聞く」の質問の履歴（ASK-08, #445）。一時的なデータベースで確かめる
+/// 「気軽に聞く」の質問の履歴（ASK-08, #445）。一時ディレクトリのデータベースで確かめる（終わると消す）
 struct AskHistoryStoreTests {
+  private let temporary = TemporaryDirectory()
+  private let databaseURL: URL
   private let store: AskHistoryStore
   private let startedAt = Date(timeIntervalSince1970: 1_800_000_000)
   private static let day: TimeInterval = 24 * 60 * 60
@@ -16,7 +18,8 @@ struct AskHistoryStoreTests {
     SensitiveInputContext(secureField: .off, secureEventInput: .off, app: editor))
 
   init() throws {
-    store = AskHistoryStore(database: try UtterDatabase.inMemory())
+    databaseURL = temporary.url.appendingPathComponent("ask.sqlite")
+    store = AskHistoryStore(database: try UtterDatabase.open(at: databaseURL))
   }
 
   private func conversation(
@@ -175,7 +178,21 @@ struct AskHistoryStoreTests {
         == startedAt.addingTimeInterval(-7 * Self.day))
   }
 
-  @Test("7章: 文字列表現とリフレクションに本文を出さない")
+  @Test("ASK-08: 保存した履歴はファイルを開き直しても読め、消した履歴は開き直しても戻らない")
+  func persistsAcrossReopen() throws {
+    let kept = conversation([("残す質問", "残す回答")])
+    let removed = conversation([("消す質問", "消す回答")])
+    try record(kept)
+    try record(removed, after: 1)
+    try store.remove(conversation: removed.id)
+
+    let reopened = AskHistoryStore(database: try UtterDatabase.open(at: databaseURL))
+    #expect(try reopened.conversations().map(\.id) == [kept.id])
+    #expect(try reopened.conversations(matching: "残す").first?.turns == kept.turns)
+    #expect(try reopened.conversations(matching: "消す").isEmpty)
+  }
+
+  @Test("ASK-08, 7章: 文字列表現とリフレクションに本文を出さない")
   func redactsText() {
     let value = conversation(
       [("秘密の質問", "秘密の回答")], attachments: [.init(kind: .selection, text: "秘密の選択")])
@@ -198,13 +215,16 @@ struct AskHistoryStoreTests {
 
   @Test("ASK-08: 移行で質問の履歴の表を足し、既存の表はそのまま")
   func migration() throws {
-    let queue = try DatabaseQueue()
-    try UtterDatabase.migrator.migrate(queue, upTo: "v5")
-    try queue.write { db in
-      try db.execute(sql: "INSERT INTO dictionaryTerm (spelling) VALUES ('utter')")
+    let url = temporary.url.appendingPathComponent("before-v6.sqlite")
+    do {
+      let queue = try DatabaseQueue(path: url.path)
+      try UtterDatabase.migrator.migrate(queue, upTo: "v5")
+      try queue.write { db in
+        try db.execute(sql: "INSERT INTO dictionaryTerm (spelling) VALUES ('utter')")
+      }
     }
-    try UtterDatabase.migrator.migrate(queue)
-    let (hasTable, spelling) = try queue.read { db in
+    let migrated = try UtterDatabase.open(at: url)
+    let (hasTable, spelling) = try migrated.writer.read { db in
       (
         try db.tableExists("askHistory"),
         try String.fetchOne(db, sql: "SELECT spelling FROM dictionaryTerm")
