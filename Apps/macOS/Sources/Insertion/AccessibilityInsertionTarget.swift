@@ -13,7 +13,7 @@ import os
 /// Accessibility が未許可なら、フォーカス中の要素は取れず（`nil`）、書き込みは送信前の失敗になる。
 @MainActor
 final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDirectFieldAccess,
-  SelectionFieldAccess
+  SelectionFieldAccess, SelectionBoundsReading
 {
   /// 応答しないアプリで固まらないように、問い合わせの待ち時間を短くする（秒）
   static let messagingTimeout: Float = 1.0
@@ -26,6 +26,7 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
     static let selectedText = "AXSelectedText"
     static let selectedTextRange = "AXSelectedTextRange"
     static let secureTextFieldSubrole = "AXSecureTextField"
+    static let boundsForRange = "AXBoundsForRange"
   }
 
   private struct Element {
@@ -139,6 +140,27 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
   func secureField(of target: InsertionTargetID) -> SensitiveSignal {
     guard let element = registry.element(for: target) else { return .unknown }
     return secureFieldSignal(element)
+  }
+
+  // MARK: SelectionBoundsReading（翻訳・気軽に聞くのパネルの位置, #438）
+
+  func selectionBounds(of target: InsertionTargetID) -> CGRect? {
+    // アプリの要素そのものを入力対象にした Electron 製のアプリは、選択範囲を読めない
+    guard let element = registry.element(for: target), !element.isApplicationLevel,
+      let range = copy(element.element, Attribute.selectedTextRange),
+      CFGetTypeID(range) == AXValueGetTypeID()
+    else { return nil }
+    var value: CFTypeRef?
+    guard
+      AXUIElementCopyParameterizedAttributeValue(
+        element.element, Attribute.boundsForRange as CFString, range, &value) == .success,
+      let value, CFGetTypeID(value) == AXValueGetTypeID()
+    else { return nil }
+    var rect = CGRect.zero
+    guard AXValueGetValue(unsafeDowncast(value, to: AXValue.self), .cgRect, &rect) else {
+      return nil
+    }
+    return SelectionBounds.accessibilityRect(rect)
   }
 
   // MARK: - AX
