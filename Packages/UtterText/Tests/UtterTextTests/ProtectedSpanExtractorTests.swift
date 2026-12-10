@@ -40,6 +40,9 @@ struct ProtectedSpanExtractorTests {
       ("**https://example.com** を見て", "https://example.com"),
       ("[https://example.com]", "https://example.com"),
       ("https://example.com/a[0] を参照", "https://example.com/a[0]"),
+      // scheme は大文字小文字を区別しない
+      ("詳しくは HTTPS://example.com/path を見て", "HTTPS://example.com/path"),
+      ("Http://example.com を参照", "Http://example.com"),
     ]
   )
   func extractsURL(_ text: String, _ expected: String) {

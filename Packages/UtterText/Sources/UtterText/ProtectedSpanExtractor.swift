@@ -42,8 +42,10 @@ public struct ProtectedSpanExtractor: Sendable {
   // Regex は Sendable ではないため static 定数にせず、使うたびに生成する
   private static var codeBlock: Regex<Substring> { #/```.*?```/#.dotMatchesNewlines() }
   private static var inlineCode: Regex<Substring> { #/`[^`\n]+`/# }
-  // URL に使える ASCII 文字のみ。日本語が直後に続いても URL に含めない
-  private static var url: Regex<Substring> { #/https?://[A-Za-z0-9\-._~:/?\[\]@!$&'()*+,;=%#]+/# }
+  // URL に使える ASCII 文字のみ。日本語が直後に続いても URL に含めない。scheme は大文字小文字を区別しない
+  private static var url: Regex<Substring> {
+    #/(?i:https?)://[A-Za-z0-9\-._~:/?\[\]@!$&'()*+,;=%#]+/#
+  }
   // 符号つき。`,` は3桁ごとの桁区切りのときだけ数字に含め、`1,2,3` のような列挙は分ける
   private static var number: Regex<Substring> {
     #/[+\-−－＋]?(?:[0-9０-９]{1,3}(?:[,，][0-9０-９]{3})+(?![0-9０-９])|[0-9０-９]+)(?:[.．][0-9０-９]+)*/#

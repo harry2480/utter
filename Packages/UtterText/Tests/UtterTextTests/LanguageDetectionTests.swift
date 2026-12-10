@@ -63,6 +63,12 @@ struct LanguageDetectionTests {
     #expect(
       NaturalLanguageDetector.removingUnhelpfulSpans("見て https://example.com ください")
         .contains("example") == false)
+    // scheme が大文字でも小文字でも、同じ本文が残る
+    let upper = "詳しくは HTTPS://example.com/docs/getting-started/install を見てください"
+    #expect(
+      NaturalLanguageDetector.removingUnhelpfulSpans(upper)
+        == NaturalLanguageDetector.removingUnhelpfulSpans(upper.replacing("HTTPS", with: "https")))
+    #expect(detector.detect(upper) == .language(.japanese))
     // URL だけの文は判定しない
     #expect(detector.detect("https://example.com/path") == .unknown)
   }
@@ -96,6 +102,22 @@ struct LanguageDetectionTests {
     #expect(
       TranslationLanguageCheck.isAlreadyInTarget(
         .language(.simplifiedChinese), target: TextLanguage(rawValue: "zh")))
+    // 用字は言語（と拡張言語）のすぐ後ろだけを見る。私用部分・変種の4文字は用字としない
+    #expect(
+      TranslationLanguageCheck.isAlreadyInTarget(
+        .language(.simplifiedChinese), target: TextLanguage(rawValue: "zh-x-test")))
+    #expect(
+      TranslationLanguageCheck.isAlreadyInTarget(
+        .language(.simplifiedChinese), target: TextLanguage(rawValue: "zh-CN-x-test")))
+    #expect(
+      TranslationLanguageCheck.isAlreadyInTarget(
+        .language(.simplifiedChinese), target: TextLanguage(rawValue: "zh-cmn-Hans-CN")))
+    #expect(
+      !TranslationLanguageCheck.isAlreadyInTarget(
+        .language(.simplifiedChinese), target: TextLanguage(rawValue: "zh-cmn-Hant")))
+    #expect(TextLanguage(rawValue: "de-DE-1996").script == nil)
+    #expect(TextLanguage(rawValue: "en-x-abcd").script == nil)
+    #expect(TextLanguage(rawValue: "sr-Latn-RS").script == "latn")
   }
 
   @Test("TRN-03: Stub は決めた結果を返す")
