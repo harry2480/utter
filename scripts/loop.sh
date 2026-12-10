@@ -29,7 +29,7 @@ for ((iteration = 1; iteration <= max_iterations; iteration++)); do
     exit "$status"
   fi
 
-  if printf '%s\n' "$output" | grep -Fxq 'LOOP_IDLE'; then
+  if grep -Fxq 'LOOP_IDLE' <<<"$output"; then
     echo "対象作業がありません。"
     exit 0
   fi
