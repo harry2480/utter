@@ -1,17 +1,41 @@
+import Foundation
 import Testing
 
 @testable import UtterCore
 
 struct ConsentStateTests {
-  /// 各同意対象を未同意・同意・撤回済みのいずれかにした、すべての組み合わせ（3^6 通り）。
-  static let allStatusCombinations: [[ConsentScope: ConsentStatus]] = ConsentScope.allCases
-    .reduce([[:]]) { combinations, scope in
+  static let statuses: [ConsentStatus] = [.notGranted, .granted, .revoked]
+
+  /// 自動フォールバックの判定に関わる同意対象（フォールバックと、両プロバイダーへの整形）
+  static let fallbackScopes: [ConsentScope] =
+    [.crossProviderFallback]
+    + CloudAIProviderKind.allCases.map { .transmission(.textRefinement($0)) }
+
+  /// 同意の状態の組み合わせ。全対象の全組み合わせ（3^12 通り）は多すぎるため、次を合わせる。
+  /// - フォールバックに関わる対象の全組み合わせ（3^3 通り）と、残りの対象を3通りにずらして割り当てたものの積。
+  ///   残りの各対象は、どの状態にもなり、隣の対象とは違う状態になる
+  /// - 1つの対象だけを各状態にし、ほかは未同意のもの
+  static let statusCombinations: [[ConsentScope: ConsentStatus]] = {
+    let others = ConsentScope.allCases.filter { !fallbackScopes.contains($0) }
+    let fallbackCombinations = fallbackScopes.reduce([[ConsentScope: ConsentStatus]()]) {
+      combinations, scope in
       combinations.flatMap { combination in
-        [ConsentStatus.notGranted, .granted, .revoked].map { status in
-          combination.merging([scope: status]) { $1 }
-        }
+        statuses.map { combination.merging([scope: $0]) { $1 } }
       }
     }
+    let shifted = fallbackCombinations.flatMap { combination in
+      statuses.indices.map { shift in
+        combination.merging(
+          Dictionary(
+            uniqueKeysWithValues: others.enumerated().map {
+              ($1, statuses[($0 + shift) % statuses.count])
+            })
+        ) { $1 }
+      }
+    }
+    let singles = ConsentScope.allCases.flatMap { scope in statuses.map { [scope: $0] } }
+    return shifted + singles
+  }()
 
   /// 送信元・送信先プロバイダーのすべての組み合わせ。
   static let providerPairs: [(CloudAIProviderKind, CloudAIProviderKind)] =
@@ -38,11 +62,13 @@ struct ConsentStateTests {
 
   @Test("AC-06: 同意対象は送信先・送信内容ごとに区別される")
   func scopesAreDistinct() {
-    // ケースの追加漏れを検知する: (Claude, ChatGPT) × (整形, Edit, Compose) + STT = 7、それにフォールバックを加えて 8。
-    #expect(Set(CloudTransmission.allCases).count == 7)
-    #expect(Set(ConsentScope.allCases).count == 8)
-    #expect(ConsentScope.allCases.count == 8)
-    #expect(Self.allStatusCombinations.count == 6561)
+    // ケースの追加漏れを検知する: (Claude, ChatGPT) × (整形, Edit, Compose, 翻訳, 質問) + STT = 11、
+    // それにフォールバックを加えて 12。
+    #expect(Set(CloudTransmission.allCases).count == 11)
+    #expect(Set(ConsentScope.allCases).count == 12)
+    #expect(ConsentScope.allCases.count == 12)
+    // 27 × 3 + 12 × 3
+    #expect(Self.statusCombinations.count == 117)
   }
 
   @Test("AC-06: 既定は未同意", arguments: ConsentScope.allCases)
@@ -72,7 +98,7 @@ struct ConsentStateTests {
     #expect(!state.allowsFallback(from: .chatGPT, to: .claude))
   }
 
-  @Test("AC-06: 同意している送信だけを許可する（未同意・撤回済みの全組み合わせ）", arguments: allStatusCombinations)
+  @Test("AC-06: 同意している送信だけを許可する（未同意・撤回済みの組み合わせ）", arguments: statusCombinations)
   func allowsOnlyGrantedTransmissions(_ statuses: [ConsentScope: ConsentStatus]) {
     let state = Self.state(statuses)
     for transmission in CloudTransmission.allCases {
@@ -82,8 +108,8 @@ struct ConsentStateTests {
   }
 
   @Test(
-    "AI-04: 自動フォールバックはその同意と切り替え元・先への同意がある場合だけ許可する（全組み合わせ）",
-    arguments: allStatusCombinations)
+    "AI-04: 自動フォールバックはその同意と切り替え元・先への同意がある場合だけ許可する（関わる対象の全組み合わせ）",
+    arguments: statusCombinations)
   func allowsFallbackOnlyWithAllConsents(_ statuses: [ConsentScope: ConsentStatus]) {
     let state = Self.state(statuses)
     for (source, destination) in Self.providerPairs {
@@ -165,5 +191,88 @@ struct ComposeConsentRowTests {
     let disclosure = ConsentDisclosure(scope: .transmission(.compose(.claude)))
     #expect(disclosure.title.contains("Compose"))
     #expect(disclosure.notSent.contains("入力欄の既存本文"))
+  }
+}
+
+/// 翻訳（TRN-*）と質問（ASK-*）の同意（#435）
+struct TranslationAndAskConsentTests {
+  @Test("AC-06, 7章: 翻訳と質問は、整形・Edit・Compose とも互いとも別の同意")
+  func separateConsents() {
+    #expect(CloudTransmission.allCases.contains(.translation(.claude)))
+    #expect(CloudTransmission.allCases.contains(.ask(.claude)))
+    var state = ConsentState()
+    for provider in CloudAIProviderKind.allCases {
+      state.grant(.transmission(.textRefinement(provider)))
+      state.grant(.transmission(.editSelection(provider)))
+      state.grant(.transmission(.compose(provider)))
+    }
+    #expect(!state.allows(.translation(.claude)))
+    #expect(!state.allows(.ask(.claude)))
+
+    state.grant(.transmission(.translation(.claude)))
+    #expect(state.allows(.translation(.claude)))
+    #expect(!state.allows(.ask(.claude)))
+    #expect(!state.allows(.translation(.chatGPT)))
+
+    state.grant(.transmission(.ask(.claude)))
+    state.revoke(.transmission(.translation(.claude)))
+    #expect(!state.allows(.translation(.claude)))
+    #expect(state.allows(.ask(.claude)))
+  }
+
+  @Test("AC-06: 同意の状態は、すべての送信の種類で保存して読み戻せる", arguments: CloudTransmission.allCases)
+  func roundTrips(_ transmission: CloudTransmission) throws {
+    var state = ConsentState()
+    state.grant(.transmission(transmission))
+    let decoded = try JSONDecoder().decode(
+      ConsentState.self, from: try JSONEncoder().encode(state))
+    #expect(decoded == state)
+    #expect(decoded.allows(transmission))
+  }
+
+  @Test("AC-06: 翻訳・質問を足す前に保存した同意を読める。翻訳・質問は未同意のまま（#435）")
+  func readsConsentSavedBeforeTranslationAndAsk() throws {
+    // #435 より前の形式で、Edit と Compose に同意した状態
+    let saved = #"""
+      {"statuses":[{"transmission":{"_0":{"editSelection":{"_0":{"claude":{}}}}}},{"granted":{}},\#
+      {"transmission":{"_0":{"compose":{"_0":{"claude":{}}}}}},{"granted":{}}]}
+      """#
+    let state = try JSONDecoder().decode(ConsentState.self, from: Data(saved.utf8))
+    #expect(state.allows(.editSelection(.claude)))
+    #expect(state.allows(.compose(.claude)))
+    #expect(!state.allows(.translation(.claude)))
+    #expect(!state.allows(.ask(.claude)))
+  }
+
+  @Test("AC-06, TRN-07, ASK-06: macOS の同意の画面には翻訳と質問の行が出て、iOS の画面には出ない")
+  func rows() {
+    let macOS = ConsentScreenState(additionalScopes: ConsentScreenState.macOSScopes).rows.map(
+      \.scope)
+    #expect(macOS.contains(.transmission(.translation(.claude))))
+    #expect(macOS.contains(.transmission(.ask(.claude))))
+    let ios = ConsentScreenState(additionalScopes: ConsentScreenState.composeScopes).rows.map(
+      \.scope)
+    #expect(!ios.contains(.transmission(.translation(.claude))))
+    #expect(!ios.contains(.transmission(.ask(.claude))))
+  }
+
+  @Test("CTX-03: 説明は何を・どこへ送るかを示し、前面のアプリの名前などを送らないと示す")
+  func disclosures() {
+    let translation = ConsentDisclosure(scope: .transmission(.translation(.claude)))
+    #expect(translation.title.contains("翻訳"))
+    #expect(translation.content.contains("選んだテキスト"))
+    #expect(translation.destination == "Anthropic（Claude API）")
+    let ask = ConsentDisclosure(scope: .transmission(.ask(.claude)))
+    #expect(ask.title.contains("質問"))
+    #expect(ask.content.contains("打った質問"))
+    #expect(ask.content.contains("選択テキスト"))
+    #expect(ask.content.contains("クリップボード"))
+    #expect(ask.destination == "Anthropic（Claude API）")
+    for disclosure in [translation, ask] {
+      #expect(disclosure.notSent.contains("前面のアプリの名前"))
+      #expect(disclosure.notSent.contains("ウィンドウタイトル"))
+      #expect(disclosure.notSent.contains("URL"))
+      #expect(disclosure.note?.contains("別の同意") == true)
+    }
   }
 }

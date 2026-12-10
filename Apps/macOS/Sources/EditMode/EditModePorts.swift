@@ -5,18 +5,8 @@ import UtterText
 // Edit Mode（AC-14, v1.1）で使う OS の機能と画面の境界。本番は AX のアダプターとパネル、テストは Stub を渡す。
 // 選択テキスト・音声指示・編集案は、どれも記録・ログ出力しない。
 
-/// 入力欄の選択範囲の読み取りと置き換え（Accessibility）。
-///
-/// 値と選択範囲の読み取り・`kAXSelectedTextAttribute` への書き込みは `InsertionFieldAccess` のものを使う。
-@MainActor
-protocol EditFieldAccess: InsertionFieldAccess {
-  /// 選択中のテキスト（`kAXSelectedTextAttribute`）。読めなければ `nil`
-  func selectedText(of target: InsertionTargetID) -> String?
-  /// 選択範囲を変える（`kAXSelectedTextRangeAttribute`, UTF-16 単位）。変えられたら `true`
-  func select(_ range: FieldSnapshot.Selection, in target: InsertionTargetID) -> Bool
-  /// 入力欄がセキュア属性（パスワード欄）か。要素が見つからなければ判定できない（`.unknown`）
-  func secureField(of target: InsertionTargetID) -> SensitiveSignal
-}
+/// 入力欄の選択範囲の読み取りと置き換え（Accessibility）。翻訳と共通の部品（`SelectionFieldAccess`, #437）
+typealias EditFieldAccess = SelectionFieldAccess
 
 /// 選択テキストと音声指示の送信（AC-14, AC-06, AI-04, AI-05）。
 ///
@@ -85,19 +75,8 @@ enum EditModeStatus: Hashable, Sendable {
   case requesting
 }
 
-/// Edit を始められなかった理由。
-enum EditStartFailure: Hashable, Sendable {
-  /// Accessibility が未許可で、選択範囲を読めない（PERM-02）
-  case accessibilityNotTrusted
-  /// フォーカス中の入力欄が見つからない
-  case targetMissing
-  /// パスワード欄・セキュア入力・機密アプリ・除外アプリ、または判定できない（7章）
-  case sensitiveInput(Set<SensitiveInputReason>)
-  /// 選択されたテキストがない
-  case noSelection
-  /// 値・選択範囲を読めない、または食い違っていて、置き換えと復元を確かめられない
-  case selectionUnreadable
-}
+/// Edit を始められなかった理由。翻訳と共通の部品の理由（`SelectionCaptureFailure`, #437）
+typealias EditStartFailure = SelectionCaptureFailure
 
 /// 音声指示を録音・認識できなかった理由。音声・認識テキストは含めない。
 enum EditInstructionFailure: Hashable, Sendable {
@@ -109,23 +88,8 @@ enum EditInstructionFailure: Hashable, Sendable {
   case recognitionFailed
 }
 
-/// 自動で置き換え・復元せず、文字列を退避した理由。
-enum EditFallbackCause: Error, Hashable, Sendable {
-  /// Accessibility が未許可になった（PERM-02）
-  case accessibilityNotTrusted
-  /// 入力欄が見つからない・値を読めない
-  case targetMissing
-  /// パスワード欄・セキュア入力・機密アプリ・除外アプリ、または判定できない（7章）
-  case sensitiveInput(Set<SensitiveInputReason>)
-  /// 確認中に選択範囲の文字列が変わった。利用者の入力を上書きしないよう置き換えない
-  case selectionChanged
-  /// 選択範囲が動いていて、元の範囲を選び直せなかった。別の位置へ書き込まないよう置き換えない
-  case cannotReselect
-  /// 書き込みを拒否された、または読み戻しで変化がないと確かめた
-  case replacementFailed
-  /// 確定後に該当範囲が書き換えられていた。利用者の入力を上書きしないよう元に戻さない
-  case changedSinceCommit
-}
+/// 自動で置き換え・復元せず、文字列を退避した理由。翻訳と共通の部品の理由（`SelectionReplacementFailure`, #437）
+typealias EditFallbackCause = SelectionReplacementFailure
 
 /// Edit Mode の通知。本文は含めない。
 enum EditModeNotice: Hashable, Sendable {
