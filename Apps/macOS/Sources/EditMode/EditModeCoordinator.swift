@@ -44,6 +44,7 @@ enum EditUndoResult: Hashable, Sendable {
 ///
 /// 選択範囲の取得 → 音声指示 → 送信（`EditRequestSending`。本番は `EditRouter` で Claude へ）→ `EditSession` の差分プレビュー
 /// → 確定で置き換え／キャンセル → 元に戻す、を進める。録音・STT と、録音のセッションとの調停は `EditModeController` が行う。
+/// 選択範囲の読み取り・機密の判定・置き換えと読み戻し・元に戻す前の確認は、翻訳と共通の `SelectionReplacer`（#437）が行う。
 /// - 選択テキストは、フォーカス中の入力欄の `kAXSelectedTextAttribute` と、値・選択範囲から切り出した文字列が一致する場合だけ使う。
 ///   置き換えの読み戻しと元に戻す前の確認に値と範囲が要るため、読めない入力欄では始めない
 /// - 送信の前に `EditSession.cloudTransmission(to:consent:)` で、送信先への選択テキストの送信の同意（`editSelection`）を
@@ -59,42 +60,19 @@ final class EditModeCoordinator {
   /// 進行中の Edit。選択範囲と、それを読んだ入力欄
   private struct ActiveEdit {
     var session: EditSession
-    let target: InsertionTargetID
-    let app: String?
-    /// 選択範囲（UTF-16 単位）
-    let range: FieldSnapshot.Selection
+    let selection: CapturedSelection
     let generation: Int
   }
 
   /// 確定して、元に戻せる Edit
   private struct CommittedEdit {
     var session: EditSession
-    let target: InsertionTargetID
-    let app: String?
-    /// 確定したテキストが入っている範囲（UTF-16 単位）
-    let range: FieldSnapshot.Selection
-    /// 元の選択テキストが入っていた範囲の長さ（UTF-16 単位）
-    let originalLength: Int
-    let committedText: String
-    /// 置き換える前と後の値の長さ（UTF-16 単位）。⌘Z などで戻ったかの判定に使う。値そのものは持たない
-    let valueLengthBefore: Int
-    let valueLengthAfter: Int
+    let replaced: ReplacedSelection
   }
 
-  /// 置き換えの結果と、置き換える前の値の長さ（UTF-16 単位）
-  private struct Replacement {
-    let result: InsertionResult
-    let valueLengthBefore: Int
-  }
-
-  private let inspector: any InsertionTargetInspector
-  private let field: any EditFieldAccess
-  private let permissions: any InsertionPermissions
+  private let selection: SelectionReplacer
   private let presenter: any EditModePresenting
-  private let clock: any InsertionClock
   private let sender: any EditRequestSending
-  private let sensitivePolicy: @MainActor () -> SensitiveInputPolicy
-  private let timing: InsertionTiming
 
   private var active: ActiveEdit?
   private var committed: CommittedEdit?
@@ -115,14 +93,11 @@ final class EditModeCoordinator {
     sensitivePolicy: @escaping @MainActor () -> SensitiveInputPolicy = { SensitiveInputPolicy() },
     timing: InsertionTiming = InsertionTiming()
   ) {
-    self.inspector = inspector
-    self.field = field
-    self.permissions = permissions
+    selection = SelectionReplacer(
+      inspector: inspector, field: field, permissions: permissions, clock: clock,
+      sensitivePolicy: sensitivePolicy, timing: timing)
     self.presenter = presenter
-    self.clock = clock
     self.sender = sender
-    self.sensitivePolicy = sensitivePolicy
-    self.timing = timing
   }
 
   /// `EditRouter` へ直接送る。テストと、設定を読まない組み立てに使う
@@ -184,24 +159,14 @@ final class EditModeCoordinator {
   }
 
   private func startEdit() -> EditStartFailure? {
-    guard permissions.isAccessibilityTrusted() else { return .accessibilityNotTrusted }
-    guard let id = inspector.recordTarget(), let focused = inspector.focusedTarget(),
-      focused.id == id
-    else { return .targetMissing }
-    let reasons = sensitiveReasons(
-      secureField: focused.secureField, app: focused.app)
-    guard reasons.isEmpty else { return .sensitiveInput(reasons) }
+    let captured: CapturedSelection
+    switch selection.capture() {
+    case .success(let value): captured = value
+    case .failure(let failure): return failure
+    }
+    guard let session = try? EditSession(selection: captured.text) else { return .noSelection }
 
-    let snapshot = field.snapshot(of: id)
-    guard let range = snapshot.selection else { return .selectionUnreadable }
-    guard range.length > 0 else { return .noSelection }
-    guard let value = snapshot.value, let selected = field.selectedText(of: id),
-      Self.text(in: value, at: range) == selected
-    else { return .selectionUnreadable }
-    guard let session = try? EditSession(selection: selected) else { return .noSelection }
-
-    active = ActiveEdit(
-      session: session, target: id, app: focused.app, range: range, generation: generation)
+    active = ActiveEdit(session: session, selection: captured, generation: generation)
     return nil
   }
 
@@ -235,12 +200,12 @@ final class EditModeCoordinator {
     guard active?.generation == edit.generation else { return .superseded }
     let request = EditRequest(transmission, instruction: instruction, dictionaryTerms: terms)
     // 送る直前に、選択範囲を読んだ入力欄と開始時の前面アプリで判定し直す（AC-12）
-    let target = edit.target
-    let app = edit.app
+    let target = edit.selection.target
+    let app = edit.selection.app
     let sensitivity: @MainActor () -> SensitiveInputDecision = { [weak self] in
       // 判定できなければ送らない（7章）
-      guard let self else { return Self.undeterminedDecision }
-      return sensitiveDecision(secureField: field.secureField(of: target), app: app)
+      guard let self else { return SelectionReplacer.undeterminedDecision }
+      return selection.sensitivity(of: target, app: app)
     }
     let result: EditSendResult
     do {
@@ -297,20 +262,19 @@ final class EditModeCoordinator {
     active = nil
     presenter.dismissProposal()
 
-    let original = edit.session.selection
-    switch await replace(
-      in: edit.target, app: edit.app, range: edit.range, expected: original, with: text)
+    let captured = edit.selection
+    switch await selection.replace(
+      in: captured.target, app: captured.app, range: captured.range,
+      expected: edit.session.selection, with: text)
     {
     case .success(let replacement):
       let result = replacement.result
       // 読み戻しを待つ間に次の Edit が始まっていたら、元に戻せる Edit にしない
       if generation == edit.generation {
         committed = CommittedEdit(
-          session: edit.session, target: edit.target, app: edit.app,
-          range: FieldSnapshot.Selection(location: edit.range.location, length: text.utf16.count),
-          originalLength: edit.range.length, committedText: text,
-          valueLengthBefore: replacement.valueLengthBefore,
-          valueLengthAfter: replacement.valueLengthBefore - edit.range.length + text.utf16.count)
+          session: edit.session,
+          replaced: ReplacedSelection(
+            captured, replacedWith: text, valueLengthBefore: replacement.valueLengthBefore))
       }
       presenter.showNotice(.replaced(verified: result == .verified(.accessibility)))
       return .replaced(result)
@@ -332,33 +296,26 @@ final class EditModeCoordinator {
     let original = edit.session.selection
 
     // 書き込みの前に、該当範囲が確定したテキストのままか確かめる。戻っていれば何もしない
-    // 範囲の文字列だけでは、確定テキストが元のテキストを含む場合（会議 → 会議室）や削除の場合に取り違えるため、値の長さも比べる
-    if let value = field.value(of: edit.target) {
-      let length = value.utf16.count
-      let originalRange = FieldSnapshot.Selection(
-        location: edit.range.location, length: edit.originalLength)
-      if length == edit.valueLengthBefore, Self.text(in: value, at: originalRange) == original {
-        presenter.showNotice(.alreadyRestored)
-        return .alreadyRestored
-      }
-      let stillCommitted =
-        Self.text(in: value, at: edit.range) == edit.committedText
-        && (!edit.committedText.isEmpty || length == edit.valueLengthAfter)
-      guard stillCommitted else { return undoFallback(original, cause: .changedSinceCommit) }
+    switch selection.restorationCheck(of: edit.replaced) {
+    case .alreadyRestored:
+      presenter.showNotice(.alreadyRestored)
+      return .alreadyRestored
+    case .changed:
+      return undoFallback(original, cause: .changedSinceCommit)
+    case .stillReplaced:
+      break
     }
     guard let restoration = try? edit.session.restore() else { return .nothingToUndo }
 
-    switch await replace(
-      in: edit.target, app: edit.app, range: edit.range, expected: restoration.expectedText,
-      with: restoration.replacement)
+    switch await selection.restore(
+      edit.replaced, expected: restoration.expectedText, with: restoration.replacement)
     {
     case .success(let replacement):
       let result = replacement.result
       presenter.showNotice(.restored(verified: result == .verified(.accessibility)))
       return .restored(result)
     case .failure(let cause):
-      return undoFallback(
-        original, cause: cause == .selectionChanged ? .changedSinceCommit : cause)
+      return undoFallback(original, cause: cause)
     }
   }
 
@@ -367,92 +324,9 @@ final class EditModeCoordinator {
     return .fallback(cause)
   }
 
-  // MARK: - 置き換え
-
-  /// `range` に `expected` があることを確かめてから、その範囲を `text` に置き換えて読み戻す。
-  private func replace(
-    in target: InsertionTargetID, app: String?, range: FieldSnapshot.Selection,
-    expected: String, with text: String
-  ) async -> Result<Replacement, EditFallbackCause> {
-    guard permissions.isAccessibilityTrusted() else { return .failure(.accessibilityNotTrusted) }
-    let reasons = sensitiveReasons(secureField: field.secureField(of: target), app: app)
-    guard reasons.isEmpty else { return .failure(.sensitiveInput(reasons)) }
-
-    var before = field.snapshot(of: target)
-    guard let value = before.value else { return .failure(.targetMissing) }
-    // 確認中・確定後に利用者が書き換えていたら、その入力を上書きしない
-    guard Self.text(in: value, at: range) == expected else { return .failure(.selectionChanged) }
-    if before.selection != range {
-      // 選択範囲が動いていれば元の範囲を選び直す。選び直せなければ、別の位置へ書き込まないよう置き換えない
-      guard field.select(range, in: target) else { return .failure(.cannotReselect) }
-      before = field.snapshot(of: target)
-      guard before.selection == range, let value = before.value,
-        Self.text(in: value, at: range) == expected
-      else { return .failure(.selectionChanged) }
-    }
-
-    let response = field.insertAtSelection(text, into: target)
-    let readBack =
-      response == .rejectedBeforeSend
-      ? .unavailable : await readBack(target: target, before: before, text: text)
-    let result = InsertionResult.classify(
-      route: .accessibility, response: response, readBack: readBack)
-    return result.mayHaveInserted
-      ? .success(
-        Replacement(result: result, valueLengthBefore: (before.value ?? value).utf16.count))
-      : .failure(.replacementFailed)
-  }
-
-  /// アプリが値を反映するまで待ちながら読み戻す（`InsertionExecutor` と同じ待ち方, INS-05）
-  private func readBack(target: InsertionTargetID, before: FieldSnapshot, text: String) async
-    -> InsertionReadBack
-  {
-    let deadline = clock.elapsed() + timing.readBackTimeout
-    var last = ReadBackEvaluator.evaluate(
-      before: before, after: field.value(of: target), text: text)
-    while last != .matches, last != .unavailable, clock.elapsed() < deadline {
-      if Task.isCancelled { return .unavailable }
-      await clock.sleep(for: timing.readBackInterval)
-      last = ReadBackEvaluator.evaluate(
-        before: before, after: field.value(of: target), text: text)
-    }
-    return last != .matches && Task.isCancelled ? .unavailable : last
-  }
-
-  // MARK: - 判定
-
-  private func sensitiveReasons(secureField: SensitiveSignal, app: String?)
-    -> Set<SensitiveInputReason>
-  {
-    sensitiveDecision(secureField: secureField, app: app).reasons
-  }
-
-  private func sensitiveDecision(secureField: SensitiveSignal, app: String?)
-    -> SensitiveInputDecision
-  {
-    let context = SensitiveInputContext(
-      secureField: secureField, secureEventInput: inspector.secureEventInput(), app: app)
-    return sensitivePolicy().decide(context)
-  }
-
-  /// 入力先を判定できないときの結果。送らない・書き込まない
-  private static var undeterminedDecision: SensitiveInputDecision {
-    SensitiveInputPolicy().decide(
-      SensitiveInputContext(secureField: .unknown, secureEventInput: .unknown, app: nil))
-  }
-
-  /// `value` の `range`（UTF-16 単位）の文字列。範囲が値の外か、文字（`Character`）の境界でない位置
-  /// （サロゲートペア・結合文字・`\r\n` の途中など）を指すなら `nil`
+  /// `value` の `range`（UTF-16 単位）の文字列（`SelectionReplacer.text(in:at:)`）
   static func text(in value: String, at range: FieldSnapshot.Selection) -> String? {
-    let utf16 = value.utf16
-    guard range.location >= 0, range.length >= 0, range.location <= utf16.count - range.length
-    else { return nil }
-    let start = utf16.index(utf16.startIndex, offsetBy: range.location)
-    let end = utf16.index(start, offsetBy: range.length)
-    guard let lower = start.samePosition(in: value), let upper = end.samePosition(in: value) else {
-      return nil
-    }
-    return String(value[lower..<upper])
+    SelectionReplacer.text(in: value, at: range)
   }
 }
 
