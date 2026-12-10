@@ -76,6 +76,19 @@ struct LanguageDetectionTests {
     #expect(
       TranslationLanguageCheck.isAlreadyInTarget(
         .language(.english), target: TextLanguage(rawValue: "en-US")))
+    // BCP 47 のタグは大文字小文字を区別しない。区切りの `_` も受け付ける
+    #expect(
+      TranslationLanguageCheck.isAlreadyInTarget(
+        .language(.english), target: TextLanguage(rawValue: "EN-US")))
+    #expect(
+      TranslationLanguageCheck.isAlreadyInTarget(
+        .language(.simplifiedChinese), target: TextLanguage(rawValue: "zh-hans")))
+    #expect(
+      TranslationLanguageCheck.isAlreadyInTarget(
+        .language(.simplifiedChinese), target: TextLanguage(rawValue: "zh_Hans_CN")))
+    #expect(
+      !TranslationLanguageCheck.isAlreadyInTarget(
+        .language(.simplifiedChinese), target: TextLanguage(rawValue: "ZH-HANT")))
     // 中国語の簡体字と繁体字は別の言語として扱う（訳し分けられるようにする）
     #expect(
       !TranslationLanguageCheck.isAlreadyInTarget(

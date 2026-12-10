@@ -45,14 +45,19 @@ public enum TranslationLanguageCheck {
 }
 
 extension TextLanguage {
-  /// 言語の部分（`zh-Hans` の `zh`）
-  var baseLanguage: Substring {
-    rawValue.split(separator: "-", maxSplits: 1).first ?? Substring(rawValue)
+  /// 比べるための部分。BCP 47 のタグは大文字小文字を区別しないため小文字にし、`_` の区切りも受け付ける
+  private var subtags: [Substring] {
+    rawValue.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" })
   }
 
-  /// 用字の部分（`zh-Hans` の `Hans`）。なければ `nil`
+  /// 言語の部分（`zh-Hans` の `zh`）。小文字
+  var baseLanguage: Substring {
+    subtags.first ?? ""
+  }
+
+  /// 用字の部分（`zh-Hans` の `hans`）。小文字。なければ `nil`
   var script: Substring? {
-    rawValue.split(separator: "-").dropFirst().first { $0.count == 4 }
+    subtags.dropFirst().first { $0.count == 4 }
   }
 }
 
