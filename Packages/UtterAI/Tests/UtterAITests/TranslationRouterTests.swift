@@ -161,7 +161,7 @@ struct TranslationRouterTests {
     #expect(stub.callCount == 1)
   }
 
-  @Test("#439: 読む側が止めると通信を止める")
+  @Test("TRN-03: 読む側が止めると通信を止める")
   func stopsWhenReaderStops() async throws {
     let stub = StubAIStreamingProvider(steps: [.event(.text("\(marker("natural"))\nHel")), .hang])
     // 並びを捨てる（読むのをやめる）と止まる
@@ -207,7 +207,7 @@ struct TranslationRouterTests {
   // MARK: 検証
 
   @Test(
-    "#439: 形の違う・空・原文のまま・前置きつき・URL を変えた訳案は失敗にする",
+    "TRN-03: 形の違う・空・原文のまま・前置きつき・URL を変えた訳案は失敗にする",
     arguments: [
       ("前置き\n" + "@@N1:natural\nA\n@@N1:polite\nB", TranslationValidationFailure.malformed),
       ("@@N1:natural\nA\n@@N1:natural\nB\n@@N1:polite\nC", .malformed),
@@ -226,7 +226,7 @@ struct TranslationRouterTests {
     #expect(events.last == .failed(.validation(failure)))
   }
 
-  @Test("#439: CRLF の改行の応答も区切りの行で分ける（断片の境目で CR と LF が分かれても）")
+  @Test("TRN-03: CRLF の改行の応答も区切りの行で分ける（断片の境目で CR と LF が分かれても）")
   func parsesCRLF() async {
     let stub = StubAIStreamingProvider.chunks([
       "@@N1:natural\r", "\nA\r\n@@N1:polite\r\nB\r\n", "@@N1:note\r\nC\r\n",
@@ -240,7 +240,7 @@ struct TranslationRouterTests {
     #expect(result.note == "C")
   }
 
-  @Test("#439: 原文のコードブロックが CRLF でも、そのまま残した訳案を受け入れる")
+  @Test("TRN-03: 原文のコードブロックが CRLF でも、そのまま残した訳案を受け入れる")
   func acceptsCRLFCodeBlock() async {
     let source = "次を実行して:\r\n```\r\nnpm test\r\nnpm run build\r\n```"
     let code = "```\r\nnpm test\r\nnpm run build\r\n```"
@@ -254,7 +254,7 @@ struct TranslationRouterTests {
     }
   }
 
-  @Test("#439: 解説がなくても訳案がそろえば使う")
+  @Test("TRN-03: 解説がなくても訳案がそろえば使う")
   func noteIsOptional() async {
     let stub = StubAIStreamingProvider.chunks(["@@N1:natural\nA\n@@N1:polite\nB\n"])
     let events = await collect(router(stub), request())
@@ -365,7 +365,7 @@ struct TranslationRouterTests {
     for output in outputs { #expect(!output.contains("秘密")) }
   }
 
-  @Test("#439: Stub は決めた出来事を返し、依頼を記録する")
+  @Test("TRN-03: Stub は決めた出来事を返し、依頼を記録する")
   func stubSender() async {
     let stub = StubTranslationSender([.failed(.stream(.consentNotGranted))])
     var events: [TranslationEvent] = []
