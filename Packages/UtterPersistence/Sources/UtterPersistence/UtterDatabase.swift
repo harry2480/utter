@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-/// 辞書・使用量・任意の入力履歴・使用量と費用の統計を保存する SQLite データベース（3章, TXT-03, AI-05, AI-08, 7章）。
+/// 辞書・使用量・任意の入力履歴・使用量と費用の統計・任意の質問の履歴を保存する SQLite データベース（3章, TXT-03, AI-05, AI-08, 7章, ASK-08）。
 ///
 /// 開くたびにスキーマ移行（マイグレーション）を適用する。テストは `inMemory()` を使う。
 /// iOS の入力履歴（iOS-HIST-05）は、同じスキーマを別のファイルとして開き、`inputHistory` 表だけを使う。
@@ -106,6 +106,18 @@ public struct UtterDatabase: Sendable {
     migrator.registerMigration("v5") { db in
       try db.alter(table: "dictionaryTerm") { table in
         table.add(column: "reading", .text)
+      }
+    }
+    // 「気軽に聞く」の質問の履歴（ASK-08, #445）。既定で残さず、有効にした利用者だけが使う。
+    // 1つの会話を1行にし、やり取りは JSON で持つ。探すのは質問と回答だけ（searchText。添えた文は含めない）
+    migrator.registerMigration("v6") { db in
+      try db.create(table: "askHistory") { table in
+        table.autoIncrementedPrimaryKey("id")
+        table.column("conversationID", .text).notNull().unique()
+        table.column("startedAt", .double).notNull()
+        table.column("updatedAt", .double).notNull().indexed()
+        table.column("turns", .text).notNull()
+        table.column("searchText", .text).notNull()
       }
     }
     return migrator
