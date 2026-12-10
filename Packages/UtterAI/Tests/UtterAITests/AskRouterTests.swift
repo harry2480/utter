@@ -248,8 +248,17 @@ struct AskRouterTests {
       String(describing: AskEvent.partial("秘密の回答")),
       String(describing: AskEvent.finished(AskAnswer(text: "秘密の回答", usage: nil))),
       "\(Mirror(reflecting: request).children.map(\.value))",
+      dumped(AskEvent.partial("秘密の回答")),
+      dumped(AskEvent.finished(AskAnswer(text: "秘密の回答", usage: nil))),
+      dumped(request),
     ]
     for output in outputs { #expect(!output.contains("秘密")) }
+  }
+
+  private func dumped(_ value: some Any) -> String {
+    var output = ""
+    dump(value, to: &output)
+    return output
   }
 
   @Test("#444: Stub は決めた出来事を返し、依頼を記録する")

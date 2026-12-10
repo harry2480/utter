@@ -155,12 +155,16 @@ extension AskAnswer: CustomStringConvertible, CustomReflectable {
   }
 }
 
-extension AskEvent: CustomStringConvertible {
+extension AskEvent: CustomStringConvertible, CustomReflectable {
   public var description: String {
     switch self {
     case .partial(let text): "partial(\(text.count) characters)"
     case .finished(let answer): "finished(\(answer))"
     case .failed(let failure): "failed(\(failure))"
     }
+  }
+
+  public var customMirror: Mirror {
+    Mirror(self, children: ["event": description])
   }
 }
