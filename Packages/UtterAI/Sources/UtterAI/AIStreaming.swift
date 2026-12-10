@@ -35,6 +35,16 @@ public struct AIMessagesRequest: Hashable, Sendable {
   }
 }
 
+extension AIMessagesRequest.Message: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "Message(role: \(role.rawValue), length: \(content.count))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(self, children: ["role": role.rawValue, "length": content.count])
+  }
+}
+
 extension AIMessagesRequest: CustomStringConvertible, CustomReflectable {
   public var description: String {
     "AIMessagesRequest(messages: \(messages.count), maxTokens: \(maxTokens.map(String.init) ?? "nil"))"
@@ -99,7 +109,7 @@ public protocol AIStreamingProvider: Sendable {
   /// `request` を1回だけ送り、出来事を届いた順に返す。失敗しても送り直さない（AI-04）。
   ///
   /// 返した並びを読む Task が取り消されるか、並びが捨てられたら、通信を止め、その後は何も返さない。
-  func stream(_ request: AIMessagesRequest) -> AsyncStream<AIStreamEvent>
+  func stream(_ request: AIMessagesRequest) -> StoppableAsyncStream<AIStreamEvent>
 }
 
 /// 同意・機密入力・予算を確かめてから、応答を届いた順に受け取る送信（#436）。
@@ -107,7 +117,8 @@ public protocol AIStreamingProvider: Sendable {
 /// - 送る前に、`transmission` への同意と入力先を確かめ、予算があれば見込み費用を予約する。
 ///   予約を待った後の送る直前にも確かめ直し、変わっていれば送らずに予約を取り消す（`ComposeRouter` と同じ二段）
 /// - 予約は、最後まで届けば届いた使用量で確定する。打ち切り・拒否は届いた使用量で、課金されない失敗は取り消す。
-///   止めた・時間切れ・途中の失敗では、出力がどこまで課金されたか分からないため、入力は届いた使用量、
+///   止めたときは届いた使用量で確定する（ASK-05）。
+///   時間切れ・途中の失敗では、出力がどこまで課金されたか分からないため、入力は届いた使用量、
 ///   出力は見込み（`RefinementBudget.expectedUsage`）以上で確定する。少なめに数えない（AI-05）。
 ///   どの終わり方でも確定か取り消しを1回だけ行い、二重に数えない
 /// - 時間切れは「最初の断片まで」と「全体」で分ける
@@ -161,18 +172,19 @@ public struct AIStreamingSender: Sendable {
     budget: RefinementBudget?,
     sensitivity: @escaping @Sendable () -> SensitiveInputDecision,
     didSend: @escaping @Sendable (CloudSendReport) -> Void = { _ in }
-  ) -> AsyncStream<AIStreamEvent> {
+  ) -> StoppableAsyncStream<AIStreamEvent> {
     let provider = provider
     let timeouts = timeouts
-    return AsyncStream { continuation in
-      let task = Task {
-        await Self.run(
-          request, as: transmission, provider: provider, timeouts: timeouts, consent: consent,
-          budget: budget, sensitivity: sensitivity, didSend: didSend, continuation: continuation)
-        continuation.finish()
-      }
-      continuation.onTermination = { _ in task.cancel() }
-    }
+    return StoppableAsyncStream(
+      AsyncStream { continuation in
+        let task = Task {
+          await Self.run(
+            request, as: transmission, provider: provider, timeouts: timeouts, consent: consent,
+            budget: budget, sensitivity: sensitivity, didSend: didSend, continuation: continuation)
+          continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+      })
   }
 
   private static func run(

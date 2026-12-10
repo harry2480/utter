@@ -63,7 +63,7 @@ struct ClaudeStreamingTests {
         ])
   }
 
-  private func collect(_ stream: AsyncStream<AIStreamEvent>) async -> [AIStreamEvent] {
+  private func collect(_ stream: StoppableAsyncStream<AIStreamEvent>) async -> [AIStreamEvent] {
     var events: [AIStreamEvent] = []
     for await event in stream {
       events.append(event)
@@ -71,7 +71,7 @@ struct ClaudeStreamingTests {
     return events
   }
 
-  @Test("#436: 本文の断片・使用量・終わりを届いた順に返す")
+  @Test("TRN-03, ASK-05: 本文の断片・使用量・終わりを届いた順に返す")
   func streamsInOrder() async throws {
     let transport = StubTransport(
       .response(status: 200, body: Self.body(["おはよう", "ございます"])))
@@ -86,7 +86,7 @@ struct ClaudeStreamingTests {
       ])
   }
 
-  @Test("#436: stream を付け、やり取りを順に、最大トークン数の指定を使って Claude の API へ1回だけ送る")
+  @Test("TRN-03, ASK-05: stream を付け、やり取りを順に、最大トークン数の指定を使って Claude の API へ1回だけ送る")
   func sendsStreamingRequest() async throws {
     let transport = StubTransport(.response(status: 200, body: Self.body(["a"])))
     let limited = AIMessagesRequest(
@@ -109,7 +109,7 @@ struct ClaudeStreamingTests {
     #expect(messages.map { $0["content"] } == ["Good morning", "おはよう", "もっと丁寧に"])
   }
 
-  @Test("#436: 最大トークン数の指定がなければ設定の値を使う")
+  @Test("TRN-03, ASK-05: 最大トークン数の指定がなければ設定の値を使う")
   func usesConfiguredMaxTokens() async throws {
     let transport = StubTransport(.response(status: 200, body: Self.body(["a"])))
 
@@ -120,7 +120,7 @@ struct ClaudeStreamingTests {
     #expect(json["max_tokens"] as? Int == 512)
   }
 
-  @Test("既存の整形の送信には stream を付けない")
+  @Test("AI-01: 既存の整形の送信には stream を付けない")
   func refinementDoesNotStream() throws {
     let urlRequest = try provider(StubTransport(.cancellation)).makeURLRequest(
       RefinementPrompt(system: "s", user: "u", nonce: "n"), apiKey: "k")
@@ -130,7 +130,7 @@ struct ClaudeStreamingTests {
   }
 
   @Test(
-    "#436: 打ち切り・拒否・想定外の終わり方は失敗として返し、それまでの断片と使用量は返す",
+    "TRN-03, ASK-05: 打ち切り・拒否・想定外の終わり方は失敗として返し、それまでの断片と使用量は返す",
     arguments: [
       ("max_tokens", AIStreamFailure.truncated), ("refusal", .refused),
       ("tool_use", .provider(.invalidResponse)),
@@ -147,7 +147,7 @@ struct ClaudeStreamingTests {
   }
 
   @Test(
-    "#436: 途中で届いた失敗は、課金されない失敗に分類しない",
+    "TRN-03, ASK-05: 途中で届いた失敗は、課金されない失敗に分類しない",
     arguments: [
       ("overloaded_error", AIProviderError.networkUnavailable), ("api_error", .networkUnavailable),
       ("rate_limit_error", .invalidResponse), ("authentication_error", .invalidResponse),
@@ -165,7 +165,7 @@ struct ClaudeStreamingTests {
   }
 
   @Test(
-    "#436: 送る前の失敗は HTTP の状態で分類する",
+    "TRN-03, ASK-05: 送る前の失敗は HTTP の状態で分類する",
     arguments: [
       (401, AIProviderError.authenticationExpired), (429, .quotaExceeded),
       (529, .networkUnavailable),
@@ -182,7 +182,7 @@ struct ClaudeStreamingTests {
     #expect(events == [.failed(.provider(expected))])
   }
 
-  @Test("#436: 終わりが届く前に切れた・形が読めない・SSE でない応答は失敗にする")
+  @Test("TRN-03, ASK-05: 終わりが届く前に切れた・形が読めない・SSE でない応答は失敗にする")
   func malformedStreams() async throws {
     let cut = StubTransport(
       .response(status: 200, body: Self.sse([Self.messageStart, Self.textDelta("a")])))
@@ -204,7 +204,7 @@ struct ClaudeStreamingTests {
         == .failed(.provider(.networkUnavailable)))
   }
 
-  @Test("#436: 本文以外の断片（考えの過程など）は返さない")
+  @Test("TRN-03, ASK-05: 本文以外の断片（考えの過程など）は返さない")
   func ignoresNonTextDeltas() async throws {
     let thinking =
       #"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"内緒"}}"#
@@ -234,10 +234,10 @@ struct ClaudeStreamingTests {
     #expect(transport.requests.withLock { $0.isEmpty })
   }
 
-  @Test("#436: 読む側が止めたら通信を止め、その後は何も返さない")
+  @Test("TRN-03, ASK-05: 読む側が止めたら通信を止め、その後は何も返さない")
   func stopsWhenReaderStops() async throws {
     let delta = "data: " + Self.textDelta("あ") + "\n\n"
-    let transport = StubTransport(.endless(delta))
+    let transport = StubTransport(.endless(delta, prefix: "data: " + Self.messageStart + "\n\n"))
 
     var received: [AIStreamEvent] = []
     for await event in provider(transport).stream(request) {
@@ -245,7 +245,10 @@ struct ClaudeStreamingTests {
       if received.count == 3 { break }
     }
 
-    #expect(received == [.text("あ"), .text("あ"), .text("あ")])
+    #expect(
+      received == [
+        .usage(TokenUsage(inputTokens: 25, outputTokens: 1)), .text("あ"), .text("あ"),
+      ])
     // 止めた後に受信が続かない（しばらく待っても読んだ量が増えない）
     try await Task.sleep(for: .milliseconds(100))
     let afterStop = transport.bytesRead.withLock { $0 }
@@ -253,7 +256,7 @@ struct ClaudeStreamingTests {
     #expect(transport.bytesRead.withLock { $0 } == afterStop)
   }
 
-  @Test("#436: 受信量の上限を超えたら読むのをやめ、失敗にする")
+  @Test("TRN-03, ASK-05: 受信量の上限を超えたら読むのをやめ、失敗にする")
   func stopsAtByteLimit() async throws {
     let transport = StubTransport(.endless(#"data: {"type":"ping"}"# + "\n\n"))
     let limited = ClaudeProvider(
@@ -272,11 +275,43 @@ struct ClaudeStreamingTests {
     }
   }
 
-  @Test("本文を文字列表現に出さない")
+  @Test("7章: 本文を文字列表現・リフレクションに出さない（依頼・やり取りの1件・出来事）")
   func descriptionsHideContent() {
     #expect(!String(describing: request).contains("Good morning"))
     #expect(!String(reflecting: request).contains("Good morning"))
     #expect(!String(describing: AIStreamEvent.text("秘密の文")).contains("秘密"))
     #expect(!String(reflecting: AIStreamEvent.text("秘密の文")).contains("秘密"))
+    let messages = [
+      AIMessagesRequest.Message(role: .user, content: "秘密の質問"),
+      AIMessagesRequest.Message(role: .assistant, content: "秘密の回答"),
+    ]
+    for output in [
+      String(describing: messages[0]), String(reflecting: messages[0]),
+      String(describing: messages), String(reflecting: messages), dumped(messages),
+      dumped(AIMessagesRequest(system: "秘密の指示", messages: messages)),
+    ] {
+      #expect(!output.contains("秘密"))
+    }
+  }
+
+  private func dumped(_ value: some Any) -> String {
+    var output = ""
+    dump(value, to: &output)
+    return output
+  }
+
+  @Test(
+    "TRN-03, ASK-05: message_start より前の本文・終わりは、不完全な応答として失敗にする",
+    arguments: [
+      Self.textDelta("あ"),
+      #"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}"#,
+      #"{"type":"message_stop"}"#,
+    ])
+  func requiresMessageStart(_ first: String) async {
+    let transport = StubTransport(
+      .response(status: 200, body: Self.sse([first, Self.messageStop])))
+    let events = await collect(provider(transport).stream(request))
+    #expect(events.last == .failed(.provider(.invalidResponse)))
+    #expect(!events.contains(.finished(nil)))
   }
 }

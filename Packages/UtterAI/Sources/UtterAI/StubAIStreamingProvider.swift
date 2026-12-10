@@ -63,39 +63,40 @@ public final class StubAIStreamingProvider: AIStreamingProvider {
     state.withLock { $0.stoppedCount }
   }
 
-  public func stream(_ request: AIMessagesRequest) -> AsyncStream<AIStreamEvent> {
+  public func stream(_ request: AIMessagesRequest) -> StoppableAsyncStream<AIStreamEvent> {
     state.withLock { $0.receivedRequests.append(request) }
     let steps = steps
-    return AsyncStream { continuation in
-      let task = Task {
-        for step in steps {
-          if Task.isCancelled { break }
-          switch step {
-          case .event(let event):
-            continuation.yield(event)
-            switch event {
-            case .finished, .failed:
-              continuation.finish()
-              return
-            case .text, .usage:
-              continue
-            }
-          case .wait(let duration):
-            try? await Task.sleep(for: duration)
-          case .hang:
-            while !Task.isCancelled {
-              try? await Task.sleep(for: .seconds(3600))
+    return StoppableAsyncStream(
+      AsyncStream { continuation in
+        let task = Task {
+          for step in steps {
+            if Task.isCancelled { break }
+            switch step {
+            case .event(let event):
+              continuation.yield(event)
+              switch event {
+              case .finished, .failed:
+                continuation.finish()
+                return
+              case .text, .usage:
+                continue
+              }
+            case .wait(let duration):
+              try? await Task.sleep(for: duration)
+            case .hang:
+              while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3600))
+              }
             }
           }
+          continuation.finish()
         }
-        continuation.finish()
-      }
-      continuation.onTermination = { termination in
-        if case .cancelled = termination {
-          self.state.withLock { $0.stoppedCount += 1 }
+        continuation.onTermination = { termination in
+          if case .cancelled = termination {
+            self.state.withLock { $0.stoppedCount += 1 }
+          }
+          task.cancel()
         }
-        task.cancel()
-      }
-    }
+      })
   }
 }

@@ -11,8 +11,7 @@ struct AIStreamingSenderTests {
   private let yen = try! CostCurrency(code: "JPY")
   // swift-format-ignore: NeverUseForceTry
   private let october = try! YearMonth(year: 2026, month: 10)
-  /// 翻訳・質問の同意（#435）が入るまでは、送信の種類の代わりに Compose の同意で確かめる
-  private let transmission = CloudTransmission.compose(.claude)
+  private let transmission = CloudTransmission.translation(.claude)
   private let request = AIMessagesRequest(
     system: "s", messages: [.init(role: .user, content: "質問")])
 
@@ -46,7 +45,7 @@ struct AIStreamingSenderTests {
       expectedUsage: TokenUsage(inputTokens: input, outputTokens: output), month: october)
   }
 
-  private func collect(_ stream: AsyncStream<AIStreamEvent>) async -> [AIStreamEvent] {
+  private func collect(_ stream: StoppableAsyncStream<AIStreamEvent>) async -> [AIStreamEvent] {
     var events: [AIStreamEvent] = []
     for await event in stream {
       events.append(event)
@@ -59,7 +58,7 @@ struct AIStreamingSenderTests {
     try AIStreamingSender.Timeouts(firstChunk: firstChunk, total: total)
   }
 
-  @Test("#436: 断片を届いた順に流し、最後まで届けば届いた使用量で予算を確定する")
+  @Test("TRN-03, ASK-05: 断片を届いた順に流し、最後まで届けば届いた使用量で予算を確定する")
   func streamsAndSettlesWithActualUsage() async throws {
     let budgetGuard = try makeGuard()
     let usage = TokenUsage(inputTokens: 12, outputTokens: 8)
@@ -82,31 +81,61 @@ struct AIStreamingSenderTests {
   }
 
   @Test(
-    "AC-06: 送信の種類への同意がなければ送らない（ほかの同意がそろっていても）",
-    arguments: [
-      ConsentState(), .refinementGranted(),
-      {
-        var consent = ConsentState()
-        for scope in ConsentScope.allCases where scope != .transmission(.compose(.claude)) {
-          consent.grant(scope)
+    "AC-06, TRN-07, ASK-06: 翻訳・質問の同意がなければ送らない（ほかの同意がそろっていても）",
+    arguments: [CloudTransmission.translation(.claude), .ask(.claude)])
+  func needsConsent(_ transmission: CloudTransmission) async throws {
+    var allButTarget = ConsentState()
+    for scope in ConsentScope.allCases where scope != .transmission(transmission) {
+      allButTarget.grant(scope)
+    }
+    for consent in [ConsentState(), .refinementGranted(), allButTarget] {
+      let budgetGuard = try makeGuard()
+      let stub = StubAIStreamingProvider.chunks(["a"])
+      let capture = CloudSendCapture()
+
+      let events = await collect(
+        AIStreamingSender(provider: stub).send(
+          request, as: transmission, consent: { consent }, budget: budget(budgetGuard),
+          sensitivity: { .allowedInput }, didSend: capture.capture))
+
+      #expect(events == [.failed(.consentNotGranted)])
+      #expect(stub.callCount == 0)
+      #expect(capture.report == nil)
+      #expect(try await budgetGuard.estimatedCostSummary(in: october).estimatedSpent == 0)
+    }
+  }
+
+  @Test("TRN-03, ASK-05: 読む Task を取り消したら、溜まっている断片も返さずに終わる")
+  func cancellationDropsBufferedEvents() async throws {
+    let stub = StubAIStreamingProvider(
+      steps: [.event(.text("a")), .event(.text("b")), .event(.text("c")), .hang])
+    let stream = AIStreamingSender(provider: stub).send(
+      request, as: transmission, consent: { [granted] in granted }, budget: nil,
+      sensitivity: { .allowedInput })
+    let reader = Task {
+      var received: [AIStreamEvent] = []
+      for await event in stream {
+        received.append(event)
+        if event == .text("a") {
+          // b・c が溜まるのを待ってから取り消す
+          try? await Task.sleep(for: .milliseconds(100))
+          withUnsafeCurrentTask { $0?.cancel() }
         }
-        return consent
-      }(),
-    ])
-  func needsConsent(_ consent: ConsentState) async throws {
-    let budgetGuard = try makeGuard()
-    let stub = StubAIStreamingProvider.chunks(["a"])
-    let capture = CloudSendCapture()
+      }
+      return received
+    }
+    #expect(await reader.value == [.text("a")])
+    try await waitUntil { stub.stoppedCount == 1 }
+  }
 
-    let events = await collect(
-      AIStreamingSender(provider: stub).send(
-        request, as: transmission, consent: { consent }, budget: budget(budgetGuard),
-        sensitivity: { .allowedInput }, didSend: capture.capture))
-
-    #expect(events == [.failed(.consentNotGranted)])
-    #expect(stub.callCount == 0)
-    #expect(capture.report == nil)
-    #expect(try await budgetGuard.estimatedCostSummary(in: october).estimatedSpent == 0)
+  @Test("TRN-03, ASK-05: 取り消さなければ、溜まった要素をすべて返す")
+  func stoppableStreamKeepsBuffered() async {
+    let (base, continuation) = AsyncStream.makeStream(of: Int.self)
+    for value in 1...3 { continuation.yield(value) }
+    continuation.finish()
+    var received: [Int] = []
+    for await value in StoppableAsyncStream(base) { received.append(value) }
+    #expect(received == [1, 2, 3])
   }
 
   @Test("7章: パスワード欄・機密アプリでは送らない")
@@ -246,7 +275,7 @@ struct AIStreamingSenderTests {
     #expect(stub.callCount == 1)
   }
 
-  @Test("#436: 最初の断片が時間内に届かなければ、通信を止めて時間切れを返し、見込み費用で確定する")
+  @Test("AI-06, TRN-03, ASK-05: 最初の断片が時間内に届かなければ、通信を止めて時間切れを返し、見込み費用で確定する")
   func timesOutBeforeFirstChunk() async throws {
     let budgetGuard = try makeGuard()
     let stub = StubAIStreamingProvider(steps: [.hang])
@@ -265,7 +294,7 @@ struct AIStreamingSenderTests {
     try await waitUntil { stub.stoppedCount == 1 }
   }
 
-  @Test("#436: 最初の断片が届いても、全体の時間を過ぎたら時間切れを返す")
+  @Test("AI-06, TRN-03, ASK-05: 最初の断片が届いても、全体の時間を過ぎたら時間切れを返す")
   func timesOutInTotal() async throws {
     let stub = StubAIStreamingProvider(steps: [.event(.text("a")), .hang])
 
@@ -281,7 +310,7 @@ struct AIStreamingSenderTests {
     try await waitUntil { stub.stoppedCount == 1 }
   }
 
-  @Test("#436: 時間切れの上限は正で、最初の断片までは全体以下")
+  @Test("AI-06: 時間切れの上限は正で、最初の断片までは全体以下")
   func validatesTimeouts() {
     #expect(throws: AIStreamingSenderError.nonPositiveTimeout) {
       try AIStreamingSender.Timeouts(firstChunk: .zero, total: .seconds(1))
@@ -296,7 +325,7 @@ struct AIStreamingSenderTests {
       AIStreamingSender.Timeouts.default.firstChunk <= AIStreamingSender.Timeouts.default.total)
   }
 
-  @Test("#436, AI-05, ASK-05: 読む側が止めたら通信を止め、その後は何も流さず、予算は届いた使用量で1回だけ確定する")
+  @Test("AI-05, ASK-05: 読む側が止めたら通信を止め、その後は何も流さず、予算は届いた使用量で1回だけ確定する")
   func stopsWhenReaderStops() async throws {
     let budgetGuard = try makeGuard()
     let stub = StubAIStreamingProvider(

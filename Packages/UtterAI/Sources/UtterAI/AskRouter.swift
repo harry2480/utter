@@ -44,7 +44,7 @@ public protocol AskSending: Sendable {
     budget: RefinementBudget?,
     sensitivity: @escaping @Sendable () -> SensitiveInputDecision,
     didSend: @escaping @Sendable (CloudSendReport) -> Void
-  ) -> AsyncStream<AskEvent>
+  ) -> StoppableAsyncStream<AskEvent>
 }
 
 /// 質問の送信経路（ASK-02・04・05・06・07, #444）。
@@ -54,7 +54,7 @@ public protocol AskSending: Sendable {
 /// - 同意（質問の同意だけ。整形・Edit・翻訳の同意では送らない）・機密・予算は `AIStreamingSender` が送る前と送る直前に確かめる。
 ///   機密・除外アプリ・パスワード欄（判定できないときを含む）では、打った質問も送らない（ASK-04）
 /// - 道具（検索・外部の操作）は渡さない（ASK-02）
-/// - 読む側が並びを捨てると通信を止め、推定費用は届いた使用量で確定する（ASK-05）。届いた分は `partial` で受け取り済み
+/// - 読む側が並びを捨てるか読む Task を取り消すと通信を止め（溜まっていた回答の断片も返さない）、推定費用は届いた使用量で確定する（ASK-05）。届いた分は `partial` で受け取り済み
 /// - 失敗しても自動で送り直さず、別の送信先へ切り替えない（AI-04）
 public struct AskRouter: AskSending {
   public let sender: AIStreamingSender
@@ -71,43 +71,44 @@ public struct AskRouter: AskSending {
     budget: RefinementBudget?,
     sensitivity: @escaping @Sendable () -> SensitiveInputDecision,
     didSend: @escaping @Sendable (CloudSendReport) -> Void = { _ in }
-  ) -> AsyncStream<AskEvent> {
+  ) -> StoppableAsyncStream<AskEvent> {
     let sender = sender
     let builder = builder
-    return AsyncStream { continuation in
-      let task = Task {
-        defer { continuation.finish() }
-        if let issue = request.issue {
-          continuation.yield(.failed(.request(issue)))
-          return
-        }
-        let (messages, _) = builder.build(request)
-        var answer = ""
-        for await event in sender.send(
-          messages, as: request.transmission, consent: consent, budget: budget,
-          sensitivity: sensitivity, didSend: didSend)
-        {
-          switch event {
-          case .text(let text):
-            answer += text
-            continuation.yield(.partial(answer))
-          case .usage:
-            break
-          case .finished(let usage):
-            if answer.allSatisfy(\.isWhitespace) {
-              continuation.yield(.failed(.emptyAnswer))
-            } else {
-              continuation.yield(.finished(AskAnswer(text: answer, usage: usage)))
-            }
-            return
-          case .failed(let failure):
-            continuation.yield(.failed(.stream(failure)))
+    return StoppableAsyncStream(
+      AsyncStream { continuation in
+        let task = Task {
+          defer { continuation.finish() }
+          if let issue = request.issue {
+            continuation.yield(.failed(.request(issue)))
             return
           }
+          let (messages, _) = builder.build(request)
+          var answer = ""
+          for await event in sender.send(
+            messages, as: request.transmission, consent: consent, budget: budget,
+            sensitivity: sensitivity, didSend: didSend)
+          {
+            switch event {
+            case .text(let text):
+              answer += text
+              continuation.yield(.partial(answer))
+            case .usage:
+              break
+            case .finished(let usage):
+              if answer.allSatisfy(\.isWhitespace) {
+                continuation.yield(.failed(.emptyAnswer))
+              } else {
+                continuation.yield(.finished(AskAnswer(text: answer, usage: usage)))
+              }
+              return
+            case .failed(let failure):
+              continuation.yield(.failed(.stream(failure)))
+              return
+            }
+          }
         }
-      }
-      continuation.onTermination = { _ in task.cancel() }
-    }
+        continuation.onTermination = { _ in task.cancel() }
+      })
   }
 }
 
@@ -136,13 +137,14 @@ public final class StubAskSender: AskSending {
     budget: RefinementBudget?,
     sensitivity: @escaping @Sendable () -> SensitiveInputDecision,
     didSend: @escaping @Sendable (CloudSendReport) -> Void
-  ) -> AsyncStream<AskEvent> {
+  ) -> StoppableAsyncStream<AskEvent> {
     received.withLock { $0.append(request) }
     let events = events(request)
-    return AsyncStream { continuation in
-      for event in events { continuation.yield(event) }
-      continuation.finish()
-    }
+    return StoppableAsyncStream(
+      AsyncStream { continuation in
+        for event in events { continuation.yield(event) }
+        continuation.finish()
+      })
   }
 }
 
