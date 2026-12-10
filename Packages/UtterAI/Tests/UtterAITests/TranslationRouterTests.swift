@@ -177,6 +177,33 @@ struct TranslationRouterTests {
     #expect(stub.callCount == 1)
   }
 
+  @Test("TRN-03: 読む Task を取り消したら、溜まっている訳案も返さずに終わり、通信を止める")
+  func cancellationDropsBuffered() async throws {
+    let stub = StubAIStreamingProvider(
+      steps: [
+        .event(.text("\(marker("natural"))\nA")), .event(.text("B")), .event(.text("C")), .hang,
+      ])
+    let stream = router(stub).translate(
+      request(), consent: { granted }, budget: nil, sensitivity: { allowed })
+    let reader = Task {
+      var count = 0
+      for await event in stream {
+        guard case .partial = event else { continue }
+        count += 1
+        if count == 1 {
+          try? await Task.sleep(for: .milliseconds(100))
+          withUnsafeCurrentTask { $0?.cancel() }
+        }
+      }
+      return count
+    }
+    #expect(await reader.value == 1)
+    for _ in 0..<200 where stub.stoppedCount == 0 {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(stub.stoppedCount == 1)
+  }
+
   // MARK: 検証
 
   @Test(

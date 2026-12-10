@@ -33,7 +33,7 @@ public protocol TranslationSending: Sendable {
     budget: RefinementBudget?,
     sensitivity: @escaping @Sendable () -> SensitiveInputDecision,
     didSend: @escaping @Sendable (CloudSendReport) -> Void
-  ) -> AsyncStream<TranslationEvent>
+  ) -> StoppableAsyncStream<TranslationEvent>
 }
 
 /// 翻訳の送信経路（TRN-03・06・07, #439）。
@@ -64,50 +64,51 @@ public struct TranslationRouter: TranslationSending {
     budget: RefinementBudget?,
     sensitivity: @escaping @Sendable () -> SensitiveInputDecision,
     didSend: @escaping @Sendable (CloudSendReport) -> Void = { _ in }
-  ) -> AsyncStream<TranslationEvent> {
+  ) -> StoppableAsyncStream<TranslationEvent> {
     let sender = sender
     let builder = builder
     let validator = validator
-    return AsyncStream { continuation in
-      let task = Task {
-        defer { continuation.finish() }
-        if let issue = request.issue {
-          continuation.yield(.failed(.request(issue)))
-          return
-        }
-        let (messages, nonce) = builder.messages(request)
-        var parser = TranslationStreamParser(nonce: nonce)
-        var lastDraft: TranslationDraft?
-        let events = sender.send(
-          messages, as: request.transmission, consent: consent, budget: budget,
-          sensitivity: sensitivity, didSend: didSend)
-        for await event in events {
-          switch event {
-          case .text(let text):
-            parser.append(text)
-            let draft = parser.parse(final: false).draft
-            if draft != lastDraft, !draft.isEmpty {
-              lastDraft = draft
-              continuation.yield(.partial(draft))
-            }
-          case .usage:
-            break
-          case .finished(let usage):
-            let parsed = parser.parse(final: true)
-            if let failure = validator.validate(parsed, for: request) {
-              continuation.yield(.failed(.validation(failure)))
-            } else {
-              continuation.yield(.finished(Self.result(parsed, for: request, usage: usage)))
-            }
-            return
-          case .failed(let failure):
-            continuation.yield(.failed(.stream(failure)))
+    return StoppableAsyncStream(
+      AsyncStream { continuation in
+        let task = Task {
+          defer { continuation.finish() }
+          if let issue = request.issue {
+            continuation.yield(.failed(.request(issue)))
             return
           }
+          let (messages, nonce) = builder.messages(request)
+          var parser = TranslationStreamParser(nonce: nonce)
+          var lastDraft: TranslationDraft?
+          let events = sender.send(
+            messages, as: request.transmission, consent: consent, budget: budget,
+            sensitivity: sensitivity, didSend: didSend)
+          for await event in events {
+            switch event {
+            case .text(let text):
+              parser.append(text)
+              let draft = parser.parse(final: false).draft
+              if draft != lastDraft, !draft.isEmpty {
+                lastDraft = draft
+                continuation.yield(.partial(draft))
+              }
+            case .usage:
+              break
+            case .finished(let usage):
+              let parsed = parser.parse(final: true)
+              if let failure = validator.validate(parsed, for: request) {
+                continuation.yield(.failed(.validation(failure)))
+              } else {
+                continuation.yield(.finished(Self.result(parsed, for: request, usage: usage)))
+              }
+              return
+            case .failed(let failure):
+              continuation.yield(.failed(.stream(failure)))
+              return
+            }
+          }
         }
-      }
-      continuation.onTermination = { _ in task.cancel() }
-    }
+        continuation.onTermination = { _ in task.cancel() }
+      })
   }
 
   static func result(
@@ -160,12 +161,13 @@ public final class StubTranslationSender: TranslationSending {
     budget: RefinementBudget?,
     sensitivity: @escaping @Sendable () -> SensitiveInputDecision,
     didSend: @escaping @Sendable (CloudSendReport) -> Void
-  ) -> AsyncStream<TranslationEvent> {
+  ) -> StoppableAsyncStream<TranslationEvent> {
     received.withLock { $0.append(request) }
     let events = events(request)
-    return AsyncStream { continuation in
-      for event in events { continuation.yield(event) }
-      continuation.finish()
-    }
+    return StoppableAsyncStream(
+      AsyncStream { continuation in
+        for event in events { continuation.yield(event) }
+        continuation.finish()
+      })
   }
 }
