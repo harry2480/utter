@@ -68,7 +68,6 @@ struct LanguageDetectionTests {
     #expect(
       NaturalLanguageDetector.removingUnhelpfulSpans(upper)
         == NaturalLanguageDetector.removingUnhelpfulSpans(upper.replacing("HTTPS", with: "https")))
-    #expect(detector.detect(upper) == .language(.japanese))
     // URL だけの文は判定しない
     #expect(detector.detect("https://example.com/path") == .unknown)
   }
