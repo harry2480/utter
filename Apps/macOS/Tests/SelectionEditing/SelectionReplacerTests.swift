@@ -2,7 +2,7 @@ import Foundation
 import Testing
 import UtterCore
 
-/// 選択範囲を読み、確かめてから置き換え、元に戻す共通部品（#437）。AX は Stub の入力欄に置き換える
+/// 選択範囲を読み、確かめてから置き換え、元に戻す共通部品（AC-14）。AX は Stub の入力欄に置き換える
 @MainActor
 struct SelectionReplacerTests {
   private static let target = InsertionTargetID(rawValue: "field")
@@ -41,7 +41,7 @@ struct SelectionReplacerTests {
 
   // MARK: 読む
 
-  @Test("#437: 選択範囲・選択テキスト・入力欄・前面アプリを読む")
+  @Test("AC-14: 選択範囲・選択テキスト・入力欄・前面アプリを読む")
   func capturesSelection() throws {
     let selection = try captured()
 
@@ -51,7 +51,7 @@ struct SelectionReplacerTests {
     #expect(selection.text == "会議")
   }
 
-  @Test("#437: 読めない理由を分けて返す")
+  @Test("AC-14: 読めない理由を分けて返す")
   func captureFailures() {
     permissions.accessibility = false
     #expect(replacer().capture() == .failure(.accessibilityNotTrusted))
@@ -104,7 +104,7 @@ struct SelectionReplacerTests {
 
   // MARK: 置き換え
 
-  @Test("#437: 元の文字列が残っていれば置き換えて読み戻す")
+  @Test("AC-14: 元の文字列が残っていれば置き換えて読み戻す")
   func replacesAndReadsBack() async throws {
     let selection = try captured()
 
@@ -118,7 +118,7 @@ struct SelectionReplacerTests {
     #expect(field.value == "明日は打ち合わせです。")
   }
 
-  @Test("#437: 選択範囲が動いていれば元の範囲を選び直してから置き換える")
+  @Test("AC-14: 選択範囲が動いていれば元の範囲を選び直してから置き換える")
   func reselectsMovedSelection() async throws {
     let selection = try captured()
     field.selection = FieldSnapshot.Selection(location: 0, length: 0)
@@ -132,7 +132,7 @@ struct SelectionReplacerTests {
     #expect((try? result.get())?.result == .verified(.accessibility))
   }
 
-  @Test("#437: 置き換えられないときは書き込まずに理由を返す")
+  @Test("AC-14: 置き換えられないときは書き込まずに理由を返す")
   func replacementFailures() async throws {
     let selection = try captured()
     func replace() async -> Result<SelectionReplacement, SelectionReplacementFailure> {
@@ -198,7 +198,7 @@ struct SelectionReplacerTests {
       selection, replacedWith: text, valueLengthBefore: replacement.valueLengthBefore)
   }
 
-  @Test("#437: 置き換えた範囲と値の長さを覚える")
+  @Test("AC-14: 置き換えた範囲と値の長さを覚える")
   func remembersReplacedRange() async throws {
     let replaced = try await replaced(with: "打ち合わせ")
 
@@ -210,7 +210,7 @@ struct SelectionReplacerTests {
     #expect(replaced.valueLengthAfter == 11)
   }
 
-  @Test("#437: 置き換えたままなら元のテキストへ書き戻す")
+  @Test("AC-14: 置き換えたままなら元のテキストへ書き戻す")
   func restores() async throws {
     let replaced = try await replaced(with: "打ち合わせ")
 
@@ -221,7 +221,7 @@ struct SelectionReplacerTests {
     #expect(field.value == Self.value)
   }
 
-  @Test("#437: ⌘Z などで元に戻っていれば、そうと分かる（置き換えたテキストが元を含む場合も取り違えない）")
+  @Test("AC-14: ⌘Z などで元に戻っていれば、そうと分かる（置き換えたテキストが元を含む場合も取り違えない）")
   func detectsAlreadyRestored() async throws {
     let replaced = try await replaced(with: "会議室")
     field.value = Self.value
@@ -229,7 +229,7 @@ struct SelectionReplacerTests {
     #expect(replacer().restorationCheck(of: replaced) == .alreadyRestored)
   }
 
-  @Test("#437: 置き換えた後に書き換えられていれば上書きしない")
+  @Test("AC-14: 置き換えた後に書き換えられていれば上書きしない")
   func detectsChangedAfterReplacement() async throws {
     let replaced = try await replaced(with: "打ち合わせ")
     field.value = "明日は打ち合わせでした。"
@@ -242,7 +242,7 @@ struct SelectionReplacerTests {
     #expect(field.value == "明日は相談です。")
   }
 
-  @Test("#437: 値を読めないときは、書き戻しの前の確認に任せる")
+  @Test("AC-14: 値を読めないときは、書き戻しの前の確認に任せる")
   func unreadableValueDefersToRestore() async throws {
     let replaced = try await replaced(with: "打ち合わせ")
     field.readable = false
@@ -253,10 +253,32 @@ struct SelectionReplacerTests {
         == .failure(.targetMissing))
   }
 
-  @Test("#437: 文字の境界でない範囲は切り出さない")
+  @Test("AC-14: 文字の境界でない範囲は切り出さない")
   func textAtCharacterBoundaries() {
     #expect(SelectionReplacer.text(in: "a👍b", at: .init(location: 1, length: 2)) == "👍")
     #expect(SelectionReplacer.text(in: "a👍b", at: .init(location: 1, length: 1)) == nil)
     #expect(SelectionReplacer.text(in: "abc", at: .init(location: 2, length: 2)) == nil)
+  }
+
+  // MARK: 伏せ方
+
+  @Test("7章: 読んだ選択・置き換えた選択の本文を、文字列表現・リフレクションに出さない")
+  func descriptionsHideText() throws {
+    let selection = CapturedSelection(
+      target: Self.target, app: Self.app, range: Self.selected, text: "秘密の選択")
+    let replaced = ReplacedSelection(selection, replacedWith: "内緒の訳", valueLengthBefore: 10)
+    for value in [selection as Any, replaced as Any] {
+      var dumped = ""
+      dump(value, to: &dumped)
+      let mirrored = Mirror(reflecting: value).children.map { "\($0.label ?? ""): \($0.value)" }
+      for output in [
+        String(describing: value), String(reflecting: value), dumped,
+        mirrored.joined(separator: ","),
+      ] {
+        #expect(!output.contains("秘密"))
+        #expect(!output.contains("内緒"))
+      }
+    }
+    #expect(String(describing: selection).contains("characters: 5"))
   }
 }

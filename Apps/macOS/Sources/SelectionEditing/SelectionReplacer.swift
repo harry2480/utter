@@ -48,7 +48,7 @@ enum SelectionReplacementFailure: Error, Hashable, Sendable {
   case changedSinceCommit
 }
 
-/// 読んだ選択範囲。選択テキストを持つため、記録・ログ出力しない
+/// 読んだ選択範囲。選択テキストを持つため、記録・ログ出力しない（文字列表現・リフレクションでは本文を伏せる）
 struct CapturedSelection: Hashable, Sendable {
   let target: InsertionTargetID
   /// 読んだときの前面アプリ（機密の判定に使う）
@@ -58,7 +58,7 @@ struct CapturedSelection: Hashable, Sendable {
   let text: String
 }
 
-/// 置き換えた選択範囲。元に戻す前の確認に使う。本文を持つため、記録・ログ出力しない
+/// 置き換えた選択範囲。元に戻す前の確認に使う。本文を持つため、記録・ログ出力しない（文字列表現・リフレクションでは本文を伏せる）
 struct ReplacedSelection: Hashable, Sendable {
   let target: InsertionTargetID
   let app: String?
@@ -81,6 +81,39 @@ struct ReplacedSelection: Hashable, Sendable {
     replacementText = text
     self.valueLengthBefore = valueLengthBefore
     valueLengthAfter = valueLengthBefore - selection.range.length + text.utf16.count
+  }
+}
+
+extension CapturedSelection: CustomStringConvertible, CustomReflectable {
+  /// 本文は出さず、範囲と文字数だけを出す（7章）
+  var description: String {
+    "CapturedSelection(range: \(range.location)+\(range.length), characters: \(text.count))"
+  }
+
+  var customMirror: Mirror {
+    Mirror(
+      self,
+      children: ["range": "\(range.location)+\(range.length)", "characters": text.count],
+      displayStyle: .struct)
+  }
+}
+
+extension ReplacedSelection: CustomStringConvertible, CustomReflectable {
+  /// 本文は出さず、範囲と文字数だけを出す（7章）
+  var description: String {
+    "ReplacedSelection(range: \(range.location)+\(range.length), "
+      + "originalCharacters: \(originalText.count), replacementCharacters: \(replacementText.count))"
+  }
+
+  var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "range": "\(range.location)+\(range.length)",
+        "originalCharacters": originalText.count,
+        "replacementCharacters": replacementText.count,
+      ],
+      displayStyle: .struct)
   }
 }
 
