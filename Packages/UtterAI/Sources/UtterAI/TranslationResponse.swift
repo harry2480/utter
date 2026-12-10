@@ -80,7 +80,10 @@ struct TranslationStreamParser: Sendable {
 
   /// 今までに届いた分を分ける。`final` なら最後の行も届き終えたものとして扱う
   func parse(final: Bool) -> ParsedTranslation {
-    var lines = buffer.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    // CRLF（Swift では1文字）・CR も行の区切りとして扱う。断片の境目で分かれた CR と LF も、
+    // ためた全体を読み直すため1つの区切りになる
+    var lines = buffer.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+      .map(String.init)
     if !final, let last = lines.last, couldBeMarker(last) {
       lines.removeLast()
     }

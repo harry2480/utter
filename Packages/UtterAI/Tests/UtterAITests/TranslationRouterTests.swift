@@ -199,6 +199,20 @@ struct TranslationRouterTests {
     #expect(events.last == .failed(.validation(failure)))
   }
 
+  @Test("#439: CRLF の改行の応答も区切りの行で分ける（断片の境目で CR と LF が分かれても）")
+  func parsesCRLF() async {
+    let stub = StubAIStreamingProvider.chunks([
+      "@@N1:natural\r", "\nA\r\n@@N1:polite\r\nB\r\n", "@@N1:note\r\nC\r\n",
+    ])
+    let events = await collect(router(stub), request())
+    guard case .finished(let result) = events.last else {
+      Issue.record("結果がない")
+      return
+    }
+    #expect(result.candidates.map(\.text) == ["A", "B"])
+    #expect(result.note == "C")
+  }
+
   @Test("#439: 解説がなくても訳案がそろえば使う")
   func noteIsOptional() async {
     let stub = StubAIStreamingProvider.chunks(["@@N1:natural\nA\n@@N1:polite\nB\n"])
