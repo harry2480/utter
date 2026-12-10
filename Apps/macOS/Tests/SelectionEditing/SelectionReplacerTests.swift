@@ -269,6 +269,7 @@ struct SelectionReplacerTests {
     let replaced = ReplacedSelection(selection, replacedWith: "内緒の訳", valueLengthBefore: 10)
     for value in [selection as Any, replaced as Any] {
       var dumped = ""
+      // check-logging: allow テスト内の文字列へ書き出し、伏せ方を確かめるだけ（標準出力には出さない）
       dump(value, to: &dumped)
       let mirrored = Mirror(reflecting: value).children.map { "\($0.label ?? ""): \($0.value)" }
       for output in [
