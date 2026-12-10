@@ -277,6 +277,11 @@ struct UsageStatisticsTextTests {
   func names() {
     #expect(UsageStatisticsPeriod.allCases.map(\.displayName) == ["今月", "先月", "直近12か月"])
     #expect(UsageEvent.Destination.chatGPTSignIn.displayName == "Sign in with ChatGPT")
+    #expect(UsageEvent.Purpose.translation.displayName == "翻訳")
+    #expect(UsageEvent.Purpose.ask.displayName == "質問")
+    #expect(
+      Set(UsageEvent.Purpose.allCases.map(\.displayName)).count == UsageEvent.Purpose.allCases.count
+    )
     #expect(UsageEvent.Failure.allCases.allSatisfy { !$0.displayName.isEmpty })
     #expect(UsageStatisticsReport.FailureCount(failure: nil, count: 1).displayName == "理由不明")
   }
