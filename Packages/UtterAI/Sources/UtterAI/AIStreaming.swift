@@ -390,7 +390,8 @@ extension CloudTransmission {
   /// 送信先のクラウド AI。クラウド STT は `nil`
   var cloudAIProvider: CloudAIProviderKind? {
     switch self {
-    case .textRefinement(let provider), .editSelection(let provider), .compose(let provider):
+    case .textRefinement(let provider), .editSelection(let provider), .compose(let provider),
+      .translation(let provider), .ask(let provider):
       provider
     case .speechRecognition:
       nil
