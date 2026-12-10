@@ -9,17 +9,18 @@ import UtterCore
 ///
 /// 同意・機密入力・予算は確かめない（`AIStreamingSender` で確かめる）。1回だけ送り、失敗しても送り直さない（AI-04）。
 extension ClaudeProvider: AIStreamingProvider {
-  public func stream(_ request: AIMessagesRequest) -> AsyncStream<AIStreamEvent> {
-    AsyncStream { continuation in
-      let task = Task {
-        let ending = await receive(request) { continuation.yield($0) }
-        if !Task.isCancelled {
-          continuation.yield(ending)
+  public func stream(_ request: AIMessagesRequest) -> StoppableAsyncStream<AIStreamEvent> {
+    StoppableAsyncStream(
+      AsyncStream { continuation in
+        let task = Task {
+          let ending = await receive(request) { continuation.yield($0) }
+          if !Task.isCancelled {
+            continuation.yield(ending)
+          }
+          continuation.finish()
         }
-        continuation.finish()
-      }
-      continuation.onTermination = { _ in task.cancel() }
-    }
+        continuation.onTermination = { _ in task.cancel() }
+      })
   }
 
   /// 送って読み、途中の出来事を `yield` へ渡す。終わりの出来事（`finished`・`failed`）を返す
@@ -123,6 +124,8 @@ extension ClaudeProvider {
       case ending(AIStreamEvent)
     }
 
+    /// `message_start` を受け取ったか。Claude の出来事の列は必ず `message_start` で始まる
+    private var started = false
     private var inputTokens: Int?
     private var outputTokens: Int?
     private var stopReason: String?
@@ -146,10 +149,31 @@ extension ClaudeProvider {
       }
       switch type {
       case "message_start":
+        // 2回目の開始は形の崩れとして扱う
+        guard !started else { throw .invalidResponse }
+        started = true
         let usage = try Self.decode(MessageStart.self, from: payload).message.usage
         inputTokens = usage.inputTokens
         outputTokens = usage.outputTokens ?? 0
         return self.usage.map { .event(.usage($0)) }
+      case "content_block_delta", "message_delta", "message_stop":
+        // 開始より前の本文・終わりは、不完全な応答として成功にしない
+        guard started else { throw .invalidResponse }
+        return try consumeStarted(type, payload: payload)
+      case "error":
+        let type = (try? JSONDecoder().decode(ErrorResponse.self, from: payload))?.error.type
+        throw ClaudeProvider.mapStreamErrorType(type)
+      default:
+        // ping・content_block_start・content_block_stop などの途中経過
+        return nil
+      }
+    }
+
+    /// 開始の後の本文・使用量・終わりを解釈する
+    private mutating func consumeStarted(_ type: String, payload: Data) throws(AIProviderError)
+      -> Step?
+    {
+      switch type {
       case "content_block_delta":
         let delta = try Self.decode(ContentBlockDelta.self, from: payload).delta
         guard delta.type == "text_delta", let text = delta.text, !text.isEmpty else {
@@ -170,11 +194,7 @@ extension ClaudeProvider {
         return self.usage.map { .event(.usage($0)) }
       case "message_stop":
         return .ending(ending)
-      case "error":
-        let type = (try? JSONDecoder().decode(ErrorResponse.self, from: payload))?.error.type
-        throw ClaudeProvider.mapStreamErrorType(type)
       default:
-        // ping・content_block_start・content_block_stop などの途中経過
         return nil
       }
     }

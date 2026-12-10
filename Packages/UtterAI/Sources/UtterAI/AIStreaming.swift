@@ -35,6 +35,16 @@ public struct AIMessagesRequest: Hashable, Sendable {
   }
 }
 
+extension AIMessagesRequest.Message: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "Message(role: \(role.rawValue), length: \(content.count))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(self, children: ["role": role.rawValue, "length": content.count])
+  }
+}
+
 extension AIMessagesRequest: CustomStringConvertible, CustomReflectable {
   public var description: String {
     "AIMessagesRequest(messages: \(messages.count), maxTokens: \(maxTokens.map(String.init) ?? "nil"))"
@@ -99,7 +109,7 @@ public protocol AIStreamingProvider: Sendable {
   /// `request` を1回だけ送り、出来事を届いた順に返す。失敗しても送り直さない（AI-04）。
   ///
   /// 返した並びを読む Task が取り消されるか、並びが捨てられたら、通信を止め、その後は何も返さない。
-  func stream(_ request: AIMessagesRequest) -> AsyncStream<AIStreamEvent>
+  func stream(_ request: AIMessagesRequest) -> StoppableAsyncStream<AIStreamEvent>
 }
 
 /// 同意・機密入力・予算を確かめてから、応答を届いた順に受け取る送信（#436）。
@@ -161,18 +171,19 @@ public struct AIStreamingSender: Sendable {
     budget: RefinementBudget?,
     sensitivity: @escaping @Sendable () -> SensitiveInputDecision,
     didSend: @escaping @Sendable (CloudSendReport) -> Void = { _ in }
-  ) -> AsyncStream<AIStreamEvent> {
+  ) -> StoppableAsyncStream<AIStreamEvent> {
     let provider = provider
     let timeouts = timeouts
-    return AsyncStream { continuation in
-      let task = Task {
-        await Self.run(
-          request, as: transmission, provider: provider, timeouts: timeouts, consent: consent,
-          budget: budget, sensitivity: sensitivity, didSend: didSend, continuation: continuation)
-        continuation.finish()
-      }
-      continuation.onTermination = { _ in task.cancel() }
-    }
+    return StoppableAsyncStream(
+      AsyncStream { continuation in
+        let task = Task {
+          await Self.run(
+            request, as: transmission, provider: provider, timeouts: timeouts, consent: consent,
+            budget: budget, sensitivity: sensitivity, didSend: didSend, continuation: continuation)
+          continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+      })
   }
 
   private static func run(
