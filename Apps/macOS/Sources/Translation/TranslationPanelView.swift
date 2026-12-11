@@ -15,8 +15,14 @@ struct TranslationPanelView: View {
     VStack(alignment: .leading, spacing: 12) {
       if let content = model.content {
         header(content)
+        source(content)
         Divider()
-        main(for: content)
+        // 長い文を複数のトーンで訳しても画面に収まるよう、訳案の領域は高さを抑えてスクロールさせる
+        ScrollView {
+          main(for: content)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(maxHeight: Self.maxBodyHeight)
         footer(content)
       }
     }
@@ -39,6 +45,22 @@ struct TranslationPanelView: View {
       actions.copy()
       return .handled
     }
+  }
+
+  /// 訳案の領域の高さの上限。パネル全体が小さい画面にも収まる高さにする
+  static let maxBodyHeight: CGFloat = 360
+
+  /// 取得した原文（TRN-03）。訳案が届く前から確かめられるよう先に出す。長い原文は数行で切る
+  private func source(_ content: TranslationPanelContent) -> some View {
+    Text(content.source)
+      .lineLimit(4)
+      .truncationMode(.tail)
+      .font(.callout)
+      .foregroundStyle(.secondary)
+      .textSelection(.enabled)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityLabel("原文")
+      .accessibilityValue(content.source)
   }
 
   private func header(_ content: TranslationPanelContent) -> some View {
