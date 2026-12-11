@@ -67,15 +67,22 @@ public struct AskRequest: Hashable, Sendable {
   /// 送信に要る同意（質問の同意。整形・Edit・翻訳の同意では送らない, AC-06）
   public var transmission: CloudTransmission { .ask(destination) }
 
-  /// 送れない依頼なら理由を返す（送る前に確かめ、送らない）
+  /// 実際に送るこれまでのやり取り。回答が空のやり取り（回答が届く前に止めたなど）は、質問ごと送らない。
+  /// 空の assistant の本文は Claude が受け付けず、その会話で続けて質問できなくなるため
+  var sentHistory: [AskExchange] {
+    history.filter { !$0.answer.allSatisfy(\.isWhitespace) }
+  }
+
+  /// 送れない依頼なら理由を返す（送る前に確かめ、送らない）。
+  /// 添える文と会話の文字数は、実際に送るもの（`sentHistory` と今回の質問・添えた文）で数える（ASK-07）
   public var issue: AskRequestIssue? {
     if question.allSatisfy(\.isWhitespace) { return .emptyQuestion }
     if question.count > AskLimits.maxQuestionCharacters { return .questionTooLong }
     if history.count + 1 > AskLimits.maxTurns { return .tooManyTurns }
     let attachmentCount =
-      (history.flatMap(\.attachments) + attachments).reduce(0) { $0 + $1.text.count }
+      (sentHistory.flatMap(\.attachments) + attachments).reduce(0) { $0 + $1.text.count }
     if attachmentCount > AskLimits.maxAttachmentCharacters { return .attachmentsTooLong }
-    let historyCount = history.reduce(0) { $0 + $1.question.count + $1.answer.count }
+    let historyCount = sentHistory.reduce(0) { $0 + $1.question.count + $1.answer.count }
     if historyCount + question.count + attachmentCount > AskLimits.maxConversationCharacters {
       return .conversationTooLong
     }

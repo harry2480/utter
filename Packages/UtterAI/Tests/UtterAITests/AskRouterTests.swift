@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import UtterCore
 
@@ -124,21 +125,23 @@ struct AskRouterTests {
   @Test("ASK-05: 回答を届いた順に返し、最後まで届けば使用量つきで返す。送信は1回")
   func streamsAnswer() async {
     let usage = TokenUsage(inputTokens: 20, outputTokens: 5)
-    let stub = StubAIStreamingProvider(
-      steps: ["東京は", "晴れの", "予報です。"].flatMap { [.event(.text($0)), .wait(.milliseconds(5))] }
-        + [.event(.finished(usage))])
-    let events = await collect(router(stub), AskRequest(question: "要約して"))
-    #expect(events.last == .finished(AskAnswer(text: "東京は晴れの予報です。", usage: usage)))
-    // 読む側が遅れると古い途中経過は最新のものに置き換わるため、届いた途中経過が順を保っていることを確かめる
-    let partials = events.dropLast().map { event -> String? in
-      if case .partial(let text) = event { return text }
-      return nil
+    let provider = ControlledAIStreamingProvider()
+    let router = AskRouter(sender: AIStreamingSender(provider: provider), builder: builder)
+    var events = router.ask(
+      AskRequest(question: "要約して"), consent: { [granted] in granted }, budget: nil,
+      sensitivity: { [allowed] in allowed }
+    ).makeAsyncIterator()
+    // 断片を1つ流すたびに途中経過を読むため、読む速さによらず全部の途中経過を順に確かめられる
+    for (chunk, expected) in zip(
+      ["東京は", "晴れの", "予報です。"], ["東京は", "東京は晴れの", "東京は晴れの予報です。"])
+    {
+      provider.continuation.yield(.text(chunk))
+      #expect(await events.next() == .partial(expected))
     }
-    let expected = ["東京は", "東京は晴れの", "東京は晴れの予報です。"]
-    #expect(!partials.isEmpty)
-    #expect(partials.allSatisfy { $0.map(expected.contains) ?? false })
-    #expect(partials == expected.filter { partials.contains($0) })
-    #expect(stub.callCount == 1)
+    provider.continuation.yield(.finished(usage))
+    #expect(await events.next() == .finished(AskAnswer(text: "東京は晴れの予報です。", usage: usage)))
+    #expect(await events.next() == nil)
+    #expect(provider.callCount == 1)
   }
 
   @Test("ASK-05: 止めると通信を止め、推定費用は届いた使用量で確定する")
@@ -235,6 +238,18 @@ struct AskRouterTests {
     #expect(messages.messages[2].content == "<question-N1>\nもっと短く\n</question-N1>")
   }
 
+  @Test("ASK-07: 添える文と会話の文字数は、送らない（回答が空の）やり取りを除いて数える")
+  func limitsCountOnlySentHistory() {
+    let long = AskAttachment(kind: .selection, text: String(repeating: "あ", count: 10_000))
+    let current = [AskAttachment(kind: .clipboard, text: "い")]
+    let stopped = AskExchange(question: "q", attachments: [long], answer: "")
+    let answered = AskExchange(question: "q", attachments: [long], answer: "a")
+    #expect(AskRequest(question: "続き", attachments: current, history: [stopped]).issue == nil)
+    #expect(
+      AskRequest(question: "続き", attachments: current, history: [answered]).issue
+        == .attachmentsTooLong)
+  }
+
   @Test("ASK-06: 回答が空のやり取り（回答が届く前に止めたなど）は、質問ごと送らない")
   func skipsExchangeWithEmptyAnswer() {
     let request = AskRequest(
@@ -316,5 +331,24 @@ struct AskRouterTests {
     }
     #expect(events.count == 2)
     #expect(stub.receivedRequests.map(\.question) == ["q"])
+  }
+}
+
+/// テストの側で出来事を1つずつ流せる送信先。1回の送信にだけ使う
+private final class ControlledAIStreamingProvider: AIStreamingProvider {
+  let destination: CloudAIProviderKind = .claude
+  let continuation: AsyncStream<AIStreamEvent>.Continuation
+  private let events: AsyncStream<AIStreamEvent>
+  private let calls = Mutex(0)
+
+  init() {
+    (events, continuation) = AsyncStream.makeStream()
+  }
+
+  var callCount: Int { calls.withLock { $0 } }
+
+  func stream(_ request: AIMessagesRequest) -> StoppableAsyncStream<AIStreamEvent> {
+    calls.withLock { $0 += 1 }
+    return StoppableAsyncStream(events)
   }
 }
