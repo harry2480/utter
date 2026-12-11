@@ -152,13 +152,14 @@ struct TranslationPanelView: View {
       if content.replacedTone != nil {
         Button("元に戻す") { actions.undo() }
       }
+      // 置き換え・コピーは、全体が届いて検証を通った訳案だけ（途中の訳案は表示だけ）
       Button("コピー") { actions.copy() }
-        .disabled(content.selectedCandidate == nil)
+        .disabled(content.applicableCandidate == nil)
       // Enter は上の onKeyPress で受ける（既定のボタンにもすると、1回の Enter で2回置き換えるおそれがある）
       Button("置き換え") { actions.replace() }
         .disabled(
-          content.selectedCandidate == nil
-            || content.selectedCandidate?.tone == content.replacedTone)
+          content.applicableCandidate == nil
+            || content.applicableCandidate?.tone == content.replacedTone)
     }
   }
 
