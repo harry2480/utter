@@ -321,6 +321,30 @@ struct TranslationCoordinatorTests {
     #expect(await coordinator.undo() == .nothingToUndo)
   }
 
+  @Test("#441: 置き換えた後に訳し直すと、同じトーンの新しい訳案でも置き換えられ、元に戻すと最初の原文に戻る")
+  func replacesSameToneAfterRetranslation() async {
+    let coordinator = coordinator()
+    await translated(coordinator, closesAfterReplace: false)
+    #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
+
+    sender.events = { _ in
+      [
+        .finished(
+          TranslationResult(
+            candidates: [TranslationCandidate(tone: .natural, text: "감사합니다.")], note: nil,
+            backTranslation: nil, usage: nil))
+      ]
+    }
+    coordinator.chooseTarget(.korean)
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.replacedTone == nil)
+    #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
+    #expect(field.value == "Hello. 감사합니다.")
+
+    #expect(await coordinator.undo() == .restored(.verified(.accessibility)))
+    #expect(field.value == Self.value)
+  }
+
   // MARK: 元に戻す
 
   @Test("TRN-05: 置き換えた範囲が訳案のままなら原文へ書き戻す")

@@ -103,9 +103,10 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     }.value
   }
 
-  func send(_ request: TranslationRequest, sensitivity: SensitiveInputDecision) async
-    -> TranslationSendStart
-  {
+  func send(
+    _ request: TranslationRequest,
+    sensitivity: @escaping @MainActor () -> SensitiveInputDecision
+  ) async -> TranslationSendStart {
     let settings = settingsStore.load()
     guard !hasUsagePersistenceFailure else { return .unavailable(.budgetUnavailable) }
     guard let configuration = try? ClaudeProvider.Configuration(model: settings.refinementModel)
@@ -121,7 +122,7 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     } catch {
       return .unavailable(.apiKeyUnavailable)
     }
-    guard sensitivity.allowsCloudTransmission else { return .unavailable(.sensitiveInput) }
+    guard sensitivity().allowsCloudTransmission else { return .unavailable(.sensitiveInput) }
     guard
       let budget = await makeBudget(
         settings: settings, configuration: configuration, request: request)
@@ -129,15 +130,19 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     // 統計の推定費用に使う単価表（予算の判定と同じもの）は、送る前に読んでおく
     let priceTable = await budget.guard.estimator.priceTable
 
-    // 予算の確認を待つ間の撤回も反映するよう、保存先を読み直して同意の写しを最新にする。
-    // 同意は写しを読むクロージャで渡し、予約を待つ間に同意の画面で撤回しても、送る直前の確認に反映する（#347）
+    // 予算の確認を待つ間の撤回・入力先の変化も反映するよう、保存先を読み直して同意の写しを最新にし、入力先を判定し直す。
+    // 同意は写しを読むクロージャで渡し、予約を待つ間に同意の画面で撤回しても、送る直前の確認に反映する（#347）。
+    // 入力先はメインスレッドでしか読めないため、ここで判定した値を渡す。予約の間（BudgetGuard への1回の切り替え）の
+    // 入力先の変化は、ここでの判定までしか反映しない（Edit Mode と同じ）
     _ = settingsStore.load()
     let latestConsent = settingsStore.consentMirror.latestConsent()
+    let decision = sensitivity()
+    guard decision.allowsCloudTransmission else { return .unavailable(.sensitiveInput) }
     let router = TranslationRouter(
       sender: AIStreamingSender(provider: provider, timeouts: timeouts), builder: builder)
     let sent = CloudSendCapture()
     let events = router.translate(
-      request, consent: latestConsent, budget: budget, sensitivity: { sensitivity },
+      request, consent: latestConsent, budget: budget, sensitivity: { decision },
       didSend: { sent.capture($0) })
     return .started(
       recording(

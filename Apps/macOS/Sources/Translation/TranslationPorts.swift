@@ -19,9 +19,11 @@ protocol TranslationRequestSending: AnyObject {
   func context(forApp app: String?) async -> TranslationContext
   /// 送る。同意がない・API キーがない・予算を確かめられないなどの場合は送らずに理由を返す。
   ///
-  /// - Parameter sensitivity: 選択を読んだ入力欄と、読んだときの前面アプリで、送る直前に判定し直した結果（7章）
-  func send(_ request: TranslationRequest, sensitivity: SensitiveInputDecision) async
-    -> TranslationSendStart
+  /// - Parameter sensitivity: 選択を読んだ入力欄と、読んだときの前面アプリでの判定。予算の確認の前と、送る直前に呼ぶ（7章）
+  func send(
+    _ request: TranslationRequest,
+    sensitivity: @escaping @MainActor () -> SensitiveInputDecision
+  ) async -> TranslationSendStart
 }
 
 /// 送ってよい文脈（CTX-03）。前面アプリの名前・ウィンドウタイトル・URL は持たない

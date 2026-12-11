@@ -156,6 +156,8 @@ final class TranslationCoordinator {
     translation.content.note = nil
     translation.content.selectedTone = nil
     translation.content.phase = .translating
+    // 訳し直した訳案は、同じトーンでも置き換えられるようにする。元に戻す先（`committed`）は残す
+    translation.content.replacedTone = nil
     active = translation
     presenter.showPanel(translation.content)
     translationTask = Task { [weak self] in
@@ -189,9 +191,14 @@ final class TranslationCoordinator {
       finish(number, failure: .request(issue))
       return
     }
-    // 送る直前に、選択を読んだ入力欄と開始時の前面アプリで判定し直す（7章）
-    let decision = selection.sensitivity(of: captured.target, app: captured.app)
-    let start = await sender.send(request, sensitivity: decision)
+    // 送る前と送る直前に、選択を読んだ入力欄と開始時の前面アプリで判定し直す（7章）
+    let start = await sender.send(
+      request,
+      sensitivity: { [weak self] in
+        // 判定できなければ送らない（7章）
+        guard let self else { return SelectionReplacer.undeterminedDecision }
+        return selection.sensitivity(of: captured.target, app: captured.app)
+      })
     guard isCurrent(number) else { return }
     let events: StoppableAsyncStream<TranslationEvent>
     switch start {

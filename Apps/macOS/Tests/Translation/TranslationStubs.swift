@@ -25,12 +25,14 @@ final class StubTranslationRequestSender: TranslationRequestSending {
 
   func context(forApp app: String?) async -> TranslationContext { translationContext }
 
-  func send(_ request: TranslationRequest, sensitivity: SensitiveInputDecision) async
-    -> TranslationSendStart
-  {
-    decisions.append(sensitivity)
+  func send(
+    _ request: TranslationRequest,
+    sensitivity: @escaping @MainActor () -> SensitiveInputDecision
+  ) async -> TranslationSendStart {
+    let decision = sensitivity()
+    decisions.append(decision)
     if let unavailable { return .unavailable(unavailable) }
-    guard sensitivity.allowsCloudTransmission else { return .unavailable(.sensitiveInput) }
+    guard decision.allowsCloudTransmission else { return .unavailable(.sensitiveInput) }
     requests.append(request)
     let events = events(request)
     return .started(

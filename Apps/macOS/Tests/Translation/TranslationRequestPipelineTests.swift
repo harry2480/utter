@@ -63,7 +63,7 @@ struct TranslationRequestPipelineTests {
     _ pipeline: TranslationRequestPipeline,
     decision: SensitiveInputDecision = TranslationRequestPipelineTests.allowed
   ) async -> Result<[TranslationEvent], TranslationProblemError> {
-    switch await pipeline.send(Self.request, sensitivity: decision) {
+    switch await pipeline.send(Self.request, sensitivity: { decision }) {
     case .unavailable(let problem):
       return .failure(TranslationProblemError(problem: problem))
     case .started(let stream):
@@ -119,6 +119,26 @@ struct TranslationRequestPipelineTests {
     let result = try await send(pipeline(Self.ready(), provider: provider), decision: Self.secure)
 
     #expect(result == .failure(TranslationProblemError(problem: .sensitiveInput)))
+    #expect(provider.callCount == 0)
+  }
+
+  @Test("7章: 予算を確かめている間に入力先がパスワード欄になったら、送る直前の判定で気づいて送らない")
+  func rechecksSensitivityAfterBudget() async throws {
+    let provider = Self.answering()
+    let pipeline = try pipeline(Self.ready(), provider: provider)
+    var calls = 0
+    let start = await pipeline.send(
+      Self.request,
+      sensitivity: {
+        calls += 1
+        return calls == 1 ? Self.allowed : Self.secure
+      })
+
+    guard case .unavailable(.sensitiveInput) = start else {
+      Issue.record("送らない理由が機密入力になっていない")
+      return
+    }
+    #expect(calls == 2)
     #expect(provider.callCount == 0)
   }
 
