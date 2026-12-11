@@ -1,0 +1,108 @@
+import SwiftUI
+import UtterAI
+import UtterPersistence
+import UtterText
+
+/// 設定画面の「翻訳」タブ（2.8節, TRN-01〜05, #441）。
+///
+/// 使うか・ショートカット・訳す先・表示するトーン・前面のアプリの文体を使うか・置き換えた後に閉じるかを選ぶ。
+/// 送るには同意の画面での「翻訳」への同意と Claude API キーが要るため、同意の画面への導線と案内を出す。
+/// 変更は下の「保存」で反映する。
+struct TranslationSettingsTab: View {
+  @Bindable var model: SettingsModel
+  @Environment(\.openWindow) private var openWindow
+
+  /// 翻訳のショートカットの説明
+  static let shortcutCaption = [
+    "録音・Edit Mode とは別のキーを割り当てます。未割り当ての間は翻訳を始めません。",
+    "テキストを選んで押すと、選択範囲の近くに訳案のパネルを出します。開いている間にもう一度押すと閉じます。",
+  ].joined()
+
+  /// 送るものと必要なものの説明（AC-06, CTX-03）
+  static let sendingCaption = [
+    "選択したテキストと、訳す先・トーン・前面のアプリの文体・辞書の語を Claude へ送ります。",
+    "ウインドウ名・入力欄のほかの文・URL は送りません。",
+    "送るには、同意の画面で「翻訳」への同意と、「整形の実行先と費用」タブで Claude API キーの保存が要ります。月次予算を設定しているときは、上限に収まるときだけ送ります。",
+  ].joined()
+
+  var body: some View {
+    SettingsTabPage {
+      SettingsCardSection(title: "翻訳") {
+        UtterToggleRow(
+          title: "翻訳を使う", detail: "オフの間はショートカットを登録せず、メニューにも出しません。",
+          isOn: $model.form.translationEnabled)
+        UtterCardDivider()
+        RecordingShortcutRow(
+          model: model, title: "翻訳のショートカット", shortcut: \.translationShortcut,
+          issueKinds: [.translationShortcut, .translationShortcutConflict],
+          acceptsModifierOnly: false, caption: Self.shortcutCaption)
+      }
+      SettingsCardSection(title: "訳す先") {
+        languageRow(
+          title: "訳す先の既定", detail: "原文が日本語以外のときに訳す言語です。パネルで別の言語を選ぶと、次からはその言語にします。",
+          selection: $model.form.translationDefaultTarget)
+        UtterCardDivider()
+        languageRow(
+          title: "日本語を選んだときの訳す先", detail: "原文が日本語のときに訳す言語です。",
+          selection: $model.form.translationTargetForJapanese)
+      }
+      SettingsCardSection(title: "訳案") {
+        UtterSettingRow(title: "表示するトーン", detail: "選んだトーンの訳案を、この順に出します。") {
+          VStack(alignment: .leading, spacing: 4) {
+            ForEach(TranslationTone.allCases, id: \.self) { tone in
+              Toggle(TranslationMessage.name(of: tone), isOn: toneBinding(tone))
+            }
+          }
+        }
+        IssueText(issues: model.issues(in: [.translationTonesEmpty]))
+        UtterCardDivider()
+        UtterToggleRow(
+          title: "前面のアプリの文体を使う",
+          detail: "アプリ別の設定のスタイル区分（ビジネスなど）を、訳案の言葉づかいの参考として送ります。",
+          isOn: $model.form.translationUsesAppStyle)
+        UtterCardDivider()
+        UtterToggleRow(
+          title: "置き換えた後にパネルを閉じる",
+          detail: "オフにすると、置き換えた後もパネルを開いたままにし、別の訳案で置き換え直したり元に戻したりできます。",
+          isOn: $model.form.translationClosesAfterReplace)
+      }
+      SettingsCardSection(title: "送信", footer: Self.sendingCaption) {
+        UtterSettingRow(title: "クラウドへの送信の同意") {
+          Button("同意の画面を開く…") { openWindow(id: ConsentSettingsScene.windowID) }
+        }
+      }
+    }
+  }
+
+  private func languageRow(title: String, detail: String, selection: Binding<String>)
+    -> some View
+  {
+    UtterSettingRow(title: title, detail: detail) {
+      Picker(title, selection: selection) {
+        ForEach(Self.languageTags(including: selection.wrappedValue), id: \.self) { tag in
+          Text(TranslationMessage.name(of: TextLanguage(rawValue: tag))).tag(tag)
+        }
+      }
+      .labelsHidden()
+      .fixedSize()
+    }
+  }
+
+  private func toneBinding(_ tone: TranslationTone) -> Binding<Bool> {
+    Binding(
+      get: { model.form.translationTones.contains(tone.rawValue) },
+      set: { isOn in
+        if isOn {
+          model.form.translationTones.insert(tone.rawValue)
+        } else {
+          model.form.translationTones.remove(tone.rawValue)
+        }
+      })
+  }
+
+  /// 訳す先の選択肢（言語タグ）。保存値が一覧にないときは、その値も並べる
+  private static func languageTags(including current: String) -> [String] {
+    let tags = TranslationMessage.languageChoices.map(\.rawValue)
+    return tags.contains(current) ? tags : [current] + tags
+  }
+}

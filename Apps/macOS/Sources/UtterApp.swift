@@ -81,6 +81,11 @@ struct UtterApp: App {
     } label: {
       // 録音中だけアイコンを変える（#307）
       MenuBarIcon(session: composition.session)
+        // 翻訳パネルから設定・同意の画面を開けるようにする（#441）
+        .modifier(
+          PanelSettingsOpenerConnection(
+            opener: composition.settingsOpener, navigation: Self.mainWindowNavigation,
+            settingsNavigation: settings.navigation))
     }
     .menuBarExtraStyle(.window)
     // 機能ごとの画面。1機能1行で、関係する機能の近くに足す

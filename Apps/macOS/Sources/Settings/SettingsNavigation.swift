@@ -5,6 +5,7 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
   case recording
   case styleAndDictionary
   case refinement
+  case translation
   case apps
   case privacy
   case speechRecognition
@@ -15,6 +16,7 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
     case .recording: "録音とショートカット"
     case .styleAndDictionary: "文体と辞書"
     case .refinement: "整形の実行先と費用"
+    case .translation: "翻訳"
     case .apps: "アプリ別の設定"
     case .privacy: "プライバシー"
     case .speechRecognition: "認識モデルと省電力"
@@ -27,6 +29,7 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
     case .recording: "mic"
     case .styleAndDictionary: "character.book.closed"
     case .refinement: "text.badge.checkmark"
+    case .translation: "character.bubble"
     case .apps: "app.badge"
     case .privacy: "hand.raised"
     case .speechRecognition: "waveform"

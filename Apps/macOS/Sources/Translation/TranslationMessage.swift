@@ -1,0 +1,111 @@
+import UtterAI
+import UtterText
+
+/// 翻訳（2.8節, #441）の画面と通知の文言。原文・訳案は埋め込まない（TRN-11）
+enum TranslationMessage {
+  /// パネル・設定で選べる訳す先の言語（表示する順）
+  static let languageChoices: [TextLanguage] = [
+    .japanese, .english, .simplifiedChinese, .traditionalChinese, .korean, .spanish,
+    TextLanguage(rawValue: "fr"), TextLanguage(rawValue: "de"),
+  ]
+
+  /// 言語の表示名。一覧にない言語は言語タグのまま出す
+  static func name(of language: TextLanguage) -> String {
+    switch language.rawValue.lowercased() {
+    case "ja": "日本語"
+    case "en": "英語"
+    case "zh-hans": "中国語（簡体字）"
+    case "zh-hant": "中国語（繁体字）"
+    case "ko": "韓国語"
+    case "es": "スペイン語"
+    case "fr": "フランス語"
+    case "de": "ドイツ語"
+    default: language.rawValue
+    }
+  }
+
+  /// 判定した原文の言語の表示。判定できなければ「言語を判定できません」
+  static func sourceLanguageName(_ language: TextLanguage?) -> String {
+    language.map(name(of:)) ?? "言語を判定できません"
+  }
+
+  /// トーンの表示名
+  static func name(of tone: TranslationTone) -> String {
+    switch tone {
+    case .natural: "自然"
+    case .polite: "ていねい"
+    case .casual: "カジュアル"
+    case .literal: "直訳寄り"
+    }
+  }
+
+  /// 送れない・訳せなかった理由（例外8・10）
+  static func text(for problem: TranslationProblem) -> String {
+    switch problem {
+    case .consentNotGranted:
+      "翻訳の送信に同意していないため、送信しませんでした。同意の画面で「翻訳」に同意すると使えます。"
+    case .apiKeyNotSet:
+      "Claude API キーが保存されていないため、送信しませんでした。翻訳には Claude API キーが要ります。"
+    case .apiKeyUnavailable: "Claude API キーを読み出せないため、送信しませんでした。"
+    case .apiKeyRejected: "Claude API キーが受け付けられませんでした。保存したキーを確かめてください。"
+    case .budgetExceeded: "月次予算の上限に達するため、送信しませんでした。"
+    case .budgetUnavailable:
+      "予算の上限を確かめられないため、送信しませんでした。月次予算と単価表を確かめてください。"
+    case .cloudUnavailable: "送信の設定（整形用モデル名）を使えないため、送信しませんでした。"
+    case .sourceTooLong:
+      "選択したテキストが長すぎるため、送信しませんでした（\(TranslationLimits.maxSourceCharacters)文字まで）。"
+    case .sensitiveInput: "パスワード欄など、送信しない入力先になったため、送信しませんでした。"
+    case .failed: "訳案を取得できませんでした。"
+    }
+  }
+
+  /// 設定を開くボタンの名前
+  static func buttonTitle(for destination: TranslationSettingsDestination) -> String {
+    switch destination {
+    case .consent: "同意の画面を開く…"
+    case .apiKey: "API キーの設定を開く…"
+    case .cloudCost: "費用の設定を開く…"
+    }
+  }
+
+  /// パネルの外に出す通知
+  static func text(for notice: TranslationNotice) -> String {
+    switch notice {
+    case .couldNotStart(let failure): text(for: failure)
+    case .sessionInProgress:
+      "音声入力・Edit Mode の処理中のため、翻訳を始めませんでした。終わってからもう一度押してください。"
+    case .otherPanelOpen: "気軽に聞くのパネルを開いているため、翻訳を始めませんでした。"
+    case .replaced(verified: true): "訳案で置き換えました。"
+    case .replaced(verified: false): "訳案で置き換えましたが、反映を確認できませんでした。入力欄を確かめてください。"
+    case .restored(verified: true): "原文に戻しました。"
+    case .restored(verified: false): "原文に戻しましたが、反映を確認できませんでした。入力欄を確かめてください。"
+    case .alreadyRestored: "すでに原文に戻っていたため、何もしませんでした。"
+    }
+  }
+
+  /// 始められなかった理由（例外9 を含む）
+  static func text(for failure: SelectionCaptureFailure) -> String {
+    switch failure {
+    case .accessibilityNotTrusted:
+      "アクセシビリティが許可されていないため、選択範囲を読めません。システム設定で utter を許可してください。"
+    case .targetMissing: "入力欄が見つからないため、翻訳を始められません。"
+    case .sensitiveInput: "パスワード欄など、読み取らない入力先のため翻訳を始めません。"
+    case .noSelection: "訳すテキストを選択してから始めてください。"
+    case .selectionUnreadable:
+      "この入力欄では選択範囲を確かめられないため、翻訳を始められません。テキストをコピーしてから別の入力欄で試してください。"
+    }
+  }
+
+  /// 置き換え・元に戻すをせずに退避した理由（例外5・6）
+  static func text(for cause: SelectionReplacementFailure) -> String {
+    switch cause {
+    case .accessibilityNotTrusted: "アクセシビリティが許可されていないため、置き換えませんでした。"
+    case .targetMissing: "入力欄が見つからないため、置き換えませんでした。"
+    case .sensitiveInput: "パスワード欄など、書き込まない入力先のため置き換えませんでした。"
+    case .selectionChanged: "選択していたテキストが変わっていたため、置き換えませんでした。"
+    case .cannotReselect: "選択範囲を選び直せなかったため、置き換えませんでした。"
+    case .replacementFailed: "入力欄に反映できなかったため、置き換えませんでした。"
+    case .changedSinceCommit: "置き換えた後にテキストが書き換えられていたため、元に戻しませんでした。"
+    }
+  }
+}

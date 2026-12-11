@@ -20,6 +20,7 @@ targets:
       - path: Sources/Translation
         excludes:
           - "*View.swift"
+          - TranslationPanel.swift
       - path: Sources/Session
       # Session が使う性能計測の区間（#52）。区間名・Signpost の発行・整形の送信の計測
       - path: Sources/Performance

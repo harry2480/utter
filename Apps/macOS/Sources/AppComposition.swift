@@ -6,6 +6,7 @@ import UtterAI
 import UtterCore
 import UtterPersistence
 import UtterSpeech
+import UtterText
 
 /// アプリ全体で1つずつ持つ部品の組み立て（Composition Root）。
 ///
@@ -50,6 +51,12 @@ final class AppComposition {
   let editMode: EditModeController
   /// Edit Mode のショートカットの登録（AC-14）。メニューの表示に使う
   let editModeShortcut: EditModeShortcut
+  /// 翻訳の流れ（2.8節, #441）。メニューの元に戻す・閉じるに使う
+  let translation: TranslationController
+  /// 翻訳のショートカットの登録（TRN-01）。メニューの表示に使う
+  let translationShortcut: FeatureShortcut
+  /// 翻訳パネルから設定・同意の画面を開く口。ウィンドウを開ける画面（メニューバーのアイコン）がつなぐ
+  let settingsOpener = PanelSettingsOpener()
   /// 録音と Edit Mode のショートカットを二重に登録しない順序で登録し直す（REC-02, AC-14）
   private let shortcutAssignments: ShortcutAssignments
   /// 処理中にもう一度ショートカットを押したときのキャンセルの確認（REC-06）
@@ -211,8 +218,21 @@ final class AppComposition {
       onPress: { [weak editMode] in editMode?.toggle() })
     self.editModeShortcut = editModeShortcut
     // 録音は ShortcutCoordinator の作成時に登録済み。Edit Mode は未割り当て（既定）なら何も登録しない
+    let settingsOpener = self.settingsOpener
+    let translation = Self.makeTranslation(
+      session: session, settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore,
+      database: openDatabase, usage: usage, preview: preview,
+      openSettings: { [weak settingsOpener] in settingsOpener?.open($0) })
+    self.translation = translation
+    let translationShortcut = FeatureShortcut(
+      registrar: registrar, systemShortcuts: SystemShortcuts.loadEnabledBindings,
+      onPress: { [weak translation] in translation?.toggle() },
+      bindingID: FeatureShortcut.translationBindingID, label: "翻訳")
+    self.translationShortcut = translationShortcut
+    // 翻訳はオフ（既定）・未割り当ての間は何も登録しない（#438）
     let shortcutAssignments = ShortcutAssignments.connect(
-      recording: shortcuts, editMode: editModeShortcut, initial: initialSettings)
+      recording: shortcuts, editMode: editModeShortcut, translation: translationShortcut,
+      initial: initialSettings)
     self.shortcutAssignments = shortcutAssignments
     Self.followRecordingSettings(
       session: session, assignments: shortcutAssignments, from: sessionSettings)
@@ -256,6 +276,54 @@ final class AppComposition {
       Task { await controller.commit() }
     }
     panel.onCancel = { [weak controller] in controller?.cancel() }
+    return controller
+  }
+
+  /// 翻訳の組み立て（2.8節, #441）。選択範囲の読み取り・置き換えは Edit Mode と同じ AX のアダプター、
+  /// 退避は挿入と同じパネルを使う。録音・Edit Mode・気軽に聞くとは `PanelFeatureArbiter` で調停する。
+  ///
+  /// 送信は `TranslationRequestPipeline` が、送るたびに設定・同意の写し・API キー・データベースを読み直して行う。
+  /// 機密入力の判定は、判定のたびに保存済みの除外アプリを読む（7章, AC-12）
+  private static func makeTranslation(
+    session: SessionCoordinator, settingsStore: AppSettingsStore, apiKeyStore: any APIKeyStore,
+    database: @escaping @MainActor () async throws -> UtterDatabase,
+    usage: any UsageEventRecording, preview: InsertionPreviewPanel,
+    openSettings: @escaping @MainActor (TranslationSettingsDestination) -> Void
+  ) -> TranslationController {
+    let target = AccessibilityInsertionTarget()
+    let panel = TranslationPanel(fallback: preview)
+    let coordinator = TranslationCoordinator(
+      inspector: target, field: target, permissions: SystemInsertionPermissions(),
+      clock: ContinuousInsertionClock(), detector: NaturalLanguageDetector(),
+      presenter: panel,
+      sender: TranslationRequestPipeline(
+        settingsStore: settingsStore, apiKeyStore: apiKeyStore, database: database, usage: usage),
+      sensitivePolicy: savedSensitivePolicy)
+    let controller = TranslationController(
+      coordinator: coordinator, arbiter: PanelFeatureArbiter(gate: session), presenter: panel)
+    panel.onClose = { [weak coordinator] in coordinator?.close() }
+    panel.actions = TranslationPanelActions(
+      select: { [weak coordinator] in coordinator?.select($0) },
+      selectNext: { [weak coordinator] in coordinator?.selectNext() },
+      copy: { [weak coordinator] in
+        if coordinator?.copySelected() == false { NSSound.beep() }
+      },
+      replace: { [weak controller] in
+        guard let controller else { return }
+        Task { await controller.replace() }
+      },
+      undo: { [weak controller] in
+        guard let controller else { return }
+        Task { await controller.undo() }
+      },
+      retry: { [weak coordinator] in coordinator?.retry() },
+      chooseTarget: { [weak coordinator] in coordinator?.chooseTarget($0) },
+      openSettings: { [weak coordinator] destination in
+        // 設定の画面に移るため、パネルを閉じて録音の調停を終える
+        coordinator?.close()
+        openSettings(destination)
+      },
+      close: { [weak coordinator] in coordinator?.close() })
     return controller
   }
 

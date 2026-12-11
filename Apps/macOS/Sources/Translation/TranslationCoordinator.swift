@@ -329,8 +329,11 @@ final class TranslationCoordinator {
       if stillOpen, var current = active {
         if sender.preferences().closesAfterReplace {
           close()
-        } else if requestNumber == number {
-          current.content.replacedTone = candidate.tone
+        } else {
+          if requestNumber == number {
+            current.content.replacedTone = candidate.tone
+          }
+          current.content.canUndo = committed != nil
           active = current
           presenter.showPanel(current.content)
         }
@@ -359,6 +362,7 @@ final class TranslationCoordinator {
       // 戻した（戻さなかった）後もパネルが開いていれば、元に戻すを消す
       if generation == undoneGeneration, var current = active {
         current.content.replacedTone = nil
+        current.content.canUndo = false
         active = current
         presenter.showPanel(current.content)
       }
