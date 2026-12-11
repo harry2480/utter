@@ -523,12 +523,15 @@ struct TranslationCoordinatorTests {
             inProgress: .natural, note: nil, backTranslation: nil))
       ]
     }
+    sender.keepsOpen = true
     let coordinator = coordinator()
     #expect(coordinator.begin() == nil)
-    await coordinator.waitForTranslation()
+    await waitUntil { coordinator.content?.candidates.isEmpty == false }
 
     coordinator.toggleSpeech(.natural)
     #expect(speaker.spoken.isEmpty)
+    sender.openStream?.finish()
+    await coordinator.waitForTranslation()
   }
 
   @Test("#443: 別の訳案が届いている途中に読み上げ、その後で失敗したら、失敗を出す前に読み上げを止める")
@@ -604,7 +607,9 @@ struct TranslationCoordinatorTests {
     sender.events = { Self.followUp($0) }
     let coordinator = coordinator()
     await translated(coordinator, closesAfterReplace: false)
+    // 言い直しは途中まで届いたところで止めておく
     sender.keepsOpen = true
+    sender.events = { request in Array(Self.followUp(request).prefix(1)) }
 
     coordinator.adjust(.morePolite)
     await waitUntil { coordinator.content?.adjustment?.candidates.isEmpty == false }
@@ -727,7 +732,9 @@ struct TranslationCoordinatorTests {
     sender.events = { Self.followUp($0) }
     let coordinator = coordinator()
     await translated(coordinator)
+    // 戻し訳は途中まで届いたところで止めておく
     sender.keepsOpen = true
+    sender.events = { request in Array(Self.followUp(request).prefix(1)) }
 
     coordinator.toggleBackTranslation(.natural)
     await waitUntil { coordinator.content?.backTranslation?.text != nil }

@@ -427,7 +427,9 @@ final class TranslationCoordinator {
   ///
   /// 読み上げる訳案を選ぶ（ほかの訳案の読み上げは止める）。届き終わっていない訳案・声のない言語では何もしない
   func toggleSpeech(_ tone: TranslationTone) {
+    // 失敗画面・同じ言語の画面では訳案の行を出さないので読み上げない
     guard var translation = active, translation.content.canSpeak,
+      translation.content.phase == .translating || translation.content.phase == .finished,
       let candidate = translation.content.completedCandidates.first(where: { $0.tone == tone })
     else { return }
     if translation.content.speakingTone == tone {
