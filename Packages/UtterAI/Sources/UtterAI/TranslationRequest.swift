@@ -1,0 +1,210 @@
+import UtterCore
+import UtterText
+
+/// 訳案のトーン（TRN-03）。rawValue は応答の区切りに使う識別子で、変えない
+public enum TranslationTone: String, Hashable, Sendable, CaseIterable, Codable {
+  /// 自然（主役の訳案）
+  case natural
+  /// ていねい
+  case polite
+  /// カジュアル
+  case casual
+  /// 直訳寄り
+  case literal
+}
+
+/// 追い調整のチップ（TRN-06）。前の訳案を材料に言い直す
+public enum TranslationAdjustment: String, Hashable, Sendable, CaseIterable {
+  case moreCasual
+  case morePolite
+  case shorter
+  /// 原文の意図に近づける
+  case closerToIntent
+}
+
+/// 1つの訳案
+public struct TranslationCandidate: Hashable, Sendable {
+  public let tone: TranslationTone
+  public let text: String
+
+  public init(tone: TranslationTone, text: String) {
+    self.tone = tone
+    self.text = text
+  }
+}
+
+/// 翻訳の文字数の上限（TRN-09。暫定）
+public enum TranslationLimits {
+  /// 原文（選択テキスト）の文字数の上限
+  public static let maxSourceCharacters = 5_000
+  /// 「@」の状況の文字数の上限
+  public static let maxSituationCharacters = 200
+}
+
+/// 翻訳の1回の送信（TRN-03・06・07, #439）。最初の翻訳・追い調整・戻し訳のどれも、この1回で1回だけ送る。
+///
+/// 送るのは原文（戻し訳では訳案）・言語・トーン・追い調整の指示（チップ・利用者が打った状況）・スタイル区分・辞書語だけ（CTX-03）。
+/// 前面のアプリの名前・ウィンドウタイトル・URL は持たない。
+public struct TranslationRequest: Hashable, Sendable {
+  /// 送信の種類
+  public enum Kind: Hashable, Sendable {
+    /// 最初の翻訳。訳す先の言語の切り替え（同じ原文で訳し直す）もこれで送る
+    case translate
+    /// 追い調整。前の訳案を材料に、チップ（`nil` なら状況だけ）に沿って言い直す
+    case adjust(previous: [TranslationCandidate], adjustment: TranslationAdjustment?)
+    /// 戻し訳。訳案を原文の言語へ戻す
+    case backTranslate(TranslationCandidate)
+  }
+
+  /// 原文（選択テキスト）
+  public let source: String
+  /// 端末の中で判定した原文の言語。判定できなければ `nil`
+  public let sourceLanguage: TextLanguage?
+  /// 訳す先の言語
+  public let targetLanguage: TextLanguage
+  /// 求めるトーン（表示する順）。戻し訳では使わない
+  public let tones: [TranslationTone]
+  /// 前面のアプリのスタイル区分（CTX-01）。使わない設定なら `nil`
+  public let style: RefinementStyle?
+  /// 利用者の辞書語（表記を保つ）
+  public let dictionaryTerms: [String]
+  /// 利用者が「@」で打った・選んだ状況（相手・場面など）。利用者自身の指示として送る
+  public let situation: String?
+  public let kind: Kind
+  /// 送信先。今は Claude だけ
+  public let destination: CloudAIProviderKind
+
+  public init(
+    source: String, sourceLanguage: TextLanguage?, targetLanguage: TextLanguage,
+    tones: [TranslationTone] = TranslationTone.allCases, style: RefinementStyle? = nil,
+    dictionaryTerms: [String] = [], situation: String? = nil, kind: Kind = .translate,
+    destination: CloudAIProviderKind = .claude
+  ) {
+    self.source = source
+    self.sourceLanguage = sourceLanguage
+    self.targetLanguage = targetLanguage
+    self.tones = tones
+    self.style = style
+    self.dictionaryTerms = dictionaryTerms
+    self.situation = situation
+    self.kind = kind
+    self.destination = destination
+  }
+
+  /// 送信に要る同意（翻訳の同意。整形・Edit・質問の同意では送らない, AC-06）
+  public var transmission: CloudTransmission { .translation(destination) }
+
+  /// 送れない依頼なら理由を返す（送る前に確かめ、送らない）
+  public var issue: TranslationRequestIssue? {
+    if source.allSatisfy(\.isWhitespace) { return .emptySource }
+    if source.count > TranslationLimits.maxSourceCharacters { return .sourceTooLong }
+    if let situation, situation.count > TranslationLimits.maxSituationCharacters {
+      return .situationTooLong
+    }
+    switch kind {
+    case .translate:
+      if tones.isEmpty { return .noTones }
+      if isAlreadyInTarget { return .alreadyInTarget }
+    case .adjust(let previous, _):
+      if tones.isEmpty { return .noTones }
+      if isAlreadyInTarget { return .alreadyInTarget }
+      if previous.isEmpty { return .noPreviousCandidates }
+    case .backTranslate(let candidate):
+      if candidate.text.allSatisfy(\.isWhitespace) { return .emptyCandidate }
+      if candidate.text.count > TranslationLimits.maxSourceCharacters { return .sourceTooLong }
+    }
+    return nil
+  }
+
+  /// 端末で判定した原文の言語が、すでに訳す先の言語か（TRN-03）。判定できなかった（`nil`）ときは送ってよい
+  private var isAlreadyInTarget: Bool {
+    guard let sourceLanguage else { return false }
+    return TranslationLanguageCheck.isAlreadyInTarget(
+      .language(sourceLanguage), target: targetLanguage)
+  }
+
+  /// 応答で求める区切りの一覧（表示する順）
+  var expectedSections: [TranslationSection] {
+    switch kind {
+    case .translate, .adjust: tones.map(TranslationSection.tone) + [.note]
+    case .backTranslate: [.backTranslation]
+    }
+  }
+}
+
+/// 送らなかった依頼の理由（TRN-08・09）
+public enum TranslationRequestIssue: Hashable, Sendable {
+  case emptySource
+  /// 原文（戻し訳では訳案）が文字数の上限を超える
+  case sourceTooLong
+  /// 「@」の状況が文字数の上限を超える
+  case situationTooLong
+  case noTones
+  /// 原文がすでに訳す先の言語（TRN-03）。別の言語を選べば送れる
+  case alreadyInTarget
+  /// 追い調整に前の訳案がない
+  case noPreviousCandidates
+  /// 戻し訳の訳案が空
+  case emptyCandidate
+}
+
+/// 応答の区切り
+enum TranslationSection: Hashable, Sendable {
+  case tone(TranslationTone)
+  /// 短い解説
+  case note
+  /// 戻し訳
+  case backTranslation
+
+  var identifier: String {
+    switch self {
+    case .tone(let tone): tone.rawValue
+    case .note: "note"
+    case .backTranslation: "back"
+    }
+  }
+
+  init?(identifier: String) {
+    switch identifier {
+    case "note": self = .note
+    case "back": self = .backTranslation
+    default:
+      guard let tone = TranslationTone(rawValue: identifier) else { return nil }
+      self = .tone(tone)
+    }
+  }
+}
+
+// 原文・状況・訳案をログに出さないよう、文字列表現とリフレクションには文字数・件数だけを出す（TRN-11）
+extension TranslationRequest: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "TranslationRequest(sourceLength: \(source.count), target: \(targetLanguage), tones: \(tones.map(\.rawValue)), kind: \(kindName))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "sourceLength": source.count, "target": targetLanguage.rawValue, "kind": kindName,
+        "situationLength": situation?.count as Any,
+      ])
+  }
+
+  private var kindName: String {
+    switch kind {
+    case .translate: "translate"
+    case .adjust: "adjust"
+    case .backTranslate: "backTranslate"
+    }
+  }
+}
+
+extension TranslationCandidate: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "TranslationCandidate(tone: \(tone.rawValue), length: \(text.count))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(self, children: ["tone": tone, "length": text.count])
+  }
+}
