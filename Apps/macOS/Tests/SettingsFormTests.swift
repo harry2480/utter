@@ -854,4 +854,59 @@ struct SettingsFormTests {
     let date = try #require(SettingsForm.date(of: day, in: calendar))
     #expect(SettingsForm.calendarDay(of: date, in: calendar) == day)
   }
+
+  // MARK: 翻訳（#441）
+
+  @Test("#441: 翻訳の項目を保存し、パネルで選んだ訳す先（lastTarget）は保存済みの値を残す")
+  func translationRoundTrip() throws {
+    var base = AppSettings()
+    base.translationPreferences.lastTarget = "ko"
+    var form = SettingsForm(settings: base)
+    form.translationEnabled = true
+    form.translationShortcut = KeyCombination(key: .t, modifiers: [.control, .option])
+    form.translationDefaultTarget = "en"
+    form.translationTargetForJapanese = "zh-Hans"
+    form.translationTones = ["literal", "natural"]
+    form.translationUsesAppStyle = false
+    form.translationClosesAfterReplace = false
+
+    let saved = try form.applied(to: base)
+
+    #expect(saved.translationEnabled)
+    #expect(saved.translationShortcut == KeyCombination(key: .t, modifiers: [.control, .option]))
+    let preferences = saved.translationPreferences
+    #expect(preferences.defaultTarget == "en")
+    #expect(preferences.targetForJapanese == "zh-Hans")
+    // 決まった順（自然・ていねい・カジュアル・直訳寄り）にそろえる
+    #expect(preferences.tones == ["natural", "literal"])
+    #expect(!preferences.usesAppStyle)
+    #expect(!preferences.closesAfterReplace)
+    #expect(preferences.lastTarget == "ko")
+    #expect(SettingsForm(settings: saved).translationTones == ["natural", "literal"])
+  }
+
+  @Test("#441: 録音・Edit Mode と同じキーは翻訳に割り当てず、問題にする")
+  func translationShortcutConflict() {
+    let recording = KeyCombination(key: .space, modifiers: [.option, .command])
+    let editMode = KeyCombination(key: .e, modifiers: [.control, .command])
+    var form = SettingsForm(settings: AppSettings())
+    form.recordingShortcut = recording
+    form.editModeShortcut = editMode
+
+    form.translationShortcut = recording
+    #expect(issues(form) == [.translationShortcutConflict])
+    form.translationShortcut = editMode
+    #expect(issues(form) == [.translationShortcutConflict])
+    form.translationShortcut = KeyCombination(key: .t, modifiers: [.control, .command])
+    #expect(issues(form).isEmpty)
+  }
+
+  @Test("#441: 登録できない翻訳のショートカットと、トーンを1つも選ばないことを問題にする")
+  func translationInvalidInput() {
+    var form = SettingsForm(settings: AppSettings())
+    form.translationShortcut = KeyCombination(key: .space)
+    form.translationTones = []
+
+    #expect(Set(issues(form)) == [.translationShortcut, .translationTonesEmpty])
+  }
 }

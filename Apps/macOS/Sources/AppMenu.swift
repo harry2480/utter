@@ -54,6 +54,7 @@ struct AppMenu: View {
       VStack(alignment: .leading, spacing: 2) {
         OpenMainWindowMenuItem()
         EditModeMenuItems()
+        TranslationMenuItems()
         SettingsMenuItem()
         OtherMenuItems()
         QuitMenuItem()

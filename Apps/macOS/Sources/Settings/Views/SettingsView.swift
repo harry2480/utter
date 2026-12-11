@@ -123,6 +123,8 @@ struct SettingsView: View {
       RefinementSettingsTab(
         model: model, chatGPTAccount: chatGPTAccount, apiKey: apiKeyModel,
         openAIAPIKey: openAIAPIKeyModel)
+    case .translation:
+      TranslationSettingsTab(model: model)
     case .apps:
       AppSpecificSettingsTab(model: model)
     case .privacy:

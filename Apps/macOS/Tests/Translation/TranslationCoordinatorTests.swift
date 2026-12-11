@@ -459,3 +459,80 @@ struct TranslationCoordinatorTests {
     #expect(!text.contains("ありがとう"))
   }
 }
+
+/// 翻訳の開始と調停（TRN-01, #441）
+@MainActor
+struct TranslationControllerTests {
+  private let gate = StubEditModeSessionGate()
+  private let presenter = StubTranslationPresenter()
+  private let sender = StubTranslationRequestSender()
+  private let field = FakeTextField(
+    value: "Hello. Thanks.", selection: FieldSnapshot.Selection(location: 7, length: 7))
+  private let target = InsertionTargetID(rawValue: "translated")
+
+  private func controller(arbiter: PanelFeatureArbiter) -> TranslationController {
+    let log = InsertionLog()
+    let coordinator = TranslationCoordinator(
+      inspector: StubInspector(
+        targets: [FocusedInsertionTarget(id: target, app: "com.example.chat", secureField: .off)],
+        recorded: target),
+      field: StubEditField(field: field, target: target, log: log),
+      permissions: StubPermissions(), clock: StubClock(log: log),
+      detector: StubLanguageDetector(.language(.english)), presenter: presenter, sender: sender)
+    return TranslationController(coordinator: coordinator, arbiter: arbiter, presenter: presenter)
+  }
+
+  @Test("TRN-01: 録音・Edit Mode の進行中は始めず、通知だけ出す")
+  func sessionBusy() {
+    gate.isIdle = false
+    let controller = controller(arbiter: PanelFeatureArbiter(gate: gate))
+
+    controller.begin()
+
+    #expect(presenter.notices == [.sessionInProgress])
+    #expect(!controller.isOpen)
+    #expect(presenter.panels.isEmpty)
+  }
+
+  @Test("TRN-01: 気軽に聞くのパネルを開いている間は始めない")
+  func askOpen() {
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    #expect(arbiter.begin(.ask) == nil)
+    let controller = controller(arbiter: arbiter)
+
+    controller.begin()
+
+    #expect(presenter.notices == [.otherPanelOpen])
+    #expect(!controller.isOpen)
+  }
+
+  @Test("TRN-01: 始めると録音を止めたままにし、閉じると録音を再開する。開いている間にもう一度押すと閉じる")
+  func togglesAndReleasesArbiter() async {
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    let controller = controller(arbiter: arbiter)
+
+    controller.toggle()
+    #expect(controller.isOpen)
+    #expect(arbiter.active == .translation)
+    #expect(gate.resumeCount == 0)
+
+    controller.toggle()
+    #expect(!controller.isOpen)
+    #expect(arbiter.active == nil)
+    #expect(gate.resumeCount == 1)
+  }
+
+  @Test("TRN-02: 選択を読めずに終えたら、調停も終える")
+  func releasesWhenCannotStart() {
+    field.selection = FieldSnapshot.Selection(location: 0, length: 0)
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    let controller = controller(arbiter: arbiter)
+
+    controller.begin()
+
+    #expect(presenter.notices == [.couldNotStart(.noSelection)])
+    #expect(arbiter.active == nil)
+    #expect(gate.resumeCount == 1)
+    #expect(!controller.isOpen)
+  }
+}

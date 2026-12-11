@@ -60,6 +60,23 @@ struct SettingsForm: Hashable, Sendable {
   var pressWhileProcessing: ShortcutPressWhileProcessing
   /// セッション中の Esc でキャンセルするか（REC-01）。Esc の捕捉は #51 の判定まで使わず、オンにしても有効にならない
   var escapeCancelEnabled: Bool
+
+  // MARK: 翻訳（2.8節, #441）
+
+  /// 翻訳を使うか（TRN-01）。オフの間はショートカットもメニューの項目も出さない
+  var translationEnabled: Bool
+  /// 翻訳を始めるショートカット。未割り当てなら `nil`。録音・Edit Mode とは別のキーにする
+  var translationShortcut: KeyCombination?
+  /// 原文が日本語以外のときの訳す先（言語タグ）
+  var translationDefaultTarget: String
+  /// 原文が日本語のときの訳す先（言語タグ）
+  var translationTargetForJapanese: String
+  /// 表示するトーン（識別子）。空では保存しない
+  var translationTones: Set<String>
+  /// 前面のアプリの文体（スタイル区分）を使うか
+  var translationUsesAppStyle: Bool
+  /// 置き換えた後にパネルを閉じるか
+  var translationClosesAfterReplace: Bool
   var inputMode: InputMode
   /// HUD の見た目（REC-03, #311）
   var hudStyle: HUDStyle
@@ -134,6 +151,14 @@ struct SettingsForm: Hashable, Sendable {
     recordingTrigger = settings.recordingTrigger
     pressWhileProcessing = settings.recordingPressWhileProcessing
     escapeCancelEnabled = settings.escapeCancelEnabled
+    translationEnabled = settings.translationEnabled
+    translationShortcut = settings.translationShortcut
+    let translation = settings.translationPreferences
+    translationDefaultTarget = translation.defaultTarget
+    translationTargetForJapanese = translation.targetForJapanese
+    translationTones = Set(translation.tones)
+    translationUsesAppStyle = translation.usesAppStyle
+    translationClosesAfterReplace = translation.closesAfterReplace
     inputMode = settings.inputMode
     hudStyle = settings.hudStyle
     hudPlacement = settings.hudPlacement
@@ -361,6 +386,7 @@ struct SettingsForm: Hashable, Sendable {
     settings.recordingPressWhileProcessing = pressWhileProcessing
     // Esc の捕捉そのものは capability（#51）が有効なときだけ使う。ここでは選んだ値を保存するだけ
     settings.escapeCancelEnabled = escapeCancelEnabled
+    applyTranslation(to: &settings, issues: &issues)
     settings.inputMode = inputMode
     settings.hudStyle = hudStyle
     settings.hudPlacement = hudPlacement
@@ -441,6 +467,32 @@ struct SettingsForm: Hashable, Sendable {
     } else {
       settings.editModeShortcut = shortcut
     }
+  }
+
+  /// 翻訳（#441）。ショートカットは録音・Edit Mode と同じキーなら保存しない。トーンは1つ以上選ぶ。
+  /// 直前にパネルで選んだ訳す先（`lastTarget`）は画面にないため、保存済みの値を残す
+  private func applyTranslation(to settings: inout AppSettings, issues: inout [SettingsIssue]) {
+    settings.translationEnabled = translationEnabled
+    if let shortcut = translationShortcut {
+      if ShortcutRecorder.issue(for: shortcut, systemShortcuts: []) != nil {
+        issues.append(.translationShortcut)
+      } else if shortcut == recordingShortcut || shortcut == editModeShortcut {
+        issues.append(.translationShortcutConflict)
+      } else {
+        settings.translationShortcut = shortcut
+      }
+    } else {
+      settings.translationShortcut = nil
+    }
+    let tones = TranslationPreferences.allTones.filter(translationTones.contains)
+    if tones.isEmpty { issues.append(.translationTonesEmpty) }
+    var preferences = settings.translationPreferences
+    preferences.defaultTarget = translationDefaultTarget
+    preferences.targetForJapanese = translationTargetForJapanese
+    if !tones.isEmpty { preferences.tones = tones }
+    preferences.usesAppStyle = translationUsesAppStyle
+    preferences.closesAfterReplace = translationClosesAfterReplace
+    settings.translationPreferences = preferences
   }
 
   private func applyCost(to settings: inout AppSettings, issues: inout [SettingsIssue]) {
@@ -608,6 +660,12 @@ enum SettingsIssue: Hashable, Sendable {
   case editModeShortcut
   /// Edit Mode のショートカットが録音ショートカットと同じ（AC-14）
   case editModeShortcutSameAsRecording
+  /// 翻訳のショートカットが登録できない組み合わせ（TRN-01）
+  case translationShortcut
+  /// 翻訳のショートカットが録音・Edit Mode のショートカットと同じ（TRN-01）
+  case translationShortcutConflict
+  /// 翻訳で表示するトーンを1つも選んでいない
+  case translationTonesEmpty
   /// 最大録音時間（分）が数でない、または範囲外（REC-05）
   case maxRecordingDuration
   /// 整形用モデル名が空（AI-07）
@@ -648,6 +706,12 @@ enum SettingsIssue: Hashable, Sendable {
       return "このショートカットは割り当てられません。記録し直すか、解除してください。"
     case .editModeShortcut:
       return "このショートカットは Edit Mode に割り当てられません。記録し直すか、解除してください。"
+    case .translationShortcut:
+      return "このショートカットは翻訳に割り当てられません。記録し直すか、解除してください。"
+    case .translationShortcutConflict:
+      return "翻訳のショートカットは、録音・Edit Mode のショートカットとは別のキーにしてください。"
+    case .translationTonesEmpty:
+      return "表示する訳案のトーンを1つ以上選んでください。"
     case .editModeShortcutSameAsRecording:
       return "Edit Mode のショートカットは、録音のショートカットとは別のキーにしてください。"
     case .maxRecordingDuration:
