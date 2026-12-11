@@ -516,7 +516,9 @@ final class TranslationCoordinator {
         if sender.preferences().closesAfterReplace {
           close()
         } else {
-          if requestNumber == number {
+          // 読み戻しを待つ間に言い直しが届き終わる（送信の番号は変わらない）と訳案が差し替わるため、
+          // 置き換えた訳案が今も同じトーン・同じ文で残っているときだけ置き換え済みにする
+          if requestNumber == number, current.content.candidates.contains(candidate) {
             current.content.replacedTone = candidate.tone
           }
           current.content.canUndo = committed != nil
