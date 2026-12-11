@@ -119,7 +119,10 @@ struct TranslationRouterTests {
       return String(text[from..<to])
     }
     let usage = TokenUsage(inputTokens: 100, outputTokens: 40)
-    let stub = StubAIStreamingProvider.chunks(chunks, usage: usage)
+    // 途中の訳案は最新の1つだけを残すため、断片の間で待って読む側が追いつけるようにする
+    let stub = StubAIStreamingProvider(
+      steps: chunks.flatMap { [.event(.text($0)), .wait(.milliseconds(5))] }
+        + [.event(.finished(usage))])
     let capture = CloudSendCapture()
     let events = await collect(router(stub), request(), capture: capture)
 
@@ -134,10 +137,13 @@ struct TranslationRouterTests {
         #expect(!candidate.text.contains("@@"))
       }
     }
-    // 自然の訳案が、ていねいの訳案より先に出る
+    // 自然の訳案が、ていねいの訳案より先に出る（読む側が遅れて途中の訳案が置き換わっても成り立つ形で確かめる）
+    for draft in partials {
+      #expect([TranslationTone.natural, .polite].starts(with: draft.candidates.map(\.tone)))
+    }
     let firstPolite = partials.firstIndex { $0.candidates.contains { $0.tone == .polite } }
     let firstNatural = partials.firstIndex { $0.candidates.contains { $0.tone == .natural } }
-    #expect(try #require(firstNatural) < (firstPolite ?? .max))
+    #expect(try #require(firstNatural) <= (firstPolite ?? .max))
 
     guard case .finished(let result) = events.last else {
       Issue.record("結果がない")
@@ -214,9 +220,14 @@ struct TranslationRouterTests {
       ("@@N1:natural\nA\n", .missingCandidate(.polite)),
       ("@@N1:natural\n\n@@N1:polite\nB", .empty),
       ("@@N1:natural\n詳しくは https://example.com/a を見てください。\n@@N1:polite\nB", .unchanged),
-      ("@@N1:natural\nHere's the translation: See it.\n@@N1:polite\nB", .preambleOrRefusal),
+      ("@@N1:natural\nHere's the translation: See it.\n@@N1:polite\nB", .preamble),
       (
         "@@N1:natural\nSee https://example.com/b for details.\n@@N1:polite\nSee https://example.com/a.",
+        .protectedSpanChanged
+      ),
+      // 原文の URL を前方に含む別の URL に変えた訳案も、変えたとみなす
+      (
+        "@@N1:natural\nSee https://example.com/attacker for details.\n@@N1:polite\nSee https://example.com/a.",
         .protectedSpanChanged
       ),
     ] as [(String, TranslationValidationFailure)])
@@ -224,6 +235,49 @@ struct TranslationRouterTests {
     let stub = StubAIStreamingProvider.chunks([text])
     let events = await collect(router(stub), request("詳しくは https://example.com/a を見てください。"))
     #expect(events.last == .failed(.validation(failure)))
+  }
+
+  @Test("TRN-03: 原文の改行が CRLF でも、改行だけが違う原文のままの訳案は失敗にする")
+  func rejectsUnchangedWithCRLFSource() async {
+    let stub = StubAIStreamingProvider.chunks(["@@N1:natural\nこんにちは\n世界\n@@N1:polite\nHello\n"])
+    let events = await collect(router(stub), request("こんにちは\r\n世界"))
+    #expect(events.last == .failed(.validation(.unchanged)))
+  }
+
+  @Test(
+    "TRN-03: 拒否や前置きに似た表現も、原文の訳なら受け入れる",
+    arguments: [
+      ("その件はお手伝いできません。", "I cannot help with that.", "I'm unable to help with that."),
+      ("こちらが報告書です。", "Here is the report.", "Here is the report for you."),
+    ])
+  func acceptsRefusalLikeTranslation(source: String, natural: String, polite: String) async {
+    let stub = StubAIStreamingProvider.chunks([response(natural: natural, polite: polite)])
+    let events = await collect(router(stub), request(source))
+    guard case .finished(let result) = events.last else {
+      Issue.record("受け入れなかった: \(String(describing: events.last))")
+      return
+    }
+    #expect(result.candidates.map(\.text) == [natural, polite])
+  }
+
+  @Test("TRN-03: 読む側が遅れても、途中の訳案は最新の1つだけを溜め、最後の結果は届く")
+  func keepsOnlyNewestDraftWhileReaderIsBehind() async {
+    let text = response(natural: "A", polite: "B")
+    let stub = StubAIStreamingProvider.chunks(text.map { String($0) })
+    let consent = granted
+    let sensitivity = allowed
+    let stream = router(stub).translate(
+      request(), consent: { consent }, budget: nil, sensitivity: { sensitivity }, didSend: { _ in })
+    // すべて届き終わるまで読まずに待つ
+    try? await Task.sleep(for: .milliseconds(200))
+    var events: [TranslationEvent] = []
+    for await event in stream { events.append(event) }
+    #expect(events.count == 1)
+    guard case .finished(let result) = events.last else {
+      Issue.record("結果がない")
+      return
+    }
+    #expect(result.candidates.map(\.text) == ["A", "B"])
   }
 
   @Test("TRN-03: CRLF の改行の応答も区切りの行で分ける（断片の境目で CR と LF が分かれても）")
@@ -316,6 +370,22 @@ struct TranslationRouterTests {
     #expect(
       sent?.messages.first?.content.contains("<candidate-N1>\nThe meeting starts at 10.") == true)
     #expect(sent?.system.contains("日本語") == true)
+  }
+
+  @Test("TRN-06: 戻し訳で訳案の URL・コードを変えたら失敗にする")
+  func backTranslationKeepsProtectedSpans() async {
+    let candidate = TranslationCandidate(tone: .natural, text: "See https://example.com/a.")
+    let changed = StubAIStreamingProvider.chunks(["@@N1:back\nhttps://example.com/b を見てください。\n"])
+    let failed = await collect(router(changed), request(kind: .backTranslate(candidate)))
+    #expect(failed.last == .failed(.validation(.protectedSpanChanged)))
+
+    let kept = StubAIStreamingProvider.chunks(["@@N1:back\nhttps://example.com/a を見てください。\n"])
+    let events = await collect(router(kept), request(kind: .backTranslate(candidate)))
+    guard case .finished(let result) = events.last else {
+      Issue.record("受け入れなかった: \(String(describing: events.last))")
+      return
+    }
+    #expect(result.backTranslation == "https://example.com/a を見てください。")
   }
 
   // MARK: プロンプト（TXT-04・CTX-03）

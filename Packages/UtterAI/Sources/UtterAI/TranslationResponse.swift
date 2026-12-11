@@ -138,18 +138,19 @@ struct TranslationStreamParser: Sendable {
 }
 
 /// 翻訳の応答を訳案として使えるかを判定する（TRN-03, TXT-04, #439）
+///
+/// 拒否の句（「お手伝いできません」「I cannot help」など）と、整形で使う一般的な前置きの句（「Here is the」「以下が」など）は使わない。
+/// 原文の忠実な訳にも現れるため（「その件はお手伝いできません。」→「I cannot help with that.」）。
+/// モデル自身の出力は、区切りの行（NONCE つき）の外の本文・区切りの欠けとして弾き、区切りの中は翻訳であることを示す前置きだけを弾く
 public struct TranslationValidator: Sendable {
-  public static let defaultPreamblePhrases =
-    RefinementValidationConfiguration.defaultPreamblePhrases + [
-      "翻訳しました", "訳しました", "翻訳結果", "Here's the translation", "Here is the translation",
-    ]
+  public static let defaultPreamblePhrases = [
+    "以下が翻訳", "以下は翻訳", "翻訳結果", "Here's the translation", "Here is the translation",
+  ]
 
   public let preamblePhrases: [String]
-  public let refusalPhrases: [String]
 
   public init() {
     preamblePhrases = Self.defaultPreamblePhrases
-    refusalPhrases = RefinementValidationConfiguration.defaultRefusalPhrases
   }
 
   /// 使えない応答なら最初に見つかった理由を返す
@@ -170,24 +171,21 @@ public struct TranslationValidator: Sendable {
       }
       for tone in request.tones {
         let text = parsed.text(of: .tone(tone)) ?? ""
-        if containsAddedPhrase(text, source: source) { return .preambleOrRefusal }
-        if TranslationStreamParser.trimmed(text) == TranslationStreamParser.trimmed(request.source)
+        if containsAddedPhrase(text, source: source) { return .preamble }
+        // 応答の本文は改行を LF にそろえて分けるため、原文も LF にそろえて比べる
+        if Self.lineFeedNormalized(TranslationStreamParser.trimmed(text))
+          == Self.lineFeedNormalized(TranslationStreamParser.trimmed(request.source))
         {
           return .unchanged
         }
-        // 応答の本文は改行を LF にそろえて分けるため、原文の URL・コードも LF にそろえて比べる
-        let normalized = Self.lineFeedNormalized(text)
-        for kept in TranslationPromptBuilder.keptSpans(in: request.source)
-        where !normalized.contains(Self.lineFeedNormalized(kept)) {
-          return .protectedSpanChanged
-        }
+        if !Self.keepsProtectedSpans(of: request.source, in: text) { return .protectedSpanChanged }
       }
     case .backTranslate(let candidate):
       guard let text = parsed.text(of: .backTranslation) else { return .malformed }
       if text.isEmpty { return .empty }
-      if containsAddedPhrase(text, source: source + "\n" + candidate.text) {
-        return .preambleOrRefusal
-      }
+      if containsAddedPhrase(text, source: source + "\n" + candidate.text) { return .preamble }
+      // 戻し訳でも、訳案の URL・コードは変えずに残す
+      if !Self.keepsProtectedSpans(of: candidate.text, in: text) { return .protectedSpanChanged }
     }
     return nil
   }
@@ -198,11 +196,19 @@ public struct TranslationValidator: Sendable {
       separator: "\n")
   }
 
+  /// 元の文の URL・コードが、応答の中に丸ごと同じ形で残っているか。
+  /// 応答からも同じ規則で取り出して比べるため、`https://example.com/a` を `https://example.com/attacker` に変えた応答は残していないとみなす。
+  /// 改行は LF にそろえて比べる
+  static func keepsProtectedSpans(of original: String, in text: String) -> Bool {
+    let kept = Set(TranslationPromptBuilder.keptSpans(in: text).map(lineFeedNormalized))
+    return TranslationPromptBuilder.keptSpans(in: original).allSatisfy {
+      kept.contains(lineFeedNormalized($0))
+    }
+  }
+
   private func containsAddedPhrase(_ text: String, source: String) -> Bool {
     RefinementValidator.containsAddedPhrase(
       preamblePhrases, in: text, original: source, prefixOnly: true)
-      || RefinementValidator.containsAddedPhrase(
-        refusalPhrases, in: text, original: source, prefixOnly: false)
   }
 }
 
@@ -214,11 +220,11 @@ public enum TranslationValidationFailure: Hashable, Sendable {
   case missingCandidate(TranslationTone)
   /// 空の訳案
   case empty
-  /// 前置き・拒否文などの翻訳以外の出力
-  case preambleOrRefusal
+  /// 翻訳であることを示す前置き（「Here's the translation:」など）
+  case preamble
   /// 原文のままの訳案
   case unchanged
-  /// 原文の URL・コードが訳案に残っていない
+  /// 元の文の URL・コードが、応答に同じ形で残っていない
   case protectedSpanChanged
 }
 
