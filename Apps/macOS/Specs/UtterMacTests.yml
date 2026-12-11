@@ -14,6 +14,8 @@ targets:
       - path: Sources/EditMode
       # 選択範囲を読み、置き換え、元に戻す共通部品（Edit Mode・翻訳, #437）
       - path: Sources/SelectionEditing
+      # 翻訳・気軽に聞くのパネルの土台（調停・置く位置・キー入力を受けるパネル, #438）
+      - path: Sources/Panels
       - path: Sources/Session
       # Session が使う性能計測の区間（#52）。区間名・Signpost の発行・整形の送信の計測
       - path: Sources/Performance

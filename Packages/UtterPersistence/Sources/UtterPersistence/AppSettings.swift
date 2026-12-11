@@ -89,6 +89,18 @@ public struct AppSettings: Hashable, Sendable {
   /// 録音ショートカットと同じキーかは保存時（設定画面）と登録時に判定し、同じなら登録しない
   public var editModeShortcut: KeyCombination?
 
+  /// 翻訳（TRN-01, #438）を使うか。既定はオフで、オフの間はショートカットもメニューの項目も出さない
+  public var translationEnabled: Bool
+
+  /// 翻訳を始めるショートカット（#438）。既定は未割り当て（`nil`）。録音・Edit Mode と同じキーなら登録しない
+  public var translationShortcut: KeyCombination?
+
+  /// 気軽に聞く（ASK-01, #438）を使うか。既定はオフで、オフの間はショートカットもメニューの項目も出さない
+  public var askEnabled: Bool
+
+  /// 気軽に聞くを始めるショートカット（#438）。既定は未割り当て（`nil`）。録音・Edit Mode・翻訳と同じキーなら登録しない
+  public var askShortcut: KeyCombination?
+
   /// 入力モード（2.2節）。既定は Instant（MVP 標準）
   public var inputMode: InputMode
 
@@ -188,6 +200,12 @@ public struct AppSettings: Hashable, Sendable {
   /// 入力履歴の保存期間（iOS-HIST-03）。既定は30日。過ぎた履歴は iOS の本体アプリが自動で消す（macOS は使わない）
   public var historyRetention: InputHistoryRetention
 
+  /// 「気軽に聞く」の質問の履歴を残すか（既定: 残さない, ASK-08）。端末の中だけに保存し、同期しない
+  public var askHistoryEnabled: Bool
+
+  /// 質問の履歴の保持期間（ASK-08）。既定は7日。過ぎた履歴は起動時と保存の前に消す
+  public var askHistoryRetention: AskHistoryRetention
+
   /// 使用量と費用の統計を記録するか（AI-08）。既定は記録する。本文を含まない数だけを端末の中に残し、外部へは送らない。
   /// オフの間は新しく記録しない（残っている統計は「統計を消す」で消す）
   public var usageStatisticsEnabled: Bool
@@ -274,6 +292,10 @@ public struct AppSettings: Hashable, Sendable {
     recordingPressWhileProcessing: ShortcutPressWhileProcessing = .ignore,
     escapeCancelEnabled: Bool = true,
     editModeShortcut: KeyCombination? = nil,
+    translationEnabled: Bool = false,
+    translationShortcut: KeyCombination? = nil,
+    askEnabled: Bool = false,
+    askShortcut: KeyCombination? = nil,
     inputMode: InputMode = .instant,
     cloudSpeechRecognitionEnabled: Bool = false,
     refinementMode: RefinementModeSetting = .natural,
@@ -291,6 +313,8 @@ public struct AppSettings: Hashable, Sendable {
     consentState: ConsentState = ConsentState(),
     historyEnabled: Bool = false,
     historyRetention: InputHistoryRetention = .default,
+    askHistoryEnabled: Bool = false,
+    askHistoryRetention: AskHistoryRetention = .default,
     keyboardHistoryEnabled: Bool = false,
     customInstruction: String = "",
     yenDisplayEnabled: Bool = false,
@@ -321,6 +345,10 @@ public struct AppSettings: Hashable, Sendable {
     self.recordingPressWhileProcessing = recordingPressWhileProcessing
     self.escapeCancelEnabled = escapeCancelEnabled
     self.editModeShortcut = editModeShortcut
+    self.translationEnabled = translationEnabled
+    self.translationShortcut = translationShortcut
+    self.askEnabled = askEnabled
+    self.askShortcut = askShortcut
     self.inputMode = inputMode
     self.cloudSpeechRecognitionEnabled = cloudSpeechRecognitionEnabled
     self.refinementMode = refinementMode
@@ -338,6 +366,8 @@ public struct AppSettings: Hashable, Sendable {
     self.consentState = consentState
     self.historyEnabled = historyEnabled
     self.historyRetention = historyRetention
+    self.askHistoryEnabled = askHistoryEnabled
+    self.askHistoryRetention = askHistoryRetention
     self.keyboardHistoryRequested = historyEnabled && keyboardHistoryEnabled
     self.customInstruction = customInstruction
     self.yenDisplayEnabled = yenDisplayEnabled
@@ -462,6 +492,10 @@ extension AppSettings: CustomStringConvertible, CustomReflectable {
       ("recordingPressWhileProcessing", settings.recordingPressWhileProcessing),
       ("escapeCancelEnabled", settings.escapeCancelEnabled),
       ("editModeShortcut", settings.editModeShortcut as Any),
+      ("translationEnabled", settings.translationEnabled),
+      ("translationShortcut", settings.translationShortcut as Any),
+      ("askEnabled", settings.askEnabled),
+      ("askShortcut", settings.askShortcut as Any),
       ("inputMode", settings.inputMode),
       ("cloudSpeechRecognitionEnabled", settings.cloudSpeechRecognitionEnabled),
       ("refinementMode", settings.refinementMode),
@@ -484,6 +518,8 @@ extension AppSettings: CustomStringConvertible, CustomReflectable {
       ("yenPerDollar", settings.yenPerDollar as Any),
       ("yenPerDollarPublishedOn", settings.yenPerDollarPublishedOn as Any),
       ("historyRetention", settings.historyRetention),
+      ("askHistoryEnabled", settings.askHistoryEnabled),
+      ("askHistoryRetention", settings.askHistoryRetention),
       ("usageStatisticsEnabled", settings.usageStatisticsEnabled),
       ("modelRetentionMode", settings.modelRetentionMode),
       ("performanceRetentionAllowed", settings.performanceRetentionAllowed),
@@ -517,6 +553,10 @@ extension AppSettings: Codable {
     case recordingPressWhileProcessing
     case escapeCancelEnabled
     case editModeShortcut
+    case translationEnabled
+    case translationShortcut
+    case askEnabled
+    case askShortcut
     case inputMode
     case cloudSpeechRecognitionEnabled
     case refinementMode
@@ -534,6 +574,8 @@ extension AppSettings: Codable {
     case consentState
     case historyEnabled
     case historyRetention
+    case askHistoryEnabled
+    case askHistoryRetention
     case keyboardHistoryEnabled
     case customInstruction
     case yenDisplayEnabled
@@ -625,6 +667,11 @@ extension AppSettings: Codable {
     escapeCancelEnabled = value(Bool.self, .escapeCancelEnabled) ?? escapeCancelEnabled
     // 読めない・ない Edit Mode のショートカットは未割り当てに戻す（AC-14。割り当てを推測で作らない）
     editModeShortcut = value(KeyCombination.self, .editModeShortcut)
+    // 読めない・ない値はオフ・未割り当て（既定, #438）で読む
+    translationEnabled = value(Bool.self, .translationEnabled) ?? false
+    translationShortcut = value(KeyCombination.self, .translationShortcut)
+    askEnabled = value(Bool.self, .askEnabled) ?? false
+    askShortcut = value(KeyCombination.self, .askShortcut)
     inputMode = value(InputMode.self, .inputMode) ?? inputMode
     // 読めない・ない値は無効に倒す（#188。明示的に選んだときだけクラウド STT を使う）
     cloudSpeechRecognitionEnabled =
@@ -685,6 +732,10 @@ extension AppSettings: Codable {
     usageStatisticsEnabled = value(Bool.self, .usageStatisticsEnabled) ?? usageStatisticsEnabled
     // 読めない・ない・知らない値は30日（既定, iOS-HIST-03）で読む
     historyRetention = value(InputHistoryRetention.self, .historyRetention) ?? historyRetention
+    // 読めない・ない値は残さない（既定, ASK-08）・7日（既定）で読む
+    askHistoryEnabled = value(Bool.self, .askHistoryEnabled) ?? false
+    askHistoryRetention =
+      value(AskHistoryRetention.self, .askHistoryRetention) ?? askHistoryRetention
     // 読めない・ない値は出さない（既定, iOS-HIST-04）。履歴が無効なら出さない
     keyboardHistoryEnabled = value(Bool.self, .keyboardHistoryEnabled) ?? false
     // 読めない・ない値は空・表示しない・未設定（#298）
@@ -737,6 +788,10 @@ extension AppSettings: Codable {
     try container.encode(recordingPressWhileProcessing, forKey: .recordingPressWhileProcessing)
     try container.encode(escapeCancelEnabled, forKey: .escapeCancelEnabled)
     try container.encodeIfPresent(editModeShortcut, forKey: .editModeShortcut)
+    try container.encode(translationEnabled, forKey: .translationEnabled)
+    try container.encodeIfPresent(translationShortcut, forKey: .translationShortcut)
+    try container.encode(askEnabled, forKey: .askEnabled)
+    try container.encodeIfPresent(askShortcut, forKey: .askShortcut)
     try container.encode(inputMode, forKey: .inputMode)
     try container.encode(cloudSpeechRecognitionEnabled, forKey: .cloudSpeechRecognitionEnabled)
     try container.encode(refinementMode, forKey: .refinementMode)
@@ -754,6 +809,8 @@ extension AppSettings: Codable {
     try container.encode(consentState, forKey: .consentState)
     try container.encode(historyEnabled, forKey: .historyEnabled)
     try container.encode(historyRetention, forKey: .historyRetention)
+    try container.encode(askHistoryEnabled, forKey: .askHistoryEnabled)
+    try container.encode(askHistoryRetention, forKey: .askHistoryRetention)
     try container.encode(keyboardHistoryEnabled, forKey: .keyboardHistoryEnabled)
     try container.encode(customInstruction, forKey: .customInstruction)
     try container.encode(yenDisplayEnabled, forKey: .yenDisplayEnabled)

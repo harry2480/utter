@@ -1,19 +1,29 @@
 import Observation
 import UtterCore
 
-/// Edit Mode を始めるグローバルショートカットの登録（AC-14, REC-02）。
+/// Edit Mode（AC-14）・翻訳（TRN-01）・気軽に聞く（ASK-01）を始めるグローバルショートカットの登録（REC-02, #438）。
 ///
+/// 機能ごとに1つ作り、競合検出の ID（`bindingID`）と表示名（`label`）で区別する。
 /// 録音ショートカットとは別のキーにし、既定は未割り当て（何も登録しない）。押下だけを受け取り、`onPress` を呼ぶ
 /// （押すたびに始める・止める Toggle。Push-to-talk は扱わない）。
 /// 通常のキー組み合わせだけを RegisterEventHotKey で登録する（権限不要, PERM-01）。修飾キー単独は扱わない
 /// （録音ショートカットと違い、入力監視の権限を増やしてまで使う場面がないため, #390）。
-/// 録音ショートカットと同じキー・システムのショートカットとの競合・Esc の予約は、登録の前に確かめて登録しない。
-/// 押されたキーはログに出さない。
+/// 録音ショートカットと同じキー・ほかの機能のショートカット・システムのショートカットとの競合・Esc の予約は、
+/// 登録の前に確かめて登録しない。押されたキーはログに出さない。
 @MainActor
 @Observable
-final class EditModeShortcut {
+final class FeatureShortcut {
   /// 競合検出で使う Edit Mode のショートカットの ID
-  nonisolated static let bindingID = "utter.editMode"
+  nonisolated static let editModeBindingID = "utter.editMode"
+  /// 競合検出で使う翻訳のショートカットの ID
+  nonisolated static let translationBindingID = "utter.translation"
+  /// 競合検出で使う気軽に聞くのショートカットの ID
+  nonisolated static let askBindingID = "utter.ask"
+
+  /// 競合検出で使うこのショートカットの ID
+  let bindingID: String
+  /// メニューに出す機能の名前
+  let label: String
 
   /// 登録の状態。メニューの表示に使う
   private(set) var status: EditModeShortcutStatus = .unassigned
@@ -29,17 +39,24 @@ final class EditModeShortcut {
     let recordingShortcut: KeyCombination?
     let heldByRecording: KeyCombination?
     let recordingMode: ShortcutTriggerMode
+    let otherShortcuts: [ShortcutBinding]
   }
 
   /// - Parameters:
   ///   - registrar: ホットキーの登録。録音ショートカットと同じものを渡す（Carbon のイベントハンドラを1つにするため）
   ///   - systemShortcuts: 競合を検出する相手（有効なシステムのショートカット）。割当のたびに取得する
   ///   - onPress: ショートカットが押されたときに呼ぶ
+  ///   - bindingID: 競合検出で使う ID。既定は Edit Mode
+  ///   - label: メニューに出す機能の名前。既定は Edit Mode
   init(
     registrar: any HotKeyRegistering,
     systemShortcuts: @escaping () -> [ShortcutBinding],
-    onPress: @escaping @MainActor () -> Void
+    onPress: @escaping @MainActor () -> Void,
+    bindingID: String = FeatureShortcut.editModeBindingID,
+    label: String = "Edit Mode"
   ) {
+    self.bindingID = bindingID
+    self.label = label
     self.registrar = registrar
     self.systemShortcuts = systemShortcuts
     self.onPress = onPress
@@ -62,14 +79,16 @@ final class EditModeShortcut {
   ///     前の組み合わせを登録したままにする（`GlobalShortcutController.update(_:)`）ため、それとも同じキーなら
   ///     録音が手放すまで登録しない（`.waitingForRecordingRelease`）
   ///   - recordingMode: 録音の操作方式。録音ショートカットが修飾キー単独（#390）のときの重なりの判定に使う
+  ///   - otherShortcuts: 先に割り当てたほかの機能のショートカット（Edit Mode → 翻訳 → 聞くの順）。同じ組み合わせは登録しない
   @discardableResult
   func apply(
     _ shortcut: KeyCombination?, recordingShortcut: KeyCombination?,
-    heldByRecording: KeyCombination?, recordingMode: ShortcutTriggerMode = .toggle
-  ) -> EditModeShortcutStatus {
+    heldByRecording: KeyCombination?, recordingMode: ShortcutTriggerMode = .toggle,
+    otherShortcuts: [ShortcutBinding] = []
+  ) -> FeatureShortcutStatus {
     let next = Assignment(
       shortcut: shortcut, recordingShortcut: recordingShortcut, heldByRecording: heldByRecording,
-      recordingMode: recordingMode)
+      recordingMode: recordingMode, otherShortcuts: otherShortcuts)
     guard next != assignment else { return status }
     assignment = next
     unregister()
@@ -77,7 +96,28 @@ final class EditModeShortcut {
     return status
   }
 
-  private func register(_ assignment: Assignment) -> EditModeShortcutStatus {
+  /// `apply` と同じ引数で割当が変わるなら、先に登録を解除する（状態はそのまま。続く `apply` で登録し直す）。
+  ///
+  /// 機能どうしで割当を入れ替えたとき（Edit Mode A・翻訳 B → Edit Mode B・翻訳 A）に、まだ相手が登録している組み合わせを
+  /// 二重に登録して失敗しないよう、`ShortcutAssignments` がすべての機能の `apply` の前に呼ぶ
+  func releaseIfChanging(
+    to shortcut: KeyCombination?, recordingShortcut: KeyCombination?,
+    heldByRecording: KeyCombination?, recordingMode: ShortcutTriggerMode = .toggle,
+    otherShortcuts: [ShortcutBinding] = []
+  ) {
+    let next = Assignment(
+      shortcut: shortcut, recordingShortcut: recordingShortcut, heldByRecording: heldByRecording,
+      recordingMode: recordingMode, otherShortcuts: otherShortcuts)
+    guard next != assignment else { return }
+    unregister()
+  }
+
+  /// メニューに出す文言。未割り当てなら `nil`
+  var statusText: String? {
+    status.text(label: label)
+  }
+
+  private func register(_ assignment: Assignment) -> FeatureShortcutStatus {
     guard let shortcut = assignment.shortcut else { return .unassigned }
     guard shortcut != assignment.recordingShortcut else {
       return .unavailable(shortcut, .sameAsRecording)
@@ -90,14 +130,14 @@ final class EditModeShortcut {
     if let held = assignment.heldByRecording, !recordingShortcuts.contains(held) {
       recordingShortcuts.append(held)
     }
-    var registered = systemShortcuts()
+    var registered = systemShortcuts() + assignment.otherShortcuts
     for recordingShortcut in recordingShortcuts {
       registered.append(
         ShortcutBinding(
           id: GlobalShortcutController.recordBindingID, combination: recordingShortcut))
     }
     let allIssues = ShortcutValidator(capabilities: .keyCombinationsOnly).issues(
-      for: shortcut, bindingID: Self.bindingID, registered: registered)
+      for: shortcut, bindingID: bindingID, registered: registered)
     let issues = allIssues.filter {
       !Self.isHarmlessOverlap($0, recordingMode: assignment.recordingMode)
     }
@@ -142,23 +182,28 @@ final class EditModeShortcut {
   }
 }
 
-/// Edit Mode のショートカットの状態。割り当てたときだけメニューに表示する（未割り当てのときはメニューに出さない）。
-enum EditModeShortcutStatus: Hashable, Sendable {
-  /// 割当なし（既定）。Edit Mode を使わない
+/// Edit Mode（従来の名前）
+typealias EditModeShortcut = FeatureShortcut
+typealias EditModeShortcutStatus = FeatureShortcutStatus
+typealias EditModeShortcutUnavailableReason = FeatureShortcutUnavailableReason
+
+/// 機能のショートカットの状態。割り当てたときだけメニューに表示する（未割り当てのときはメニューに出さない）。
+enum FeatureShortcutStatus: Hashable, Sendable {
+  /// 割当なし（既定）。その機能をショートカットで始めない
   case unassigned
   /// 登録済み
   case active(KeyCombination)
   /// 割当はあるが使えない
-  case unavailable(KeyCombination, EditModeShortcutUnavailableReason)
+  case unavailable(KeyCombination, FeatureShortcutUnavailableReason)
 }
 
-enum EditModeShortcutUnavailableReason: Hashable, Sendable {
+enum FeatureShortcutUnavailableReason: Hashable, Sendable {
   /// 保存された録音ショートカットと同じキー
   case sameAsRecording
   /// 録音がまだ登録している前の組み合わせと同じキー（セッション中に録音の割当を変えた）。
   /// 録音が待機に戻って新しい割当を登録したら、登録し直す（`ShortcutAssignments`）
   case waitingForRecordingRelease
-  /// 割当の検証で問題がある（Esc の予約、システムのショートカット・録音ショートカットとの競合、修飾キー単独）
+  /// 割当の検証で問題がある（Esc の予約、システムのショートカット・録音ショートカット・ほかの機能との競合、修飾キー単独）
   case invalid([ShortcutValidationIssue])
   /// RegisterEventHotKey で扱えない組み合わせ
   case unsupported(HotKeySpecIssue)
@@ -166,21 +211,26 @@ enum EditModeShortcutUnavailableReason: Hashable, Sendable {
   case registrationFailed(HotKeyRegistrationFailure)
 }
 
-extension EditModeShortcutStatus {
-  /// メニューに出す文言。キーの組み合わせは割当の表示（`ShortcutNotation`）だけを使う。
-  /// 未割り当て（既定）は Edit Mode を使わないため、メニューに出さない（`nil`。割り当て方は設定画面で案内する）
+extension FeatureShortcutStatus {
+  /// Edit Mode のメニューに出す文言（`text(label:)`）
   var text: String? {
+    text(label: "Edit Mode")
+  }
+
+  /// メニューに出す文言。キーの組み合わせは割当の表示（`ShortcutNotation`）だけを使う。
+  /// 未割り当て（既定）はその機能をショートカットで始めないため、メニューに出さない（`nil`。割り当て方は設定画面で案内する）
+  func text(label: String) -> String? {
     switch self {
     case .unassigned:
       nil
     case .active(let shortcut):
-      "Edit Mode: \(ShortcutNotation.display(shortcut))"
+      "\(label): \(ShortcutNotation.display(shortcut))"
     case .unavailable(let shortcut, .sameAsRecording):
-      "Edit Mode: \(ShortcutNotation.display(shortcut)) は録音と同じキーのため使えません"
+      "\(label): \(ShortcutNotation.display(shortcut)) は録音と同じキーのため使えません"
     case .unavailable(let shortcut, .waitingForRecordingRelease):
-      "Edit Mode: \(ShortcutNotation.display(shortcut)) は録音の終了後に使えます"
+      "\(label): \(ShortcutNotation.display(shortcut)) は録音の終了後に使えます"
     case .unavailable(let shortcut, _):
-      "Edit Mode: \(ShortcutNotation.display(shortcut)) を登録できません（ほかの割当と重なっている可能性があります）"
+      "\(label): \(ShortcutNotation.display(shortcut)) を登録できません（ほかの割当と重なっている可能性があります）"
     }
   }
 }
