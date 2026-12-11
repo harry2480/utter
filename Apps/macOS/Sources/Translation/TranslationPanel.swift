@@ -16,6 +16,10 @@ struct TranslationPanelActions {
   var chooseTarget: (TextLanguage) -> Void
   /// 訳案を読み上げる・読み上げを止める（#443）
   var speak: (TranslationTone) -> Void
+  /// チップで言い直す（#442）
+  var adjust: (TranslationAdjustment) -> Void
+  /// 訳案の戻し訳を出す・隠す（#442）
+  var backTranslate: (TranslationTone) -> Void
   var openSettings: (TranslationSettingsDestination) -> Void
   var close: () -> Void
 }
@@ -129,7 +133,8 @@ final class TranslationPanel: TranslationPresenting {
 
   private static let inactiveActions = TranslationPanelActions(
     select: { _ in }, selectNext: {}, copy: {}, replace: {}, undo: {}, retry: {},
-    chooseTarget: { _ in }, speak: { _ in }, openSettings: { _ in }, close: {})
+    chooseTarget: { _ in }, speak: { _ in }, adjust: { _ in }, backTranslate: { _ in },
+    openSettings: { _ in }, close: {})
 
   private static func makeNoticePanel() -> NSPanel {
     let panel = NSPanel(
