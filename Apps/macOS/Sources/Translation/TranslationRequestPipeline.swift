@@ -37,6 +37,9 @@ final class TranslationRequestPipeline: TranslationRequestSending {
   private let usage: (any UsageEventRecording)?
   /// 推定費用の累計を保存できなかったか。一度でも失敗したら、以降は送らない
   private var hasUsagePersistenceFailure = false
+  /// 前の送信の確定（予約の確定・費用の保存）を待つ Task。訳し直しで前の送信を止めてすぐ次を送っても、
+  /// 前の費用が累計に入ってから次の予算を判定する（AI-04。予約は `BudgetGuard` ごとにしか残らないため）
+  private var previousSend: Task<Void, Never>?
 
   /// - Parameters:
   ///   - settingsStore: 翻訳の設定・モデル名・予算・同意の保存先。設定画面・同意の画面と同じものを渡す
@@ -107,6 +110,9 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     _ request: TranslationRequest,
     sensitivity: @escaping @MainActor () -> SensitiveInputDecision
   ) async -> TranslationSendStart {
+    await previousSend?.value
+    // 前の送信を待つ間にパネルを閉じた・次の翻訳を始めたなら送らない
+    guard !Task.isCancelled else { return .unavailable(.failed) }
     let settings = settingsStore.load()
     guard !hasUsagePersistenceFailure else { return .unavailable(.budgetUnavailable) }
     guard let configuration = try? ClaudeProvider.Configuration(model: settings.refinementModel)
@@ -129,6 +135,8 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     else { return .unavailable(.budgetUnavailable) }
     // 統計の推定費用に使う単価表（予算の判定と同じもの）は、送る前に読んでおく
     let priceTable = await budget.guard.estimator.priceTable
+    // 予算・単価表を読む間にパネルを閉じた・次の翻訳を始めたなら、送信を始めない（閉じた後に送らない）
+    guard !Task.isCancelled else { return .unavailable(.failed) }
 
     // 予算の確認を待つ間の撤回・入力先の変化も反映するよう、保存先を読み直して同意の写しを最新にし、入力先を判定し直す。
     // 同意は写しを読むクロージャで渡し、予約を待つ間に同意の画面で撤回しても、送る直前の確認に反映する（#347）。
@@ -141,19 +149,29 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     let router = TranslationRouter(
       sender: AIStreamingSender(provider: provider, timeouts: timeouts), builder: builder)
     let sent = CloudSendCapture()
+    // 送信の処理が終わった（送った・送らなかった）合図。読む側が止めた後も、費用の確定を待ってから統計を記録する
+    let (finished, finishedSignal) = AsyncStream<Void>.makeStream()
+    let settled = Task { for await _ in finished {} }
+    let budgetGuard = budget.guard
+    previousSend = Task { [weak self] in
+      await settled.value
+      if await budgetGuard.hasPersistenceFailure {
+        self?.hasUsagePersistenceFailure = true
+      }
+    }
     let events = router.translate(
       request, consent: latestConsent, budget: budget, sensitivity: { decision },
-      didSend: { sent.capture($0) })
+      didSend: { sent.capture($0) }, didFinish: { finishedSignal.finish() })
     return .started(
       recording(
-        events, sent: sent, budgetGuard: budget.guard, model: configuration.model,
-        priceTable: priceTable))
+        events, sent: sent, settled: settled, budgetGuard: budget.guard,
+        model: configuration.model, priceTable: priceTable))
   }
 
   /// 届いた出来事をそのまま返し、終わったときに統計を記録する（AI-08）。読む側が止めたら元の並びも止める
   private func recording(
     _ events: StoppableAsyncStream<TranslationEvent>, sent: CloudSendCapture,
-    budgetGuard: BudgetGuard, model: String, priceTable: PriceTable
+    settled: Task<Void, Never>, budgetGuard: BudgetGuard, model: String, priceTable: PriceTable
   ) -> StoppableAsyncStream<TranslationEvent> {
     StoppableAsyncStream(
       AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
@@ -163,6 +181,8 @@ final class TranslationRequestPipeline: TranslationRequestSending {
             last = event
             continuation.yield(event)
           }
+          // 止めたときは並びが先に終わるため、送信の結果（`didSend` の費用）が確定するまで待つ
+          await settled.value
           await self?.finishSending(
             last, sent: sent, budgetGuard: budgetGuard, model: model, priceTable: priceTable)
           continuation.finish()

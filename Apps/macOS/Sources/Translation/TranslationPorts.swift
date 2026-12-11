@@ -143,6 +143,12 @@ struct TranslationPanelContent: Hashable, Sendable {
     return candidates.first { $0.tone == selectedTone }
   }
 
+  /// 置き換え・コピーに使える訳案。全体が届いて検証を通った（`finished`）ときの、選んでいる訳案だけ。
+  /// 途中の訳案は最後の検証で棄却されることがあるため、表示はしても書き込まない
+  var applicableCandidate: TranslationCandidate? {
+    phase == .finished ? selectedCandidate : nil
+  }
+
   /// 届き終わった訳案
   var completedCandidates: [TranslationCandidate] {
     candidates.filter { $0.tone != inProgress && !$0.text.isEmpty }

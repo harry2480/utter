@@ -39,6 +39,8 @@ final class TranslationCoordinator {
   private var translationTask: Task<Void, Never>?
   /// 進行中の送信の番号。古い送信の訳案をパネルに出さない
   private var requestNumber = 0
+  /// 置き換え・元に戻すの途中か。読み戻しを待つ間に重ねて操作されても、二重に書き換えない
+  private var isWriting = false
 
   /// パネルを閉じた（始められなかったときを含む）ときに1回呼ぶ。調停の終了に使う
   var onFinish: (() -> Void)?
@@ -286,7 +288,7 @@ final class TranslationCoordinator {
   /// 選んでいる訳案をコピーする（⌘C）。コピーできたら `true`
   @discardableResult
   func copySelected() -> Bool {
-    guard let candidate = active?.content.selectedCandidate else { return false }
+    guard let candidate = active?.content.applicableCandidate else { return false }
     return presenter.copy(candidate.text)
   }
 
@@ -298,10 +300,14 @@ final class TranslationCoordinator {
   /// 置き換えられなければ、訳案をコピーできるパネルへ退避してパネルを閉じる（例外6）。
   @discardableResult
   func replace() async -> TranslationReplaceResult {
-    guard let translation = active, let candidate = translation.content.selectedCandidate else {
-      return .noCandidate
-    }
+    guard !isWriting, let translation = active,
+      let candidate = translation.content.applicableCandidate
+    else { return .noCandidate }
     guard candidate.tone != translation.content.replacedTone else { return .noCandidate }
+    isWriting = true
+    defer { isWriting = false }
+    // 読み戻しを待つ間に訳し直したら、新しい訳案を置き換え済みにしない
+    let number = requestNumber
     let previous = committed
     let base = previous?.currentSelection ?? translation.selection
 
@@ -323,7 +329,7 @@ final class TranslationCoordinator {
       if stillOpen, var current = active {
         if sender.preferences().closesAfterReplace {
           close()
-        } else {
+        } else if requestNumber == number {
           current.content.replacedTone = candidate.tone
           active = current
           presenter.showPanel(current.content)
@@ -344,7 +350,9 @@ final class TranslationCoordinator {
   /// アプリの ⌘Z で戻せる入力欄では、すでに原文に戻っていれば何もしない。
   @discardableResult
   func undo() async -> TranslationUndoResult {
-    guard let replaced = committed else { return .nothingToUndo }
+    guard !isWriting, let replaced = committed else { return .nothingToUndo }
+    isWriting = true
+    defer { isWriting = false }
     committed = nil
     let undoneGeneration = generation
     defer {

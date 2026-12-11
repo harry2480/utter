@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import UtterAI
 import UtterCore
@@ -88,6 +89,57 @@ struct TranslationRequestPipelineTests {
     #expect(usage.events.map(\.purpose) == [.translation])
     #expect(usage.events.first?.outcome == .succeeded)
     #expect(usage.events.first?.inputTokens == 100)
+  }
+
+  @Test("TRN-11, AC-06: 送信を始める前にパネルを閉じた（取り消した）なら、送らない")
+  func doesNotSendAfterCancellation() async throws {
+    let provider = Self.answering()
+    let pipeline = try pipeline(Self.ready(), provider: provider)
+    let task = Task { await pipeline.send(Self.request, sensitivity: { Self.allowed }) }
+    task.cancel()
+
+    guard case .unavailable(.failed) = await task.value else {
+      Issue.record("取り消した後に送信を始めた")
+      return
+    }
+    #expect(provider.callCount == 0)
+    #expect(usage.events.isEmpty)
+  }
+
+  @Test("AI-04, AI-08: 途中で止めた送信は、費用が確定してから統計に記録し、次の送信はその費用を含めて予算を判定する")
+  func stoppedSendSettlesBeforeNextSend() async throws {
+    // 1回目は途中まで届いて止まる。2回目は訳案を返す
+    let stopped = StubAIStreamingProvider(steps: [
+      .event(.text("@@\(Self.nonce):natural\nあり")),
+      .event(.usage(TokenUsage(inputTokens: 100, outputTokens: 5))),
+      .hang,
+    ])
+    let providers = Mutex([Self.answering(), stopped])
+    try store.save(Self.ready())
+    let database = database
+    let pipeline = TranslationRequestPipeline(
+      settingsStore: store, apiKeyStore: RefinementSettings.apiKeyStore(),
+      database: { database }, makeProvider: { _, _ in providers.withLock { $0.removeLast() } },
+      builder: TranslationPromptBuilder(makeNonce: { Self.nonce }),
+      now: { RefinementSettings.now }, calendar: RefinementSettings.calendar, usage: usage)
+
+    guard
+      case .started(let first) = await pipeline.send(Self.request, sensitivity: { Self.allowed })
+    else {
+      Issue.record("1回目を送れなかった")
+      return
+    }
+    for await _ in first { break }
+    let events = try await send(pipeline).get()
+
+    guard case .finished? = events.last else {
+      Issue.record("2回目の訳案が届いていない")
+      return
+    }
+    #expect(stopped.callCount == 1)
+    #expect(usage.events.map(\.outcome) == [.cancelled, .succeeded])
+    // 止めた送信の推定費用も、2回目の予算判定より前に累計へ入っている
+    #expect(try MonthlyUsageStore(database: database).entries().count == 2)
   }
 
   @Test("AC-06: 整形・Edit Mode の送信に同意していても、翻訳の送信に同意していなければ送らない")

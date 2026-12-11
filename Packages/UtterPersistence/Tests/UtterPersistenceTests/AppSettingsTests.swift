@@ -130,7 +130,7 @@ struct AppSettingsTests {
     #expect(settings.recordingShortcut == nil)
   }
 
-  @Test("#441: 翻訳の設定は既定（日本語以外→日本語・日本語→英語・全トーン・スタイルを添える・置き換えた後に閉じる）で、保存・復元できる")
+  @Test("TRN-03, CTX-03, #441: 翻訳の設定は既定（日本語以外→日本語・日本語→英語・全トーン・スタイルを添える・置き換えた後に閉じる）で、保存・復元できる")
   func translationPreferencesRoundTrip() throws {
     let defaults = AppSettings().translationPreferences
     #expect(defaults.defaultTarget == "ja")
@@ -154,7 +154,7 @@ struct AppSettingsTests {
     #expect(decoded.lastTarget == "es")
   }
 
-  @Test("#441: 翻訳の設定のない・読めない項目は、項目ごとに既定値で読み、ほかの項目は残す")
+  @Test("TRN-03, CTX-03, #441: 翻訳の設定のない・読めない項目は、項目ごとに既定値で読み、ほかの項目は残す")
   func translationPreferencesFallback() throws {
     let missing = try decode(#"{"version": 2, "historyEnabled": true}"#)
     #expect(missing.translationPreferences == TranslationPreferences())

@@ -280,6 +280,30 @@ struct TranslationCoordinatorTests {
     #expect(finished == 1)
   }
 
+  @Test("TRN-04 / TRN-06: 全体が届いて検証を通るまでは、途中の訳案で置き換えもコピーもしない")
+  func doesNotApplyUnverifiedCandidates() async {
+    let natural = TranslationCandidate(tone: .natural, text: "ありがとう。")
+    // 途中の訳案が届いた後、最後の検証で棄却される
+    sender.events = { _ in
+      [
+        .partial(
+          TranslationDraft(
+            candidates: [natural, TranslationCandidate(tone: .polite, text: "あり")],
+            inProgress: .polite, note: nil, backTranslation: nil)),
+        .failed(.validation(.malformed)),
+      ]
+    }
+    let coordinator = coordinator()
+    #expect(coordinator.begin() == nil)
+    await coordinator.waitForTranslation()
+
+    #expect(coordinator.content?.selectedTone == .natural)
+    #expect(coordinator.content?.applicableCandidate == nil)
+    #expect(await coordinator.replace() == .noCandidate)
+    #expect(!coordinator.copySelected())
+    #expect(field.value == "Hello. Thanks.")
+  }
+
   @Test("TRN-04 / 例外5: 書き込んでも反映されなければ、置き換えずに訳案を退避する")
   func replacementIgnored() async {
     field.axBehavior = .ignored
