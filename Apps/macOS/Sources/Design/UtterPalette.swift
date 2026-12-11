@@ -100,3 +100,32 @@ enum UtterCornerRadius {
   /// 小さな部品（チップ・入力欄）
   static let control: Double = 6
 }
+
+/// 翻訳パネル（#441, #443）の色。システムの外観（ライト・ダーク）に合わせて切り替える。
+///
+/// パネルの背景は半透明（`InteractivePanel` の material）で後ろが透けるため、パネルの中に不透明な面を敷き、
+/// 文字（`text`・`secondaryText`）がどの面（`surface`・`row`・`selectedRow`）の上でも 4.5:1 以上になるよう選ぶ。テストで確かめる
+struct TranslationPanelPalette: Hashable, Sendable {
+  /// パネルの面
+  let surface: SRGBColor
+  /// 訳案の行
+  let row: SRGBColor
+  /// 選んでいる訳案の行（色だけでなく、選んでいることを読み上げにも伝える）
+  let selectedRow: SRGBColor
+  /// 主文字（訳案）
+  let text: SRGBColor
+  /// 補助文字（原文・トーン名・解説）
+  let secondaryText: SRGBColor
+
+  /// 文字の色
+  var textColors: [SRGBColor] { [text, secondaryText] }
+  /// 文字を置く面
+  var backgrounds: [SRGBColor] { [surface, row, selectedRow] }
+
+  static let light = TranslationPanelPalette(
+    surface: SRGBColor(0xF7F7F8), row: SRGBColor(0xE9EAEE), selectedRow: SRGBColor(0xD6E4F7),
+    text: SRGBColor(0x1C1E22), secondaryText: SRGBColor(0x5A5F6A))
+  static let dark = TranslationPanelPalette(
+    surface: SRGBColor(0x1E2026), row: SRGBColor(0x2A2D35), selectedRow: SRGBColor(0x1F3A52),
+    text: SRGBColor(0xECEEF2), secondaryText: SRGBColor(0xA6ACB8))
+}

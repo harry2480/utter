@@ -27,6 +27,7 @@ struct TranslationCoordinatorTests {
   let permissions = StubPermissions()
   let presenter = StubTranslationPresenter()
   let sender = StubTranslationRequestSender()
+  let speaker = StubTranslationSpeaker()
   let clock: StubClock
   let selectionField: StubEditField
 
@@ -60,7 +61,8 @@ struct TranslationCoordinatorTests {
   ) -> TranslationCoordinator {
     TranslationCoordinator(
       inspector: inspector, field: selectionField, permissions: permissions, clock: clock,
-      detector: StubLanguageDetector(detected), presenter: presenter, sender: sender)
+      detector: StubLanguageDetector(detected), presenter: presenter, sender: sender,
+      speaker: speaker)
   }
 
   /// 始めて、訳案が届き終わるまで待つ
@@ -421,6 +423,114 @@ struct TranslationCoordinatorTests {
     #expect(await coordinator.undo() == .nothingToUndo)
   }
 
+  // MARK: 読み上げ
+
+  @Test("#443: 訳案を読み上げ、もう一度押すと止める。最後まで読んだら読み上げ中の表示を消す")
+  func speaksAndStops() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.content?.canSpeak == true)
+
+    coordinator.toggleSpeech(.polite)
+    #expect(speaker.spoken.map(\.text) == ["ありがとうございます。"])
+    #expect(speaker.spoken.map(\.language) == [coordinator.content?.target])
+    #expect(coordinator.content?.speakingTone == .polite)
+    // 読み上げた訳案を選ぶ
+    #expect(coordinator.content?.selectedTone == .polite)
+
+    coordinator.toggleSpeech(.polite)
+    #expect(coordinator.content?.speakingTone == nil)
+    #expect(speaker.stopCount >= 1)
+
+    coordinator.toggleSpeech(.natural)
+    speaker.finishes.last?()
+    #expect(coordinator.content?.speakingTone == nil)
+    #expect(speaker.spoken.count == 2)
+  }
+
+  @Test("#443: 止めた後に前の読み上げの「読み終えた」が届いても、今の読み上げの表示を消さない")
+  func ignoresLateFinish() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+
+    coordinator.toggleSpeech(.natural)
+    coordinator.toggleSpeech(.polite)
+    speaker.finishes.first?()
+
+    #expect(coordinator.content?.speakingTone == .polite)
+  }
+
+  @Test("#443: 別の訳案を選ぶ・訳し直す・閉じると読み上げを止める")
+  func stopsSpeakingOnChange() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+
+    coordinator.toggleSpeech(.natural)
+    let stopsBeforeSelect = speaker.stopCount
+    coordinator.selectNext()
+    #expect(coordinator.content?.speakingTone == nil)
+    #expect(speaker.stopCount > stopsBeforeSelect)
+
+    coordinator.toggleSpeech(.polite)
+    // 読み上げている訳案を選び直しても止めない
+    let stopsBeforeReselect = speaker.stopCount
+    coordinator.select(.polite)
+    #expect(coordinator.content?.speakingTone == .polite)
+    #expect(speaker.stopCount == stopsBeforeReselect)
+
+    // 訳し直す（同じ訳す先を選び直す）
+    coordinator.chooseTarget(.japanese)
+    #expect(coordinator.content?.speakingTone == nil)
+    await coordinator.waitForTranslation()
+
+    coordinator.toggleSpeech(.natural)
+    #expect(coordinator.content?.speakingTone == .natural)
+    let stopsBeforeClose = speaker.stopCount
+    coordinator.close()
+    #expect(speaker.stopCount > stopsBeforeClose)
+  }
+
+  @Test("#443: 声のない言語では読み上げを出さず、押されても読み上げない")
+  func noVoiceNoSpeech() async {
+    speaker.voices = []
+    let coordinator = coordinator()
+    await translated(coordinator)
+
+    #expect(coordinator.content?.canSpeak == false)
+    coordinator.toggleSpeech(.natural)
+    #expect(speaker.spoken.isEmpty)
+    #expect(coordinator.content?.speakingTone == nil)
+  }
+
+  @Test("#443: 訳す先を声のある言語に切り替えると読み上げを出す")
+  func canSpeakFollowsTarget() async {
+    speaker.voices = [.korean]
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.content?.canSpeak == false)
+
+    coordinator.chooseTarget(.korean)
+    #expect(coordinator.content?.canSpeak == true)
+  }
+
+  @Test("#443: 届いている途中の訳案は読み上げない")
+  func doesNotSpeakInProgressCandidate() async {
+    sender.events = { _ in
+      [
+        .partial(
+          TranslationDraft(
+            candidates: [TranslationCandidate(tone: .natural, text: "ありが")],
+            inProgress: .natural, note: nil, backTranslation: nil))
+      ]
+    }
+    let coordinator = coordinator()
+    #expect(coordinator.begin() == nil)
+    await coordinator.waitForTranslation()
+
+    coordinator.toggleSpeech(.natural)
+    #expect(speaker.spoken.isEmpty)
+  }
+
   // MARK: 閉じる
 
   @Test("#441: 閉じると送信を止め、後から届いた訳案は出さない。元に戻せる置き換えは残す")
@@ -482,7 +592,8 @@ struct TranslationControllerTests {
         recorded: target),
       field: StubEditField(field: field, target: target, log: log),
       permissions: StubPermissions(), clock: StubClock(log: log),
-      detector: StubLanguageDetector(.language(.english)), presenter: presenter, sender: sender)
+      detector: StubLanguageDetector(.language(.english)), presenter: presenter, sender: sender,
+      speaker: StubTranslationSpeaker())
     return TranslationController(coordinator: coordinator, arbiter: arbiter, presenter: presenter)
   }
 

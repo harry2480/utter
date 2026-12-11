@@ -54,3 +54,25 @@ struct WindowPaletteTests {
     #expect(radius == radius.sorted())
   }
 }
+
+/// 翻訳パネルの色（#443）
+struct TranslationPanelPaletteTests {
+  @Test("#443: ライト・ダークのどちらでも、どの文字の色もどの面の上で 4.5:1 以上")
+  func textContrastInBothAppearances() {
+    for palette in [TranslationPanelPalette.light, .dark] {
+      for text in palette.textColors {
+        for background in palette.backgrounds {
+          let ratio = SRGBColor.contrastRatio(text, background)
+          #expect(ratio >= 4.5, "\(text.hex) on \(background.hex): \(ratio)")
+        }
+      }
+    }
+  }
+
+  @Test("#443: 選んでいる行は、ほかの行とも面とも違う色にする")
+  func selectedRowIsDistinct() {
+    for palette in [TranslationPanelPalette.light, .dark] {
+      #expect(Set(palette.backgrounds).count == palette.backgrounds.count)
+    }
+  }
+}

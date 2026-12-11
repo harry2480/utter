@@ -14,6 +14,8 @@ struct TranslationPanelActions {
   var undo: () -> Void
   var retry: () -> Void
   var chooseTarget: (TextLanguage) -> Void
+  /// 訳案を読み上げる・読み上げを止める（#443）
+  var speak: (TranslationTone) -> Void
   var openSettings: (TranslationSettingsDestination) -> Void
   var close: () -> Void
 }
@@ -127,7 +129,7 @@ final class TranslationPanel: TranslationPresenting {
 
   private static let inactiveActions = TranslationPanelActions(
     select: { _ in }, selectNext: {}, copy: {}, replace: {}, undo: {}, retry: {},
-    chooseTarget: { _ in }, openSettings: { _ in }, close: {})
+    chooseTarget: { _ in }, speak: { _ in }, openSettings: { _ in }, close: {})
 
   private static func makeNoticePanel() -> NSPanel {
     let panel = NSPanel(

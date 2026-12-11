@@ -6,6 +6,8 @@ import UtterText
 ///
 /// 原文の言語・訳す先・トーンごとの訳案を出す。Tab で次の訳案、Enter で置き換え、⌘C でコピー、Esc で閉じる（Esc はパネルが受ける）。
 /// 置き換えた後にパネルを閉じない設定では、元に戻すを出す。送れない理由は、設定を開くボタンと一緒に出す。
+/// 訳す先の言語の声が端末にあれば、訳案ごとに読み上げのボタンを出す（#443）。
+/// 色は `TranslationPanelPalette`（外観に合わせてライト・ダークを切り替え、文字は 4.5:1 以上）で、後ろが透けない面を敷く。
 struct TranslationPanelView: View {
   let model: TranslationPanelModel
   let actions: TranslationPanelActions
@@ -28,6 +30,8 @@ struct TranslationPanelView: View {
     }
     .padding(16)
     .frame(width: 440, alignment: .leading)
+    .foregroundStyle(UtterTheme.translationText)
+    .background(UtterTheme.translationSurface)
     .focusable()
     .focusEffectDisabled()
     .focused($focused)
@@ -56,7 +60,7 @@ struct TranslationPanelView: View {
       .lineLimit(4)
       .truncationMode(.tail)
       .font(.callout)
-      .foregroundStyle(.secondary)
+      .foregroundStyle(UtterTheme.translationSecondaryText)
       .textSelection(.enabled)
       .frame(maxWidth: .infinity, alignment: .leading)
       .accessibilityLabel("原文")
@@ -66,9 +70,9 @@ struct TranslationPanelView: View {
   private func header(_ content: TranslationPanelContent) -> some View {
     HStack(spacing: 8) {
       Text(TranslationMessage.sourceLanguageName(content.sourceLanguage))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(UtterTheme.translationSecondaryText)
       Image(systemName: "arrow.right")
-        .foregroundStyle(.secondary)
+        .foregroundStyle(UtterTheme.translationSecondaryText)
         .accessibilityLabel("から")
       Picker(
         "訳す先",
@@ -126,18 +130,24 @@ struct TranslationPanelView: View {
           isSelected: candidate.tone == content.selectedTone,
           isInProgress: candidate.tone == content.inProgress,
           isReplaced: candidate.tone == content.replacedTone,
+          // 声のない言語・届いている途中の訳案では読み上げのボタンを出さない
+          speech: content.canSpeak && candidate.tone != content.inProgress
+            ? CandidateRow.Speech(
+              isSpeaking: candidate.tone == content.speakingTone,
+              toggle: { actions.speak(candidate.tone) })
+            : nil,
           select: { actions.select(candidate.tone) })
       }
       if content.phase == .translating, content.inProgress == nil {
         HStack(spacing: 6) {
           ProgressView().controlSize(.small)
-          Text("訳しています…").foregroundStyle(.secondary)
+          Text("訳しています…").foregroundStyle(UtterTheme.translationSecondaryText)
         }
       }
       if let note = content.note {
         Text(note)
           .font(.callout)
-          .foregroundStyle(.secondary)
+          .foregroundStyle(UtterTheme.translationSecondaryText)
           .fixedSize(horizontal: false, vertical: true)
       }
     }
@@ -147,7 +157,7 @@ struct TranslationPanelView: View {
     HStack {
       Text("Tab: 次の訳案　Enter: 置き換え　⌘C: コピー")
         .font(.caption)
-        .foregroundStyle(.secondary)
+        .foregroundStyle(UtterTheme.translationSecondaryText)
       Spacer()
       if content.canUndo {
         Button("元に戻す") { actions.undo() }
@@ -176,22 +186,46 @@ private struct CandidateRow: View {
   let isSelected: Bool
   let isInProgress: Bool
   let isReplaced: Bool
+  /// 読み上げのボタン。出さないときは `nil`
+  let speech: Speech?
   let select: () -> Void
 
+  struct Speech {
+    let isSpeaking: Bool
+    let toggle: () -> Void
+  }
+
   var body: some View {
+    HStack(alignment: .top, spacing: 4) {
+      row
+      if let speech {
+        // 行のボタンの中に入れると押せないことがあるため、行の横に置く
+        Button(action: speech.toggle) {
+          Image(systemName: speech.isSpeaking ? "stop.fill" : "speaker.wave.2")
+            .frame(width: 20, height: 20)
+        }
+        .buttonStyle(.borderless)
+        .padding(.top, 6)
+        .accessibilityLabel(speech.isSpeaking ? "読み上げを止める" : "読み上げる")
+        .help(speech.isSpeaking ? "読み上げを止める" : "読み上げる")
+      }
+    }
+  }
+
+  private var row: some View {
     Button(action: select) {
       VStack(alignment: .leading, spacing: 4) {
         HStack(spacing: 6) {
           Text(TranslationMessage.name(of: candidate.tone))
             .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(UtterTheme.translationSecondaryText)
           if isInProgress {
             ProgressView().controlSize(.mini)
           }
           if isReplaced {
             Text("置き換え済み")
               .font(.caption)
-              .foregroundStyle(.secondary)
+              .foregroundStyle(UtterTheme.translationSecondaryText)
           }
         }
         Text(candidate.text)
@@ -201,7 +235,7 @@ private struct CandidateRow: View {
       }
       .padding(8)
       .background(
-        isSelected ? AnyShapeStyle(.selection.opacity(0.35)) : AnyShapeStyle(.quaternary),
+        isSelected ? UtterTheme.translationSelectedRow : UtterTheme.translationRow,
         in: RoundedRectangle(cornerRadius: 6)
       )
       .contentShape(Rectangle())

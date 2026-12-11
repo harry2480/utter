@@ -82,3 +82,28 @@ final class StubTranslationPresenter: TranslationPresenting {
     return true
   }
 }
+
+/// 読み上げの Stub（#443）。読み上げた文字列・言語と止めた回数を記録する。
+/// 受け取った「読み終えた」の通知は残しておき、テストから遅れて届いたことにもできる
+@MainActor
+final class StubTranslationSpeaker: TranslationSpeaking {
+  /// 声がある言語
+  var voices: Set<TextLanguage> = [.japanese, .english]
+  private(set) var spoken: [(text: String, language: TextLanguage)] = []
+  private(set) var stopCount = 0
+  /// 読み上げるたびに受け取った「読み終えた」の通知（古い順）
+  private(set) var finishes: [@MainActor () -> Void] = []
+
+  func canSpeak(_ language: TextLanguage) -> Bool { voices.contains(language) }
+
+  func speak(
+    _ text: String, in language: TextLanguage, onFinish: @escaping @MainActor () -> Void
+  ) {
+    spoken.append((text, language))
+    finishes.append(onFinish)
+  }
+
+  func stop() {
+    stopCount += 1
+  }
+}

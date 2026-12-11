@@ -138,6 +138,10 @@ struct TranslationPanelContent: Hashable, Sendable {
   var replacedTone: TranslationTone?
   /// 元に戻せる置き換えがある（元に戻すを出す）。訳し直しても残り、元に戻すか次の翻訳を始めると消える
   var canUndo = false
+  /// 訳す先の言語の声が端末にあり、訳案を読み上げられる（読み上げのボタンを出す, #443）
+  var canSpeak = false
+  /// 読み上げている訳案のトーン。読み上げていなければ `nil`
+  var speakingTone: TranslationTone?
 
   /// 選んでいる訳案。届き終わっていない案は選ばない
   var selectedCandidate: TranslationCandidate? {
