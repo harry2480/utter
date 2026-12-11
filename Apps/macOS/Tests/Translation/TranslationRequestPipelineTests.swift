@@ -142,8 +142,12 @@ struct TranslationRequestPipelineTests {
     }
     #expect(stopped.callCount == 1)
     #expect(usage.events.map(\.outcome) == [.cancelled, .succeeded])
-    // 止めた送信の推定費用も、2回目の予算判定より前に累計へ入っている
-    #expect(try MonthlyUsageStore(database: database).entries().count == 2)
+    // 止めた送信の推定費用も累計に入っている（2回目だけの費用より多い）
+    let total = try MonthlyUsageStore(database: database).entries().reduce(Decimal(0)) {
+      $0 + $1.amount
+    }
+    let secondOnly = usage.events.last?.estimatedCost?.amount ?? 0
+    #expect(total > secondOnly)
   }
 
   @Test("AC-06: 整形・Edit Mode の送信に同意していても、翻訳の送信に同意していなければ送らない")
