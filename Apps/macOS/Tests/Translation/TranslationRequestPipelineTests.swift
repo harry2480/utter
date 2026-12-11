@@ -141,12 +141,20 @@ struct TranslationRequestPipelineTests {
       return
     }
     #expect(stopped.callCount == 1)
-    #expect(usage.events.map(\.outcome) == [.cancelled, .succeeded])
-    // 止めた送信の推定費用も累計に入っている（2回目だけの費用より多い）
+    // 統計は送信ごとに別の Task で記録するため、順番は決まらない。2件そろうまで待ってから中身で確かめる
+    for _ in 0..<200 where usage.events.count < 2 {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let outcomes = usage.events.map(\.outcome)
+    #expect(outcomes.count == 2)
+    #expect(outcomes.contains(.cancelled))
+    #expect(outcomes.contains(.succeeded))
+    // 止めた送信の推定費用も累計に入っている（2回目だけの費用より多い）。累計は2回目の送信の前に確定している
     let total = try MonthlyUsageStore(database: database).entries().reduce(Decimal(0)) {
       $0 + $1.amount
     }
-    let secondOnly = usage.events.last?.estimatedCost?.amount ?? 0
+    let secondOnly =
+      usage.events.first { $0.outcome == .succeeded }?.estimatedCost?.amount ?? 0
     #expect(total > secondOnly)
   }
 
