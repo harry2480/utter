@@ -254,8 +254,12 @@ final class TranslationCoordinator {
   }
 
   private func finish(_ number: Int, failure: TranslationFailure) {
+    // 失敗画面では訳案の行（止めるボタン）が隠れるので、出す前に読み上げを止める。
+    guard isCurrent(number) else { return }
+    stopSpeaking()
     update(number) { content in
       content.inProgress = nil
+      content.speakingTone = nil
       content.phase = TranslationProblem(failure).map { .problem($0) } ?? .alreadyInTarget
     }
   }

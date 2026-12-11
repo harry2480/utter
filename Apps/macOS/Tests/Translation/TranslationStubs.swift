@@ -12,6 +12,9 @@ final class StubTranslationRequestSender: TranslationRequestSending {
   var unavailable: TranslationProblem?
   /// 依頼ごとに返す出来事
   var events: (TranslationRequest) -> [TranslationEvent] = { _ in [] }
+  /// `true` なら `events` を流した後もストリームを閉じず、`openStream` から続きを流せるようにする
+  var keepsOpen = false
+  private(set) var openStream: AsyncStream<TranslationEvent>.Continuation?
   private(set) var requests: [TranslationRequest] = []
   private(set) var decisions: [SensitiveInputDecision] = []
   private(set) var rememberedTargets: [TextLanguage] = []
@@ -34,13 +37,14 @@ final class StubTranslationRequestSender: TranslationRequestSending {
     if let unavailable { return .unavailable(unavailable) }
     guard decision.allowsCloudTransmission else { return .unavailable(.sensitiveInput) }
     requests.append(request)
-    let events = events(request)
-    return .started(
-      StoppableAsyncStream(
-        AsyncStream { continuation in
-          for event in events { continuation.yield(event) }
-          continuation.finish()
-        }))
+    let (stream, continuation) = AsyncStream.makeStream(of: TranslationEvent.self)
+    for event in events(request) { continuation.yield(event) }
+    if keepsOpen {
+      openStream = continuation
+    } else {
+      continuation.finish()
+    }
+    return .started(StoppableAsyncStream(stream))
   }
 }
 

@@ -531,6 +531,38 @@ struct TranslationCoordinatorTests {
     #expect(speaker.spoken.isEmpty)
   }
 
+  @Test("#443: 別の訳案が届いている途中に読み上げ、その後で失敗したら、失敗を出す前に読み上げを止める")
+  func stopsSpeakingOnFailure() async {
+    sender.keepsOpen = true
+    sender.events = { _ in
+      [
+        .partial(
+          TranslationDraft(
+            candidates: [
+              TranslationCandidate(tone: .natural, text: "ありがとう。"),
+              TranslationCandidate(tone: .polite, text: "あり"),
+            ],
+            inProgress: .polite, note: nil, backTranslation: nil))
+      ]
+    }
+    let coordinator = coordinator()
+    #expect(coordinator.begin() == nil)
+    for _ in 0..<200 where coordinator.content?.candidates.isEmpty ?? true {
+      await Task.yield()
+    }
+
+    coordinator.toggleSpeech(.natural)
+    #expect(coordinator.content?.speakingTone == .natural)
+    let stopsBeforeFailure = speaker.stopCount
+    sender.openStream?.yield(.failed(.stream(.provider(.timeout))))
+    sender.openStream?.finish()
+    await coordinator.waitForTranslation()
+
+    #expect(coordinator.content?.phase == .problem(.failed))
+    #expect(coordinator.content?.speakingTone == nil)
+    #expect(speaker.stopCount > stopsBeforeFailure)
+  }
+
   // MARK: 閉じる
 
   @Test("#441: 閉じると送信を止め、後から届いた訳案は出さない。元に戻せる置き換えは残す")
