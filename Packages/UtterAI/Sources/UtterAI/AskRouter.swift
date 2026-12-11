@@ -74,8 +74,10 @@ public struct AskRouter: AskSending {
   ) -> StoppableAsyncStream<AskEvent> {
     let sender = sender
     let builder = builder
+    // 途中の回答はその時点までの全文を持つため、読む側が遅れても最新の1つだけを残す。
+    // 最後の `finished`・`failed` はいちばん新しい出来事なので、置き換えられずに届く
     return StoppableAsyncStream(
-      AsyncStream { continuation in
+      AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
         let task = Task {
           defer { continuation.finish() }
           if let issue = request.issue {

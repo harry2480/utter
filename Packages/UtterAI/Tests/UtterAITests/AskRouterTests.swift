@@ -176,6 +176,26 @@ struct AskRouterTests {
     #expect(await budgetGuard.ledger.spent(in: october) == 42)
   }
 
+  // 溜めるのは最新の1つだけだが、読み始めた後にも出来事は届くため、届く件数はルーターの進み具合で変わる。
+  // 件数ではなく、最後の結果が捨てられずに届くことと、その前が途中の回答だけであることを確かめる
+  @Test("ASK-05: 読む側が遅れても、最後の回答は捨てられずに届く")
+  func keepsFinalEventWhileReaderIsBehind() async {
+    let stub = StubAIStreamingProvider.chunks("回答の全文です".map { String($0) })
+    let stream = router(stub).ask(
+      AskRequest(question: "説明して"), consent: { granted }, budget: nil,
+      sensitivity: { allowed })
+    // 読み始めるのを遅らせる
+    try? await Task.sleep(for: .milliseconds(50))
+    var events: [AskEvent] = []
+    for await event in stream { events.append(event) }
+    #expect(
+      events.dropLast().allSatisfy {
+        if case .partial = $0 { return true }
+        return false
+      })
+    #expect(events.last == .finished(AskAnswer(text: "回答の全文です", usage: nil)))
+  }
+
   @Test("AI-04: 失敗しても送り直さない。空の回答は失敗にする")
   func failures() async {
     let failing = StubAIStreamingProvider.failing(
