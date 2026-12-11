@@ -132,8 +132,8 @@ struct TranslationPanelView: View {
       }
       Button("コピー") { actions.copy() }
         .disabled(content.selectedCandidate == nil)
+      // Enter は上の onKeyPress で受ける（既定のボタンにもすると、1回の Enter で2回置き換えるおそれがある）
       Button("置き換え") { actions.replace() }
-        .keyboardShortcut(.defaultAction)
         .disabled(
           content.selectedCandidate == nil
             || content.selectedCandidate?.tone == content.replacedTone)

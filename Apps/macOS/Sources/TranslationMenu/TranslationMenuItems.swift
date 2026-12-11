@@ -22,7 +22,8 @@ struct TranslationMenuItems: View {
       Button("直前の翻訳を元に戻す") {
         Task { await translation.undo() }
       }
-      .disabled(translation.isOpen)
+      // パネルを開いている間・録音や Edit Mode の途中は、入力欄への書き込みが重ならないよう押せなくする
+      .disabled(translation.isOpen || composition.session.phase != .idle)
     }
   }
 }

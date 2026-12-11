@@ -522,6 +522,34 @@ struct TranslationControllerTests {
     #expect(gate.resumeCount == 1)
   }
 
+  @Test("TRN-04: 置き換えて閉じたら調停を終え、メニューの元に戻すを出す。元に戻したら消す")
+  func replaceAndUndoRefreshState() async {
+    sender.events = { _ in
+      [
+        .finished(
+          TranslationResult(
+            candidates: [TranslationCandidate(tone: .natural, text: "ありがとう。")], note: nil,
+            backTranslation: nil, usage: nil))
+      ]
+    }
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    let controller = controller(arbiter: arbiter)
+
+    controller.begin()
+    await controller.coordinator.waitForTranslation()
+    await controller.replace()
+
+    #expect(field.value == "Hello. ありがとう。")
+    #expect(!controller.isOpen)
+    #expect(controller.canUndo)
+    #expect(arbiter.active == nil)
+
+    await controller.undo()
+
+    #expect(field.value == "Hello. Thanks.")
+    #expect(!controller.canUndo)
+  }
+
   @Test("TRN-02: 選択を読めずに終えたら、調停も終える")
   func releasesWhenCannotStart() {
     field.selection = FieldSnapshot.Selection(location: 0, length: 0)

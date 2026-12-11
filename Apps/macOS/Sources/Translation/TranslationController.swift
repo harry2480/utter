@@ -14,6 +14,8 @@ final class TranslationController {
   private(set) var isOpen = false
   /// 元に戻せる置き換えがあるか（メニューの表示に使う）
   private(set) var canUndo = false
+  /// 置き換え・元に戻すの途中か。読み戻しを待つ間に重ねて押されても、二重に書き換えない
+  @ObservationIgnored private var isWriting = false
 
   init(
     coordinator: TranslationCoordinator, arbiter: PanelFeatureArbiter,
@@ -54,12 +56,18 @@ final class TranslationController {
 
   /// 直前の置き換えを元に戻す（メニュー・パネル）
   func undo() async {
+    guard !isWriting else { return }
+    isWriting = true
+    defer { isWriting = false }
     await coordinator.undo()
     refresh()
   }
 
   /// 置き換える（パネルの Enter）
   func replace() async {
+    guard !isWriting else { return }
+    isWriting = true
+    defer { isWriting = false }
     await coordinator.replace()
     refresh()
   }
