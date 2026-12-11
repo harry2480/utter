@@ -142,10 +142,11 @@ struct TranslationRequestPipelineTests {
     #expect(provider.callCount == 0)
   }
 
-  @Test("AI-04, AI-05: 予算を確かめられなければ送らない")
+  @Test("AI-04, AI-05: 円の予算をドルに直すレートがなく、予算を確かめられなければ送らない")
   func requiresBudget() async throws {
     var settings = Self.ready()
-    settings.monthlyBudget = nil
+    settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 1000, currencyCode: "JPY")
+    settings.yenPerDollar = nil
     let provider = Self.answering()
 
     let result = try await send(pipeline(settings, provider: provider))

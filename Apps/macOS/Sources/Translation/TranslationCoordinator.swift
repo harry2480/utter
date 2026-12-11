@@ -184,7 +184,8 @@ final class TranslationCoordinator {
     let request = TranslationRequest(
       source: captured.text, sourceLanguage: translation.content.sourceLanguage,
       targetLanguage: translation.content.target,
-      tones: preferences.tones.compactMap(TranslationTone.init(rawValue:)),
+      tones: TranslationPreferences.normalizedTones(preferences.tones)
+        .compactMap(TranslationTone.init(rawValue:)),
       style: preferences.usesAppStyle ? context.style : nil,
       dictionaryTerms: context.dictionaryTerms)
     if let issue = request.issue {
