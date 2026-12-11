@@ -123,13 +123,17 @@ struct TranslationRequestPipelineTests {
       builder: TranslationPromptBuilder(makeNonce: { Self.nonce }),
       now: { RefinementSettings.now }, calendar: RefinementSettings.calendar, usage: usage)
 
-    guard
-      case .started(let first) = await pipeline.send(Self.request, sensitivity: { Self.allowed })
-    else {
-      Issue.record("1回目を送れなかった")
-      return
+    // パネルと同じく、読む Task を取り消して止める
+    let reader = Task {
+      guard
+        case .started(let first) = await pipeline.send(Self.request, sensitivity: { Self.allowed })
+      else { return false }
+      for await _ in first {
+        withUnsafeCurrentTask { $0?.cancel() }
+      }
+      return true
     }
-    for await _ in first { break }
+    #expect(await reader.value)
     let events = try await send(pipeline).get()
 
     guard case .finished? = events.last else {
