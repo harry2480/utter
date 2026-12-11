@@ -863,7 +863,7 @@ struct SettingsFormTests {
     base.translationPreferences.lastTarget = "ko"
     var form = SettingsForm(settings: base)
     form.translationEnabled = true
-    form.translationShortcut = KeyCombination(key: .t, modifiers: [.control, .option])
+    form.translationShortcut = KeyCombination(key: .space, modifiers: [.control, .option])
     form.translationDefaultTarget = "en"
     form.translationTargetForJapanese = "zh-Hans"
     form.translationTones = ["literal", "natural"]
@@ -873,7 +873,8 @@ struct SettingsFormTests {
     let saved = try form.applied(to: base)
 
     #expect(saved.translationEnabled)
-    #expect(saved.translationShortcut == KeyCombination(key: .t, modifiers: [.control, .option]))
+    #expect(
+      saved.translationShortcut == KeyCombination(key: .space, modifiers: [.control, .option]))
     let preferences = saved.translationPreferences
     #expect(preferences.defaultTarget == "en")
     #expect(preferences.targetForJapanese == "zh-Hans")
@@ -888,7 +889,7 @@ struct SettingsFormTests {
   @Test("#441: 録音・Edit Mode と同じキーは翻訳に割り当てず、問題にする")
   func translationShortcutConflict() {
     let recording = KeyCombination(key: .space, modifiers: [.option, .command])
-    let editMode = KeyCombination(key: .e, modifiers: [.control, .command])
+    let editMode = KeyCombination(key: .space, modifiers: [.control, .command])
     var form = SettingsForm(settings: AppSettings())
     form.recordingShortcut = recording
     form.editModeShortcut = editMode
@@ -897,7 +898,8 @@ struct SettingsFormTests {
     #expect(issues(form) == [.translationShortcutConflict])
     form.translationShortcut = editMode
     #expect(issues(form) == [.translationShortcutConflict])
-    form.translationShortcut = KeyCombination(key: .t, modifiers: [.control, .command])
+    form.translationShortcut = KeyCombination(
+      key: .space, modifiers: [.control, .option, .command])
     #expect(issues(form).isEmpty)
   }
 
