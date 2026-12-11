@@ -165,13 +165,16 @@ public struct AIStreamingSender: Sendable {
   ///   - budget: 予算上限の設定（AI-04, AI-05）。`nil` なら予約しない
   ///   - sensitivity: その時点の入力先の判定。`allowsCloudTransmission` でなければ送らない
   ///   - didSend: 送って予約を確定（または取り消し）した後に1回だけ呼ぶ（統計の記録, AI-08）。送らなかったときは呼ばない
+  ///   - didFinish: 送った・送らなかったにかかわらず、予約の確定と `didSend` まで終えた後に1回だけ呼ぶ。
+  ///     読む側が止めた後も、送信の結果（費用の確定）を待ってから統計を記録・次の予算判定をするために使う
   public func send(
     _ request: AIMessagesRequest,
     as transmission: CloudTransmission,
     consent: @escaping @Sendable () -> ConsentState,
     budget: RefinementBudget?,
     sensitivity: @escaping @Sendable () -> SensitiveInputDecision,
-    didSend: @escaping @Sendable (CloudSendReport) -> Void = { _ in }
+    didSend: @escaping @Sendable (CloudSendReport) -> Void = { _ in },
+    didFinish: @escaping @Sendable () -> Void = {}
   ) -> StoppableAsyncStream<AIStreamEvent> {
     let provider = provider
     let timeouts = timeouts
@@ -182,6 +185,7 @@ public struct AIStreamingSender: Sendable {
             request, as: transmission, provider: provider, timeouts: timeouts, consent: consent,
             budget: budget, sensitivity: sensitivity, didSend: didSend, continuation: continuation)
           continuation.finish()
+          didFinish()
         }
         continuation.onTermination = { _ in task.cancel() }
       })

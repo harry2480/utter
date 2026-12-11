@@ -130,6 +130,50 @@ struct AppSettingsTests {
     #expect(settings.recordingShortcut == nil)
   }
 
+  @Test("TRN-03, CTX-03, #441: 翻訳の設定は既定（日本語以外→日本語・日本語→英語・全トーン・スタイルを添える・置き換えた後に閉じる）で、保存・復元できる")
+  func translationPreferencesRoundTrip() throws {
+    let defaults = AppSettings().translationPreferences
+    #expect(defaults.defaultTarget == "ja")
+    #expect(defaults.targetForJapanese == "en")
+    #expect(defaults.tones == TranslationPreferences.allTones)
+    #expect(defaults.usesAppStyle)
+    #expect(defaults.closesAfterReplace)
+    #expect(defaults.lastTarget == nil)
+
+    var settings = AppSettings()
+    settings.translationPreferences = TranslationPreferences(
+      defaultTarget: "ko", targetForJapanese: "zh-Hans", tones: ["casual", "natural"],
+      usesAppStyle: false, closesAfterReplace: false, lastTarget: "es")
+    let decoded = try roundTrip(settings).translationPreferences
+    #expect(decoded.defaultTarget == "ko")
+    #expect(decoded.targetForJapanese == "zh-Hans")
+    // 表示する順は決まった順にそろえる
+    #expect(decoded.tones == ["natural", "casual"])
+    #expect(!decoded.usesAppStyle)
+    #expect(!decoded.closesAfterReplace)
+    #expect(decoded.lastTarget == "es")
+  }
+
+  @Test("TRN-03, CTX-03, #441: 翻訳の設定のない・読めない項目は、項目ごとに既定値で読み、ほかの項目は残す")
+  func translationPreferencesFallback() throws {
+    let missing = try decode(#"{"version": 2, "historyEnabled": true}"#)
+    #expect(missing.translationPreferences == TranslationPreferences())
+    #expect(missing.historyEnabled)
+
+    let broken = try decode(
+      #"{"version": 2, "translationPreferences": {"defaultTarget": " ", "targetForJapanese": "ko", "tones": ["unknown"], "usesAppStyle": "no", "closesAfterReplace": false, "lastTarget": 3}}"#
+    ).translationPreferences
+    #expect(broken.defaultTarget == "ja")
+    #expect(broken.targetForJapanese == "ko")
+    #expect(broken.tones == TranslationPreferences.allTones)
+    #expect(broken.usesAppStyle)
+    #expect(!broken.closesAfterReplace)
+    #expect(broken.lastTarget == nil)
+
+    let notObject = try decode(#"{"version": 2, "translationPreferences": 1}"#)
+    #expect(notObject.translationPreferences == TranslationPreferences())
+  }
+
   @Test("TRN-01, ASK-01: 翻訳・気軽に聞くは既定でオフ・未割り当てで、保存・復元でき、ない・読めない値はオフ・未割り当てで読む")
   func translationAndAskDefaults() throws {
     let defaults = AppSettings()
@@ -1256,7 +1300,8 @@ struct AppSettingsTests {
       Set(object.keys) == [
         "version", "maxRecordingDuration", "recordingTrigger", "recordingShortcut",
         "recordingPressWhileProcessing", "escapeCancelEnabled",
-        "editModeShortcut", "translationEnabled", "translationShortcut", "askEnabled",
+        "editModeShortcut", "translationEnabled", "translationShortcut", "translationPreferences",
+        "askEnabled",
         "askShortcut", "inputMode", "cloudSpeechRecognitionEnabled",
         "refinementMode", "refinementEngine", "cloudRefinementProvider", "chatGPTRefinementModel",
         "openAIRefinementModel", "cloudRefinementFallbackEnabled", "appStyleOverrides",

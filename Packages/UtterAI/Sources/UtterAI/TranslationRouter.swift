@@ -27,12 +27,15 @@ public protocol TranslationSending: Sendable {
   ///   - budget: 予算上限の設定（AI-04, AI-05）。`nil` なら予約しない
   ///   - sensitivity: 選択を読んだ入力欄と前面のアプリで判定し直した結果。送る前と送る直前に呼ぶ（7章）
   ///   - didSend: 送って予約を確定した後に1回だけ呼ぶ（統計の記録, AI-08）。送らなかったときは呼ばない
+  ///   - didFinish: 送った・送らなかったにかかわらず、送信の処理（予約の確定と `didSend`）を終えた後に1回だけ呼ぶ。
+  ///     読む側が並びを止めた後にも呼ぶ
   func translate(
     _ request: TranslationRequest,
     consent: @escaping @Sendable () -> ConsentState,
     budget: RefinementBudget?,
     sensitivity: @escaping @Sendable () -> SensitiveInputDecision,
-    didSend: @escaping @Sendable (CloudSendReport) -> Void
+    didSend: @escaping @Sendable (CloudSendReport) -> Void,
+    didFinish: @escaping @Sendable () -> Void
   ) -> StoppableAsyncStream<TranslationEvent>
 }
 
@@ -63,7 +66,8 @@ public struct TranslationRouter: TranslationSending {
     consent: @escaping @Sendable () -> ConsentState,
     budget: RefinementBudget?,
     sensitivity: @escaping @Sendable () -> SensitiveInputDecision,
-    didSend: @escaping @Sendable (CloudSendReport) -> Void = { _ in }
+    didSend: @escaping @Sendable (CloudSendReport) -> Void = { _ in },
+    didFinish: @escaping @Sendable () -> Void = {}
   ) -> StoppableAsyncStream<TranslationEvent> {
     let sender = sender
     let builder = builder
@@ -76,6 +80,7 @@ public struct TranslationRouter: TranslationSending {
           defer { continuation.finish() }
           if let issue = request.issue {
             continuation.yield(.failed(.request(issue)))
+            didFinish()
             return
           }
           let (messages, nonce) = builder.messages(request)
@@ -83,7 +88,7 @@ public struct TranslationRouter: TranslationSending {
           var lastDraft: TranslationDraft?
           let events = sender.send(
             messages, as: request.transmission, consent: consent, budget: budget,
-            sensitivity: sensitivity, didSend: didSend)
+            sensitivity: sensitivity, didSend: didSend, didFinish: didFinish)
           for await event in events {
             switch event {
             case .text(let text):
@@ -162,7 +167,8 @@ public final class StubTranslationSender: TranslationSending {
     consent: @escaping @Sendable () -> ConsentState,
     budget: RefinementBudget?,
     sensitivity: @escaping @Sendable () -> SensitiveInputDecision,
-    didSend: @escaping @Sendable (CloudSendReport) -> Void
+    didSend: @escaping @Sendable (CloudSendReport) -> Void,
+    didFinish: @escaping @Sendable () -> Void = {}
   ) -> StoppableAsyncStream<TranslationEvent> {
     received.withLock { $0.append(request) }
     let events = events(request)
@@ -170,6 +176,7 @@ public final class StubTranslationSender: TranslationSending {
       AsyncStream { continuation in
         for event in events { continuation.yield(event) }
         continuation.finish()
+        didFinish()
       })
   }
 }

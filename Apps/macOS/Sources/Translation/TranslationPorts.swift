@@ -1,0 +1,227 @@
+import UtterAI
+import UtterCore
+import UtterPersistence
+import UtterText
+
+// 翻訳（2.8節, #441）で使う送信とパネルの境界。本番は `TranslationRequestPipeline` と翻訳パネル、テストは Stub を渡す。
+// 原文・訳案は、どれも記録・ログ出力しない（TRN-11）。
+
+/// 訳す先の決定と、翻訳の1回の送信（TRN-03・07・08, AC-06）。
+///
+/// 本番は `TranslationRequestPipeline`（設定・同意・API キー・予算を送るたびに読み直し、`TranslationRouter` で Claude へ送る）。
+@MainActor
+protocol TranslationRequestSending: AnyObject {
+  /// 保存済みの最新の翻訳の設定
+  func preferences() -> TranslationPreferences
+  /// パネルで選んだ訳す先を、次回の初期値として保存する
+  func rememberTarget(_ language: TextLanguage)
+  /// 送ってよい文脈（CTX-03）：前面アプリのスタイル区分（使わない設定なら `nil`）と辞書語
+  func context(forApp app: String?) async -> TranslationContext
+  /// 送る。同意がない・API キーがない・予算を確かめられないなどの場合は送らずに理由を返す。
+  ///
+  /// - Parameter sensitivity: 選択を読んだ入力欄と、読んだときの前面アプリでの判定。予算の確認の前と、送る直前に呼ぶ（7章）
+  func send(
+    _ request: TranslationRequest,
+    sensitivity: @escaping @MainActor () -> SensitiveInputDecision
+  ) async -> TranslationSendStart
+}
+
+/// 送ってよい文脈（CTX-03）。前面アプリの名前・ウィンドウタイトル・URL は持たない
+struct TranslationContext: Hashable, Sendable {
+  var style: RefinementStyle?
+  var dictionaryTerms: [String]
+}
+
+/// `TranslationRequestSending.send(_:sensitivity:)` の結果
+enum TranslationSendStart: Sendable {
+  /// 送った。訳案を届いた順に返す
+  case started(StoppableAsyncStream<TranslationEvent>)
+  /// アプリ側の条件がそろわず、送らなかった
+  case unavailable(TranslationProblem)
+}
+
+/// 翻訳できなかった・送らなかった理由（TRN-08、例外8・10）。どれも同じ形でパネルに出す。本文は持たない
+enum TranslationProblem: Hashable, Sendable {
+  /// 翻訳の同意がない（AC-06）
+  case consentNotGranted
+  /// Claude API キーが保存されていない
+  case apiKeyNotSet
+  /// Claude API キーを読み出せない（Mac のロック中・署名のないビルドなど）
+  case apiKeyUnavailable
+  /// API キーが受け付けられなかった（期限切れ・取り消し）
+  case apiKeyRejected
+  /// 月次予算の上限に達する
+  case budgetExceeded
+  /// 予算を確かめられない（予算・単価表が未設定、通貨の不一致、累計を読み書きできない）
+  case budgetUnavailable
+  /// 送信の設定（整形用モデル名など）を使えない
+  case cloudUnavailable
+  /// 原文が文字数の上限を超える（TRN-09）
+  case sourceTooLong
+  /// 入力先がパスワード欄・機密アプリ・除外アプリになった、または判定できない（7章）
+  case sensitiveInput
+  /// 通信・時間切れ・応答の検証などで訳案を得られなかった。手動の「もう一度」だけで送り直す（例外10, AI-04）
+  case failed
+
+  /// 開くと直せる設定。なければ `nil`
+  var settingsDestination: TranslationSettingsDestination? {
+    switch self {
+    case .consentNotGranted: .consent
+    case .apiKeyNotSet, .apiKeyUnavailable, .apiKeyRejected: .apiKey
+    case .budgetExceeded, .budgetUnavailable, .cloudUnavailable: .cloudCost
+    case .sourceTooLong, .sensitiveInput, .failed: nil
+    }
+  }
+
+  /// 「もう一度」を出すか。設定を直さないと同じ結果になる理由と、同じ原文では送れない理由には出さない
+  var canRetry: Bool {
+    switch self {
+    case .failed, .budgetExceeded: true
+    default: false
+    }
+  }
+
+  /// 翻訳の送信経路の失敗をパネルに出す理由にする。訳す先と同じ言語（送らない）は `nil`（別の言語を選べる状態にする）
+  init?(_ failure: TranslationFailure) {
+    switch failure {
+    case .request(.alreadyInTarget): return nil
+    case .request(.sourceTooLong): self = .sourceTooLong
+    case .request: self = .failed
+    case .stream(.consentNotGranted): self = .consentNotGranted
+    case .stream(.sensitiveInputSuppressed): self = .sensitiveInput
+    case .stream(.provider(.budgetExceeded)): self = .budgetExceeded
+    case .stream(.provider(.budgetUnverifiable)): self = .budgetUnavailable
+    case .stream(.provider(.authenticationExpired)): self = .apiKeyRejected
+    case .stream, .validation: self = .failed
+    }
+  }
+}
+
+/// 翻訳パネルから開く設定
+enum TranslationSettingsDestination: Hashable, Sendable {
+  /// 送信の同意の画面
+  case consent
+  /// Claude API キーの設定
+  case apiKey
+  /// 整形の実行先と費用（予算・単価表・モデル名）
+  case cloudCost
+}
+
+/// 翻訳パネルの状態（TRN-03）
+enum TranslationPanelPhase: Hashable, Sendable {
+  /// 送っている・訳案が届いている途中
+  case translating
+  /// すべての訳案が届いた
+  case finished
+  /// 原文がすでに訳す先の言語。送らず、別の言語を選べる（例外7）
+  case alreadyInTarget
+  /// 送らなかった・訳案を得られなかった（例外8・10）
+  case problem(TranslationProblem)
+}
+
+/// 翻訳パネルに出す内容。原文・訳案を持つため、記録・ログ出力しない（文字列表現・リフレクションでは本文を伏せる）
+struct TranslationPanelContent: Hashable, Sendable {
+  /// 原文（選択テキスト）
+  let source: String
+  /// 端末の中で判定した原文の言語。判定できなければ `nil`
+  let sourceLanguage: TextLanguage?
+  var target: TextLanguage
+  /// 届いた訳案（表示する順）。届いている途中の案は `inProgress` のトーン
+  var candidates: [TranslationCandidate] = []
+  var inProgress: TranslationTone?
+  /// 短い解説
+  var note: String?
+  /// 選んでいる訳案のトーン。Enter で置き換え、Tab で次の案、⌘C でコピーする
+  var selectedTone: TranslationTone?
+  var phase: TranslationPanelPhase = .translating
+  /// このパネルで置き換えた訳案のトーン。置き換えていなければ `nil`（元に戻すを出す）
+  var replacedTone: TranslationTone?
+
+  /// 選んでいる訳案。届き終わっていない案は選ばない
+  var selectedCandidate: TranslationCandidate? {
+    guard let selectedTone, selectedTone != inProgress else { return nil }
+    return candidates.first { $0.tone == selectedTone }
+  }
+
+  /// 置き換え・コピーに使える訳案。全体が届いて検証を通った（`finished`）ときの、選んでいる訳案だけ。
+  /// 途中の訳案は最後の検証で棄却されることがあるため、表示はしても書き込まない
+  var applicableCandidate: TranslationCandidate? {
+    phase == .finished ? selectedCandidate : nil
+  }
+
+  /// 届き終わった訳案
+  var completedCandidates: [TranslationCandidate] {
+    candidates.filter { $0.tone != inProgress && !$0.text.isEmpty }
+  }
+}
+
+extension TranslationPanelContent: CustomStringConvertible, CustomReflectable {
+  /// 本文は出さず、文字数・件数・状態だけを出す（TRN-11）
+  var description: String {
+    "TranslationPanelContent(sourceCharacters: \(source.count), target: \(target), "
+      + "candidates: \(candidates.count), phase: \(phase))"
+  }
+
+  var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "sourceCharacters": source.count, "target": target.rawValue,
+        "candidates": candidates.count, "phase": phase,
+      ],
+      displayStyle: .struct)
+  }
+}
+
+/// 翻訳のパネルの外に出す通知。本文は含めない
+enum TranslationNotice: Hashable, Sendable {
+  /// 選択を読まずに終えた（機密・除外アプリ・パスワード欄は例外9）
+  case couldNotStart(SelectionCaptureFailure)
+  /// 録音・整形・Edit Mode の進行中のため始めない（TRN-01）
+  case sessionInProgress
+  /// 気軽に聞くのパネルが開いているため始めない（TRN-01）
+  case otherPanelOpen
+  /// 置き換えた。`verified` が `false` なら読み戻しで確かめられていない（成功不明, INS-05。例外4・5）
+  case replaced(verified: Bool)
+  /// 原文へ書き戻した
+  case restored(verified: Bool)
+  /// アプリの取り消し（⌘Z）などで、すでに原文に戻っていた
+  case alreadyRestored
+}
+
+/// 翻訳パネル・通知・退避を表示する
+@MainActor
+protocol TranslationPresenting: AnyObject {
+  /// パネルを出す（開いていれば中身を置き換える）
+  func showPanel(_ content: TranslationPanelContent)
+  /// パネルを閉じる
+  func dismissPanel()
+  /// 結果を通知する。本文は含めない
+  func showNotice(_ notice: TranslationNotice)
+  /// 自動で置き換え・復元できなかった文字列を、コピーできるパネルで表示する（例外6, AC-09 と同じ退避）
+  func showFallback(text: String, cause: SelectionReplacementFailure)
+  /// クリップボードへコピーする。コピーできたら `true`
+  func copy(_ text: String) -> Bool
+}
+
+/// `TranslationCoordinator.replace()` の結果。本文は含めない
+enum TranslationReplaceResult: Hashable, Sendable {
+  /// 選択範囲を置き換えた（`.verified` / `.unconfirmed(.accessibility)`）。成功不明でも再試行しない（INS-05）
+  case replaced(InsertionResult)
+  /// 置き換えず、訳案をコピーできるパネルへ退避した（例外6）
+  case fallback(SelectionReplacementFailure)
+  /// 置き換えられる訳案がない（届いていない・選んでいない）
+  case noCandidate
+}
+
+/// `TranslationCoordinator.undo()` の結果。本文は含めない
+enum TranslationUndoResult: Hashable, Sendable {
+  /// 原文へ書き戻した
+  case restored(InsertionResult)
+  /// すでに原文に戻っていた。何もしていない
+  case alreadyRestored
+  /// 書き戻さず、原文をコピーできるパネルへ退避した
+  case fallback(SelectionReplacementFailure)
+  /// 元に戻せる置き換えがない
+  case nothingToUndo
+}

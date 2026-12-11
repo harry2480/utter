@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import UtterCore
 import UtterText
@@ -206,6 +207,40 @@ struct TranslationRouterTests {
     }
     #expect(stub.stoppedCount == 1)
     #expect(stub.callCount == 1)
+  }
+
+  @Test("AI-08: 送信の処理を終えた合図は、送らなかった・送り終えた・読む側が止めた、どの場合も1回だけ、費用の報告の後に呼ぶ")
+  func reportsFinishOnce() async throws {
+    // 送らない（文字数の上限を超える）
+    let unsent = Mutex(0)
+    for await _ in router(.chunks([])).translate(
+      request(String(repeating: "あ", count: TranslationLimits.maxSourceCharacters + 1)),
+      consent: { granted }, budget: nil, sensitivity: { allowed },
+      didFinish: {
+        unsent.withLock { $0 += 1 }
+      })
+    {}
+    #expect(unsent.withLock { $0 } == 1)
+
+    // 読む側が途中で止めても、送信の結果（`didSend`）を渡してから合図する
+    let stub = StubAIStreamingProvider(steps: [.event(.text("\(marker("natural"))\nHel")), .hang])
+    let capture = CloudSendCapture()
+    let order = Mutex<[String]>([])
+    for await event in router(stub).translate(
+      request(), consent: { granted }, budget: nil, sensitivity: { allowed },
+      didSend: {
+        capture.capture($0)
+        order.withLock { $0.append("didSend") }
+      },
+      didFinish: { order.withLock { $0.append("didFinish") } })
+    {
+      if case .partial = event { break }
+    }
+    for _ in 0..<200 where order.withLock({ $0.count }) < 2 {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(order.withLock { $0 } == ["didSend", "didFinish"])
+    #expect(capture.report?.isCallerCancelled == true)
   }
 
   @Test("TRN-03: 読む Task を取り消したら、溜まっている訳案も返さずに終わり、通信を止める")

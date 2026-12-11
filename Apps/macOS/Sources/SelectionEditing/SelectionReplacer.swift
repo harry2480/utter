@@ -82,6 +82,23 @@ struct ReplacedSelection: Hashable, Sendable {
     self.valueLengthBefore = valueLengthBefore
     valueLengthAfter = valueLengthBefore - selection.range.length + text.utf16.count
   }
+
+  /// 置き換えた範囲を、さらに別の文字列で置き換えた（翻訳で別の訳案へ替えた, #441）。元に戻す先は最初の原文のまま
+  init(_ previous: ReplacedSelection, replacedWith text: String) {
+    target = previous.target
+    app = previous.app
+    range = FieldSnapshot.Selection(location: previous.range.location, length: text.utf16.count)
+    originalLength = previous.originalLength
+    originalText = previous.originalText
+    replacementText = text
+    valueLengthBefore = previous.valueLengthBefore
+    valueLengthAfter = previous.valueLengthBefore - previous.originalLength + text.utf16.count
+  }
+
+  /// 置き換えたテキストが入っている範囲を、読んだ選択範囲として扱う（置き換え直しの確認に使う）
+  var currentSelection: CapturedSelection {
+    CapturedSelection(target: target, app: app, range: range, text: replacementText)
+  }
 }
 
 extension CapturedSelection: CustomStringConvertible, CustomReflectable {

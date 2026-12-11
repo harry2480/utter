@@ -1,0 +1,461 @@
+import Foundation
+import Testing
+import UtterAI
+import UtterCore
+import UtterPersistence
+import UtterText
+
+/// 翻訳のアプリ側の流れ（2.8節 TRN-01〜05・07・08, #441）。AX・パネル・クラウド AI は Stub に置き換え、ネットワークに出ない
+@MainActor
+struct TranslationCoordinatorTests {
+  private static let target = InsertionTargetID(rawValue: "translated")
+  private static let app = "com.example.chat"
+  /// 「Hello. Thanks.」の「Thanks.」（UTF-16 で 7〜13）を選択した入力欄
+  private static let value = "Hello. Thanks."
+  private static let selected = FieldSnapshot.Selection(location: 7, length: 7)
+
+  let log = InsertionLog()
+  let field = FakeTextField(
+    value: TranslationCoordinatorTests.value, selection: TranslationCoordinatorTests.selected)
+  let inspector = StubInspector(
+    targets: [
+      FocusedInsertionTarget(
+        id: TranslationCoordinatorTests.target, app: TranslationCoordinatorTests.app,
+        secureField: .off)
+    ],
+    recorded: TranslationCoordinatorTests.target)
+  let permissions = StubPermissions()
+  let presenter = StubTranslationPresenter()
+  let sender = StubTranslationRequestSender()
+  let clock: StubClock
+  let selectionField: StubEditField
+
+  init() {
+    clock = StubClock(log: log)
+    selectionField = StubEditField(field: field, target: Self.target, log: log)
+    sender.events = { request in Self.answer(for: request) }
+  }
+
+  private static let natural = TranslationCandidate(tone: .natural, text: "ありがとう。")
+  private static let polite = TranslationCandidate(tone: .polite, text: "ありがとうございます。")
+
+  /// 訳案を2つ、届いた順に返す
+  private static func answer(for request: TranslationRequest) -> [TranslationEvent] {
+    [
+      .partial(
+        TranslationDraft(
+          candidates: [natural], inProgress: .natural, note: nil, backTranslation: nil)),
+      .partial(
+        TranslationDraft(
+          candidates: [natural, TranslationCandidate(tone: .polite, text: "ありがとう")],
+          inProgress: .polite, note: nil, backTranslation: nil)),
+      .finished(
+        TranslationResult(
+          candidates: [natural, polite], note: "解説", backTranslation: nil, usage: nil)),
+    ]
+  }
+
+  private func coordinator(
+    detected: DetectedLanguage = .language(.english)
+  ) -> TranslationCoordinator {
+    TranslationCoordinator(
+      inspector: inspector, field: selectionField, permissions: permissions, clock: clock,
+      detector: StubLanguageDetector(detected), presenter: presenter, sender: sender)
+  }
+
+  /// 始めて、訳案が届き終わるまで待つ
+  private func translated(
+    _ coordinator: TranslationCoordinator, closesAfterReplace: Bool = true
+  ) async {
+    sender.storedPreferences.closesAfterReplace = closesAfterReplace
+    #expect(coordinator.begin() == nil)
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.phase == .finished)
+  }
+
+  // MARK: 開始
+
+  @Test("TRN-02 / 例外9: パスワード欄では選択を読まず、送らず、通知だけ出して終える")
+  func sensitiveFieldAtStart() async {
+    inspector.targets = [FocusedInsertionTarget(id: Self.target, app: Self.app, secureField: .on)]
+    let coordinator = coordinator()
+    var finished = 0
+    coordinator.onFinish = { finished += 1 }
+
+    #expect(coordinator.begin() == .sensitiveInput([.secureField]))
+    await coordinator.waitForTranslation()
+
+    #expect(presenter.notices == [.couldNotStart(.sensitiveInput([.secureField]))])
+    #expect(presenter.panels.isEmpty)
+    #expect(sender.requests.isEmpty)
+    #expect(finished == 1)
+  }
+
+  @Test("TRN-08: 選択がなければ始めず、送らない")
+  func noSelection() async {
+    field.selection = FieldSnapshot.Selection(location: 7, length: 0)
+    let coordinator = coordinator()
+
+    #expect(coordinator.begin() == .noSelection)
+    #expect(presenter.notices == [.couldNotStart(.noSelection)])
+    #expect(sender.requests.isEmpty)
+  }
+
+  @Test("TRN-03: 原文と判定した言語を先に出し、訳案は届いた順に埋める。主役は「自然」")
+  func showsSourceFirstThenCandidates() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+
+    let first = presenter.panels[0]
+    #expect(first.source == "Thanks.")
+    #expect(first.sourceLanguage == .english)
+    #expect(first.target == .japanese)
+    #expect(first.candidates.isEmpty)
+    #expect(first.phase == .translating)
+    // 途中の訳案は届いた分だけ出す。届いている途中の案は選ばない
+    #expect(presenter.panels.contains { $0.candidates.count == 1 && $0.phase == .translating })
+    let last = presenter.panels.last
+    #expect(last?.candidates == [Self.natural, Self.polite])
+    #expect(last?.note == "解説")
+    #expect(last?.selectedTone == .natural)
+    #expect(sender.requests.count == 1)
+    #expect(sender.requests.first?.source == "Thanks.")
+    #expect(sender.requests.first?.style == .concise)
+    #expect(sender.requests.first?.dictionaryTerms == ["utter"])
+  }
+
+  @Test("CTX-03: 前面のアプリの文体を使わない設定なら、スタイル区分を送らない。表示するトーンだけを求める")
+  func followsPreferences() async {
+    sender.storedPreferences.usesAppStyle = false
+    sender.storedPreferences.tones = ["casual", "natural"]
+    await translated(coordinator())
+
+    #expect(sender.requests.first?.style == nil)
+    #expect(sender.requests.first?.tones == [.natural, .casual])
+  }
+
+  @Test("7章: 送る直前に、選択を読んだ入力欄で判定し直し、パスワード欄になっていたら送らない")
+  func rechecksSensitivityBeforeSending() async {
+    let coordinator = coordinator()
+    #expect(coordinator.begin() == nil)
+    selectionField.secure = .on
+    await coordinator.waitForTranslation()
+
+    #expect(sender.decisions.count == 1)
+    #expect(sender.decisions.first?.allowsCloudTransmission == false)
+    #expect(sender.requests.isEmpty)
+    #expect(coordinator.content?.phase == .problem(.sensitiveInput))
+  }
+
+  // MARK: 訳す先
+
+  @Test("例外7: 原文が訳す先と同じ言語なら送らず、別の言語を選ぶと訳し直して次回の初期値にする")
+  func alreadyInTarget() async {
+    sender.storedPreferences.defaultTarget = "en"
+    let coordinator = coordinator()
+    #expect(coordinator.begin() == nil)
+    await coordinator.waitForTranslation()
+
+    #expect(coordinator.content?.phase == .alreadyInTarget)
+    #expect(sender.decisions.isEmpty)
+
+    coordinator.chooseTarget(.korean)
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.phase == .finished)
+    #expect(sender.requests.map(\.targetLanguage) == [.korean])
+    #expect(sender.rememberedTargets == [.korean])
+  }
+
+  @Test("#441: 訳す先の初期値は、直前に選んだ言語、原文が日本語なら日本語のときの訳す先、ほかは既定の順に決める")
+  func initialTarget() {
+    var preferences = TranslationPreferences(defaultTarget: "ja", targetForJapanese: "en")
+    #expect(
+      TranslationCoordinator.initialTarget(for: .language(.english), preferences: preferences)
+        == .japanese)
+    #expect(
+      TranslationCoordinator.initialTarget(for: .language(.japanese), preferences: preferences)
+        == .english)
+    #expect(
+      TranslationCoordinator.initialTarget(for: .unknown, preferences: preferences) == .japanese)
+
+    preferences.lastTarget = "ko"
+    #expect(
+      TranslationCoordinator.initialTarget(for: .language(.english), preferences: preferences)
+        == .korean)
+    // 原文が直前に選んだ言語なら、原文の言語で決める
+    #expect(
+      TranslationCoordinator.initialTarget(for: .language(.korean), preferences: preferences)
+        == .japanese)
+  }
+
+  // MARK: 送れない・失敗
+
+  @Test("TRN-08 / 例外8: 同意がなければ送らず、設定を開ける理由を出す。「もう一度」は出さない")
+  func notSent() async {
+    sender.unavailable = .consentNotGranted
+    let coordinator = coordinator()
+    #expect(coordinator.begin() == nil)
+    await coordinator.waitForTranslation()
+
+    #expect(coordinator.content?.phase == .problem(.consentNotGranted))
+    #expect(TranslationProblem.consentNotGranted.settingsDestination == .consent)
+    #expect(!TranslationProblem.consentNotGranted.canRetry)
+    coordinator.retry()
+    await coordinator.waitForTranslation()
+    #expect(sender.decisions.count == 1)
+  }
+
+  @Test("TRN-07 / 例外10: 失敗しても自動で送り直さず、「もう一度」でだけ送り直す")
+  func retriesOnlyByUser() async {
+    sender.events = { _ in [.failed(.stream(.provider(.timeout)))] }
+    let coordinator = coordinator()
+    #expect(coordinator.begin() == nil)
+    await coordinator.waitForTranslation()
+
+    #expect(coordinator.content?.phase == .problem(.failed))
+    #expect(sender.requests.count == 1)
+
+    sender.events = { request in Self.answer(for: request) }
+    coordinator.retry()
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.phase == .finished)
+    #expect(sender.requests.count == 2)
+  }
+
+  @Test("TRN-09: 原文が文字数の上限を超えるなら送らず、理由を出す")
+  func sourceTooLong() async {
+    let long = String(repeating: "a", count: TranslationLimits.maxSourceCharacters + 1)
+    field.value = long
+    field.selection = FieldSnapshot.Selection(location: 0, length: long.utf16.count)
+    let coordinator = coordinator()
+    #expect(coordinator.begin() == nil)
+    await coordinator.waitForTranslation()
+
+    #expect(coordinator.content?.phase == .problem(.sourceTooLong))
+    #expect(sender.decisions.isEmpty)
+  }
+
+  @Test("TRN-08: 送信経路の失敗を、パネルに出す理由にする")
+  func mapsFailures() {
+    #expect(TranslationProblem(.stream(.consentNotGranted)) == .consentNotGranted)
+    #expect(TranslationProblem(.stream(.sensitiveInputSuppressed)) == .sensitiveInput)
+    #expect(TranslationProblem(.stream(.provider(.budgetExceeded))) == .budgetExceeded)
+    #expect(TranslationProblem(.stream(.provider(.budgetUnverifiable))) == .budgetUnavailable)
+    #expect(TranslationProblem(.stream(.provider(.authenticationExpired))) == .apiKeyRejected)
+    #expect(TranslationProblem(.stream(.truncated)) == .failed)
+    #expect(TranslationProblem(.request(.sourceTooLong)) == .sourceTooLong)
+    #expect(TranslationProblem(.request(.alreadyInTarget)) == nil)
+  }
+
+  // MARK: 選ぶ・コピー
+
+  @Test("#441: Tab で次の訳案を選び、最後の次は最初に戻る。⌘C で選んでいる訳案をコピーする")
+  func selectAndCopy() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+
+    coordinator.selectNext()
+    #expect(coordinator.content?.selectedTone == .polite)
+    #expect(coordinator.copySelected())
+    #expect(presenter.events.last == .copy("ありがとうございます。"))
+    coordinator.selectNext()
+    #expect(coordinator.content?.selectedTone == .natural)
+  }
+
+  // MARK: 置き換え
+
+  @Test("TRN-04 / 例外4: 選んだ訳案で置き換えて読み戻し、置き換えた後に閉じる設定なら閉じる")
+  func replaces() async {
+    let coordinator = coordinator()
+    var finished = 0
+    coordinator.onFinish = { finished += 1 }
+    await translated(coordinator)
+
+    #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
+    #expect(field.value == "Hello. ありがとう。")
+    #expect(presenter.notices == [.replaced(verified: true)])
+    #expect(presenter.dismissed)
+    #expect(!coordinator.isOpen)
+    #expect(coordinator.canUndo)
+    #expect(finished == 1)
+  }
+
+  @Test("TRN-04 / TRN-06: 全体が届いて検証を通るまでは、途中の訳案で置き換えもコピーもしない")
+  func doesNotApplyUnverifiedCandidates() async {
+    let natural = TranslationCandidate(tone: .natural, text: "ありがとう。")
+    // 途中の訳案が届いた後、最後の検証で棄却される
+    sender.events = { _ in
+      [
+        .partial(
+          TranslationDraft(
+            candidates: [natural, TranslationCandidate(tone: .polite, text: "あり")],
+            inProgress: .polite, note: nil, backTranslation: nil)),
+        .failed(.validation(.malformed)),
+      ]
+    }
+    let coordinator = coordinator()
+    #expect(coordinator.begin() == nil)
+    await coordinator.waitForTranslation()
+
+    #expect(coordinator.content?.selectedTone == .natural)
+    #expect(coordinator.content?.applicableCandidate == nil)
+    #expect(await coordinator.replace() == .noCandidate)
+    #expect(!coordinator.copySelected())
+    #expect(field.value == "Hello. Thanks.")
+  }
+
+  @Test("TRN-04 / 例外5: 書き込んでも反映されなければ、置き換えずに訳案を退避する")
+  func replacementIgnored() async {
+    field.axBehavior = .ignored
+    let coordinator = coordinator()
+    await translated(coordinator)
+
+    #expect(await coordinator.replace() == .fallback(.replacementFailed))
+    #expect(field.value == Self.value)
+    #expect(presenter.fallbacks == [.fallback("ありがとう。", .replacementFailed)])
+    #expect(!coordinator.canUndo)
+  }
+
+  @Test("TRN-04 / 例外6: 原文が書き換えられていたら上書きせず、訳案をコピーできる形で退避する")
+  func sourceChanged() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    field.value = "Hello. Thanks!!"
+
+    #expect(await coordinator.replace() == .fallback(.selectionChanged))
+    #expect(field.value == "Hello. Thanks!!")
+    #expect(presenter.fallbacks == [.fallback("ありがとう。", .selectionChanged)])
+    #expect(!coordinator.isOpen)
+  }
+
+  @Test("#441: 置き換えた後に別の訳案で置き換え直せる。元に戻すと最初の原文に戻る")
+  func replacesAgainThenUndo() async {
+    let coordinator = coordinator()
+    await translated(coordinator, closesAfterReplace: false)
+
+    #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
+    #expect(coordinator.content?.replacedTone == .natural)
+    coordinator.selectNext()
+    #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
+    #expect(field.value == "Hello. ありがとうございます。")
+
+    #expect(await coordinator.undo() == .restored(.verified(.accessibility)))
+    #expect(field.value == Self.value)
+    #expect(coordinator.content?.replacedTone == nil)
+    #expect(await coordinator.undo() == .nothingToUndo)
+  }
+
+  @Test("#441: 置き換えた後に訳し直すと、同じトーンの新しい訳案でも置き換えられ、元に戻すと最初の原文に戻る")
+  func replacesSameToneAfterRetranslation() async {
+    let coordinator = coordinator()
+    await translated(coordinator, closesAfterReplace: false)
+    #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
+
+    sender.events = { _ in
+      [
+        .finished(
+          TranslationResult(
+            candidates: [TranslationCandidate(tone: .natural, text: "감사합니다.")], note: nil,
+            backTranslation: nil, usage: nil))
+      ]
+    }
+    coordinator.chooseTarget(.korean)
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.replacedTone == nil)
+    #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
+    #expect(field.value == "Hello. 감사합니다.")
+
+    #expect(await coordinator.undo() == .restored(.verified(.accessibility)))
+    #expect(field.value == Self.value)
+  }
+
+  // MARK: 元に戻す
+
+  @Test("TRN-05: 置き換えた範囲が訳案のままなら原文へ書き戻す")
+  func undo() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    _ = await coordinator.replace()
+
+    #expect(await coordinator.undo() == .restored(.verified(.accessibility)))
+    #expect(field.value == Self.value)
+    #expect(presenter.notices.last == .restored(verified: true))
+  }
+
+  @Test("TRN-05: 置き換えた後に書き換えられていたら上書きせず、原文を退避する")
+  func undoAfterChange() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    _ = await coordinator.replace()
+    field.value = "Hello. ありがとう!!"
+
+    #expect(await coordinator.undo() == .fallback(.changedSinceCommit))
+    #expect(field.value == "Hello. ありがとう!!")
+    #expect(presenter.fallbacks.last == .fallback("Thanks.", .changedSinceCommit))
+  }
+
+  @Test("TRN-05: アプリの ⌘Z ですでに戻っていれば何もしない")
+  func alreadyRestored() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    _ = await coordinator.replace()
+    field.value = Self.value
+
+    #expect(await coordinator.undo() == .alreadyRestored)
+    #expect(presenter.notices.last == .alreadyRestored)
+  }
+
+  @Test("#441: 新しい翻訳を始めると、前の置き換えは元に戻せなくなる")
+  func newTranslationDropsUndo() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    _ = await coordinator.replace()
+    field.selection = FieldSnapshot.Selection(location: 0, length: 6)
+
+    #expect(coordinator.begin() == nil)
+    #expect(!coordinator.canUndo)
+    #expect(await coordinator.undo() == .nothingToUndo)
+  }
+
+  // MARK: 閉じる
+
+  @Test("#441: 閉じると送信を止め、後から届いた訳案は出さない。元に戻せる置き換えは残す")
+  func closeStopsTranslation() async {
+    let coordinator = coordinator()
+    var finished = 0
+    coordinator.onFinish = { finished += 1 }
+    #expect(coordinator.begin() == nil)
+    coordinator.close()
+    let shown = presenter.panels.count
+    await coordinator.waitForTranslation()
+
+    #expect(presenter.panels.count == shown)
+    #expect(presenter.dismissed)
+    #expect(finished == 1)
+    coordinator.close()
+    #expect(finished == 1)
+  }
+
+  @Test("#441: 開いたまま始め直して選択を読めなければ、前のパネルを閉じて終える")
+  func restartWithoutSelection() async {
+    let coordinator = coordinator()
+    var finished = 0
+    coordinator.onFinish = { finished += 1 }
+    await translated(coordinator)
+    field.selection = FieldSnapshot.Selection(location: 0, length: 0)
+
+    #expect(coordinator.begin() == .noSelection)
+    #expect(presenter.dismissed)
+    #expect(!coordinator.isOpen)
+    #expect(finished == 1)
+  }
+
+  @Test("TRN-11: パネルの内容の文字列表現に、原文・訳案を出さない")
+  func contentDescriptionHidesText() async {
+    await translated(coordinator())
+    let content = presenter.panels.last
+    let text = "\(String(describing: content))\(String(reflecting: content))"
+    #expect(!text.contains("Thanks"))
+    #expect(!text.contains("ありがとう"))
+  }
+}

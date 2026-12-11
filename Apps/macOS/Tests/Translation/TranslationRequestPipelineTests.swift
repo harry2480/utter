@@ -1,0 +1,295 @@
+import Foundation
+import Synchronization
+import Testing
+import UtterAI
+import UtterCore
+import UtterPersistence
+import UtterText
+
+/// 翻訳の送信の結線（2.8節 TRN-07・08, AC-06, AI-04, AI-05, AI-08, CTX-03, #441）。
+/// Claude への送信は Stub の送信先に置き換え、ネットワークに出ない
+@MainActor
+struct TranslationRequestPipelineTests {
+  private static let allowed = SensitiveInputPolicy().decide(
+    SensitiveInputContext(secureField: .off, secureEventInput: .off, app: "com.example.chat"))
+  private static let secure = SensitiveInputPolicy().decide(
+    SensitiveInputContext(secureField: .on, secureEventInput: .off, app: "com.example.chat"))
+  nonisolated private static let nonce = "N1"
+
+  private let suite: TestDefaults
+  private let database: UtterDatabase
+  private let usage = StubUsageEventRecorder()
+
+  init() throws {
+    suite = try TestDefaults()
+    database = try UtterDatabase.inMemory()
+  }
+
+  private var store: AppSettingsStore { AppSettingsStore(defaults: suite.defaults) }
+
+  /// 翻訳の条件（同意・予算）がそろった設定
+  private static func ready(budgetLimit: Decimal = 10) -> AppSettings {
+    var settings = RefinementSettings.ready(budgetLimit: budgetLimit)
+    settings.consentState.grant(.transmission(.translation(.claude)))
+    return settings
+  }
+
+  /// 訳案を返す送信先
+  private static func answering() -> StubAIStreamingProvider {
+    StubAIStreamingProvider(steps: [
+      .event(.text("@@\(nonce):natural\nありがとう。\n@@\(nonce):note\n解説\n")),
+      .event(.finished(TokenUsage(inputTokens: 100, outputTokens: 20))),
+    ])
+  }
+
+  private func pipeline(
+    _ settings: AppSettings,
+    apiKeyStore: StubAPIKeyStore = RefinementSettings.apiKeyStore(),
+    provider: StubAIStreamingProvider = TranslationRequestPipelineTests.answering()
+  ) throws -> TranslationRequestPipeline {
+    try store.save(settings)
+    let database = database
+    return TranslationRequestPipeline(
+      settingsStore: store, apiKeyStore: apiKeyStore, database: { database },
+      makeProvider: { _, _ in provider },
+      builder: TranslationPromptBuilder(makeNonce: { Self.nonce }),
+      now: { RefinementSettings.now }, calendar: RefinementSettings.calendar, usage: usage)
+  }
+
+  private static let request = TranslationRequest(
+    source: "Thanks.", sourceLanguage: .english, targetLanguage: .japanese, tones: [.natural])
+
+  /// 送って、届いた出来事をすべて読む。送らなかったら理由を返す
+  private func send(
+    _ pipeline: TranslationRequestPipeline,
+    decision: SensitiveInputDecision = TranslationRequestPipelineTests.allowed
+  ) async -> Result<[TranslationEvent], TranslationProblemError> {
+    switch await pipeline.send(Self.request, sensitivity: { decision }) {
+    case .unavailable(let problem):
+      return .failure(TranslationProblemError(problem: problem))
+    case .started(let stream):
+      var events: [TranslationEvent] = []
+      for await event in stream { events.append(event) }
+      return .success(events)
+    }
+  }
+
+  @Test("TRN-07, AC-06: 翻訳の同意・API キー・予算がそろえば Claude へ1回だけ送り、統計と推定費用を記録する")
+  func sendsWhenEverythingIsReady() async throws {
+    let provider = Self.answering()
+    let events = try await send(pipeline(Self.ready(), provider: provider)).get()
+
+    #expect(provider.callCount == 1)
+    guard case .finished(let result)? = events.last else {
+      Issue.record("訳案が届いていない")
+      return
+    }
+    #expect(result.candidates == [TranslationCandidate(tone: .natural, text: "ありがとう。")])
+    #expect(try MonthlyUsageStore(database: database).entries().count == 1)
+    #expect(usage.events.map(\.purpose) == [.translation])
+    #expect(usage.events.first?.outcome == .succeeded)
+    #expect(usage.events.first?.inputTokens == 100)
+  }
+
+  @Test("TRN-11, AC-06: 送信を始める前にパネルを閉じた（取り消した）なら、送らない")
+  func doesNotSendAfterCancellation() async throws {
+    let provider = Self.answering()
+    let pipeline = try pipeline(Self.ready(), provider: provider)
+    let task = Task { await pipeline.send(Self.request, sensitivity: { Self.allowed }) }
+    task.cancel()
+
+    guard case .unavailable(.failed) = await task.value else {
+      Issue.record("取り消した後に送信を始めた")
+      return
+    }
+    #expect(provider.callCount == 0)
+    #expect(usage.events.isEmpty)
+  }
+
+  @Test("AI-04, AI-08: 途中で止めた送信は、費用が確定してから統計に記録し、次の送信はその費用を含めて予算を判定する")
+  func stoppedSendSettlesBeforeNextSend() async throws {
+    // 1回目は途中まで届いて止まる。2回目は訳案を返す
+    let stopped = StubAIStreamingProvider(steps: [
+      .event(.text("@@\(Self.nonce):natural\nあり")),
+      .event(.usage(TokenUsage(inputTokens: 100, outputTokens: 5))),
+      .hang,
+    ])
+    let providers = Mutex([Self.answering(), stopped])
+    try store.save(Self.ready())
+    let database = database
+    let pipeline = TranslationRequestPipeline(
+      settingsStore: store, apiKeyStore: RefinementSettings.apiKeyStore(),
+      database: { database }, makeProvider: { _, _ in providers.withLock { $0.removeLast() } },
+      builder: TranslationPromptBuilder(makeNonce: { Self.nonce }),
+      now: { RefinementSettings.now }, calendar: RefinementSettings.calendar, usage: usage)
+
+    // パネルと同じく、読む Task を取り消して止める
+    let reader = Task {
+      guard
+        case .started(let first) = await pipeline.send(Self.request, sensitivity: { Self.allowed })
+      else { return false }
+      for await _ in first {
+        withUnsafeCurrentTask { $0?.cancel() }
+      }
+      return true
+    }
+    #expect(await reader.value)
+    let events = try await send(pipeline).get()
+
+    guard case .finished? = events.last else {
+      Issue.record("2回目の訳案が届いていない")
+      return
+    }
+    #expect(stopped.callCount == 1)
+    // 統計は送信ごとに別の Task で記録するため、順番は決まらない。2件そろうまで待ってから中身で確かめる
+    for _ in 0..<200 where usage.events.count < 2 {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    let outcomes = usage.events.map(\.outcome)
+    #expect(outcomes.count == 2)
+    #expect(outcomes.contains(.cancelled))
+    #expect(outcomes.contains(.succeeded))
+    // 止めた送信の推定費用も累計に入っている（2回目だけの費用より多い）。累計は2回目の送信の前に確定している
+    let total = try MonthlyUsageStore(database: database).entries().reduce(Decimal(0)) {
+      $0 + $1.amount
+    }
+    let secondOnly =
+      usage.events.first { $0.outcome == .succeeded }?.estimatedCost?.amount ?? 0
+    #expect(total > secondOnly)
+  }
+
+  @Test("AC-06: 整形・Edit Mode の送信に同意していても、翻訳の送信に同意していなければ送らない")
+  func requiresTranslationConsent() async throws {
+    var settings = RefinementSettings.ready()
+    settings.consentState.grant(.transmission(.editSelection(.claude)))
+    let provider = Self.answering()
+
+    let result = try await send(pipeline(settings, provider: provider))
+
+    #expect(result == .failure(TranslationProblemError(problem: .consentNotGranted)))
+    #expect(provider.callCount == 0)
+    #expect(usage.events.isEmpty)
+  }
+
+  @Test("TRN-08: API キーが保存されていなければ送らない")
+  func requiresAPIKey() async throws {
+    let provider = Self.answering()
+    let result = try await send(
+      pipeline(Self.ready(), apiKeyStore: StubAPIKeyStore(), provider: provider))
+
+    #expect(result == .failure(TranslationProblemError(problem: .apiKeyNotSet)))
+    #expect(provider.callCount == 0)
+  }
+
+  @Test("7章: 入力先がパスワード欄なら送らない")
+  func suppressesSensitiveInput() async throws {
+    let provider = Self.answering()
+    let result = try await send(pipeline(Self.ready(), provider: provider), decision: Self.secure)
+
+    #expect(result == .failure(TranslationProblemError(problem: .sensitiveInput)))
+    #expect(provider.callCount == 0)
+  }
+
+  @Test("7章: 予算を確かめている間に入力先がパスワード欄になったら、送る直前の判定で気づいて送らない")
+  func rechecksSensitivityAfterBudget() async throws {
+    let provider = Self.answering()
+    let pipeline = try pipeline(Self.ready(), provider: provider)
+    var calls = 0
+    let start = await pipeline.send(
+      Self.request,
+      sensitivity: {
+        calls += 1
+        return calls == 1 ? Self.allowed : Self.secure
+      })
+
+    guard case .unavailable(.sensitiveInput) = start else {
+      Issue.record("送らない理由が機密入力になっていない")
+      return
+    }
+    #expect(calls == 2)
+    #expect(provider.callCount == 0)
+  }
+
+  @Test("AI-04, AI-05: 円の予算をドルに直すレートがなく、予算を確かめられなければ送らない")
+  func requiresBudget() async throws {
+    var settings = Self.ready()
+    settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 1000, currencyCode: "JPY")
+    settings.yenPerDollar = nil
+    let provider = Self.answering()
+
+    let result = try await send(pipeline(settings, provider: provider))
+
+    #expect(result == .failure(TranslationProblemError(problem: .budgetUnavailable)))
+    #expect(provider.callCount == 0)
+  }
+
+  @Test("AI-04: 月次予算の上限に達するなら送らず、予算超過として記録する")
+  func budgetExceeded() async throws {
+    let provider = Self.answering()
+    let events = try await send(pipeline(Self.ready(budgetLimit: 0.000_001), provider: provider))
+      .get()
+
+    #expect(provider.callCount == 0)
+    #expect(events == [.failed(.stream(.provider(.budgetExceeded)))])
+    #expect(usage.events.first?.outcome == .failed(.budgetExceeded))
+  }
+
+  @Test("AI-08: 応答が訳案として使えなければ、検証の失敗として記録する")
+  func recordsValidationFailure() async throws {
+    let provider = StubAIStreamingProvider(steps: [
+      .event(.text("訳しました")), .event(.finished(nil)),
+    ])
+    let events = try await send(pipeline(Self.ready(), provider: provider)).get()
+
+    guard case .failed(.validation)? = events.last else {
+      Issue.record("検証の失敗になっていない")
+      return
+    }
+    #expect(usage.events.first?.outcome == .failed(.validationFailed))
+  }
+
+  @Test("CTX-03: 送ってよい文脈は、前面のアプリのスタイル区分（使う設定のときだけ）と辞書語だけ")
+  func context() async throws {
+    var settings = Self.ready()
+    settings.appStyleOverrides = ["com.example.chat": .technical]
+    let pipeline = try pipeline(settings)
+
+    #expect(await pipeline.context(forApp: "com.example.chat").style == .technical)
+
+    settings.translationPreferences.usesAppStyle = false
+    try store.save(settings)
+    #expect(await pipeline.context(forApp: "com.example.chat").style == nil)
+  }
+
+  @Test("#441: パネルで選んだ訳す先を、次回の初期値として保存する")
+  func remembersTarget() throws {
+    let pipeline = try pipeline(Self.ready())
+    pipeline.rememberTarget(.korean)
+
+    #expect(store.load().translationPreferences.lastTarget == "ko")
+    #expect(pipeline.preferences().lastTarget == "ko")
+  }
+
+  @Test("AI-08: 統計の結果の区分。送らずに終えたものは記録しない")
+  func usageOutcome() {
+    let finished = TranslationEvent.finished(
+      TranslationResult(candidates: [], note: nil, backTranslation: nil, usage: nil))
+    #expect(TranslationRequestPipeline.usageOutcome(finished, sent: true) == .succeeded)
+    #expect(
+      TranslationRequestPipeline.usageOutcome(.failed(.stream(.provider(.timeout))), sent: true)
+        == .failed(.timeout))
+    #expect(
+      TranslationRequestPipeline.usageOutcome(.failed(.stream(.provider(.timeout))), sent: false)
+        == nil)
+    #expect(
+      TranslationRequestPipeline.usageOutcome(.failed(.stream(.consentNotGranted)), sent: false)
+        == nil)
+    #expect(TranslationRequestPipeline.usageOutcome(nil, sent: true) == .cancelled)
+    #expect(TranslationRequestPipeline.usageOutcome(nil, sent: false) == nil)
+  }
+}
+
+/// 送らなかった理由を `Result` で比べるための包み
+struct TranslationProblemError: Error, Equatable {
+  let problem: TranslationProblem
+}

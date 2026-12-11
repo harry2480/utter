@@ -1,0 +1,399 @@
+import UtterAI
+import UtterCore
+import UtterPersistence
+import UtterText
+
+/// 翻訳のアプリ側の流れ（2.8節 TRN-01〜05・07・08, #441）。
+///
+/// 選択範囲の取得 → 原文の言語の判定 → 送信（`TranslationRequestSending`。本番は `TranslationRouter` で Claude へ）
+/// → 訳案を届いた順にパネルへ → 選んだ訳案で置き換え → 元に戻す、を進める。
+/// 録音のセッション・Edit Mode・気軽に聞くとの調停（`PanelFeatureArbiter`）とショートカットは、呼び出し側が行う。
+/// - 開始時に機密・除外アプリ・パスワード欄を判定し、該当すれば選択を読まずに通知だけ出して終える（TRN-02、例外9）
+/// - 原文と判定した言語を先に出し、訳案は届いた順に埋める（TRN-03）。訳す先と同じ言語なら送らず、別の言語を選べる（例外7）
+/// - 送るたびに、選択を読んだ入力欄と開始時の前面アプリで判定し直す（7章）。同意・予算・API キーは送信側が確かめる
+/// - 失敗しても自動で送り直さない。送り直すのは利用者の「もう一度」だけ（TRN-07、例外10）
+/// - 置き換えの前に、同じ入力欄・同じ範囲に原文が残っているかを確かめ、変わっていればコピーへ退避する（TRN-04、例外6）。
+///   置き換えは読み戻して確かめ、成功不明でも再試行しない（INS-05、例外4・5）
+/// - 置き換えた後に別の訳案へ替えるときは、置き換えた範囲に前の訳案が残っているかを確かめて置き換える。元に戻す先は最初の原文のまま
+/// - 元に戻すときは、置き換えた範囲が訳案のままなら原文へ書き戻し、書き換えられていれば上書きせず原文を退避する（TRN-05）
+/// - 原文・訳案はログに出さず、履歴にも残さない（TRN-11）
+@MainActor
+final class TranslationCoordinator {
+  /// 開いている翻訳
+  private struct ActiveTranslation {
+    let selection: CapturedSelection
+    var content: TranslationPanelContent
+    let generation: Int
+  }
+
+  private let selection: SelectionReplacer
+  private let detector: any LanguageDetecting
+  private let presenter: any TranslationPresenting
+  private let sender: any TranslationRequestSending
+
+  private var active: ActiveTranslation?
+  /// 置き換えて、元に戻せる範囲
+  private var committed: ReplacedSelection?
+  private var generation = 0
+  /// 進行中の送信。訳し直し・閉じるときに止める
+  private var translationTask: Task<Void, Never>?
+  /// 進行中の送信の番号。古い送信の訳案をパネルに出さない
+  private var requestNumber = 0
+  /// 置き換え・元に戻すの途中か。読み戻しを待つ間に重ねて操作されても、二重に書き換えない
+  private var isWriting = false
+
+  /// パネルを閉じた（始められなかったときを含む）ときに1回呼ぶ。調停の終了に使う
+  var onFinish: (() -> Void)?
+
+  /// - Parameter sensitivePolicy: 機密入力の判定。利用者の除外アプリを反映するため、判定のたびに呼ぶ（7章）
+  init(
+    inspector: any InsertionTargetInspector,
+    field: any SelectionFieldAccess,
+    permissions: any InsertionPermissions,
+    clock: any InsertionClock,
+    detector: any LanguageDetecting,
+    presenter: any TranslationPresenting,
+    sender: any TranslationRequestSending,
+    sensitivePolicy: @escaping @MainActor () -> SensitiveInputPolicy = { SensitiveInputPolicy() },
+    timing: InsertionTiming = InsertionTiming()
+  ) {
+    selection = SelectionReplacer(
+      inspector: inspector, field: field, permissions: permissions, clock: clock,
+      sensitivePolicy: sensitivePolicy, timing: timing)
+    self.detector = detector
+    self.presenter = presenter
+    self.sender = sender
+  }
+
+  /// パネルを開いているか
+  var isOpen: Bool { active != nil }
+
+  /// パネルの今の内容。開いていなければ `nil`
+  var content: TranslationPanelContent? { active?.content }
+
+  /// 元に戻せる置き換えがあるか
+  var canUndo: Bool { committed != nil }
+
+  // MARK: - 開始
+
+  /// フォーカス中の入力欄の選択テキストで翻訳を始める。始められなければ通知して理由を返す（`onFinish` も呼ぶ）。
+  ///
+  /// 元に戻せる置き換えは手放す（元に戻せるのは直前の翻訳の1件だけ）。開いているパネルがあれば、その中身で始め直す
+  /// （調停は開いたまま引き継ぐため `onFinish` は呼ばない。始められなければパネルを閉じて呼ぶ）。
+  @discardableResult
+  func begin() -> SelectionCaptureFailure? {
+    stopTranslation()
+    if active != nil {
+      active = nil
+      presenter.dismissPanel()
+    }
+    committed = nil
+    generation += 1
+
+    let captured: CapturedSelection
+    switch selection.capture() {
+    case .success(let value):
+      captured = value
+    case .failure(let failure):
+      presenter.showNotice(.couldNotStart(failure))
+      onFinish?()
+      return failure
+    }
+
+    let detected = detector.detect(captured.text)
+    let sourceLanguage: TextLanguage? =
+      if case .language(let language) = detected { language } else { nil }
+    let target = Self.initialTarget(for: detected, preferences: sender.preferences())
+    active = ActiveTranslation(
+      selection: captured,
+      content: TranslationPanelContent(
+        source: captured.text, sourceLanguage: sourceLanguage, target: target),
+      generation: generation)
+    startTranslation()
+    return nil
+  }
+
+  /// 訳す先の初期値。パネルで直前に選んだ言語があればそれを使う。原文がその言語なら、原文の言語で決める
+  /// （日本語なら「日本語を選んだときの訳す先」、ほかは「訳す先の既定」）
+  static func initialTarget(
+    for source: DetectedLanguage, preferences: TranslationPreferences
+  ) -> TextLanguage {
+    if let last = preferences.lastTarget.map(TextLanguage.init(rawValue:)),
+      !TranslationLanguageCheck.isAlreadyInTarget(source, target: last)
+    {
+      return last
+    }
+    return TranslationLanguageCheck.isAlreadyInTarget(source, target: .japanese)
+      ? TextLanguage(rawValue: preferences.targetForJapanese)
+      : TextLanguage(rawValue: preferences.defaultTarget)
+  }
+
+  // MARK: - 送信
+
+  /// 訳す先を選び直して訳し直す（例外7 の「別の言語を選ぶ」）。選んだ言語は次回の初期値にする
+  func chooseTarget(_ language: TextLanguage) {
+    guard var translation = active else { return }
+    sender.rememberTarget(language)
+    translation.content.target = language
+    active = translation
+    startTranslation()
+  }
+
+  /// 訳案を得られなかったときに、同じ原文・同じ訳す先でもう一度送る（例外10。利用者の操作だけで送り直す）
+  func retry() {
+    guard let translation = active, case .problem(let problem) = translation.content.phase,
+      problem.canRetry
+    else { return }
+    startTranslation()
+  }
+
+  /// 前の送信を止め、訳案を消して送る
+  private func startTranslation() {
+    guard var translation = active else { return }
+    stopTranslation()
+    requestNumber += 1
+    let number = requestNumber
+    translation.content.candidates = []
+    translation.content.inProgress = nil
+    translation.content.note = nil
+    translation.content.selectedTone = nil
+    translation.content.phase = .translating
+    // 訳し直した訳案は、同じトーンでも置き換えられるようにする。元に戻す先（`committed`）は残す
+    translation.content.replacedTone = nil
+    active = translation
+    presenter.showPanel(translation.content)
+    translationTask = Task { [weak self] in
+      await self?.translate(number: number)
+    }
+  }
+
+  /// 進行中の送信が終わるまで待つ（テストで、訳案が届き終わった後を確かめるのに使う）
+  func waitForTranslation() async {
+    await translationTask?.value
+  }
+
+  private func stopTranslation() {
+    translationTask?.cancel()
+    translationTask = nil
+  }
+
+  private func translate(number: Int) async {
+    guard let translation = active else { return }
+    let captured = translation.selection
+    let preferences = sender.preferences()
+    let context = await sender.context(forApp: captured.app)
+    guard isCurrent(number) else { return }
+    let request = TranslationRequest(
+      source: captured.text, sourceLanguage: translation.content.sourceLanguage,
+      targetLanguage: translation.content.target,
+      tones: TranslationPreferences.normalizedTones(preferences.tones)
+        .compactMap(TranslationTone.init(rawValue:)),
+      style: preferences.usesAppStyle ? context.style : nil,
+      dictionaryTerms: context.dictionaryTerms)
+    if let issue = request.issue {
+      finish(number, failure: .request(issue))
+      return
+    }
+    // 送る前と送る直前に、選択を読んだ入力欄と開始時の前面アプリで判定し直す（7章）
+    let start = await sender.send(
+      request,
+      sensitivity: { [weak self] in
+        // 判定できなければ送らない（7章）
+        guard let self else { return SelectionReplacer.undeterminedDecision }
+        return selection.sensitivity(of: captured.target, app: captured.app)
+      })
+    guard isCurrent(number) else { return }
+    let events: StoppableAsyncStream<TranslationEvent>
+    switch start {
+    case .unavailable(let problem):
+      update(number) { $0.phase = .problem(problem) }
+      return
+    case .started(let stream):
+      events = stream
+    }
+    for await event in events {
+      guard isCurrent(number) else { return }
+      switch event {
+      case .partial(let draft):
+        update(number) { content in
+          content.candidates = draft.candidates
+          content.inProgress = draft.inProgress
+          content.note = draft.note
+          if content.selectedTone == nil {
+            content.selectedTone = content.completedCandidates.first?.tone
+          }
+        }
+      case .finished(let result):
+        update(number) { content in
+          content.candidates = result.candidates
+          content.inProgress = nil
+          content.note = result.note
+          if content.selectedCandidate == nil {
+            content.selectedTone = result.candidates.first?.tone
+          }
+          content.phase = .finished
+        }
+        return
+      case .failed(let failure):
+        finish(number, failure: failure)
+        return
+      }
+    }
+  }
+
+  private func finish(_ number: Int, failure: TranslationFailure) {
+    update(number) { content in
+      content.inProgress = nil
+      content.phase = TranslationProblem(failure).map { .problem($0) } ?? .alreadyInTarget
+    }
+  }
+
+  private func isCurrent(_ number: Int) -> Bool {
+    number == requestNumber && active != nil && !Task.isCancelled
+  }
+
+  private func update(_ number: Int, _ change: (inout TranslationPanelContent) -> Void) {
+    guard isCurrent(number), var translation = active else { return }
+    change(&translation.content)
+    active = translation
+    presenter.showPanel(translation.content)
+  }
+
+  // MARK: - 選ぶ・コピー
+
+  /// 次の訳案を選ぶ（Tab）。最後の次は最初に戻る
+  func selectNext() {
+    guard var translation = active else { return }
+    let tones = translation.content.completedCandidates.map(\.tone)
+    guard !tones.isEmpty else { return }
+    let next =
+      translation.content.selectedTone
+      .flatMap { tones.firstIndex(of: $0) }
+      .map { tones[($0 + 1) % tones.count] } ?? tones[0]
+    translation.content.selectedTone = next
+    active = translation
+    presenter.showPanel(translation.content)
+  }
+
+  /// 訳案を選ぶ（クリック）
+  func select(_ tone: TranslationTone) {
+    guard var translation = active,
+      translation.content.completedCandidates.contains(where: { $0.tone == tone })
+    else { return }
+    translation.content.selectedTone = tone
+    active = translation
+    presenter.showPanel(translation.content)
+  }
+
+  /// 選んでいる訳案をコピーする（⌘C）。コピーできたら `true`
+  @discardableResult
+  func copySelected() -> Bool {
+    guard let candidate = active?.content.applicableCandidate else { return false }
+    return presenter.copy(candidate.text)
+  }
+
+  // MARK: - 置き換え
+
+  /// 選んでいる訳案で選択範囲を置き換える（Enter）。
+  ///
+  /// 置き換えた後に別の訳案で置き換えるときは、置き換えた範囲に前の訳案が残っているかを確かめる。
+  /// 置き換えられなければ、訳案をコピーできるパネルへ退避してパネルを閉じる（例外6）。
+  @discardableResult
+  func replace() async -> TranslationReplaceResult {
+    guard !isWriting, let translation = active,
+      let candidate = translation.content.applicableCandidate
+    else { return .noCandidate }
+    guard candidate.tone != translation.content.replacedTone else { return .noCandidate }
+    isWriting = true
+    defer { isWriting = false }
+    // 読み戻しを待つ間に訳し直したら、新しい訳案を置き換え済みにしない
+    let number = requestNumber
+    let previous = committed
+    let base = previous?.currentSelection ?? translation.selection
+
+    let outcome = await selection.replace(
+      in: base.target, app: base.app, range: base.range, expected: base.text,
+      with: candidate.text)
+    // 読み戻しを待つ間に閉じた・次の翻訳を始めたなら、元に戻せる範囲にも結果の表示にも使わない
+    let stillOpen = active?.generation == translation.generation
+    switch outcome {
+    case .success(let replacement):
+      if generation == translation.generation {
+        committed =
+          previous.map { ReplacedSelection($0, replacedWith: candidate.text) }
+          ?? ReplacedSelection(
+            translation.selection, replacedWith: candidate.text,
+            valueLengthBefore: replacement.valueLengthBefore)
+      }
+      presenter.showNotice(.replaced(verified: replacement.result == .verified(.accessibility)))
+      if stillOpen, var current = active {
+        if sender.preferences().closesAfterReplace {
+          close()
+        } else if requestNumber == number {
+          current.content.replacedTone = candidate.tone
+          active = current
+          presenter.showPanel(current.content)
+        }
+      }
+      return .replaced(replacement.result)
+    case .failure(let cause):
+      if stillOpen { close() }
+      presenter.showFallback(text: candidate.text, cause: cause)
+      return .fallback(cause)
+    }
+  }
+
+  // MARK: - 元に戻す
+
+  /// 直前に置き換えた範囲を原文へ戻す。一度だけ行える。
+  ///
+  /// アプリの ⌘Z で戻せる入力欄では、すでに原文に戻っていれば何もしない。
+  @discardableResult
+  func undo() async -> TranslationUndoResult {
+    guard !isWriting, let replaced = committed else { return .nothingToUndo }
+    isWriting = true
+    defer { isWriting = false }
+    committed = nil
+    let undoneGeneration = generation
+    defer {
+      // 戻した（戻さなかった）後もパネルが開いていれば、元に戻すを消す
+      if generation == undoneGeneration, var current = active {
+        current.content.replacedTone = nil
+        active = current
+        presenter.showPanel(current.content)
+      }
+    }
+
+    switch selection.restorationCheck(of: replaced) {
+    case .alreadyRestored:
+      presenter.showNotice(.alreadyRestored)
+      return .alreadyRestored
+    case .changed:
+      presenter.showFallback(text: replaced.originalText, cause: .changedSinceCommit)
+      return .fallback(.changedSinceCommit)
+    case .stillReplaced:
+      break
+    }
+    switch await selection.restore(
+      replaced, expected: replaced.replacementText, with: replaced.originalText)
+    {
+    case .success(let replacement):
+      presenter.showNotice(.restored(verified: replacement.result == .verified(.accessibility)))
+      return .restored(replacement.result)
+    case .failure(let cause):
+      presenter.showFallback(text: replaced.originalText, cause: cause)
+      return .fallback(cause)
+    }
+  }
+
+  // MARK: - 閉じる
+
+  /// パネルを閉じる（Esc・閉じるボタン）。送信中なら止める。元に戻せる置き換えは残す
+  func close() {
+    stopTranslation()
+    guard active != nil else { return }
+    active = nil
+    presenter.dismissPanel()
+    onFinish?()
+  }
+}

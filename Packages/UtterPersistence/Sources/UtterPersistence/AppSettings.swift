@@ -95,6 +95,9 @@ public struct AppSettings: Hashable, Sendable {
   /// 翻訳を始めるショートカット（#438）。既定は未割り当て（`nil`）。録音・Edit Mode と同じキーなら登録しない
   public var translationShortcut: KeyCombination?
 
+  /// 翻訳の訳す先・表示するトーンなど（#441）
+  public var translationPreferences = TranslationPreferences()
+
   /// 気軽に聞く（ASK-01, #438）を使うか。既定はオフで、オフの間はショートカットもメニューの項目も出さない
   public var askEnabled: Bool
 
@@ -494,6 +497,7 @@ extension AppSettings: CustomStringConvertible, CustomReflectable {
       ("editModeShortcut", settings.editModeShortcut as Any),
       ("translationEnabled", settings.translationEnabled),
       ("translationShortcut", settings.translationShortcut as Any),
+      ("translationPreferences", settings.translationPreferences),
       ("askEnabled", settings.askEnabled),
       ("askShortcut", settings.askShortcut as Any),
       ("inputMode", settings.inputMode),
@@ -555,6 +559,7 @@ extension AppSettings: Codable {
     case editModeShortcut
     case translationEnabled
     case translationShortcut
+    case translationPreferences
     case askEnabled
     case askShortcut
     case inputMode
@@ -670,6 +675,9 @@ extension AppSettings: Codable {
     // 読めない・ない値はオフ・未割り当て（既定, #438）で読む
     translationEnabled = value(Bool.self, .translationEnabled) ?? false
     translationShortcut = value(KeyCombination.self, .translationShortcut)
+    // 読めない・ない値は既定（#441）で読む。項目ごとに読めない値は既定値に戻す
+    translationPreferences =
+      value(TranslationPreferences.self, .translationPreferences) ?? translationPreferences
     askEnabled = value(Bool.self, .askEnabled) ?? false
     askShortcut = value(KeyCombination.self, .askShortcut)
     inputMode = value(InputMode.self, .inputMode) ?? inputMode
@@ -790,6 +798,7 @@ extension AppSettings: Codable {
     try container.encodeIfPresent(editModeShortcut, forKey: .editModeShortcut)
     try container.encode(translationEnabled, forKey: .translationEnabled)
     try container.encodeIfPresent(translationShortcut, forKey: .translationShortcut)
+    try container.encode(translationPreferences, forKey: .translationPreferences)
     try container.encode(askEnabled, forKey: .askEnabled)
     try container.encodeIfPresent(askShortcut, forKey: .askShortcut)
     try container.encode(inputMode, forKey: .inputMode)
