@@ -124,13 +124,20 @@ struct AskRouterTests {
   @Test("ASK-05: 回答を届いた順に返し、最後まで届けば使用量つきで返す。送信は1回")
   func streamsAnswer() async {
     let usage = TokenUsage(inputTokens: 20, outputTokens: 5)
-    let stub = StubAIStreamingProvider.chunks(["東京は", "晴れの", "予報です。"], usage: usage)
+    let stub = StubAIStreamingProvider(
+      steps: ["東京は", "晴れの", "予報です。"].flatMap { [.event(.text($0)), .wait(.milliseconds(5))] }
+        + [.event(.finished(usage))])
     let events = await collect(router(stub), AskRequest(question: "要約して"))
-    #expect(
-      events == [
-        .partial("東京は"), .partial("東京は晴れの"), .partial("東京は晴れの予報です。"),
-        .finished(AskAnswer(text: "東京は晴れの予報です。", usage: usage)),
-      ])
+    #expect(events.last == .finished(AskAnswer(text: "東京は晴れの予報です。", usage: usage)))
+    // 読む側が遅れると古い途中経過は最新のものに置き換わるため、届いた途中経過が順を保っていることを確かめる
+    let partials = events.dropLast().map { event -> String? in
+      if case .partial(let text) = event { return text }
+      return nil
+    }
+    let expected = ["東京は", "東京は晴れの", "東京は晴れの予報です。"]
+    #expect(!partials.isEmpty)
+    #expect(partials.allSatisfy { $0.map(expected.contains) ?? false })
+    #expect(partials == expected.filter { partials.contains($0) })
     #expect(stub.callCount == 1)
   }
 
