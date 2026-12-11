@@ -291,7 +291,7 @@ final class AppComposition {
     openSettings: @escaping @MainActor (TranslationSettingsDestination) -> Void
   ) -> TranslationController {
     let target = AccessibilityInsertionTarget()
-    let panel = TranslationPanel(fallback: preview, target: target)
+    let panel = TranslationPanel(fallback: preview)
     let coordinator = TranslationCoordinator(
       inspector: target, field: target, permissions: SystemInsertionPermissions(),
       clock: ContinuousInsertionClock(), detector: NaturalLanguageDetector(),

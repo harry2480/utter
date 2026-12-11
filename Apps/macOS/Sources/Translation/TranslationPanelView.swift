@@ -149,7 +149,7 @@ struct TranslationPanelView: View {
         .font(.caption)
         .foregroundStyle(.secondary)
       Spacer()
-      if content.replacedTone != nil {
+      if content.canUndo {
         Button("元に戻す") { actions.undo() }
       }
       // 置き換え・コピーは、全体が届いて検証を通った訳案だけ（途中の訳案は表示だけ）

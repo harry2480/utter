@@ -38,7 +38,9 @@ final class TranslationPanel: TranslationPresenting {
   var onClose: (() -> Void)?
 
   private let fallback: InsertionPreviewPanel
-  private let target: AccessibilityInsertionTarget
+  /// 選択範囲の位置を読む専用のアダプター。位置を取るために入力欄を記録すると記録済みの ID が入れ替わるため、
+  /// 送信・置き換えに使うアダプター（`TranslationCoordinator` の `inspector`）とは分ける
+  private let target = AccessibilityInsertionTarget()
   private let pasteboard: NSPasteboard
   private let model = TranslationPanelModel()
   private var panel: InteractivePanel?
@@ -48,11 +50,9 @@ final class TranslationPanel: TranslationPresenting {
   static let noticeDuration: Duration = .seconds(4)
 
   init(
-    fallback: InsertionPreviewPanel, target: AccessibilityInsertionTarget = .init(),
-    pasteboard: NSPasteboard = .general
+    fallback: InsertionPreviewPanel, pasteboard: NSPasteboard = .general
   ) {
     self.fallback = fallback
-    self.target = target
     self.pasteboard = pasteboard
   }
 

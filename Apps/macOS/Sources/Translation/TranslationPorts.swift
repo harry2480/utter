@@ -134,8 +134,10 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 選んでいる訳案のトーン。Enter で置き換え、Tab で次の案、⌘C でコピーする
   var selectedTone: TranslationTone?
   var phase: TranslationPanelPhase = .translating
-  /// このパネルで置き換えた訳案のトーン。置き換えていなければ `nil`（元に戻すを出す）
+  /// このパネルで置き換えた訳案のトーン。置き換えていなければ `nil`。訳し直すと消える（同じトーンでも置き換えられる）
   var replacedTone: TranslationTone?
+  /// 元に戻せる置き換えがある（元に戻すを出す）。訳し直しても残り、元に戻すか次の翻訳を始めると消える
+  var canUndo = false
 
   /// 選んでいる訳案。届き終わっていない案は選ばない
   var selectedCandidate: TranslationCandidate? {

@@ -335,6 +335,7 @@ struct TranslationCoordinatorTests {
 
     #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
     #expect(coordinator.content?.replacedTone == .natural)
+    #expect(coordinator.content?.canUndo == true)
     coordinator.selectNext()
     #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
     #expect(field.value == "Hello. ありがとうございます。")
@@ -342,10 +343,11 @@ struct TranslationCoordinatorTests {
     #expect(await coordinator.undo() == .restored(.verified(.accessibility)))
     #expect(field.value == Self.value)
     #expect(coordinator.content?.replacedTone == nil)
+    #expect(coordinator.content?.canUndo == false)
     #expect(await coordinator.undo() == .nothingToUndo)
   }
 
-  @Test("#441: 置き換えた後に訳し直すと、同じトーンの新しい訳案でも置き換えられ、元に戻すと最初の原文に戻る")
+  @Test("#441: 置き換えた後に訳し直すと、同じトーンの新しい訳案でも置き換えられ、元に戻すは出したまま、元に戻すと最初の原文に戻る")
   func replacesSameToneAfterRetranslation() async {
     let coordinator = coordinator()
     await translated(coordinator, closesAfterReplace: false)
@@ -362,6 +364,8 @@ struct TranslationCoordinatorTests {
     coordinator.chooseTarget(.korean)
     await coordinator.waitForTranslation()
     #expect(coordinator.content?.replacedTone == nil)
+    // 訳し直しても、元に戻せる置き換えは残っている
+    #expect(coordinator.content?.canUndo == true)
     #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
     #expect(field.value == "Hello. 감사합니다.")
 
