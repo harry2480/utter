@@ -99,6 +99,31 @@ struct TranslationRouterTests {
     #expect(stub.callCount == 0)
   }
 
+  @Test(
+    "TRN-03: 原文がすでに訳す先の言語なら、最初の翻訳も追い調整も送らない。判定できなかった原文は送る",
+    arguments: [
+      (TextLanguage?.some(.english), TextLanguage.english, true),
+      (.some(TextLanguage(rawValue: "en-US")), .english, true),
+      (.some(.simplifiedChinese), .traditionalChinese, false),
+      (nil, .english, false),
+    ])
+  func skipsSameLanguage(source: TextLanguage?, target: TextLanguage, skipped: Bool) async {
+    let previous = [TranslationCandidate(tone: .natural, text: "前の訳案")]
+    for kind in [TranslationRequest.Kind.translate, .adjust(previous: previous, adjustment: nil)] {
+      let stub = StubAIStreamingProvider.chunks([response(natural: "a", polite: "b")])
+      let request = TranslationRequest(
+        source: "The meeting starts at 10.", sourceLanguage: source, targetLanguage: target,
+        tones: [.natural, .polite], kind: kind)
+      let events = await collect(router(stub), request)
+      if skipped {
+        #expect(events == [.failed(.request(.alreadyInTarget))])
+        #expect(stub.callCount == 0)
+      } else {
+        #expect(stub.callCount == 1)
+      }
+    }
+  }
+
   @Test("TRN-09: 上限ちょうどの原文・状況は送る")
   func acceptsLimit() {
     let request = request(

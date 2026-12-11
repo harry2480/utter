@@ -104,14 +104,23 @@ public struct TranslationRequest: Hashable, Sendable {
     switch kind {
     case .translate:
       if tones.isEmpty { return .noTones }
+      if isAlreadyInTarget { return .alreadyInTarget }
     case .adjust(let previous, _):
       if tones.isEmpty { return .noTones }
+      if isAlreadyInTarget { return .alreadyInTarget }
       if previous.isEmpty { return .noPreviousCandidates }
     case .backTranslate(let candidate):
       if candidate.text.allSatisfy(\.isWhitespace) { return .emptyCandidate }
       if candidate.text.count > TranslationLimits.maxSourceCharacters { return .sourceTooLong }
     }
     return nil
+  }
+
+  /// 端末で判定した原文の言語が、すでに訳す先の言語か（TRN-03）。判定できなかった（`nil`）ときは送ってよい
+  private var isAlreadyInTarget: Bool {
+    guard let sourceLanguage else { return false }
+    return TranslationLanguageCheck.isAlreadyInTarget(
+      .language(sourceLanguage), target: targetLanguage)
   }
 
   /// 応答で求める区切りの一覧（表示する順）
@@ -131,6 +140,8 @@ public enum TranslationRequestIssue: Hashable, Sendable {
   /// 「@」の状況が文字数の上限を超える
   case situationTooLong
   case noTones
+  /// 原文がすでに訳す先の言語（TRN-03）。別の言語を選べば送れる
+  case alreadyInTarget
   /// 追い調整に前の訳案がない
   case noPreviousCandidates
   /// 戻し訳の訳案が空
