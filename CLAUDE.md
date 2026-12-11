@@ -21,6 +21,9 @@ scripts/install-ios-device.sh  # iOS アプリを開発用署名でビルドし�
 python3 scripts/make-app-icon.py  # アプリアイコン（iOS・macOS）を描き出す（Pillow が要る）
 scripts/coverage.sh      # カバレッジ計測（coverage/*.lcov、CI で Codecov へ送信）
 scripts/merge-pr.sh [PR] # PR をマージコミットでマージしてブランチ削除（squash 禁止）
+scripts/pr-create-at.sh <時刻> <ブランチ> <タイトル> <本文>  # 時刻に PR を作り CodeRabbit の反応を待つ（失敗したら3分おきに作り直す）
+scripts/coderabbit-rereview.sh <PR> [時刻]  # 時刻に CodeRabbit へ再レビューを依頼し、反応を待つ
+scripts/coderabbit-wait.sh <PR> [ISO時刻]   # CodeRabbit のレビュー・スレッドへの返事・要約の更新・枠切れを待つ
 scripts/loop-once.sh     # Loopを1回だけ実行
 scripts/loop.sh          # 最大5回までLoopを反復（LOOP_MAX_ITERATIONSで調整）
 ```

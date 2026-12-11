@@ -1,0 +1,14 @@
+#!/bin/bash
+# 指定した時刻に CodeRabbit へ再レビューを依頼し、反応を待つ。
+# CodeRabbit のレビューの枠（1時間に1回）が戻る時刻を指定する。
+# Usage: scripts/coderabbit-rereview.sh <PR番号> [時刻（scripts/wait-until.sh と同じ形式。既定は now）]
+
+set -euo pipefail
+
+pr=${1:?PR番号を指定してください}
+dir=$(cd "$(dirname "$0")" && pwd)
+
+"$dir/wait-until.sh" "${2:-now}"
+since=$(date -u +%FT%TZ)
+gh pr comment "$pr" --body "@coderabbitai review" >/dev/null
+exec "$dir/coderabbit-wait.sh" "$pr" "$since"
