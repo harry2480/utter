@@ -11,6 +11,16 @@ public struct TranslationDraft: Hashable, Sendable {
   public let note: String?
   /// 戻し訳
   public let backTranslation: String?
+
+  public init(
+    candidates: [TranslationCandidate], inProgress: TranslationTone?, note: String?,
+    backTranslation: String?
+  ) {
+    self.candidates = candidates
+    self.inProgress = inProgress
+    self.note = note
+    self.backTranslation = backTranslation
+  }
 }
 
 /// 全体が届いて検証した翻訳の結果
@@ -21,6 +31,16 @@ public struct TranslationResult: Hashable, Sendable {
   /// 戻し訳。翻訳・追い調整では `nil`
   public let backTranslation: String?
   public let usage: TokenUsage?
+
+  public init(
+    candidates: [TranslationCandidate], note: String?, backTranslation: String?,
+    usage: TokenUsage?
+  ) {
+    self.candidates = candidates
+    self.note = note
+    self.backTranslation = backTranslation
+    self.usage = usage
+  }
 }
 
 /// 区切りの行で分けた応答。`TranslationStreamParser` が作る
