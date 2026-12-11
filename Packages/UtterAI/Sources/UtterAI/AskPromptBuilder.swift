@@ -27,7 +27,9 @@ public struct AskPromptBuilder: Sendable {
         "回答を使う場面の区分: \(Self.styleDescription(style))。回答の長さ・書き方の参考にだけ使う。")
     }
     var messages: [AIMessagesRequest.Message] = []
-    for exchange in request.history {
+    // 回答が空のやり取り（回答が届く前に止めたなど）は、質問ごと送らない。
+    // 空の assistant の本文は Claude が受け付けず、その会話で続けて質問できなくなるため
+    for exchange in request.history where !exchange.answer.allSatisfy(\.isWhitespace) {
       messages.append(
         .init(
           role: .user,

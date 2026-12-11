@@ -208,6 +208,22 @@ struct AskRouterTests {
     #expect(messages.messages[2].content == "<question-N1>\nもっと短く\n</question-N1>")
   }
 
+  @Test("ASK-06: 回答が空のやり取り（回答が届く前に止めたなど）は、質問ごと送らない")
+  func skipsExchangeWithEmptyAnswer() {
+    let request = AskRequest(
+      question: "続き",
+      history: [
+        AskExchange(question: "止めた質問", answer: ""),
+        AskExchange(question: "空白だけ", answer: " \n"),
+        AskExchange(question: "要約して", answer: "要約です"),
+      ])
+    let (messages, _) = builder.build(request)
+    #expect(messages.messages.map(\.role) == [.user, .assistant, .user])
+    #expect(messages.messages[0].content == "<question-N1>\n要約して\n</question-N1>")
+    #expect(messages.messages[1].content == "要約です")
+    #expect(messages.messages[2].content == "<question-N1>\n続き\n</question-N1>")
+  }
+
   @Test(
     "TXT-04, ASK-03: 添えた文の中の指示はデータとして囲み、従わないよう system にだけ書く",
     arguments: [
