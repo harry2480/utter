@@ -325,7 +325,7 @@ struct AIStreamingSenderTests {
       AIStreamingSender.Timeouts.default.firstChunk <= AIStreamingSender.Timeouts.default.total)
   }
 
-  @Test("AI-05, ASK-05: 読む側が止めたら通信を止め、その後は何も流さず、予算は1回だけ確定する")
+  @Test("AI-05, ASK-05: 読む側が止めたら通信を止め、その後は何も流さず、予算は届いた使用量で1回だけ確定する")
   func stopsWhenReaderStops() async throws {
     let budgetGuard = try makeGuard()
     let stub = StubAIStreamingProvider(
@@ -349,8 +349,8 @@ struct AIStreamingSenderTests {
     #expect(report.isCallerCancelled)
     #expect(report.failure == .cancelled)
     #expect(received == [.usage(TokenUsage(inputTokens: 12, outputTokens: 1)), .text("a")])
-    // 入力 12 + 出力は見込みの 30
-    #expect(await budgetGuard.ledger.spent(in: october) == 42)
+    // 届いた使用量（入力 12 + 出力 1）で確定する（ASK-05）
+    #expect(await budgetGuard.ledger.spent(in: october) == 13)
     #expect(try await budgetGuard.estimatedCostSummary(in: october).reserved == 0)
     try await waitUntil { stub.stoppedCount == 1 }
   }

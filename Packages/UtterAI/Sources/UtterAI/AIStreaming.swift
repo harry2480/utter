@@ -117,7 +117,8 @@ public protocol AIStreamingProvider: Sendable {
 /// - 送る前に、`transmission` への同意と入力先を確かめ、予算があれば見込み費用を予約する。
 ///   予約を待った後の送る直前にも確かめ直し、変わっていれば送らずに予約を取り消す（`ComposeRouter` と同じ二段）
 /// - 予約は、最後まで届けば届いた使用量で確定する。打ち切り・拒否は届いた使用量で、課金されない失敗は取り消す。
-///   止めた・時間切れ・途中の失敗では、出力がどこまで課金されたか分からないため、入力は届いた使用量、
+///   止めたときは届いた使用量で確定する（ASK-05）。
+///   時間切れ・途中の失敗では、出力がどこまで課金されたか分からないため、入力は届いた使用量、
 ///   出力は見込み（`RefinementBudget.expectedUsage`）以上で確定する。少なめに数えない（AI-05）。
 ///   どの終わり方でも確定か取り消しを1回だけ行い、二重に数えない
 /// - 時間切れは「最初の断片まで」と「全体」で分ける
@@ -321,7 +322,10 @@ public struct AIStreamingSender: Sendable {
     case .failed(.provider(let error)) where error.isUnbilled:
       await budget.guard.cancel(reservation)
       return nil
-    case .failed, .timedOut, .stopped:
+    case .stopped:
+      // 利用者が止めた。届いた使用量で確定する（ASK-05）。使用量が届く前に止めたときは、予約の扱い（settle の既定）に任せる
+      return await budget.guard.settle(reservation, actualUsage: usage)
+    case .failed, .timedOut:
       // 出力がどこまで課金されたか分からない。入力は届いた使用量、出力は見込み以上で数える
       let conservative = usage.map {
         TokenUsage(
