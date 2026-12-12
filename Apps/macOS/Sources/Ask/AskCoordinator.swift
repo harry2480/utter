@@ -493,8 +493,11 @@ final class AskCoordinator {
     guard number == historySearchNumber, active?.content.history != nil, historyStillEnabled(),
       var conversation = active
     else { return }
-    // 探している間に設定画面から全部消していたら、消す前の結果を出さずに探し直す
+    // 探している間に設定画面から全部消していたら、消す前の結果を出さず、出している一覧も消して探し直す
     guard generation == history.currentGeneration() else {
+      conversation.content.history?.results = []
+      conversation.content.history?.generation = nil
+      update(conversation)
       searchHistory(conversation.content.history?.query ?? "")
       return
     }

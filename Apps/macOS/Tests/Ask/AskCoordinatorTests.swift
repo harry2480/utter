@@ -492,19 +492,25 @@ struct AskCoordinatorTests {
         startedAt: Date(timeIntervalSince1970: 0),
         turns: [AskConversation.Turn(question: "前の質問", answer: "前の回答")])
     ]
-    history.holdsSearches = true
     let coordinator = coordinator()
     coordinator.begin()
     coordinator.openHistory()
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.history?.results.count == 1)
+    // 一覧を出した後に探し直し、結果が返る前に全部消す
+    history.holdsSearches = true
+    coordinator.searchHistory("前")
     while history.heldSearchCount == 0 { await Task.yield() }
-
     try history.removeAll()
+    // 消す前の結果を返させ、探し直しは待たせたまま、出している一覧が消えたかを確かめる
+    history.resumeHeldSearches()
+    while history.queries.count < 3 || history.heldSearchCount == 0 { await Task.yield() }
+    #expect(coordinator.content?.history?.results.isEmpty == true)
+
     history.releaseSearches()
     await coordinator.waitForHistory()
-    await coordinator.waitForHistory()
-
     #expect(coordinator.content?.history?.results.isEmpty == true)
-    #expect(history.queries == ["", ""])
+    #expect(history.queries == ["", "前", "前"])
   }
 
   @Test("ASK-06, ASK-08: 履歴の会話を開き直して続けて質問すると、その会話のやり取りを添え、同じ会話として保存する")

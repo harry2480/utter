@@ -119,6 +119,11 @@ final class StubAskHistory: AskHistoryAccess {
   /// 待たせている検索に結果を返させ、この後の検索は待たせない
   func releaseSearches() {
     holdsSearches = false
+    resumeHeldSearches()
+  }
+
+  /// 待たせている検索に結果を返させる。この後の検索も待たせる
+  func resumeHeldSearches() {
     let held = heldSearches
     heldSearches = []
     for continuation in held { continuation.resume() }
