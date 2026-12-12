@@ -10,6 +10,7 @@ struct AskControllerTests {
   private let gate = StubEditModeSessionGate()
   private let presenter = StubAskPresenter()
   private let sender = StubAskRequestSender()
+  private let inserter = StubAskInserter()
   private let inspector = StubInspector(
     targets: [
       FocusedInsertionTarget(
@@ -26,7 +27,7 @@ struct AskControllerTests {
         target: Self.target, log: log),
       permissions: StubPermissions(), clock: StubClock(log: log), presenter: presenter,
       sender: sender, history: StubAskHistory(), appNaming: StubAskAppNaming(),
-      clipboard: StubAskClipboard(), inserter: StubAskInserter())
+      clipboard: StubAskClipboard(), inserter: inserter)
     return AskController(coordinator: coordinator, arbiter: arbiter, presenter: presenter)
   }
 
@@ -85,6 +86,37 @@ struct AskControllerTests {
     #expect(!controller.isOpen)
     #expect(arbiter.active == nil)
     #expect(gate.resumeCount == 1)
+  }
+
+  @Test("ASK-05: 回答を入れている途中にメニューで閉じても調停を終えず、入れ終えたときに一度だけ終える")
+  func closeWhileInsertingKeepsArbiter() async {
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    let controller = controller(arbiter: arbiter)
+    controller.begin()
+    #expect(controller.coordinator.ask("説明して"))
+    await controller.coordinator.waitForAnswer()
+    inserter.holdsInsertion = true
+
+    let insertion = Task { _ = await controller.coordinator.insertAnswer(at: 0) }
+    while inserter.inserted.isEmpty { await Task.yield() }
+    // メニューの「聞くパネルを閉じる」
+    controller.coordinator.close()
+    #expect(arbiter.active == .ask)
+    #expect(gate.resumeCount == 0)
+    // 入れている途中は開き直せない
+    controller.begin()
+    #expect(presenter.notices.last == .otherPanelOpen)
+
+    inserter.releaseInsertion()
+    await insertion.value
+    #expect(arbiter.active == nil)
+    #expect(gate.resumeCount == 1)
+    #expect(!controller.isOpen)
+
+    // 入れ終えた後に開き直した会話の調停は、古い挿入で終わらない
+    controller.begin()
+    #expect(controller.isOpen)
+    #expect(arbiter.active == .ask)
   }
 
   @Test("ASK-01: 開いている間は翻訳を始めない")

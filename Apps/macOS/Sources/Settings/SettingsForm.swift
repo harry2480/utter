@@ -719,6 +719,8 @@ enum SettingsIssue: Hashable, Sendable {
   case askShortcut
   /// 気軽に聞くのショートカットが録音・Edit Mode・翻訳のショートカットと同じ（ASK-01）
   case askShortcutConflict
+  /// 残っている質問の履歴を消している途中に、履歴をオンにした（ASK-08）
+  case askHistoryRemoving
   /// 最大録音時間（分）が数でない、または範囲外（REC-05）
   case maxRecordingDuration
   /// 整形用モデル名が空（AI-07）
@@ -769,6 +771,8 @@ enum SettingsIssue: Hashable, Sendable {
       return "このショートカットは気軽に聞くに割り当てられません。記録し直すか、解除してください。"
     case .askShortcutConflict:
       return "気軽に聞くのショートカットは、録音・Edit Mode・翻訳のショートカットとは別のキーにしてください。"
+    case .askHistoryRemoving:
+      return "残っている質問の履歴を消している途中です。消し終えてから、もう一度オンにして保存してください。"
     case .editModeShortcutSameAsRecording:
       return "Edit Mode のショートカットは、録音のショートカットとは別のキーにしてください。"
     case .maxRecordingDuration:

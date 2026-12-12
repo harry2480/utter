@@ -52,6 +52,17 @@ final class SettingsModel {
 
   private(set) var usageStatisticsRemoval: UsageStatisticsRemoval = .idle
 
+  /// 履歴をオフにして消すときの、残っている履歴の削除の状態（ASK-08）
+  enum AskHistoryRemoval: Equatable {
+    case idle
+    /// 消している途中。終わるまで履歴をオンにして保存できない（削除の前の世代で次の会話を始めない）
+    case removing
+    /// データベースを開けない・消せない。設定はオフのままで、もう一度消せる
+    case failed
+  }
+
+  private(set) var askHistoryRemovalState: AskHistoryRemoval = .idle
+
   /// 質問の履歴をオフにして保存するときに、残っている履歴を消すか（ASK-08）。既定は消す。
   /// 保存済みの設定で履歴がオンのまま、画面でオフにしたときだけ使う
   var removesAskHistoryOnDisable = true
@@ -65,8 +76,8 @@ final class SettingsModel {
   private let openUsageStore: @Sendable () async throws -> MonthlyUsageStore
   /// 統計をすべて消す。消せたら `true`。予算の判定に使う月の合計は消さない
   private let removeUsageStatistics: @Sendable () async -> Bool
-  /// 質問の履歴をすべて消す（ASK-08）。消す前に全削除の世代を進め、それより前に始めた保存を書き込ませない
-  private let removeAskHistory: @MainActor () async -> Void
+  /// 質問の履歴をすべて消す（ASK-08）。消せたら `true`。消す前に全削除の世代を進め、それより前に始めた保存を書き込ませない
+  private let removeAskHistory: @MainActor () async -> Bool
   /// 履歴を消している途中の処理（テストで待つ）
   private(set) var askHistoryRemoval: Task<Void, Never>?
   /// 一度開いた保存先を使い回す（読み直すたびにデータベースを開き直さない）
@@ -98,7 +109,7 @@ final class SettingsModel {
     store: AppSettingsStore,
     openUsageStore: @escaping @Sendable () async throws -> MonthlyUsageStore,
     removeUsageStatistics: @escaping @Sendable () async -> Bool = { false },
-    removeAskHistory: @escaping @MainActor () async -> Void = {},
+    removeAskHistory: @escaping @MainActor () async -> Bool = { true },
     now: @escaping @Sendable () -> Date = { Date() },
     calendar: Calendar = .current
   ) {
@@ -227,6 +238,11 @@ final class SettingsModel {
     let settings: AppSettings
     do throws(SettingsValidationError) {
       settings = try form.applied(to: latest)
+      // 消している途中に履歴をオンにすると、次の会話が削除の前の世代で始まり、保存できなくなる
+      if settings.askHistoryEnabled, !latest.askHistoryEnabled, askHistoryRemovalState == .removing
+      {
+        throw SettingsValidationError(issues: [.askHistoryRemoving])
+      }
     } catch {
       issues = error.issues
       saveFailed = false
@@ -244,12 +260,10 @@ final class SettingsModel {
     // 履歴をオフにして保存したら、選んだときだけ残っている履歴を消す（ASK-08）。
     // 保存済みの値で判定し、ほかの画面で先にオフにしていたときは消さない
     if latest.askHistoryEnabled, !settings.askHistoryEnabled, removesAskHistoryOnDisable {
-      let previous = askHistoryRemoval
-      let removeAskHistory = removeAskHistory
-      askHistoryRemoval = Task {
-        await previous?.value
-        await removeAskHistory()
-      }
+      startAskHistoryRemoval()
+    } else if settings.askHistoryEnabled, askHistoryRemovalState == .failed {
+      // 履歴を使い直すと決めたら、消せなかった知らせと再試行を下げる
+      askHistoryRemovalState = .idle
     }
     removesAskHistoryOnDisable = true
     saved = settings
@@ -259,6 +273,34 @@ final class SettingsModel {
     savedNoticeID += 1
     showsSavedNotice = true
     return true
+  }
+
+  /// 消せなかった履歴をもう一度消す（ASK-08）。履歴がオフのまま、前に消せなかったときだけ
+  func retryAskHistoryRemoval() {
+    guard askHistoryRemovalState == .failed, !store.load().askHistoryEnabled else { return }
+    startAskHistoryRemoval()
+  }
+
+  /// 残っている履歴を消し始める。前の削除が終わってから消し、最後の削除の結果を状態に残す
+  private func startAskHistoryRemoval() {
+    askHistoryRemovalState = .removing
+    pendingAskHistoryRemovals += 1
+    let previous = askHistoryRemoval
+    let removeAskHistory = removeAskHistory
+    askHistoryRemoval = Task { [weak self] in
+      await previous?.value
+      let removed = await removeAskHistory()
+      self?.finishAskHistoryRemoval(removed: removed)
+    }
+  }
+
+  /// 並んでいる履歴の削除の数
+  private var pendingAskHistoryRemovals = 0
+
+  private func finishAskHistoryRemoval(removed: Bool) {
+    pendingAskHistoryRemovals -= 1
+    guard pendingAskHistoryRemovals == 0 else { return }
+    askHistoryRemovalState = removed ? .idle : .failed
   }
 
   /// 使用量と費用の統計をすべて消す（AI-08）。画面で確かめてから呼ぶ。

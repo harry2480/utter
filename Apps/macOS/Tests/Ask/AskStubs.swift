@@ -146,9 +146,22 @@ final class StubAskInserter: AskInserting {
   /// 入れるときに呼ぶ（パネルを閉じた後かを確かめる）
   var onInsert: (() -> Void)?
 
+  /// `true` の間は、入れ終えるのを `releaseInsertion()` まで待たせる（入れている途中の操作を確かめる）
+  var holdsInsertion = false
+  private var waitingInsertion: CheckedContinuation<Void, Never>?
+
+  func releaseInsertion() {
+    holdsInsertion = false
+    waitingInsertion?.resume()
+    waitingInsertion = nil
+  }
+
   func insert(_ text: String, recordedTarget: InsertionTargetID?) async -> InsertionReport {
     onInsert?()
     inserted.append((text, recordedTarget))
+    if holdsInsertion {
+      await withCheckedContinuation { waitingInsertion = $0 }
+    }
     return InsertionReport(outcome: .finished(result), attempts: [result], clipboardRestore: nil)
   }
 }

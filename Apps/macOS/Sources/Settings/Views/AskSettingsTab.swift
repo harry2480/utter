@@ -59,6 +59,20 @@ struct AskSettingsTab: View {
       }
       SettingsCardSection(title: "履歴", footer: Self.historyCaption) {
         UtterToggleRow(title: "質問の履歴を残す", isOn: $model.form.askHistoryEnabled)
+          .disabled(model.askHistoryRemovalState == .removing)
+        IssueText(issues: model.issues(in: [.askHistoryRemoving]))
+        switch model.askHistoryRemovalState {
+        case .removing:
+          SettingsCaption("残っている履歴を消しています…")
+        case .failed:
+          UtterCardDivider()
+          UtterSettingRow(title: "残っている履歴") {
+            Button("もう一度消す", role: .destructive) { model.retryAskHistoryRemoval() }
+          }
+          SettingsErrorText("残っている履歴を消せませんでした。履歴はオフのままです。")
+        case .idle:
+          EmptyView()
+        }
         if model.form.askHistoryEnabled {
           UtterCardDivider()
           UtterSettingRow(title: "残す期間") {

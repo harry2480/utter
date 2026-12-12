@@ -359,9 +359,13 @@ final class AskCoordinator {
     }
   }
 
-  /// パネルを閉じる。送信中なら止める。会話は終わり、次に開くと新しい会話になる（ASK-06）
+  /// パネルを閉じる。送信中なら止める。会話は終わり、次に開くと新しい会話になる（ASK-06）。
+  ///
+  /// 回答を入れている間（パネルはもう閉じている）は `onFinish` を呼ばない。入れ終えたときに一度だけ呼び、
+  /// 入れている途中に開き直した次の会話の調停を、古い挿入の完了が終えないようにする
   func close() {
     finishConversation()
+    guard !isInserting else { return }
     onFinish?()
   }
 

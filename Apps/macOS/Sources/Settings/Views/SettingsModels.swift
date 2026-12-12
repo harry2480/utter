@@ -47,11 +47,11 @@ final class SettingsModels {
       openUsageStore: { MonthlyUsageStore(database: try await database.database()) },
       // 統計を消しても、予算の判定に使う月の合計（monthlyUsage）は消さない（AI-08）
       removeUsageStatistics: { await usage.removeAll() },
-      // 消せなくても設定の保存は済んでいる（オフにした後は保存も検索もしない。保持期間の自動削除でも消える）
+      // 消せなくても設定はオフのまま（オフの間は保存も検索もしない）。設定画面で知らせ、もう一度消せるようにする
       removeAskHistory: {
-        guard let opened = try? await database.database() else { return }
+        guard let opened = try? await database.database() else { return false }
         let store = AskHistoryStore(database: opened, removalGate: askHistoryGate)
-        _ = try? await Task.detached { try store.removeAll() }.value
+        return (try? await Task.detached { try store.removeAll() }.value) != nil
       })
     apiKeyModel = APIKeySettingsModel(store: claudeAPIKeyStore)
     openAIAPIKeyModel = APIKeySettingsModel(store: openAIAPIKeyStore)
