@@ -263,7 +263,7 @@ private struct CandidateRow: View {
   }
 
   struct BackTranslation {
-    let openSettings: (TranslationSettingsDestination) -> Void
+    let openSettings: (PanelSettingsDestination) -> Void
     /// この行の戻し訳。出していなければ `nil`
     let state: TranslationBackTranslationState?
     let isEnabled: Bool
@@ -341,7 +341,7 @@ private struct CandidateRow: View {
 /// 戻し訳（訳案を原文の言語へ戻したもの）の表示
 private struct BackTranslationView: View {
   let state: TranslationBackTranslationState
-  let openSettings: (TranslationSettingsDestination) -> Void
+  let openSettings: (PanelSettingsDestination) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {

@@ -98,6 +98,9 @@ public struct AppSettings: Hashable, Sendable {
   /// 翻訳の訳す先・表示するトーンなど（#441）
   public var translationPreferences = TranslationPreferences()
 
+  /// 気軽に聞くのモデル・スタイル区分・選択テキストを自動で添えるか（#446）
+  public var askPreferences = AskPreferences()
+
   /// 気軽に聞く（ASK-01, #438）を使うか。既定はオフで、オフの間はショートカットもメニューの項目も出さない
   public var askEnabled: Bool
 
@@ -500,6 +503,7 @@ extension AppSettings: CustomStringConvertible, CustomReflectable {
       ("translationPreferences", settings.translationPreferences),
       ("askEnabled", settings.askEnabled),
       ("askShortcut", settings.askShortcut as Any),
+      ("askPreferences", settings.askPreferences),
       ("inputMode", settings.inputMode),
       ("cloudSpeechRecognitionEnabled", settings.cloudSpeechRecognitionEnabled),
       ("refinementMode", settings.refinementMode),
@@ -562,6 +566,7 @@ extension AppSettings: Codable {
     case translationPreferences
     case askEnabled
     case askShortcut
+    case askPreferences
     case inputMode
     case cloudSpeechRecognitionEnabled
     case refinementMode
@@ -680,6 +685,8 @@ extension AppSettings: Codable {
       value(TranslationPreferences.self, .translationPreferences) ?? translationPreferences
     askEnabled = value(Bool.self, .askEnabled) ?? false
     askShortcut = value(KeyCombination.self, .askShortcut)
+    // 読めない・ない値は既定（#446）で読む。項目ごとに読めない値は既定値に戻す
+    askPreferences = value(AskPreferences.self, .askPreferences) ?? askPreferences
     inputMode = value(InputMode.self, .inputMode) ?? inputMode
     // 読めない・ない値は無効に倒す（#188。明示的に選んだときだけクラウド STT を使う）
     cloudSpeechRecognitionEnabled =
@@ -801,6 +808,7 @@ extension AppSettings: Codable {
     try container.encode(translationPreferences, forKey: .translationPreferences)
     try container.encode(askEnabled, forKey: .askEnabled)
     try container.encodeIfPresent(askShortcut, forKey: .askShortcut)
+    try container.encode(askPreferences, forKey: .askPreferences)
     try container.encode(inputMode, forKey: .inputMode)
     try container.encode(cloudSpeechRecognitionEnabled, forKey: .cloudSpeechRecognitionEnabled)
     try container.encode(refinementMode, forKey: .refinementMode)

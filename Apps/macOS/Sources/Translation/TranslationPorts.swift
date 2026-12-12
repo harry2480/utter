@@ -64,7 +64,7 @@ enum TranslationProblem: Hashable, Sendable {
   case failed
 
   /// 開くと直せる設定。なければ `nil`
-  var settingsDestination: TranslationSettingsDestination? {
+  var settingsDestination: PanelSettingsDestination? {
     switch self {
     case .consentNotGranted: .consent
     case .apiKeyNotSet, .apiKeyUnavailable, .apiKeyRejected: .apiKey
@@ -95,16 +95,6 @@ enum TranslationProblem: Hashable, Sendable {
     case .stream, .validation: self = .failed
     }
   }
-}
-
-/// 翻訳パネルから開く設定
-enum TranslationSettingsDestination: Hashable, Sendable {
-  /// 送信の同意の画面
-  case consent
-  /// Claude API キーの設定
-  case apiKey
-  /// 整形の実行先と費用（予算・単価表・モデル名）
-  case cloudCost
 }
 
 /// 翻訳パネルの状態（TRN-03）

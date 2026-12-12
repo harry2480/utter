@@ -5,9 +5,19 @@
 /// つながる前に呼ばれたら何もしない。
 @MainActor
 final class PanelSettingsOpener {
-  var handler: ((TranslationSettingsDestination) -> Void)?
+  var handler: ((PanelSettingsDestination) -> Void)?
 
-  func open(_ destination: TranslationSettingsDestination) {
+  func open(_ destination: PanelSettingsDestination) {
     handler?(destination)
   }
+}
+
+/// 翻訳・気軽に聞くのパネルから開く設定
+enum PanelSettingsDestination: Hashable, Sendable {
+  /// 送信の同意の画面
+  case consent
+  /// Claude API キーの設定
+  case apiKey
+  /// 整形の実行先と費用（予算・単価表・モデル名）
+  case cloudCost
 }

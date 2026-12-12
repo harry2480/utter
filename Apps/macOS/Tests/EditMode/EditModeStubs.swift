@@ -17,6 +17,8 @@ final class StubEditField: EditFieldAccess {
   /// 選択範囲を変えられるか
   var selectable = true
   private(set) var selections: [FieldSnapshot.Selection] = []
+  /// `kAXSelectedTextAttribute` を読んだ回数（読まないことを確かめる）
+  private(set) var selectedTextReads = 0
 
   init(field: FakeTextField, target: InsertionTargetID, log: InsertionLog) {
     self.field = field
@@ -43,6 +45,7 @@ final class StubEditField: EditFieldAccess {
   }
 
   func selectedText(of target: InsertionTargetID) -> String? {
+    selectedTextReads += 1
     guard target == self.target, selectedTextReadable, let selection = field.selection else {
       return nil
     }

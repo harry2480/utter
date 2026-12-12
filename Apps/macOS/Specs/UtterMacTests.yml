@@ -21,6 +21,11 @@ targets:
         excludes:
           - "*View.swift"
           - TranslationPanel.swift
+      # 気軽に聞くの流れと送信・履歴（#446）。パネルの画面は含めない
+      - path: Sources/Ask
+        excludes:
+          - "*View.swift"
+          - AskPanel.swift
       - path: Sources/Session
       # Session が使う性能計測の区間（#52）。区間名・Signpost の発行・整形の送信の計測
       - path: Sources/Performance

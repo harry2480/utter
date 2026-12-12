@@ -80,7 +80,7 @@ enum TranslationMessage {
   }
 
   /// 設定を開くボタンの名前
-  static func buttonTitle(for destination: TranslationSettingsDestination) -> String {
+  static func buttonTitle(for destination: PanelSettingsDestination) -> String {
     switch destination {
     case .consent: "同意の画面を開く…"
     case .apiKey: "API キーの設定を開く…"

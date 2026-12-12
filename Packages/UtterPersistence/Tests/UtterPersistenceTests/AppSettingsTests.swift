@@ -174,6 +174,44 @@ struct AppSettingsTests {
     #expect(notObject.translationPreferences == TranslationPreferences())
   }
 
+  @Test("ASK-03, CTX-03, #446: 気軽に聞くの設定は既定（整形用モデル名・スタイルを添える・選択テキストは添えない）で、保存・復元できる")
+  func askPreferencesRoundTrip() throws {
+    let defaults = AppSettings().askPreferences
+    #expect(defaults.model == nil)
+    #expect(defaults.resolvedModel(refinementModel: "refine") == "refine")
+    #expect(defaults.usesAppStyle)
+    #expect(!defaults.attachesSelectionAutomatically)
+
+    var settings = AppSettings()
+    settings.askPreferences = AskPreferences(
+      model: " ask-model ", usesAppStyle: false, attachesSelectionAutomatically: true)
+    let decoded = try roundTrip(settings).askPreferences
+    // 前後の空白は除く
+    #expect(decoded.model == "ask-model")
+    #expect(decoded.resolvedModel(refinementModel: "refine") == "ask-model")
+    #expect(!decoded.usesAppStyle)
+    #expect(decoded.attachesSelectionAutomatically)
+    // 空のモデル名は整形用モデル名を使う
+    #expect(AskPreferences(model: "  ").model == nil)
+  }
+
+  @Test("ASK-03, #446: 気軽に聞くの設定のない・読めない項目は、項目ごとに既定値で読み、ほかの項目は残す")
+  func askPreferencesFallback() throws {
+    let missing = try decode(#"{"version": 2, "historyEnabled": true}"#)
+    #expect(missing.askPreferences == AskPreferences())
+    #expect(missing.historyEnabled)
+
+    let broken = try decode(
+      #"{"version": 2, "askPreferences": {"model": 3, "usesAppStyle": "no", "attachesSelectionAutomatically": true}}"#
+    ).askPreferences
+    #expect(broken.model == nil)
+    #expect(broken.usesAppStyle)
+    #expect(broken.attachesSelectionAutomatically)
+
+    let notObject = try decode(#"{"version": 2, "askPreferences": 1}"#)
+    #expect(notObject.askPreferences == AskPreferences())
+  }
+
   @Test("TRN-01, ASK-01: 翻訳・気軽に聞くは既定でオフ・未割り当てで、保存・復元でき、ない・読めない値はオフ・未割り当てで読む")
   func translationAndAskDefaults() throws {
     let defaults = AppSettings()
@@ -1302,7 +1340,7 @@ struct AppSettingsTests {
         "recordingPressWhileProcessing", "escapeCancelEnabled",
         "editModeShortcut", "translationEnabled", "translationShortcut", "translationPreferences",
         "askEnabled",
-        "askShortcut", "inputMode", "cloudSpeechRecognitionEnabled",
+        "askShortcut", "askPreferences", "inputMode", "cloudSpeechRecognitionEnabled",
         "refinementMode", "refinementEngine", "cloudRefinementProvider", "chatGPTRefinementModel",
         "openAIRefinementModel", "cloudRefinementFallbackEnabled", "appStyleOverrides",
         "siteIdentificationAllowed",
