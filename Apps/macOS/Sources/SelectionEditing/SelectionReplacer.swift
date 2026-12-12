@@ -210,6 +210,13 @@ final class SelectionReplacer {
     decision(secureField: field.secureField(of: target), app: app)
   }
 
+  /// いまの前面（フォーカス中の要素と前面アプリ）を判定する（気軽に聞くの ASK-04, #446）。
+  /// フォーカス中の要素が分からなければ判定できないとして抑止する
+  func currentFocus() -> (target: FocusedInsertionTarget?, decision: SensitiveInputDecision) {
+    guard let focused = inspector.focusedTarget() else { return (nil, Self.undeterminedDecision) }
+    return (focused, decision(secureField: focused.secureField, app: focused.app))
+  }
+
   /// 入力先を判定できないときの結果。送らない・書き込まない
   static var undeterminedDecision: SensitiveInputDecision {
     SensitiveInputPolicy().decide(

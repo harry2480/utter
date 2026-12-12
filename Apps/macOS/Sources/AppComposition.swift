@@ -288,7 +288,7 @@ final class AppComposition {
     session: SessionCoordinator, settingsStore: AppSettingsStore, apiKeyStore: any APIKeyStore,
     database: @escaping @MainActor () async throws -> UtterDatabase,
     usage: any UsageEventRecording, preview: InsertionPreviewPanel,
-    openSettings: @escaping @MainActor (TranslationSettingsDestination) -> Void
+    openSettings: @escaping @MainActor (PanelSettingsDestination) -> Void
   ) -> TranslationController {
     let target = AccessibilityInsertionTarget()
     let panel = TranslationPanel(fallback: preview)

@@ -186,6 +186,38 @@ struct AskRouterTests {
     #expect(await budgetGuard.ledger.spent(in: october) == 42)
   }
 
+  @Test("AI-08: 送信の処理を終えた合図は、送らなかった・読む側が止めた、どの場合も1回だけ、費用の報告の後に呼ぶ")
+  func reportsFinishOnce() async throws {
+    // 送らない（文字数の上限を超える）
+    let unsent = Mutex(0)
+    for await _ in router(.chunks([])).ask(
+      AskRequest(question: String(repeating: "あ", count: AskLimits.maxQuestionCharacters + 1)),
+      consent: { granted }, budget: nil, sensitivity: { allowed },
+      didFinish: { unsent.withLock { $0 += 1 } })
+    {}
+    #expect(unsent.withLock { $0 } == 1)
+
+    // 読む側が途中で止めても、送信の結果（`didSend`）を渡してから合図する
+    let stub = StubAIStreamingProvider(steps: [.event(.text("途中まで")), .hang])
+    let capture = CloudSendCapture()
+    let order = Mutex<[String]>([])
+    for await event in router(stub).ask(
+      AskRequest(question: "説明して"), consent: { granted }, budget: nil, sensitivity: { allowed },
+      didSend: {
+        capture.capture($0)
+        order.withLock { $0.append("didSend") }
+      },
+      didFinish: { order.withLock { $0.append("didFinish") } })
+    {
+      if case .partial = event { break }
+    }
+    for _ in 0..<200 where order.withLock({ $0.count }) < 2 {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(order.withLock { $0 } == ["didSend", "didFinish"])
+    #expect(capture.report?.isCallerCancelled == true)
+  }
+
   // 溜めるのは最新の1つだけだが、読み始めた後にも出来事は届くため、届く件数はルーターの進み具合で変わる。
   // 件数ではなく、最後の結果が捨てられずに届くことと、その前が途中の回答だけであることを確かめる
   @Test("ASK-05: 読む側が遅れても、最後の回答は捨てられずに届く")

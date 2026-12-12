@@ -20,7 +20,7 @@ struct TranslationPanelActions {
   var adjust: (TranslationAdjustment) -> Void
   /// 訳案の戻し訳を出す・隠す（#442）
   var backTranslate: (TranslationTone) -> Void
-  var openSettings: (TranslationSettingsDestination) -> Void
+  var openSettings: (PanelSettingsDestination) -> Void
   var close: () -> Void
 }
 
