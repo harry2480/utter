@@ -110,6 +110,9 @@ final class AskCoordinator {
       presenter.showPanel(active.content)
       return nil
     }
+    // 記録するたびに入力欄の識別子が振られるため、記録してから前面を読んで比べる（`SelectionReplacer.capture()` と同じ順）。
+    // 記録は入力欄を覚えるだけで、中身は読まない
+    let recorded = inspector.recordTarget()
     let (focused, decision) = selection.currentFocus()
     guard decision.allowsCloudTransmission else {
       presenter.showNotice(.sensitiveInput)
@@ -117,7 +120,6 @@ final class AskCoordinator {
       return .sensitiveInput
     }
     generation += 1
-    let recorded = inspector.recordTarget()
     var content = AskPanelContent()
     content.appName = focused?.app.flatMap(appNaming.displayName(forApp:))
     content.canInsert = recorded != nil && recorded == focused?.id
@@ -490,19 +492,27 @@ final class AskCoordinator {
     update(conversation)
   }
 
-  /// 履歴を1件消す（ASK-08）。開いている会話を消したときは、この後の保存で消した会話を作り直さないよう新しい会話として扱う
+  /// 履歴を1件消す（ASK-08）。
+  ///
+  /// 開いている会話を消すときは、待つ前に新しい会話として扱い、この後の保存で消した会話を作り直さない。
+  /// 削除は保存と同じ列に並べ、予約済みの保存が削除の後に書き込んで消した会話が戻らないようにする
   func removeHistory(_ id: UUID) async {
-    guard active?.content.history != nil else { return }
-    // 予約済みの保存が削除の後に書き込むと消した会話が戻るため、保存を待ってから消す
-    await historyWrite?.value
-    let removed = await history.remove(id)
-    guard removed, var conversation = active else { return }
-    conversation.content.history?.results.removeAll { $0.id == id }
+    guard var conversation = active, conversation.content.history != nil else { return }
     if conversation.id == id {
       conversation.id = UUID()
       conversation.startedAt = now()
+      active = conversation
     }
-    update(conversation)
+    let previous = historyWrite
+    let history = history
+    let removal = Task {
+      await previous?.value
+      return await history.remove(id)
+    }
+    historyWrite = Task { _ = await removal.value }
+    guard await removal.value, var current = active, current.content.history != nil else { return }
+    current.content.history?.results.removeAll { $0.id == id }
+    update(current)
   }
 }
 

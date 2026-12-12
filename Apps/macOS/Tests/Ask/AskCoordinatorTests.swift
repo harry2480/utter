@@ -121,6 +121,19 @@ struct AskCoordinatorTests {
     #expect(coordinator.content?.attachmentProblem == nil)
   }
 
+  @Test("ASK-05: 記録で入力欄の識別子が振り直されても、記録した後の前面と比べて挿入を出す")
+  func insertAfterRecordAssignsNewID() {
+    let renewed = InsertionTargetID(rawValue: "renewed")
+    inspector.recorded = renewed
+    inspector.onRecord = { [inspector] in
+      inspector.targets = [FocusedInsertionTarget(id: renewed, app: Self.app, secureField: .off)]
+    }
+    let coordinator = coordinator()
+    coordinator.begin()
+
+    #expect(coordinator.content?.canInsert == true)
+  }
+
   @Test("ASK-05: 開いたときの入力欄がなければ、挿入を出さない")
   func noInsertWithoutTarget() async {
     inspector.recorded = nil
@@ -496,6 +509,36 @@ struct AskCoordinatorTests {
     await coordinator.waitForHistory()
 
     #expect(history.removed == [saved.id])
+    #expect(!history.stored.contains { $0.id == saved.id })
+  }
+
+  @Test("ASK-08: 削除を待つ間に同じ会話の保存が予約されても、消した会話を戻さない")
+  func removeBeforeLaterRecord() async {
+    history.isEnabled = true
+    history.savesToStored = true
+    let saved = AskConversation(
+      startedAt: Date(timeIntervalSince1970: 0),
+      turns: [AskConversation.Turn(question: "前の質問", answer: "前の回答")])
+    history.stored = [saved]
+    let coordinator = coordinator()
+    coordinator.begin()
+    coordinator.openHistory()
+    await coordinator.waitForHistory()
+    coordinator.reopen(saved.id)
+    history.recordDelay = .milliseconds(200)
+    #expect(coordinator.ask("続き1"))
+    await coordinator.waitForAnswer()
+    coordinator.openHistory()
+
+    // 削除を始めた後、待つ間に履歴を閉じて続けて質問する
+    let removal = Task { await coordinator.removeHistory(saved.id) }
+    await Task.yield()
+    coordinator.closeHistory()
+    #expect(coordinator.ask("続き2"))
+    await coordinator.waitForAnswer()
+    await removal.value
+    await coordinator.waitForHistory()
+
     #expect(!history.stored.contains { $0.id == saved.id })
   }
 

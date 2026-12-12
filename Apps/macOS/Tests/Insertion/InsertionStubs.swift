@@ -91,7 +91,13 @@ final class StubInspector: InsertionTargetInspector {
     self.recorded = recorded
   }
 
-  func recordTarget() -> InsertionTargetID? { recorded }
+  /// 記録したときに呼ぶ（本番のように記録で識別子が振り直されることを模す）
+  var onRecord: (() -> Void)?
+
+  func recordTarget() -> InsertionTargetID? {
+    onRecord?()
+    return recorded
+  }
 
   func focusedTarget() -> FocusedInsertionTarget? {
     focusQueries += 1
