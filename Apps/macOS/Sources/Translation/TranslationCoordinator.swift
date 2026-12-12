@@ -93,8 +93,13 @@ final class TranslationCoordinator {
   ///
   /// 元に戻せる置き換えは手放す（元に戻せるのは直前の翻訳の1件だけ）。開いているパネルがあれば、その中身で始め直す
   /// （調停は開いたまま引き継ぐため `onFinish` は呼ばない。始められなければパネルを閉じて呼ぶ）。
+  ///
+  /// - Parameter handoff: 気軽に聞くで添えた選択（ASK-09, #447）。渡されたら、ほかと同じく機密の判定を済ませてから選択を読み直し、
+  ///   添えたときと同じ入力欄・同じ範囲・同じ文でなければ（読めないときを含む）始めずに通知する。
+  ///   機密・アクセシビリティの許可で読まなかったときは、渡されないときと同じ理由を出す
+  /// - Returns: 始められなかったときの理由。添えたときと選択が変わっていたときは `nil` のまま `onFinish` を呼ぶ
   @discardableResult
-  func begin() -> SelectionCaptureFailure? {
+  func begin(handoff: TranslationHandoff? = nil) -> SelectionCaptureFailure? {
     stopTranslation()
     stopSpeaking()
     if active != nil {
@@ -109,9 +114,14 @@ final class TranslationCoordinator {
     case .success(let value):
       captured = value
     case .failure(let failure):
-      presenter.showNotice(.couldNotStart(failure))
+      presenter.showNotice(Self.notice(for: failure, handoff: handoff))
       onFinish?()
       return failure
+    }
+    if let handoff, !handoff.matches(captured) {
+      presenter.showNotice(.selectionChangedSinceAsk)
+      onFinish?()
+      return nil
     }
 
     let detected = detector.detect(captured.text)
@@ -126,6 +136,17 @@ final class TranslationCoordinator {
       generation: generation)
     startTranslation()
     return nil
+  }
+
+  /// 選択を読めなかったときの通知。気軽に聞くから渡されたときは、選択が変わった・読めなかったことを、添えたときと違うとして出す
+  private static func notice(
+    for failure: SelectionCaptureFailure, handoff: TranslationHandoff?
+  ) -> TranslationNotice {
+    guard handoff != nil else { return .couldNotStart(failure) }
+    switch failure {
+    case .accessibilityNotTrusted, .sensitiveInput: return .couldNotStart(failure)
+    case .targetMissing, .noSelection, .selectionUnreadable: return .selectionChangedSinceAsk
+    }
   }
 
   /// 訳す先の初期値。パネルで直前に選んだ言語があればそれを使う。原文がその言語なら、原文の言語で決める

@@ -43,12 +43,14 @@ struct AskCoordinatorTests {
     selectionField = StubEditField(field: field, target: Self.target, log: log)
   }
 
-  private func coordinator() -> AskCoordinator {
+  private func coordinator(
+    translation: @escaping @MainActor () -> AskTranslationAvailability = { .available }
+  ) -> AskCoordinator {
     AskCoordinator(
       inspector: inspector, insertionTarget: insertionTarget, field: selectionField,
       permissions: permissions, clock: clock,
       presenter: presenter, sender: sender, history: history, appNaming: StubAskAppNaming(),
-      clipboard: clipboard, inserter: inserter)
+      clipboard: clipboard, inserter: inserter, translationAvailability: translation)
   }
 
   /// 前面をパスワード欄にする
@@ -68,6 +70,125 @@ struct AskCoordinatorTests {
     if !coordinator.isOpen { #expect(coordinator.begin() == nil) }
     #expect(coordinator.ask(question))
     await coordinator.waitForAnswer()
+  }
+
+  // MARK: 翻訳へ渡す（ASK-09, #447）
+
+  @Test("ASK-09: 選択テキストを添えていなければ、翻訳へ渡すボタンを出さず、押しても渡さない")
+  func translationHiddenWithoutSelection() {
+    let coordinator = coordinator()
+    var handoffs = 0
+    coordinator.onTranslate = { _ in handoffs += 1 }
+    coordinator.begin()
+    coordinator.attachClipboard()
+
+    #expect(coordinator.content?.translation == nil)
+    coordinator.translateSelection()
+    #expect(handoffs == 0)
+    #expect(coordinator.isOpen)
+  }
+
+  @Test(
+    "ASK-09: 翻訳がオフ・翻訳の同意がなければ、渡せない理由を出し、押しても閉じず渡さない",
+    arguments: [AskTranslationAvailability.disabled, .consentNotGranted])
+  func translationUnavailable(_ availability: AskTranslationAvailability) {
+    let coordinator = coordinator(translation: { availability })
+    var handoffs = 0
+    coordinator.onTranslate = { _ in handoffs += 1 }
+    coordinator.begin()
+    coordinator.attachSelection()
+
+    #expect(coordinator.content?.translation == availability)
+    #expect(AskMessage.text(for: availability) != nil)
+    coordinator.translateSelection()
+    #expect(handoffs == 0)
+    #expect(coordinator.isOpen)
+  }
+
+  @Test("ASK-09: 開いている間に翻訳をオンにしたら、押したときに読み直して渡す")
+  func translationAvailabilityReadOnPress() {
+    let availability = TranslationAvailabilityBox()
+    let coordinator = coordinator(translation: { availability.value })
+    var handoffs: [TranslationHandoff] = []
+    coordinator.onTranslate = { handoffs.append($0) }
+    coordinator.begin()
+    coordinator.attachSelection()
+    #expect(coordinator.content?.translation == .disabled)
+
+    availability.value = .available
+    coordinator.translateSelection()
+
+    #expect(handoffs.count == 1)
+  }
+
+  @Test("ASK-09: 聞くパネルを閉じて調停を終えてから、添えたときの入力欄・範囲・文を翻訳へ渡す。聞く側からは送らない")
+  func handsSelectionToTranslation() {
+    let coordinator = coordinator()
+    var order: [String] = []
+    var handoff: TranslationHandoff?
+    coordinator.onFinish = { order.append("finish") }
+    coordinator.onTranslate = {
+      order.append("translate")
+      handoff = $0
+    }
+    coordinator.begin()
+    coordinator.attachSelection()
+    #expect(coordinator.content?.translation == .available)
+
+    coordinator.translateSelection()
+
+    #expect(order == ["finish", "translate"])
+    #expect(!coordinator.isOpen)
+    #expect(presenter.events.last == .dismiss)
+    #expect(handoff?.range == Self.selected)
+    #expect(handoff?.text == "Thanks.")
+    #expect(handoff?.isSameField() == true)
+    #expect(sender.requests.isEmpty)
+    // 前面の入力欄が替わったら、同じ入力欄と見なさない
+    inspector.targets = [
+      FocusedInsertionTarget(
+        id: InsertionTargetID(rawValue: "other"), app: Self.app, secureField: .off)
+    ]
+    #expect(handoff?.isSameField() == false)
+  }
+
+  @Test("ASK-09: 読み直しに失敗したら、前に添えた入力欄と同じかを確かめられないため、翻訳へ渡さない。質問に添える文は残す")
+  func translationDroppedWhenReattachFails() {
+    let coordinator = coordinator()
+    var handoffs = 0
+    coordinator.onTranslate = { _ in handoffs += 1 }
+    coordinator.begin()
+    coordinator.attachSelection()
+    #expect(coordinator.content?.translation == .available)
+
+    field.selection = FieldSnapshot.Selection(location: 7, length: 0)
+    coordinator.attachSelection()
+
+    #expect(coordinator.content?.attachmentProblem == .noSelection)
+    #expect(coordinator.content?.hasSelectionAttachment == true)
+    #expect(coordinator.content?.translation == nil)
+    coordinator.translateSelection()
+    #expect(handoffs == 0)
+  }
+
+  @Test("ASK-09: 質問を送る・外すと、選択テキストを添えていない扱いになり、翻訳へ渡さない")
+  func translationHiddenAfterAskingOrRemoving() async {
+    let coordinator = coordinator()
+    var handoffs = 0
+    coordinator.onTranslate = { _ in handoffs += 1 }
+    coordinator.begin()
+    coordinator.attachSelection()
+    await asked(coordinator, "要約して")
+    #expect(coordinator.content?.translation == nil)
+    coordinator.translateSelection()
+    #expect(handoffs == 0)
+
+    coordinator.attachSelection()
+    #expect(coordinator.content?.translation == .available)
+    coordinator.removeAttachment(.selection)
+    #expect(coordinator.content?.translation == nil)
+    coordinator.translateSelection()
+    #expect(handoffs == 0)
   }
 
   // MARK: 開く
@@ -795,4 +916,10 @@ struct AskCoordinatorTests {
     }
     #expect(condition())
   }
+}
+
+/// 翻訳へ渡せるかを、テストの途中で替える（ASK-09, #447）
+@MainActor
+private final class TranslationAvailabilityBox {
+  var value = AskTranslationAvailability.disabled
 }

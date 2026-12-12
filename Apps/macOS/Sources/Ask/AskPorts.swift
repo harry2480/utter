@@ -202,6 +202,8 @@ struct AskPanelContent: Hashable, Sendable {
   var historyEnabled = false
   /// 履歴を探している間だけ持つ
   var history: AskHistoryBrowser?
+  /// 添えた選択テキストを翻訳へ渡せるか（ASK-09, #447）。選択テキストを添えていなければ `nil`（ボタンを出さない）
+  var translation: AskTranslationAvailability?
 
   /// 送っている・回答が届いている途中か
   var isAnswering: Bool { turns.last?.phase == .answering }
@@ -263,6 +265,15 @@ extension AskHistoryBrowser: CustomStringConvertible, CustomReflectable {
       self, children: ["queryLength": query.count, "results": results.count],
       displayStyle: .struct)
   }
+}
+
+/// 添えた選択テキストを翻訳へ渡せるか（ASK-09, #447）
+enum AskTranslationAvailability: Hashable, Sendable {
+  case available
+  /// 設定で翻訳がオフ
+  case disabled
+  /// 翻訳の選択テキストを Claude へ送る同意がない（聞く側の同意では翻訳を送らない）
+  case consentNotGranted
 }
 
 /// 聞くパネルの外に出す通知。本文は含めない

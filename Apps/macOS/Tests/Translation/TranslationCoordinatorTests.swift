@@ -103,6 +103,122 @@ struct TranslationCoordinatorTests {
     #expect(sender.requests.isEmpty)
   }
 
+  // MARK: 気軽に聞くから渡す（ASK-09, #447）
+
+  /// 聞くパネルで「Thanks.」を添えたときの選択
+  private func handoff(
+    range: FieldSnapshot.Selection = TranslationCoordinatorTests.selected,
+    text: String = "Thanks.", sameField: Bool = true, checks: HandoffChecks = HandoffChecks()
+  ) -> TranslationHandoff {
+    TranslationHandoff(
+      range: range, text: text,
+      isSameField: {
+        checks.count += 1
+        return sameField
+      })
+  }
+
+  @Test("ASK-09: 添えたときと同じ入力欄・同じ範囲・同じ文なら、その選択で翻訳を始め、翻訳の送信経路で1回だけ送る")
+  func handoffStartsWithSameSelection() async {
+    let coordinator = coordinator()
+
+    #expect(coordinator.begin(handoff: handoff()) == nil)
+    await coordinator.waitForTranslation()
+
+    #expect(presenter.notices.isEmpty)
+    #expect(presenter.panels.first?.source == "Thanks.")
+    #expect(sender.requests.count == 1)
+    #expect(sender.requests.first?.source == "Thanks.")
+  }
+
+  @Test("ASK-09: 前面の入力欄が添えたときと違えば、始めず、送らず、理由を出す")
+  func handoffRejectsOtherField() async {
+    let coordinator = coordinator()
+    var finished = 0
+    coordinator.onFinish = { finished += 1 }
+
+    #expect(coordinator.begin(handoff: handoff(sameField: false)) == nil)
+    await coordinator.waitForTranslation()
+
+    #expect(presenter.notices == [.selectionChangedSinceAsk])
+    #expect(presenter.panels.isEmpty)
+    #expect(sender.requests.isEmpty)
+    #expect(finished == 1)
+    #expect(!coordinator.isOpen)
+  }
+
+  @Test(
+    "ASK-09: 範囲・文が添えたときと違えば始めない",
+    arguments: [
+      (FieldSnapshot.Selection(location: 0, length: 6), "Hello."),
+      (FieldSnapshot.Selection(location: 7, length: 7), "Thank!"),
+    ])
+  func handoffRejectsChangedSelection(range: FieldSnapshot.Selection, text: String) async {
+    let coordinator = coordinator()
+
+    coordinator.begin(handoff: handoff(range: range, text: text))
+    await coordinator.waitForTranslation()
+
+    #expect(presenter.notices == [.selectionChangedSinceAsk])
+    #expect(sender.requests.isEmpty)
+  }
+
+  @Test("ASK-09: 選択がなくなっていた・読めないときも、添えたときと違うとして始めない")
+  func handoffRejectsMissingSelection() async {
+    field.selection = FieldSnapshot.Selection(location: 7, length: 0)
+    let coordinator = coordinator()
+
+    #expect(coordinator.begin(handoff: handoff()) == .noSelection)
+
+    #expect(presenter.notices == [.selectionChangedSinceAsk])
+    #expect(sender.requests.isEmpty)
+  }
+
+  @Test("ASK-09: アクセシビリティが未許可なら、渡されたときも許可の理由を出す")
+  func handoffKeepsPermissionNotice() {
+    permissions.accessibility = false
+    let coordinator = coordinator()
+
+    #expect(coordinator.begin(handoff: handoff()) == .accessibilityNotTrusted)
+
+    #expect(presenter.notices == [.couldNotStart(.accessibilityNotTrusted)])
+    #expect(sender.requests.isEmpty)
+  }
+
+  @Test("ASK-09 / TRN-02: パスワード欄なら、選択を読まず、入力欄も比べずに終える")
+  func handoffChecksSensitivityFirst() async {
+    inspector.targets = [FocusedInsertionTarget(id: Self.target, app: Self.app, secureField: .on)]
+    let coordinator = coordinator()
+    let checks = HandoffChecks()
+
+    #expect(
+      coordinator.begin(handoff: handoff(checks: checks)) == .sensitiveInput([.secureField]))
+
+    #expect(presenter.notices == [.couldNotStart(.sensitiveInput([.secureField]))])
+    #expect(checks.count == 0)
+    #expect(sender.requests.isEmpty)
+  }
+
+  @Test("ASK-09: 渡したときも翻訳側の確認を省かない。翻訳の同意がなければ送らず、理由を出す")
+  func handoffKeepsTranslationChecks() async {
+    sender.unavailable = .consentNotGranted
+    let coordinator = coordinator()
+
+    coordinator.begin(handoff: handoff())
+    await coordinator.waitForTranslation()
+
+    #expect(sender.requests.isEmpty)
+    #expect(presenter.panels.last?.phase == .problem(.consentNotGranted))
+  }
+
+  @Test("ASK-10: 渡した選択の文字列表現・リフレクションに本文を出さない")
+  func handoffHidesText() {
+    let value = handoff(text: "秘密の本文")
+    #expect(!String(describing: value).contains("秘密"))
+    #expect(!String(reflecting: value).contains("秘密"))
+    #expect(!Mirror(reflecting: value).children.contains { "\($0.value)".contains("秘密") })
+  }
+
   @Test("TRN-03: 原文と判定した言語を先に出し、訳案は届いた順に埋める。主役は「自然」")
   func showsSourceFirstThenCandidates() async {
     let coordinator = coordinator()

@@ -35,7 +35,8 @@ final class TranslationController {
   }
 
   /// 翻訳を始める。録音・Edit Mode・気軽に聞くの間は始めずに通知する
-  func begin() {
+  /// - Parameter handoff: 気軽に聞くで添えた選択（ASK-09, #447）。聞くパネルを閉じてから渡す
+  func begin(handoff: TranslationHandoff? = nil) {
     guard !coordinator.isOpen else { return }
     switch arbiter.begin(.translation) {
     case nil:
@@ -48,7 +49,7 @@ final class TranslationController {
       return
     }
     isOpen = true
-    coordinator.begin()
+    coordinator.begin(handoff: handoff)
     refresh()
   }
 

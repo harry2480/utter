@@ -111,3 +111,9 @@ final class StubTranslationSpeaker: TranslationSpeaking {
     stopCount += 1
   }
 }
+
+/// 気軽に聞くから渡した選択で、入力欄を比べた回数（ASK-09, #447）
+@MainActor
+final class HandoffChecks {
+  var count = 0
+}
