@@ -73,8 +73,17 @@ final class StubAskHistory: AskHistoryAccess {
   /// 保存した会話を、探したときに返す会話にも入れる
   var savesToStored = false
 
+  /// 全削除の世代。`removeAll()` で進める
+  let removalGate = InputHistoryRemovalGate()
+
   func currentGeneration() -> InputHistoryRemovalGate.Generation {
-    InputHistoryRemovalGate().current
+    removalGate.current
+  }
+
+  /// 設定画面から履歴をすべて消したとき（世代を進め、探したときに返す会話を空にする）
+  func removeAll() throws {
+    try AskHistoryStore(database: UtterDatabase.inMemory(), removalGate: removalGate).removeAll()
+    stored = []
   }
 
   func record(
@@ -110,6 +119,11 @@ final class StubAskHistory: AskHistoryAccess {
   /// 待たせている検索に結果を返させ、この後の検索は待たせない
   func releaseSearches() {
     holdsSearches = false
+    resumeHeldSearches()
+  }
+
+  /// 待たせている検索に結果を返させる。この後の検索も待たせる
+  func resumeHeldSearches() {
     let held = heldSearches
     heldSearches = []
     for continuation in held { continuation.resume() }
@@ -146,9 +160,22 @@ final class StubAskInserter: AskInserting {
   /// 入れるときに呼ぶ（パネルを閉じた後かを確かめる）
   var onInsert: (() -> Void)?
 
+  /// `true` の間は、入れ終えるのを `releaseInsertion()` まで待たせる（入れている途中の操作を確かめる）
+  var holdsInsertion = false
+  private var waitingInsertion: CheckedContinuation<Void, Never>?
+
+  func releaseInsertion() {
+    holdsInsertion = false
+    waitingInsertion?.resume()
+    waitingInsertion = nil
+  }
+
   func insert(_ text: String, recordedTarget: InsertionTargetID?) async -> InsertionReport {
     onInsert?()
     inserted.append((text, recordedTarget))
+    if holdsInsertion {
+      await withCheckedContinuation { waitingInsertion = $0 }
+    }
     return InsertionReport(outcome: .finished(result), attempts: [result], clipboardRestore: nil)
   }
 }

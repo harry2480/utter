@@ -55,6 +55,7 @@ struct AppMenu: View {
         OpenMainWindowMenuItem()
         EditModeMenuItems()
         TranslationMenuItems()
+        AskMenuItems()
         SettingsMenuItem()
         OtherMenuItems()
         QuitMenuItem()

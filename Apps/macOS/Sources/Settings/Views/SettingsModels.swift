@@ -34,17 +34,28 @@ final class SettingsModels {
   ///   - sttEngine: 使っている STT エンジン（`AppComposition.selectedEngine()`）。未選択なら `nil`
   ///   - navigation: 選んでいるタブ
   ///   - calendar: 統計の日の区切りに使う暦。記録の口（`usage`）に渡したのと同じもの
+  ///   - askHistoryGate: 質問の履歴の全削除の世代。聞くの保存（`AskHistoryAccessor`）と同じものを渡す（ASK-08）
   init(
     claudeAPIKeyStore: any APIKeyStore, openAIAPIKeyStore: any APIKeyStore,
     chatGPTAccount: ChatGPTAccountSession, database: AppDatabaseProvider,
     usage: UsageEventRecorder,
-    sttEngine: STTEngineKind?, navigation: SettingsNavigation, calendar: Calendar
+    sttEngine: STTEngineKind?, navigation: SettingsNavigation, calendar: Calendar,
+    askHistoryGate: InputHistoryRemovalGate
   ) {
     model = SettingsModel(
       store: AppSettingsStore(defaults: .standard),
       openUsageStore: { MonthlyUsageStore(database: try await database.database()) },
       // 統計を消しても、予算の判定に使う月の合計（monthlyUsage）は消さない（AI-08）
-      removeUsageStatistics: { await usage.removeAll() })
+      removeUsageStatistics: { await usage.removeAll() },
+      // 消せなくても設定はオフのまま（オフの間は保存も検索もしない）。設定画面で知らせ、もう一度消せるようにする
+      removeAskHistory: {
+        guard let opened = try? await database.database() else { return false }
+        let store = AskHistoryStore(database: opened, removalGate: askHistoryGate)
+        let removed = (try? await Task.detached { try store.removeAll() }.value) != nil
+        // 消せなくても世代は進んでいる。聞くパネルが出している一覧を消させる
+        NotificationCenter.default.post(name: .askHistoryRemovedAll, object: nil)
+        return removed
+      })
     apiKeyModel = APIKeySettingsModel(store: claudeAPIKeyStore)
     openAIAPIKeyModel = APIKeySettingsModel(store: openAIAPIKeyStore)
     // サインインは利用者の操作でだけ始める。作るだけではネットワークを使わない

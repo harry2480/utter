@@ -436,4 +436,127 @@ struct SettingsModelTests {
     #expect(model.costDisplay(for: summary).limit == nil)
     #expect(model.costDisplay(for: summary).remaining == nil)
   }
+
+  /// 履歴を消した回数を数える。`succeeds` で消せたかを決め、`holds` の間は `release()` まで終えない
+  @MainActor
+  private final class AskHistoryRemovals {
+    var count = 0
+    var succeeds = true
+    var holds = false
+    private var waiting: CheckedContinuation<Void, Never>?
+
+    func remove() async -> Bool {
+      count += 1
+      if holds { await withCheckedContinuation { waiting = $0 } }
+      return succeeds
+    }
+
+    func release() {
+      holds = false
+      waiting?.resume()
+      waiting = nil
+    }
+  }
+
+  private func askModel(_ removals: AskHistoryRemovals) -> SettingsModel {
+    let usageStore = self.usageStore
+    let now = self.now
+    return SettingsModel(
+      store: store, openUsageStore: { usageStore },
+      removeAskHistory: { await removals.remove() }, now: { now }, calendar: calendar)
+  }
+
+  @Test("ASK-08: 履歴を消している途中は、履歴をオンにして保存できない。消し終えたらオンにできる")
+  func reenablingWaitsForRemoval() async throws {
+    try store.save(AppSettings(askHistoryEnabled: true))
+    let removals = AskHistoryRemovals()
+    removals.holds = true
+    let model = askModel(removals)
+    model.form.askHistoryEnabled = false
+    #expect(model.save())
+    while removals.count == 0 { await Task.yield() }
+    #expect(model.askHistoryRemovalState == .removing)
+
+    model.form.askHistoryEnabled = true
+    #expect(!model.save())
+    #expect(model.issues == [.askHistoryRemoving])
+    #expect(!store.load().askHistoryEnabled)
+
+    removals.release()
+    await model.askHistoryRemoval?.value
+    #expect(model.askHistoryRemovalState == .idle)
+    #expect(model.save())
+    #expect(store.load().askHistoryEnabled)
+  }
+
+  @Test("ASK-08: 履歴を消せなかったら知らせ、設定はオフのまま、もう一度消せる")
+  func removalFailureCanRetry() async throws {
+    try store.save(AppSettings(askHistoryEnabled: true))
+    let removals = AskHistoryRemovals()
+    removals.succeeds = false
+    let model = askModel(removals)
+    model.form.askHistoryEnabled = false
+    #expect(model.save())
+    await model.askHistoryRemoval?.value
+    #expect(model.askHistoryRemovalState == .failed)
+    #expect(!store.load().askHistoryEnabled)
+
+    // ほかの項目を保存しても、消せなかった知らせは残る
+    model.form.askEnabled = true
+    #expect(model.save())
+    #expect(model.askHistoryRemovalState == .failed)
+
+    removals.succeeds = true
+    model.retryAskHistoryRemoval()
+    await model.askHistoryRemoval?.value
+    #expect(removals.count == 2)
+    #expect(model.askHistoryRemovalState == .idle)
+  }
+
+  @Test("ASK-08: 履歴をオフにして保存したら、消すを選んだ（既定）ときだけ残っている履歴を消す")
+  func disablingAskHistoryRemoves() async throws {
+    try store.save(AppSettings(askHistoryEnabled: true))
+    let removals = AskHistoryRemovals()
+    let model = askModel(removals)
+    #expect(!model.isDisablingAskHistory)
+
+    model.form.askHistoryEnabled = false
+    #expect(model.isDisablingAskHistory)
+    #expect(model.removesAskHistoryOnDisable)
+    #expect(model.save())
+    await model.askHistoryRemoval?.value
+
+    #expect(removals.count == 1)
+    #expect(!store.load().askHistoryEnabled)
+  }
+
+  @Test("ASK-08: 履歴をオフにするときに残すを選んだら、消さない")
+  func disablingAskHistoryKeeps() async throws {
+    try store.save(AppSettings(askHistoryEnabled: true))
+    let removals = AskHistoryRemovals()
+    let model = askModel(removals)
+
+    model.form.askHistoryEnabled = false
+    model.removesAskHistoryOnDisable = false
+    #expect(model.save())
+    await model.askHistoryRemoval?.value
+
+    #expect(removals.count == 0)
+    #expect(!store.load().askHistoryEnabled)
+  }
+
+  @Test("ASK-08: 履歴がオフのまま・オンにする保存では消さない")
+  func askHistoryNotRemovedOtherwise() async throws {
+    let removals = AskHistoryRemovals()
+    let model = askModel(removals)
+
+    model.form.askEnabled = true
+    #expect(model.save())
+    model.form.askHistoryEnabled = true
+    #expect(!model.isDisablingAskHistory)
+    #expect(model.save())
+    await model.askHistoryRemoval?.value
+
+    #expect(removals.count == 0)
+  }
 }

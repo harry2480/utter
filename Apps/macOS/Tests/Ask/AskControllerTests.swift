@@ -1,0 +1,131 @@
+import Foundation
+import Testing
+import UtterAI
+import UtterCore
+
+/// 聞くパネルの開始と調停（ASK-01, #446）
+@MainActor
+struct AskControllerTests {
+  private static let target = InsertionTargetID(rawValue: "asked")
+  private let gate = StubEditModeSessionGate()
+  private let presenter = StubAskPresenter()
+  private let sender = StubAskRequestSender()
+  private let inserter = StubAskInserter()
+  private let inspector = StubInspector(
+    targets: [
+      FocusedInsertionTarget(
+        id: AskControllerTests.target, app: "com.example.chat", secureField: .off)
+    ],
+    recorded: AskControllerTests.target)
+
+  private func controller(arbiter: PanelFeatureArbiter) -> AskController {
+    let log = InsertionLog()
+    let coordinator = AskCoordinator(
+      inspector: inspector, insertionTarget: inspector,
+      field: StubEditField(
+        field: FakeTextField(value: "", selection: FieldSnapshot.Selection(location: 0, length: 0)),
+        target: Self.target, log: log),
+      permissions: StubPermissions(), clock: StubClock(log: log), presenter: presenter,
+      sender: sender, history: StubAskHistory(), appNaming: StubAskAppNaming(),
+      clipboard: StubAskClipboard(), inserter: inserter)
+    return AskController(coordinator: coordinator, arbiter: arbiter, presenter: presenter)
+  }
+
+  @Test("ASK-01: 録音・整形・Edit Mode の進行中は開かず、通知だけ出す")
+  func sessionBusy() {
+    gate.isIdle = false
+    let controller = controller(arbiter: PanelFeatureArbiter(gate: gate))
+
+    controller.begin()
+
+    #expect(presenter.notices == [.sessionInProgress])
+    #expect(!controller.isOpen)
+    #expect(presenter.panels.isEmpty)
+  }
+
+  @Test("ASK-01: 翻訳のパネルを開いている間は開かない")
+  func translationOpen() {
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    #expect(arbiter.begin(.translation) == nil)
+    let controller = controller(arbiter: arbiter)
+
+    controller.begin()
+
+    #expect(presenter.notices == [.otherPanelOpen])
+    #expect(!controller.isOpen)
+    #expect(arbiter.active == .translation)
+  }
+
+  @Test("ASK-01: 開くと録音を止めたままにし、閉じると録音を再開する。開いている間にもう一度押すと閉じる")
+  func togglesAndReleasesArbiter() {
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    let controller = controller(arbiter: arbiter)
+
+    controller.toggle()
+    #expect(controller.isOpen)
+    #expect(arbiter.active == .ask)
+    #expect(gate.resumeCount == 0)
+
+    controller.toggle()
+    #expect(!controller.isOpen)
+    #expect(arbiter.active == nil)
+    #expect(gate.resumeCount == 1)
+  }
+
+  @Test("ASK-04: 前面がパスワード欄で開かなかったら、調停も終える")
+  func releasesWhenSensitive() {
+    inspector.targets = [
+      FocusedInsertionTarget(id: Self.target, app: "com.example.chat", secureField: .on)
+    ]
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    let controller = controller(arbiter: arbiter)
+
+    controller.begin()
+
+    #expect(presenter.notices == [.sensitiveInput])
+    #expect(!controller.isOpen)
+    #expect(arbiter.active == nil)
+    #expect(gate.resumeCount == 1)
+  }
+
+  @Test("ASK-05: 回答を入れている途中にメニューで閉じても調停を終えず、入れ終えたときに一度だけ終える")
+  func closeWhileInsertingKeepsArbiter() async {
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    let controller = controller(arbiter: arbiter)
+    controller.begin()
+    #expect(controller.coordinator.ask("説明して"))
+    await controller.coordinator.waitForAnswer()
+    inserter.holdsInsertion = true
+
+    let insertion = Task { _ = await controller.coordinator.insertAnswer(at: 0) }
+    while inserter.inserted.isEmpty { await Task.yield() }
+    // メニューの「聞くパネルを閉じる」
+    controller.coordinator.close()
+    #expect(arbiter.active == .ask)
+    #expect(gate.resumeCount == 0)
+    // 入れている途中は開き直せない
+    controller.begin()
+    #expect(presenter.notices.last == .otherPanelOpen)
+
+    inserter.releaseInsertion()
+    await insertion.value
+    #expect(arbiter.active == nil)
+    #expect(gate.resumeCount == 1)
+    #expect(!controller.isOpen)
+
+    // 入れ終えた後に開き直した会話の調停は、古い挿入で終わらない
+    controller.begin()
+    #expect(controller.isOpen)
+    #expect(arbiter.active == .ask)
+  }
+
+  @Test("ASK-01: 開いている間は翻訳を始めない")
+  func blocksTranslation() {
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    let controller = controller(arbiter: arbiter)
+
+    controller.begin()
+
+    #expect(arbiter.begin(.translation) == .featureActive(.ask))
+  }
+}

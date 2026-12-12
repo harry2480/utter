@@ -359,9 +359,13 @@ final class AskCoordinator {
     }
   }
 
-  /// パネルを閉じる。送信中なら止める。会話は終わり、次に開くと新しい会話になる（ASK-06）
+  /// パネルを閉じる。送信中なら止める。会話は終わり、次に開くと新しい会話になる（ASK-06）。
+  ///
+  /// 回答を入れている間（パネルはもう閉じている）は `onFinish` を呼ばない。入れ終えたときに一度だけ呼び、
+  /// 入れている途中に開き直した次の会話の調停を、古い挿入の完了が終えないようにする
   func close() {
     finishConversation()
+    guard !isInserting else { return }
     onFinish?()
   }
 
@@ -472,21 +476,56 @@ final class AskCoordinator {
     historySearch?.cancel()
     historySearchNumber += 1
     let number = historySearchNumber
+    // 探し始める前の全削除の世代。結果を出す・開き直すときに比べ、その間に全部消していたら結果を使わない
+    let generation = history.currentGeneration()
     let history = history
     historySearch = Task { [weak self] in
       let results = await history.conversations(matching: query)
       guard !Task.isCancelled else { return }
-      self?.showHistoryResults(results, number: number)
+      self?.showHistoryResults(results, number: number, generation: generation)
     }
   }
 
-  private func showHistoryResults(_ results: [AskConversation], number: Int) {
+  private func showHistoryResults(
+    _ results: [AskConversation], number: Int, generation: InputHistoryRemovalGate.Generation
+  ) {
     // 探している間に履歴をオフにしたら、結果を出さずに履歴の表示を閉じる
     guard number == historySearchNumber, active?.content.history != nil, historyStillEnabled(),
       var conversation = active
     else { return }
+    // 探している間に設定画面から全部消していたら、消す前の結果を出さず、出している一覧も消して探し直す
+    guard generation == history.currentGeneration() else {
+      conversation.content.history?.results = []
+      conversation.content.history?.generation = nil
+      update(conversation)
+      searchHistory(conversation.content.history?.query ?? "")
+      return
+    }
     conversation.content.history?.results = results.filter { !pendingRemovals.contains($0.id) }
+    conversation.content.history?.generation = generation
     update(conversation)
+  }
+
+  /// 設定画面から履歴を全部消したとき。出している一覧を消し、履歴がオンなら探し直す（オフなら履歴の表示を閉じる, ASK-08）
+  func historyRemovedAll() {
+    guard var conversation = active, let browser = conversation.content.history else { return }
+    conversation.content.history?.results = []
+    conversation.content.history?.generation = nil
+    update(conversation)
+    searchHistory(browser.query)
+  }
+
+  /// 出している結果を探した後に、設定画面から履歴を全部消していたら、結果を捨てて探し直す。捨てたら `false`
+  private func historyResultsStillValid() -> Bool {
+    guard var conversation = active, let browser = conversation.content.history else {
+      return false
+    }
+    guard browser.generation != history.currentGeneration() else { return true }
+    conversation.content.history?.results = []
+    conversation.content.history?.generation = nil
+    update(conversation)
+    searchHistory(browser.query)
+    return false
   }
 
   /// 履歴を探す画面を閉じる
@@ -503,7 +542,7 @@ final class AskCoordinator {
     guard let conversation = active, !conversation.content.isAnswering,
       !pendingRemovals.contains(id),
       conversation.content.history?.results.contains(where: { $0.id == id }) == true,
-      historyStillEnabled(), var current = active,
+      historyStillEnabled(), historyResultsStillValid(), var current = active,
       let found = current.content.history?.results.first(where: { $0.id == id })
     else { return }
     historySearch?.cancel()

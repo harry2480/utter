@@ -202,7 +202,8 @@ struct OpenSettingsButton: View {
       chatGPTAccount: ChatGPTAccountSession(store: StubChatGPTAccountStore()),
       database: AppDatabaseProvider(),
       usage: UsageEventRecorder(isEnabled: { false }, database: { throw CancellationError() }),
-      sttEngine: nil, navigation: SettingsNavigation(), calendar: .current),
+      sttEngine: nil, navigation: SettingsNavigation(), calendar: .current,
+      askHistoryGate: InputHistoryRemovalGate()),
     dictionary: DictionaryEditorModel { throw CancellationError() },
     home: HomeScreenModels(
       usage: HomeScreenModel(calendar: .current) { .notRecording },

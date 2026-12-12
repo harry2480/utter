@@ -911,4 +911,50 @@ struct SettingsFormTests {
 
     #expect(Set(issues(form)) == [.translationShortcut, .translationTonesEmpty])
   }
+
+  @Test("#446: 気軽に聞くの項目を保存し、空のモデル名は整形用モデル名を使う（nil）にする")
+  func askRoundTrip() throws {
+    var form = SettingsForm(settings: AppSettings())
+    form.askEnabled = true
+    form.askShortcut = KeyCombination(key: .space, modifiers: [.control, .option])
+    form.askModel = "  claude-test  "
+    form.askUsesAppStyle = false
+    form.askAttachesSelectionAutomatically = true
+    form.askHistoryEnabled = true
+    form.askHistoryRetention = .thirtyDays
+
+    let saved = try form.applied(to: AppSettings())
+
+    #expect(saved.askEnabled)
+    #expect(saved.askShortcut == KeyCombination(key: .space, modifiers: [.control, .option]))
+    #expect(saved.askPreferences.model == "claude-test")
+    #expect(!saved.askPreferences.usesAppStyle)
+    #expect(saved.askPreferences.attachesSelectionAutomatically)
+    #expect(saved.askHistoryEnabled)
+    #expect(saved.askHistoryRetention == .thirtyDays)
+    #expect(SettingsForm(settings: saved).askModel == "claude-test")
+
+    form.askModel = "   "
+    #expect(try form.applied(to: saved).askPreferences.model == nil)
+  }
+
+  @Test("#446: 録音・Edit Mode・翻訳と同じキーは聞くに割り当てず、問題にする")
+  func askShortcutConflict() {
+    let recording = KeyCombination(key: .space, modifiers: [.option, .command])
+    let editMode = KeyCombination(key: .space, modifiers: [.control, .command])
+    let translation = KeyCombination(key: .space, modifiers: [.control, .option])
+    var form = SettingsForm(settings: AppSettings())
+    form.recordingShortcut = recording
+    form.editModeShortcut = editMode
+    form.translationShortcut = translation
+
+    for shortcut in [recording, editMode, translation] {
+      form.askShortcut = shortcut
+      #expect(issues(form) == [.askShortcutConflict])
+    }
+    form.askShortcut = KeyCombination(key: .space, modifiers: [.control, .option, .command])
+    #expect(issues(form).isEmpty)
+    form.askShortcut = KeyCombination(key: .space)
+    #expect(issues(form) == [.askShortcut])
+  }
 }

@@ -77,6 +77,23 @@ struct SettingsForm: Hashable, Sendable {
   var translationUsesAppStyle: Bool
   /// 置き換えた後にパネルを閉じるか
   var translationClosesAfterReplace: Bool
+
+  // MARK: 気軽に聞く（2.9節, #446）
+
+  /// 気軽に聞くを使うか（ASK-01）。オフの間はショートカットもメニューの項目も出さない
+  var askEnabled: Bool
+  /// 聞くパネルを開くショートカット。未割り当てなら `nil`。録音・Edit Mode・翻訳とは別のキーにする
+  var askShortcut: KeyCombination?
+  /// 質問に使う Claude のモデル名。空なら整形用モデル名を使う
+  var askModel: String
+  /// 前面のアプリのスタイル区分を添えるか（送るのは区分だけ, CTX-03）
+  var askUsesAppStyle: Bool
+  /// パネルを開いたときに選択テキストを自動で添えるか（ASK-03）
+  var askAttachesSelectionAutomatically: Bool
+  /// 質問の履歴を端末に残すか（ASK-08）
+  var askHistoryEnabled: Bool
+  /// 履歴の保持期間
+  var askHistoryRetention: AskHistoryRetention
   var inputMode: InputMode
   /// HUD の見た目（REC-03, #311）
   var hudStyle: HUDStyle
@@ -159,6 +176,13 @@ struct SettingsForm: Hashable, Sendable {
     translationTones = Set(translation.tones)
     translationUsesAppStyle = translation.usesAppStyle
     translationClosesAfterReplace = translation.closesAfterReplace
+    askEnabled = settings.askEnabled
+    askShortcut = settings.askShortcut
+    askModel = settings.askPreferences.model ?? ""
+    askUsesAppStyle = settings.askPreferences.usesAppStyle
+    askAttachesSelectionAutomatically = settings.askPreferences.attachesSelectionAutomatically
+    askHistoryEnabled = settings.askHistoryEnabled
+    askHistoryRetention = settings.askHistoryRetention
     inputMode = settings.inputMode
     hudStyle = settings.hudStyle
     hudPlacement = settings.hudPlacement
@@ -387,6 +411,7 @@ struct SettingsForm: Hashable, Sendable {
     // Esc の捕捉そのものは capability（#51）が有効なときだけ使う。ここでは選んだ値を保存するだけ
     settings.escapeCancelEnabled = escapeCancelEnabled
     applyTranslation(to: &settings, issues: &issues)
+    applyAsk(to: &settings, issues: &issues)
     settings.inputMode = inputMode
     settings.hudStyle = hudStyle
     settings.hudPlacement = hudPlacement
@@ -493,6 +518,30 @@ struct SettingsForm: Hashable, Sendable {
     preferences.usesAppStyle = translationUsesAppStyle
     preferences.closesAfterReplace = translationClosesAfterReplace
     settings.translationPreferences = preferences
+  }
+
+  /// 気軽に聞く（#446）。ショートカットは録音・Edit Mode・翻訳と同じキーなら保存しない。
+  /// モデル名は空なら整形用モデル名を使う（`AskPreferences` が前後の空白を除き、空なら `nil` にする）
+  private func applyAsk(to settings: inout AppSettings, issues: inout [SettingsIssue]) {
+    settings.askEnabled = askEnabled
+    if let shortcut = askShortcut {
+      if ShortcutRecorder.issue(for: shortcut, systemShortcuts: []) != nil {
+        issues.append(.askShortcut)
+      } else if shortcut == recordingShortcut || shortcut == editModeShortcut
+        || shortcut == translationShortcut
+      {
+        issues.append(.askShortcutConflict)
+      } else {
+        settings.askShortcut = shortcut
+      }
+    } else {
+      settings.askShortcut = nil
+    }
+    settings.askPreferences = AskPreferences(
+      model: askModel, usesAppStyle: askUsesAppStyle,
+      attachesSelectionAutomatically: askAttachesSelectionAutomatically)
+    settings.askHistoryEnabled = askHistoryEnabled
+    settings.askHistoryRetention = askHistoryRetention
   }
 
   private func applyCost(to settings: inout AppSettings, issues: inout [SettingsIssue]) {
@@ -666,6 +715,12 @@ enum SettingsIssue: Hashable, Sendable {
   case translationShortcutConflict
   /// 翻訳で表示するトーンを1つも選んでいない
   case translationTonesEmpty
+  /// 気軽に聞くのショートカットが登録できない組み合わせ（ASK-01）
+  case askShortcut
+  /// 気軽に聞くのショートカットが録音・Edit Mode・翻訳のショートカットと同じ（ASK-01）
+  case askShortcutConflict
+  /// 残っている質問の履歴を消している途中に、履歴をオンにした（ASK-08）
+  case askHistoryRemoving
   /// 最大録音時間（分）が数でない、または範囲外（REC-05）
   case maxRecordingDuration
   /// 整形用モデル名が空（AI-07）
@@ -712,6 +767,12 @@ enum SettingsIssue: Hashable, Sendable {
       return "翻訳のショートカットは、録音・Edit Mode のショートカットとは別のキーにしてください。"
     case .translationTonesEmpty:
       return "表示する訳案のトーンを1つ以上選んでください。"
+    case .askShortcut:
+      return "このショートカットは気軽に聞くに割り当てられません。記録し直すか、解除してください。"
+    case .askShortcutConflict:
+      return "気軽に聞くのショートカットは、録音・Edit Mode・翻訳のショートカットとは別のキーにしてください。"
+    case .askHistoryRemoving:
+      return "残っている質問の履歴を消している途中です。消し終えてから、もう一度オンにして保存してください。"
     case .editModeShortcutSameAsRecording:
       return "Edit Mode のショートカットは、録音のショートカットとは別のキーにしてください。"
     case .maxRecordingDuration:

@@ -462,6 +462,84 @@ struct AskCoordinatorTests {
     #expect(history.records.last?.decision.allowsHistory == true)
   }
 
+  @Test("ASK-08: 履歴の一覧を出した後に設定画面から全部消したら、一覧に残った会話を開き直さず探し直す")
+  func doesNotReopenAfterRemovingAll() async throws {
+    history.isEnabled = true
+    let saved = AskConversation(
+      startedAt: Date(timeIntervalSince1970: 0),
+      turns: [AskConversation.Turn(question: "前の質問", answer: "前の回答")])
+    history.stored = [saved]
+    let coordinator = coordinator()
+    coordinator.begin()
+    coordinator.openHistory()
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.history?.results.map(\.id) == [saved.id])
+
+    try history.removeAll()
+    coordinator.reopen(saved.id)
+    await coordinator.waitForHistory()
+
+    #expect(coordinator.content?.turns.isEmpty == true)
+    #expect(coordinator.content?.history?.results.isEmpty == true)
+    #expect(history.queries == ["", ""])
+  }
+
+  @Test("ASK-08: 設定画面から全部消したと知らされたら、出している一覧をすぐ消して探し直す")
+  func clearsListWhenRemovedAll() async throws {
+    history.isEnabled = true
+    history.stored = [
+      AskConversation(
+        startedAt: Date(timeIntervalSince1970: 0),
+        turns: [AskConversation.Turn(question: "前の質問", answer: "前の回答")])
+    ]
+    let coordinator = coordinator()
+    coordinator.begin()
+    coordinator.openHistory()
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.history?.results.count == 1)
+
+    try history.removeAll()
+    coordinator.historyRemovedAll()
+    #expect(coordinator.content?.history?.results.isEmpty == true)
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.history?.results.isEmpty == true)
+    #expect(history.queries == ["", ""])
+
+    // 履歴をオフにしてから消したときは、履歴の表示を閉じる
+    history.isEnabled = false
+    coordinator.historyRemovedAll()
+    #expect(coordinator.content?.history == nil)
+  }
+
+  @Test("ASK-08: 探している間に設定画面から全部消したら、消す前の結果を出さずに探し直す")
+  func discardsSearchStartedBeforeRemovingAll() async throws {
+    history.isEnabled = true
+    history.stored = [
+      AskConversation(
+        startedAt: Date(timeIntervalSince1970: 0),
+        turns: [AskConversation.Turn(question: "前の質問", answer: "前の回答")])
+    ]
+    let coordinator = coordinator()
+    coordinator.begin()
+    coordinator.openHistory()
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.history?.results.count == 1)
+    // 一覧を出した後に探し直し、結果が返る前に全部消す
+    history.holdsSearches = true
+    coordinator.searchHistory("前")
+    while history.heldSearchCount == 0 { await Task.yield() }
+    try history.removeAll()
+    // 消す前の結果を返させ、探し直しは待たせたまま、出している一覧が消えたかを確かめる
+    history.resumeHeldSearches()
+    while history.queries.count < 3 || history.heldSearchCount == 0 { await Task.yield() }
+    #expect(coordinator.content?.history?.results.isEmpty == true)
+
+    history.releaseSearches()
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.history?.results.isEmpty == true)
+    #expect(history.queries == ["", "前", "前"])
+  }
+
   @Test("ASK-06, ASK-08: 履歴の会話を開き直して続けて質問すると、その会話のやり取りを添え、同じ会話として保存する")
   func reopensConversation() async {
     history.isEnabled = true

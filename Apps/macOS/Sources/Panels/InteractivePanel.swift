@@ -13,6 +13,8 @@ import SwiftUI
 final class InteractivePanel: NSPanel {
   /// 閉じたとき（Esc・閉じるボタン・`close()`）に1回呼ぶ
   var onClose: (() -> Void)?
+  /// Esc（変換中を除く）を押したときに呼ぶ。設定しなければ閉じる。気軽に聞くは、履歴を閉じる・回答を止める・閉じるを順に選ぶ
+  var onEscape: (() -> Void)?
 
   init(title: String) {
     super.init(
@@ -59,7 +61,11 @@ final class InteractivePanel: NSPanel {
         keyCode: event.keyCode, modifiers: event.modifierFlags,
         hasMarkedText: (firstResponder as? NSTextInputClient)?.hasMarkedText() ?? false)
     {
-      close()
+      if let onEscape {
+        onEscape()
+      } else {
+        close()
+      }
       return
     }
     super.sendEvent(event)
