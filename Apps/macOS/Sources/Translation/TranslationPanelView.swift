@@ -7,6 +7,7 @@ import UtterText
 /// 原文の言語・訳す先・トーンごとの訳案を出す。Tab で次の訳案、Enter で置き換え、⌘C でコピー、Esc で閉じる（Esc はパネルが受ける）。
 /// 置き換えた後にパネルを閉じない設定では、元に戻すを出す。送れない理由は、設定を開くボタンと一緒に出す。
 /// 訳す先の言語の声が端末にあれば、訳案ごとに読み上げのボタンを出す（#443）。
+/// 訳案が届き終わったら、チップで言い直す・訳案ごとに戻し訳を出す（#442）。言い直している間も前の訳案から置き換えられる。
 /// 色は `TranslationPanelPalette`（外観に合わせてライト・ダークを切り替え、文字は 4.5:1 以上）で、後ろが透けない面を敷く。
 struct TranslationPanelView: View {
   let model: TranslationPanelModel
@@ -25,6 +26,9 @@ struct TranslationPanelView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxHeight: Self.maxBodyHeight)
+        if content.phase == .finished {
+          chips(content)
+        }
         footer(content)
       }
     }
@@ -136,6 +140,16 @@ struct TranslationPanelView: View {
               isSpeaking: candidate.tone == content.speakingTone,
               toggle: { actions.speak(candidate.tone) })
             : nil,
+          // 戻し訳は届き終わった訳案だけ。出している行では、隠すボタンにする
+          backTranslation: content.phase == .finished
+            ? CandidateRow.BackTranslation(
+              openSettings: actions.openSettings,
+              state: content.backTranslation?.tone == candidate.tone
+                ? content.backTranslation : nil,
+              isEnabled: content.canFollowUp
+                || content.backTranslation?.tone == candidate.tone,
+              toggle: { actions.backTranslate(candidate.tone) })
+            : nil,
           select: { actions.select(candidate.tone) })
       }
       if content.phase == .translating, content.inProgress == nil {
@@ -150,7 +164,58 @@ struct TranslationPanelView: View {
           .foregroundStyle(UtterTheme.translationSecondaryText)
           .fixedSize(horizontal: false, vertical: true)
       }
+      if let adjustment = content.adjustment {
+        adjusting(adjustment)
+      }
     }
+  }
+
+  /// 言い直している訳案（表示だけ）と、言い直せなかった理由。前の訳案は上に残す
+  @ViewBuilder
+  private func adjusting(_ adjustment: TranslationAdjustmentState) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      if let problem = adjustment.problem {
+        Text(TranslationMessage.adjustmentFailure(problem))
+          .font(.callout)
+          .fixedSize(horizontal: false, vertical: true)
+        settingsButton(for: problem)
+      } else {
+        HStack(spacing: 6) {
+          ProgressView().controlSize(.small)
+          Text("「\(TranslationMessage.name(of: adjustment.adjustment))」で言い直しています…")
+            .foregroundStyle(UtterTheme.translationSecondaryText)
+        }
+        ForEach(adjustment.candidates, id: \.tone) { candidate in
+          Text(candidate.text)
+            .font(.callout)
+            .foregroundStyle(UtterTheme.translationSecondaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+    }
+  }
+
+  /// 直せる設定を開くボタン（TRN-08）。言い直し・戻し訳の失敗でも、最初の翻訳の失敗と同じく出す
+  @ViewBuilder
+  private func settingsButton(for problem: TranslationProblem) -> some View {
+    if let destination = problem.settingsDestination {
+      Button(TranslationMessage.buttonTitle(for: destination)) {
+        actions.openSettings(destination)
+      }
+      .controlSize(.small)
+    }
+  }
+
+  /// 言い直しのチップ（TRN-06）。送っている間は押せない（操作1回につき送信1回, TRN-07）
+  private func chips(_ content: TranslationPanelContent) -> some View {
+    HStack(spacing: 6) {
+      ForEach(TranslationAdjustment.allCases, id: \.self) { adjustment in
+        Button(TranslationMessage.name(of: adjustment)) { actions.adjust(adjustment) }
+          .controlSize(.small)
+      }
+    }
+    .disabled(!content.canFollowUp)
   }
 
   private func footer(_ content: TranslationPanelContent) -> some View {
@@ -188,6 +253,8 @@ private struct CandidateRow: View {
   let isReplaced: Bool
   /// 読み上げのボタン。出さないときは `nil`
   let speech: Speech?
+  /// 戻し訳のボタンと表示。出さないときは `nil`
+  let backTranslation: BackTranslation?
   let select: () -> Void
 
   struct Speech {
@@ -195,19 +262,45 @@ private struct CandidateRow: View {
     let toggle: () -> Void
   }
 
+  struct BackTranslation {
+    let openSettings: (TranslationSettingsDestination) -> Void
+    /// この行の戻し訳。出していなければ `nil`
+    let state: TranslationBackTranslationState?
+    let isEnabled: Bool
+    let toggle: () -> Void
+  }
+
   var body: some View {
-    HStack(alignment: .top, spacing: 4) {
-      row
-      if let speech {
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(alignment: .top, spacing: 4) {
+        row
         // 行のボタンの中に入れると押せないことがあるため、行の横に置く
-        Button(action: speech.toggle) {
-          Image(systemName: speech.isSpeaking ? "stop.fill" : "speaker.wave.2")
-            .frame(width: 20, height: 20)
+        VStack(spacing: 2) {
+          if let speech {
+            Button(action: speech.toggle) {
+              Image(systemName: speech.isSpeaking ? "stop.fill" : "speaker.wave.2")
+                .frame(width: 20, height: 20)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(speech.isSpeaking ? "読み上げを止める" : "読み上げる")
+            .help(speech.isSpeaking ? "読み上げを止める" : "読み上げる")
+          }
+          if let backTranslation {
+            let title = backTranslation.state == nil ? "戻し訳を出す" : "戻し訳を隠す"
+            Button(action: backTranslation.toggle) {
+              Image(systemName: "arrow.uturn.backward")
+                .frame(width: 20, height: 20)
+            }
+            .buttonStyle(.borderless)
+            .disabled(!backTranslation.isEnabled)
+            .accessibilityLabel(title)
+            .help(title)
+          }
         }
-        .buttonStyle(.borderless)
         .padding(.top, 6)
-        .accessibilityLabel(speech.isSpeaking ? "読み上げを止める" : "読み上げる")
-        .help(speech.isSpeaking ? "読み上げを止める" : "読み上げる")
+      }
+      if let backTranslation, let state = backTranslation.state {
+        BackTranslationView(state: state, openSettings: backTranslation.openSettings)
       }
     }
   }
@@ -242,5 +335,53 @@ private struct CandidateRow: View {
     }
     .buttonStyle(.plain)
     .accessibilityAddTraits(isSelected ? .isSelected : [])
+  }
+}
+
+/// 戻し訳（訳案を原文の言語へ戻したもの）の表示
+private struct BackTranslationView: View {
+  let state: TranslationBackTranslationState
+  let openSettings: (TranslationSettingsDestination) -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      content
+      // 直せる設定を開くボタン（TRN-08）
+      if let destination = state.problem?.settingsDestination {
+        Button(TranslationMessage.buttonTitle(for: destination)) { openSettings(destination) }
+          .controlSize(.small)
+          .padding(.horizontal, 8)
+      }
+    }
+  }
+
+  private var content: some View {
+    HStack(alignment: .top, spacing: 6) {
+      Image(systemName: "arrow.uturn.backward")
+        .accessibilityHidden(true)
+      if let problem = state.problem {
+        Text(TranslationMessage.backTranslationFailure(problem))
+          .fixedSize(horizontal: false, vertical: true)
+      } else if let text = state.text {
+        Text(text)
+          .textSelection(.enabled)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .fixedSize(horizontal: false, vertical: true)
+      } else {
+        ProgressView().controlSize(.mini)
+        Text("戻し訳を作っています…")
+      }
+    }
+    .font(.callout)
+    .foregroundStyle(UtterTheme.translationSecondaryText)
+    .padding(.horizontal, 8)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("戻し訳")
+    .accessibilityValue(accessibilityValue)
+  }
+
+  private var accessibilityValue: String {
+    if let problem = state.problem { return TranslationMessage.backTranslationFailure(problem) }
+    return state.text ?? "作っています"
   }
 }

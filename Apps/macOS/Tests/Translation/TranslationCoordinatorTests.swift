@@ -523,12 +523,15 @@ struct TranslationCoordinatorTests {
             inProgress: .natural, note: nil, backTranslation: nil))
       ]
     }
+    sender.keepsOpen = true
     let coordinator = coordinator()
     #expect(coordinator.begin() == nil)
-    await coordinator.waitForTranslation()
+    await waitUntil { coordinator.content?.candidates.isEmpty == false }
 
     coordinator.toggleSpeech(.natural)
     #expect(speaker.spoken.isEmpty)
+    sender.openStream?.finish()
+    await coordinator.waitForTranslation()
   }
 
   @Test("#443: 別の訳案が届いている途中に読み上げ、その後で失敗したら、失敗を出す前に読み上げを止める")
@@ -561,6 +564,250 @@ struct TranslationCoordinatorTests {
     #expect(coordinator.content?.phase == .problem(.failed))
     #expect(coordinator.content?.speakingTone == nil)
     #expect(speaker.stopCount > stopsBeforeFailure)
+  }
+
+  // MARK: 言い直す・戻し訳
+
+  private static let politer = TranslationCandidate(tone: .natural, text: "ありがとうございます!")
+  private static let politest = TranslationCandidate(tone: .polite, text: "誠にありがとうございます。")
+
+  /// 言い直し・戻し訳の依頼に返す出来事。最初の翻訳は `answer(for:)`
+  private static func followUp(_ request: TranslationRequest) -> [TranslationEvent] {
+    switch request.kind {
+    case .translate:
+      answer(for: request)
+    case .adjust:
+      [
+        .partial(
+          TranslationDraft(
+            candidates: [politer], inProgress: .polite, note: nil, backTranslation: nil)),
+        .finished(
+          TranslationResult(
+            candidates: [politer, politest], note: "言い直し", backTranslation: nil, usage: nil)),
+      ]
+    case .backTranslate:
+      [
+        .partial(
+          TranslationDraft(candidates: [], inProgress: nil, note: nil, backTranslation: "Than")),
+        .finished(
+          TranslationResult(candidates: [], note: nil, backTranslation: "Thanks.", usage: nil)),
+      ]
+    }
+  }
+
+  /// 開いたままのストリームから、届いた内容をパネルが受け取るまで待つ
+  private func waitUntil(_ condition: () -> Bool) async {
+    for _ in 0..<200 where !condition() {
+      await Task.yield()
+    }
+  }
+
+  @Test("TRN-06: チップで前の訳案を材料に1回だけ送り、届き終わるまで前の訳案から置き換えられる")
+  func adjustKeepsPreviousCandidates() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator, closesAfterReplace: false)
+    // 言い直しは途中まで届いたところで止めておく
+    sender.keepsOpen = true
+    sender.events = { request in Array(Self.followUp(request).prefix(1)) }
+
+    coordinator.adjust(.morePolite)
+    await waitUntil { coordinator.content?.adjustment?.candidates.isEmpty == false }
+
+    #expect(sender.requests.count == 2)
+    #expect(
+      sender.requests.last?.kind
+        == .adjust(previous: [Self.natural, Self.polite], adjustment: .morePolite))
+    #expect(sender.requests.last?.tones == [.natural, .polite])
+    // 言い直している間も前の訳案を出し、そこから置き換えられる
+    #expect(coordinator.content?.candidates == [Self.natural, Self.polite])
+    #expect(coordinator.content?.adjustment?.candidates == [Self.politer])
+    #expect(coordinator.content?.applicableCandidate == Self.natural)
+    #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
+    #expect(field.value == "Hello. ありがとう。")
+
+    // 終わりの知らせがないまま閉じたら、言い直せなかったと出す（前の訳案は残す）
+    sender.openStream?.finish()
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.adjustment?.problem == .failed)
+    #expect(coordinator.content?.candidates == [Self.natural, Self.polite])
+  }
+
+  @Test("TRN-06: 言い直しが届き終わったら訳案を差し替え、同じトーンでも置き換えられるようにする")
+  func adjustReplacesCandidates() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator, closesAfterReplace: false)
+    _ = await coordinator.replace()
+    #expect(coordinator.content?.replacedTone == .natural)
+
+    coordinator.adjust(.morePolite)
+    await coordinator.waitForTranslation()
+
+    #expect(coordinator.content?.candidates == [Self.politer, Self.politest])
+    #expect(coordinator.content?.note == "言い直し")
+    #expect(coordinator.content?.adjustment == nil)
+    #expect(coordinator.content?.replacedTone == nil)
+    #expect(coordinator.content?.selectedTone == .natural)
+    #expect(coordinator.canUndo)
+  }
+
+  @Test("TRN-06: 置き換えの読み戻しを待つ間に戻し訳を始めても、置き換えた訳案を置き換え済みにする")
+  func backTranslationDuringReplaceKeepsReplacedTone() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator, closesAfterReplace: false)
+    // AX の書き込みが反映されず、貼り付けの後の待ちの間に入力欄が置き換わる
+    field.axBehavior = .ignored
+    clock.onSleep = { [field] in
+      field.value = "Hello. ありがとう。"
+      coordinator.toggleBackTranslation(.polite)
+    }
+
+    #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
+    await coordinator.waitForTranslation()
+
+    #expect(sender.requests.last?.kind == .backTranslate(Self.polite))
+    #expect(coordinator.content?.replacedTone == .natural)
+    #expect(await coordinator.replace() == .noCandidate)
+  }
+
+  @Test("TRN-06: 置き換えの読み戻しを待つ間に言い直しが届き終わったら、新しい訳案を置き換え済みにしない")
+  func adjustDuringReplaceDoesNotMarkNewCandidates() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator, closesAfterReplace: false)
+    field.axBehavior = .ignored
+    clock.onSleep = { [field] in
+      field.value = "Hello. ありがとう。"
+      coordinator.adjust(.morePolite)
+      await coordinator.waitForTranslation()
+    }
+
+    #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
+
+    #expect(coordinator.content?.candidates == [Self.politer, Self.politest])
+    #expect(coordinator.content?.replacedTone == nil)
+  }
+
+  @Test("TRN-07: 言い直しに失敗しても前の訳案を残し、自動で送り直さない。チップを押し直すと1回送る")
+  func adjustFailureKeepsPrevious() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    sender.events = { _ in [.failed(.stream(.provider(.timeout)))] }
+
+    coordinator.adjust(.shorter)
+    await coordinator.waitForTranslation()
+
+    #expect(sender.requests.count == 2)
+    #expect(coordinator.content?.adjustment?.problem == .failed)
+    #expect(coordinator.content?.candidates == [Self.natural, Self.polite])
+    #expect(coordinator.content?.applicableCandidate == Self.natural)
+
+    coordinator.adjust(.shorter)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 3)
+  }
+
+  @Test("TRN-07: 言い直し・戻し訳も送るたびに機密の判定と同意を確かめ、同意がなければ送らない")
+  func followUpChecksEachTime() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(sender.decisions.count == 1)
+    sender.unavailable = .consentNotGranted
+
+    coordinator.adjust(.moreCasual)
+    await coordinator.waitForTranslation()
+    #expect(sender.decisions.count == 2)
+    #expect(sender.requests.count == 1)
+    #expect(coordinator.content?.adjustment?.problem == .consentNotGranted)
+
+    coordinator.toggleBackTranslation(.natural)
+    await coordinator.waitForTranslation()
+    #expect(sender.decisions.count == 3)
+    #expect(sender.requests.count == 1)
+    #expect(coordinator.content?.backTranslation?.problem == .consentNotGranted)
+  }
+
+  @Test("TRN-06: 戻し訳を1回送って出し、もう一度押すと隠す")
+  func backTranslation() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator)
+
+    coordinator.toggleBackTranslation(.polite)
+    await coordinator.waitForTranslation()
+
+    #expect(sender.requests.count == 2)
+    #expect(sender.requests.last?.kind == .backTranslate(Self.polite))
+    #expect(coordinator.content?.backTranslation?.tone == .polite)
+    #expect(coordinator.content?.backTranslation?.text == "Thanks.")
+    #expect(coordinator.content?.backTranslation?.isFinished == true)
+    // 戻し訳は訳案を変えない
+    #expect(coordinator.content?.candidates == [Self.natural, Self.polite])
+
+    coordinator.toggleBackTranslation(.polite)
+    #expect(coordinator.content?.backTranslation == nil)
+    #expect(sender.requests.count == 2)
+  }
+
+  @Test("TRN-06: 戻し訳が空なら、取得できなかったと出す")
+  func emptyBackTranslation() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    sender.events = { _ in
+      [.finished(TranslationResult(candidates: [], note: nil, backTranslation: " ", usage: nil))]
+    }
+
+    coordinator.toggleBackTranslation(.natural)
+    await coordinator.waitForTranslation()
+
+    #expect(coordinator.content?.backTranslation?.problem == .failed)
+  }
+
+  @Test("TRN-07: 送っている間は、チップ・戻し訳を押しても重ねて送らない。戻し訳を隠すと送信を止める")
+  func noOverlappingSends() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator)
+    // 戻し訳は途中まで届いたところで止めておく
+    sender.keepsOpen = true
+    sender.events = { request in Array(Self.followUp(request).prefix(1)) }
+
+    coordinator.toggleBackTranslation(.natural)
+    await waitUntil { coordinator.content?.backTranslation?.text != nil }
+    #expect(coordinator.content?.canFollowUp == false)
+    coordinator.adjust(.shorter)
+    coordinator.toggleBackTranslation(.polite)
+    #expect(sender.requests.count == 2)
+    #expect(coordinator.content?.adjustment == nil)
+
+    coordinator.toggleBackTranslation(.natural)
+    #expect(coordinator.content?.backTranslation == nil)
+    #expect(coordinator.content?.canFollowUp == true)
+    // 止めた送信の続きが届いても出さない
+    sender.openStream?.yield(
+      .finished(TranslationResult(candidates: [], note: nil, backTranslation: "x", usage: nil)))
+    sender.openStream?.finish()
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.backTranslation == nil)
+  }
+
+  @Test("TRN-06: 訳す先を切り替えると、言い直しと戻し訳を消して同じ原文で訳し直す")
+  func chooseTargetClearsFollowUps() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator)
+    coordinator.toggleBackTranslation(.natural)
+    await coordinator.waitForTranslation()
+
+    coordinator.chooseTarget(.korean)
+    #expect(coordinator.content?.backTranslation == nil)
+    #expect(coordinator.content?.adjustment == nil)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.kind == .translate)
+    #expect(sender.requests.last?.targetLanguage == .korean)
+    #expect(sender.requests.last?.source == "Thanks.")
   }
 
   // MARK: 閉じる

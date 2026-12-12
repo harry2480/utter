@@ -19,6 +19,9 @@ import UtterText
 /// - 原文・訳案はログに出さず、履歴にも残さない（TRN-11）
 /// - 訳案は端末の中の音声合成で読み上げる（#443）。その言語の声がなければ出さない。閉じる・別の訳案を選ぶ・訳し直すと止める。
 ///   パネルを開いている間は録音を始めない（`PanelFeatureArbiter`）ため、閉じるときに止めれば録音中に読み上げない
+/// - チップで言い直す・戻し訳を出す（TRN-06, #442）。どちらも操作1回につき1回だけ送り、送るたびに同意・予算・機密を確かめる（TRN-07）。
+///   言い直している間も前の訳案を残し、そこから置き換え・コピーできる。失敗しても前の訳案は残し、自動で送り直さない。
+///   送っている間はほかの送信を始めない
 @MainActor
 final class TranslationCoordinator {
   /// 開いている翻訳
@@ -44,6 +47,9 @@ final class TranslationCoordinator {
   private var requestNumber = 0
   /// 置き換え・元に戻すの途中か。読み戻しを待つ間に重ねて操作されても、二重に書き換えない
   private var isWriting = false
+  /// 訳案の世代。訳し直す・言い直しが届き終わると増やす（戻し訳では増やさない）。
+  /// 読み戻しを待つ間に訳案が差し替わったら、新しい訳案を置き換え済みにしない
+  private var candidateGeneration = 0
   /// 読み上げの番号。止めた後に届いた「読み終えた」を今の読み上げのものと取り違えない
   private var speechNumber = 0
 
@@ -163,19 +169,28 @@ final class TranslationCoordinator {
     stopTranslation()
     stopSpeaking()
     translation.content.speakingTone = nil
-    requestNumber += 1
-    let number = requestNumber
     translation.content.candidates = []
     translation.content.inProgress = nil
     translation.content.note = nil
     translation.content.selectedTone = nil
     translation.content.phase = .translating
+    translation.content.adjustment = nil
+    translation.content.backTranslation = nil
     // 訳し直した訳案は、同じトーンでも置き換えられるようにする。元に戻す先（`committed`）は残す
     translation.content.replacedTone = nil
+    candidateGeneration += 1
     active = translation
     presenter.showPanel(translation.content)
+    startRequest(.translate)
+  }
+
+  /// 前の送信を止めて、新しい番号で1回送る
+  private func startRequest(_ kind: TranslationRequest.Kind) {
+    stopTranslation()
+    requestNumber += 1
+    let number = requestNumber
     translationTask = Task { [weak self] in
-      await self?.translate(number: number)
+      await self?.send(kind, number: number)
     }
   }
 
@@ -189,21 +204,28 @@ final class TranslationCoordinator {
     translationTask = nil
   }
 
-  private func translate(number: Int) async {
+  /// 1回送り、届いたものを種類ごとにパネルへ出す。失敗しても送り直さない（TRN-07）
+  private func send(_ kind: TranslationRequest.Kind, number: Int) async {
     guard let translation = active else { return }
     let captured = translation.selection
     let preferences = sender.preferences()
     let context = await sender.context(forApp: captured.app)
     guard isCurrent(number) else { return }
+    // 言い直しは前の訳案と同じトーンで求める
+    let tones: [TranslationTone] =
+      if case .adjust(let previous, _) = kind {
+        previous.map(\.tone)
+      } else {
+        TranslationPreferences.normalizedTones(preferences.tones)
+          .compactMap(TranslationTone.init(rawValue:))
+      }
     let request = TranslationRequest(
       source: captured.text, sourceLanguage: translation.content.sourceLanguage,
-      targetLanguage: translation.content.target,
-      tones: TranslationPreferences.normalizedTones(preferences.tones)
-        .compactMap(TranslationTone.init(rawValue:)),
+      targetLanguage: translation.content.target, tones: tones,
       style: preferences.usesAppStyle ? context.style : nil,
-      dictionaryTerms: context.dictionaryTerms)
+      dictionaryTerms: context.dictionaryTerms, kind: kind)
     if let issue = request.issue {
-      finish(number, failure: .request(issue))
+      fail(number, kind, TranslationProblem(.request(issue)))
       return
     }
     // 送る前と送る直前に、選択を読んだ入力欄と開始時の前面アプリで判定し直す（7章）
@@ -218,7 +240,7 @@ final class TranslationCoordinator {
     let events: StoppableAsyncStream<TranslationEvent>
     switch start {
     case .unavailable(let problem):
-      update(number) { $0.phase = .problem(problem) }
+      fail(number, kind, problem)
       return
     case .started(let stream):
       events = stream
@@ -227,40 +249,105 @@ final class TranslationCoordinator {
       guard isCurrent(number) else { return }
       switch event {
       case .partial(let draft):
-        update(number) { content in
-          content.candidates = draft.candidates
-          content.inProgress = draft.inProgress
-          content.note = draft.note
-          if content.selectedTone == nil {
-            content.selectedTone = content.completedCandidates.first?.tone
-          }
-        }
+        receive(draft, kind, number)
       case .finished(let result):
-        update(number) { content in
-          content.candidates = result.candidates
-          content.inProgress = nil
-          content.note = result.note
-          if content.selectedCandidate == nil {
-            content.selectedTone = result.candidates.first?.tone
-          }
-          content.phase = .finished
-        }
+        complete(result, kind, number)
         return
       case .failed(let failure):
-        finish(number, failure: failure)
+        fail(number, kind, TranslationProblem(failure))
         return
+      }
+    }
+    // 終わりの知らせがないまま閉じた（止めたときは `fail` が今の送信でないとして何もしない）
+    fail(number, kind, .failed)
+  }
+
+  /// 届いている途中の訳案・戻し訳を出す
+  private func receive(_ draft: TranslationDraft, _ kind: TranslationRequest.Kind, _ number: Int) {
+    update(number) { content in
+      switch kind {
+      case .translate:
+        content.candidates = draft.candidates
+        content.inProgress = draft.inProgress
+        content.note = draft.note
+        if content.selectedTone == nil {
+          content.selectedTone = content.completedCandidates.first?.tone
+        }
+      case .adjust:
+        content.adjustment?.candidates = draft.candidates
+        content.adjustment?.inProgress = draft.inProgress
+      case .backTranslate:
+        content.backTranslation?.text = draft.backTranslation
       }
     }
   }
 
-  private func finish(_ number: Int, failure: TranslationFailure) {
-    // 失敗画面では訳案の行（止めるボタン）が隠れるので、出す前に読み上げを止める。
+  /// 全体が届いて検証を通ったものを出す
+  private func complete(_ result: TranslationResult, _ kind: TranslationRequest.Kind, _ number: Int)
+  {
+    switch kind {
+    case .translate:
+      update(number) { content in
+        content.candidates = result.candidates
+        content.inProgress = nil
+        content.note = result.note
+        if content.selectedCandidate == nil {
+          content.selectedTone = result.candidates.first?.tone
+        }
+        content.phase = .finished
+      }
+    case .adjust:
+      guard isCurrent(number) else { return }
+      // 読み上げている前の訳案は言い直しで消えるので止める
+      if active?.content.speakingTone != nil { stopSpeaking() }
+      candidateGeneration += 1
+      update(number) { content in
+        content.candidates = result.candidates
+        content.inProgress = nil
+        content.note = result.note
+        content.adjustment = nil
+        content.speakingTone = nil
+        // 言い直した訳案は、同じトーンでも置き換えられるようにする
+        content.replacedTone = nil
+        if content.selectedCandidate == nil {
+          content.selectedTone = result.candidates.first?.tone
+        }
+      }
+    case .backTranslate:
+      guard let text = result.backTranslation, !text.allSatisfy(\.isWhitespace) else {
+        fail(number, kind, .failed)
+        return
+      }
+      update(number) { content in
+        content.backTranslation?.text = text
+        content.backTranslation?.isFinished = true
+      }
+    }
+  }
+
+  /// 送らなかった・得られなかった理由を出す。`problem` が `nil` なのは、原文がすでに訳す先の言語のとき
+  private func fail(
+    _ number: Int, _ kind: TranslationRequest.Kind, _ problem: TranslationProblem?
+  ) {
     guard isCurrent(number) else { return }
-    stopSpeaking()
-    update(number) { content in
-      content.inProgress = nil
-      content.speakingTone = nil
-      content.phase = TranslationProblem(failure).map { .problem($0) } ?? .alreadyInTarget
+    switch kind {
+    case .translate:
+      // 失敗画面では訳案の行（止めるボタン）が隠れるので、出す前に読み上げを止める。
+      stopSpeaking()
+      update(number) { content in
+        content.inProgress = nil
+        content.speakingTone = nil
+        content.phase = problem.map { .problem($0) } ?? .alreadyInTarget
+      }
+    case .adjust:
+      // 前の訳案はそのまま残し、置き換え・コピーできるようにする
+      update(number) { content in
+        content.adjustment?.candidates = []
+        content.adjustment?.inProgress = nil
+        content.adjustment?.problem = problem ?? .failed
+      }
+    case .backTranslate:
+      update(number) { $0.backTranslation?.problem = problem ?? .failed }
     }
   }
 
@@ -273,6 +360,42 @@ final class TranslationCoordinator {
     change(&translation.content)
     active = translation
     presenter.showPanel(translation.content)
+  }
+
+  // MARK: - 言い直す・戻し訳
+
+  /// チップで言い直す（TRN-06）。前の訳案を材料に1回だけ送り、届き終わるまで前の訳案を残す（そこから置き換え・コピーできる）。
+  /// 失敗しても送り直さない（チップを押し直すのが「もう一度」, TRN-07）
+  func adjust(_ adjustment: TranslationAdjustment) {
+    guard var translation = active, translation.content.canFollowUp else { return }
+    let previous = translation.content.completedCandidates
+    translation.content.adjustment = TranslationAdjustmentState(adjustment: adjustment)
+    translation.content.backTranslation = nil
+    active = translation
+    presenter.showPanel(translation.content)
+    startRequest(.adjust(previous: previous, adjustment: adjustment))
+  }
+
+  /// 訳案の戻し訳を出す。その訳案の戻し訳を出していれば隠す（送っている途中なら止める）（TRN-06）
+  func toggleBackTranslation(_ tone: TranslationTone) {
+    guard var translation = active else { return }
+    if let shown = translation.content.backTranslation, shown.tone == tone {
+      if shown.isRunning {
+        stopTranslation()
+        requestNumber += 1
+      }
+      translation.content.backTranslation = nil
+      active = translation
+      presenter.showPanel(translation.content)
+      return
+    }
+    guard translation.content.canFollowUp,
+      let candidate = translation.content.completedCandidates.first(where: { $0.tone == tone })
+    else { return }
+    translation.content.backTranslation = TranslationBackTranslationState(tone: tone)
+    active = translation
+    presenter.showPanel(translation.content)
+    startRequest(.backTranslate(candidate))
   }
 
   // MARK: - 選ぶ・コピー
@@ -309,7 +432,9 @@ final class TranslationCoordinator {
   ///
   /// 読み上げる訳案を選ぶ（ほかの訳案の読み上げは止める）。届き終わっていない訳案・声のない言語では何もしない
   func toggleSpeech(_ tone: TranslationTone) {
+    // 失敗画面・同じ言語の画面では訳案の行を出さないので読み上げない
     guard var translation = active, translation.content.canSpeak,
+      translation.content.phase == .translating || translation.content.phase == .finished,
       let candidate = translation.content.completedCandidates.first(where: { $0.tone == tone })
     else { return }
     if translation.content.speakingTone == tone {
@@ -372,8 +497,8 @@ final class TranslationCoordinator {
     guard candidate.tone != translation.content.replacedTone else { return .noCandidate }
     isWriting = true
     defer { isWriting = false }
-    // 読み戻しを待つ間に訳し直したら、新しい訳案を置き換え済みにしない
-    let number = requestNumber
+    // 読み戻しを待つ間に訳し直した・言い直しが届き終わったら、新しい訳案を置き換え済みにしない
+    let candidates = candidateGeneration
     let previous = committed
     let base = previous?.currentSelection ?? translation.selection
 
@@ -396,7 +521,8 @@ final class TranslationCoordinator {
         if sender.preferences().closesAfterReplace {
           close()
         } else {
-          if requestNumber == number {
+          // 戻し訳を始めても訳案は変わらないので、送信の番号ではなく訳案の世代で見分ける
+          if candidateGeneration == candidates {
             current.content.replacedTone = candidate.tone
           }
           current.content.canUndo = committed != nil

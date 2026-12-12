@@ -39,6 +39,26 @@ enum TranslationMessage {
     }
   }
 
+  /// チップの表示名（TRN-06）
+  static func name(of adjustment: TranslationAdjustment) -> String {
+    switch adjustment {
+    case .moreCasual: "もっとカジュアルに"
+    case .morePolite: "もっとていねいに"
+    case .shorter: "短く"
+    case .closerToIntent: "意図に近づける"
+    }
+  }
+
+  /// 言い直せなかった理由。前の訳案は残っている
+  static func adjustmentFailure(_ problem: TranslationProblem) -> String {
+    problem == .failed ? "言い直した訳案を取得できませんでした。前の訳案はそのまま使えます。" : text(for: problem)
+  }
+
+  /// 戻し訳できなかった理由
+  static func backTranslationFailure(_ problem: TranslationProblem) -> String {
+    problem == .failed ? "戻し訳を取得できませんでした。" : text(for: problem)
+  }
+
   /// 送れない・訳せなかった理由（例外8・10）
   static func text(for problem: TranslationProblem) -> String {
     switch problem {

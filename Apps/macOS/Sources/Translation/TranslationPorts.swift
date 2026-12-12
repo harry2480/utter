@@ -142,6 +142,21 @@ struct TranslationPanelContent: Hashable, Sendable {
   var canSpeak = false
   /// 読み上げている訳案のトーン。読み上げていなければ `nil`
   var speakingTone: TranslationTone?
+  /// チップでの言い直し（TRN-06, #442）。言い直している間・失敗したときだけ持つ。届き終わると `candidates` を置き換えて消える
+  var adjustment: TranslationAdjustmentState?
+  /// 戻し訳（TRN-06, #442）。出している間だけ持つ。訳案が変わると消える
+  var backTranslation: TranslationBackTranslationState?
+
+  /// 何かを送っている途中か。送っている間は、ほかの送信（チップ・戻し訳）を始めない（TRN-07：操作1回につき送信1回）
+  var isSending: Bool {
+    phase == .translating || adjustment?.isRunning == true
+      || backTranslation?.isRunning == true
+  }
+
+  /// チップで言い直す・戻し訳を出せるか。全体が届いて検証を通った訳案があり、ほかに送っていないときだけ
+  var canFollowUp: Bool {
+    phase == .finished && !completedCandidates.isEmpty && !isSending
+  }
 
   /// 選んでいる訳案。届き終わっていない案は選ばない
   var selectedCandidate: TranslationCandidate? {
@@ -158,6 +173,60 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 届き終わった訳案
   var completedCandidates: [TranslationCandidate] {
     candidates.filter { $0.tone != inProgress && !$0.text.isEmpty }
+  }
+}
+
+/// チップでの言い直しの進み具合（TRN-06, #442）。言い直している間も前の訳案（`TranslationPanelContent.candidates`）は残し、
+/// そこから置き換え・コピーできる。訳案を持つため、記録・ログ出力しない
+struct TranslationAdjustmentState: Hashable, Sendable {
+  let adjustment: TranslationAdjustment
+  /// 届いた言い直しの訳案（表示だけ。届き終わるまで置き換えに使わない）
+  var candidates: [TranslationCandidate] = []
+  var inProgress: TranslationTone?
+  /// 言い直せなかった理由。前の訳案はそのまま残す。「もう一度」はチップを押し直す
+  var problem: TranslationProblem?
+
+  /// 言い直している途中か
+  var isRunning: Bool { problem == nil }
+}
+
+extension TranslationAdjustmentState: CustomStringConvertible, CustomReflectable {
+  /// 本文は出さない（TRN-11）
+  var description: String {
+    "TranslationAdjustmentState(adjustment: \(adjustment), candidates: \(candidates.count))"
+  }
+
+  var customMirror: Mirror {
+    Mirror(
+      self, children: ["adjustment": adjustment, "candidates": candidates.count],
+      displayStyle: .struct)
+  }
+}
+
+/// 戻し訳（訳案を原文の言語へ戻したもの）の表示（TRN-06, #442）。本文を持つため、記録・ログ出力しない
+struct TranslationBackTranslationState: Hashable, Sendable {
+  /// 戻し訳した訳案のトーン
+  let tone: TranslationTone
+  /// 届いた戻し訳。届く前は `nil`
+  var text: String?
+  /// 戻し訳できなかった理由
+  var problem: TranslationProblem?
+  /// すべて届いたか
+  var isFinished = false
+
+  /// 送っている途中か
+  var isRunning: Bool { problem == nil && !isFinished }
+}
+
+extension TranslationBackTranslationState: CustomStringConvertible, CustomReflectable {
+  /// 本文は出さない（TRN-11）
+  var description: String {
+    "TranslationBackTranslationState(tone: \(tone), characters: \(text?.count ?? 0))"
+  }
+
+  var customMirror: Mirror {
+    Mirror(
+      self, children: ["tone": tone, "characters": text?.count ?? 0], displayStyle: .struct)
   }
 }
 
