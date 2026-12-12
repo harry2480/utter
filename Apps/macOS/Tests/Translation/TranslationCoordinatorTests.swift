@@ -657,7 +657,12 @@ struct TranslationCoordinatorTests {
     sender.events = { Self.followUp($0) }
     let coordinator = coordinator()
     await translated(coordinator, closesAfterReplace: false)
-    clock.onSleep = { coordinator.toggleBackTranslation(.polite) }
+    // AX の書き込みが反映されず、貼り付けの後の待ちの間に入力欄が置き換わる
+    field.axBehavior = .ignored
+    clock.onSleep = { [field] in
+      field.value = "Hello. ありがとう。"
+      coordinator.toggleBackTranslation(.polite)
+    }
 
     #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
     await coordinator.waitForTranslation()
@@ -672,7 +677,9 @@ struct TranslationCoordinatorTests {
     sender.events = { Self.followUp($0) }
     let coordinator = coordinator()
     await translated(coordinator, closesAfterReplace: false)
-    clock.onSleep = {
+    field.axBehavior = .ignored
+    clock.onSleep = { [field] in
+      field.value = "Hello. ありがとう。"
       coordinator.adjust(.morePolite)
       await coordinator.waitForTranslation()
     }
