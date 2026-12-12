@@ -473,6 +473,32 @@ struct AskCoordinatorTests {
     #expect(history.records.last?.conversation.id != saved.id)
   }
 
+  @Test("ASK-08: 保存が終わる前に会話を消しても、後から保存して消した会話を戻さない")
+  func removeWaitsForPendingRecord() async {
+    history.isEnabled = true
+    history.savesToStored = true
+    let saved = AskConversation(
+      startedAt: Date(timeIntervalSince1970: 0),
+      turns: [AskConversation.Turn(question: "前の質問", answer: "前の回答")])
+    history.stored = [saved]
+    let coordinator = coordinator()
+    coordinator.begin()
+    coordinator.openHistory()
+    await coordinator.waitForHistory()
+    coordinator.reopen(saved.id)
+    // 続けて質問し、同じ会話の保存が終わる前に履歴を開いて消す
+    history.recordDelay = .milliseconds(200)
+    #expect(coordinator.ask("続き"))
+    await coordinator.waitForAnswer()
+    coordinator.openHistory()
+
+    await coordinator.removeHistory(saved.id)
+    await coordinator.waitForHistory()
+
+    #expect(history.removed == [saved.id])
+    #expect(!history.stored.contains { $0.id == saved.id })
+  }
+
   @Test("ASK-08: Esc は履歴を探している間は履歴だけを閉じる")
   func escapeClosesHistory() async {
     history.isEnabled = true

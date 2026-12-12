@@ -493,6 +493,8 @@ final class AskCoordinator {
   /// 履歴を1件消す（ASK-08）。開いている会話を消したときは、この後の保存で消した会話を作り直さないよう新しい会話として扱う
   func removeHistory(_ id: UUID) async {
     guard active?.content.history != nil else { return }
+    // 予約済みの保存が削除の後に書き込むと消した会話が戻るため、保存を待ってから消す
+    await historyWrite?.value
     let removed = await history.remove(id)
     guard removed, var conversation = active else { return }
     conversation.content.history?.results.removeAll { $0.id == id }

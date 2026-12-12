@@ -56,6 +56,10 @@ final class StubAskHistory: AskHistoryAccess {
   var stored: [AskConversation] = []
   private(set) var queries: [String] = []
   private(set) var removed: [UUID] = []
+  /// 保存を遅らせる（保存と削除の順序を確かめる）
+  var recordDelay: Duration = .zero
+  /// 保存した会話を、探したときに返す会話にも入れる
+  var savesToStored = false
 
   func currentGeneration() -> InputHistoryRemovalGate.Generation {
     InputHistoryRemovalGate().current
@@ -65,7 +69,12 @@ final class StubAskHistory: AskHistoryAccess {
     _ conversation: AskConversation, startDecision: SensitiveInputDecision,
     generation: InputHistoryRemovalGate.Generation
   ) async {
+    if recordDelay > .zero { try? await Task.sleep(for: recordDelay) }
     records.append((conversation, startDecision))
+    if savesToStored {
+      stored.removeAll { $0.id == conversation.id }
+      stored.insert(conversation, at: 0)
+    }
   }
 
   func conversations(matching query: String) async -> [AskConversation] {
