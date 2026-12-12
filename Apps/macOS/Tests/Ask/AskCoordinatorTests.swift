@@ -611,6 +611,71 @@ struct AskCoordinatorTests {
     #expect(history.queries == [""])
   }
 
+  @Test("ASK-08: 履歴をオフにした後でオンに戻したら、パネルを閉じなくても履歴を開ける")
+  func historyReenabled() async {
+    history.isEnabled = true
+    let coordinator = coordinator()
+    coordinator.begin()
+    history.isEnabled = false
+    coordinator.openHistory()
+    #expect(coordinator.content?.history == nil)
+    #expect(coordinator.content?.historyEnabled == false)
+
+    history.isEnabled = true
+    coordinator.openHistory()
+    #expect(coordinator.content?.history != nil)
+    #expect(coordinator.content?.historyEnabled == true)
+  }
+
+  @Test("ASK-08: 探している間に履歴をオフにしたら、探した結果を出さずに履歴の表示を閉じる")
+  func searchFinishesAfterDisabled() async throws {
+    history.isEnabled = true
+    history.stored = [
+      AskConversation(
+        startedAt: Date(timeIntervalSince1970: 0),
+        turns: [AskConversation.Turn(question: "前の質問", answer: "前の回答")])
+    ]
+    history.holdsSearches = true
+    let coordinator = coordinator()
+    coordinator.begin()
+    coordinator.openHistory()
+    try await waitUntil { history.heldSearchCount == 1 }
+
+    history.isEnabled = false
+    history.releaseSearches()
+    await coordinator.waitForHistory()
+
+    #expect(coordinator.content?.history == nil)
+    #expect(coordinator.content?.historyEnabled == false)
+  }
+
+  @Test("ASK-08: 消す前に始めた検索が消し終えた後に返っても、消した会話を一覧に戻さない")
+  func staleSearchAfterRemoval() async throws {
+    history.isEnabled = true
+    let saved = AskConversation(
+      startedAt: Date(timeIntervalSince1970: 0),
+      turns: [AskConversation.Turn(question: "前の質問", answer: "前の回答")])
+    history.stored = [saved]
+    let coordinator = coordinator()
+    coordinator.begin()
+    coordinator.openHistory()
+    await coordinator.waitForHistory()
+    // 消す前に探し始め、結果を返すのを待たせる（結果には消す会話が入っている）
+    history.holdsSearches = true
+    coordinator.searchHistory("前")
+    try await waitUntil { history.heldSearchCount == 1 }
+
+    await coordinator.removeHistory(saved.id)
+    try await waitUntil { history.heldSearchCount == 2 }
+    history.releaseSearches()
+    await coordinator.waitForHistory()
+
+    #expect(history.removed == [saved.id])
+    #expect(coordinator.content?.history?.results.isEmpty == true)
+    coordinator.reopen(saved.id)
+    #expect(coordinator.content?.turns.isEmpty == true)
+  }
+
   @Test("ASK-08: Esc は履歴を探している間は履歴だけを閉じる")
   func escapeClosesHistory() async {
     history.isEnabled = true

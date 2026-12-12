@@ -93,7 +93,26 @@ final class StubAskHistory: AskHistoryAccess {
 
   func conversations(matching query: String) async -> [AskConversation] {
     queries.append(query)
-    return stored
+    let results = stored
+    if holdsSearches {
+      await withCheckedContinuation { heldSearches.append($0) }
+    }
+    return results
+  }
+
+  /// `true` の間は、検索の結果を `releaseSearches()` まで返さない（返したときは、探し始めたときの結果を返す）
+  var holdsSearches = false
+  private var heldSearches: [CheckedContinuation<Void, Never>] = []
+
+  /// 結果を返すのを待たせている検索の数
+  var heldSearchCount: Int { heldSearches.count }
+
+  /// 待たせている検索に結果を返させ、この後の検索は待たせない
+  func releaseSearches() {
+    holdsSearches = false
+    let held = heldSearches
+    heldSearches = []
+    for continuation in held { continuation.resume() }
   }
 
   func remove(_ id: UUID) async -> Bool {

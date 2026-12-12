@@ -437,23 +437,26 @@ final class AskCoordinator {
     await historySearch?.value
   }
 
-  /// 履歴の操作の前に、最新の設定で履歴がオンかを確かめる。オフに切り替わっていたら履歴の表示を閉じ、操作しない（ASK-08）
+  /// 履歴の操作の前に、最新の設定で履歴がオンかを確かめ、表示（`historyEnabled`）をそろえる。
+  /// オフに切り替わっていたら履歴の表示を閉じ、操作しない（ASK-08）。オンに戻っていれば、また履歴を開ける
   private func historyStillEnabled() -> Bool {
-    guard history.isEnabled else {
-      guard var conversation = active else { return false }
+    let enabled = history.isEnabled
+    guard var conversation = active else { return false }
+    if !enabled {
       historySearch?.cancel()
-      conversation.content.historyEnabled = false
       conversation.content.history = nil
-      update(conversation)
-      return false
     }
-    return true
+    if conversation.content.historyEnabled != enabled || !enabled {
+      conversation.content.historyEnabled = enabled
+      update(conversation)
+    }
+    return enabled
   }
 
   /// 履歴を探す画面を開く（⌘↑）。履歴がオフなら何もしない（ASK-08）
   func openHistory() {
-    guard let conversation = active, conversation.content.historyEnabled,
-      !conversation.content.isAnswering, historyStillEnabled(), var current = active
+    guard let conversation = active, !conversation.content.isAnswering, historyStillEnabled(),
+      var current = active
     else { return }
     current.content.history = AskHistoryBrowser()
     update(current)
@@ -478,8 +481,9 @@ final class AskCoordinator {
   }
 
   private func showHistoryResults(_ results: [AskConversation], number: Int) {
-    guard number == historySearchNumber, var conversation = active,
-      conversation.content.history != nil
+    // 探している間に履歴をオフにしたら、結果を出さずに履歴の表示を閉じる
+    guard number == historySearchNumber, active?.content.history != nil, historyStillEnabled(),
+      var conversation = active
     else { return }
     conversation.content.history?.results = results.filter { !pendingRemovals.contains($0.id) }
     update(conversation)
@@ -522,7 +526,7 @@ final class AskCoordinator {
   ///
   /// 待つ前に一覧から外し、消し終わるまで開き直せないようにする。開いている会話を消すときは、待つ前に新しい会話として扱い、
   /// この後の保存で消した会話を作り直さない。削除は保存と同じ列に並べ、予約済みの保存が削除の後に書き込んで消した会話が戻らないようにする。
-  /// 消せなかったら一覧を探し直し、もう一度操作できるようにする
+  /// 消し終えたら一覧を探し直す（消せなかったときは、もう一度操作できるようになる）
   func removeHistory(_ id: UUID) async {
     guard active?.content.history != nil, !pendingRemovals.contains(id), historyStillEnabled(),
       var conversation = active
@@ -541,9 +545,10 @@ final class AskCoordinator {
       return await history.remove(id)
     }
     historyWrite = Task { _ = await removal.value }
-    let removed = await removal.value
+    _ = await removal.value
     pendingRemovals.remove(id)
-    if !removed, let query = active?.content.history?.query {
+    // 削除の前に始めた検索が後から返ると消した会話が一覧に戻るため、消し終えたら（消せなかったときも）探し直す
+    if let query = active?.content.history?.query {
       searchHistory(query)
     }
   }
