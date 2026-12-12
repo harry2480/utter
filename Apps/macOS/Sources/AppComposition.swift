@@ -55,6 +55,10 @@ final class AppComposition {
   let translation: TranslationController
   /// 翻訳のショートカットの登録（TRN-01）。メニューの表示に使う
   let translationShortcut: FeatureShortcut
+  /// 気軽に聞くの流れ（2.9節, #446）。メニューの閉じるに使う
+  let ask: AskController
+  /// 気軽に聞くのショートカットの登録（ASK-01）。メニューの表示に使う
+  let askShortcut: FeatureShortcut
   /// 翻訳パネルから設定・同意の画面を開く口。ウィンドウを開ける画面（メニューバーのアイコン）がつなぐ
   let settingsOpener = PanelSettingsOpener()
   /// 録音と Edit Mode のショートカットを二重に登録しない順序で登録し直す（REC-02, AC-14）
@@ -73,10 +77,12 @@ final class AppComposition {
   ///   - usage: 使用量と費用の統計の記録の口（AI-08。設定画面の「統計を消す」と同じもの）
   ///   - settingsStore: 設定の保存先（同意の画面と同じもの, AC-06）。同意の画面での撤回が同意の写し
   ///     （`AppSettingsStore.consentMirror`）に届き、整形・Edit Mode の送る直前の確認に反映される（#347）
+  ///   - askHistoryGate: 質問の履歴の全削除の世代（設定画面で履歴をオフにして消すときと同じもの, ASK-08）
   init(
     claudeAPIKeyStore: any APIKeyStore, openAIAPIKeyStore: any APIKeyStore,
     chatGPTAccount: ChatGPTAccountSession, database: AppDatabaseProvider,
-    usage: UsageEventRecorder, settingsStore: AppSettingsStore
+    usage: UsageEventRecorder, settingsStore: AppSettingsStore,
+    askHistoryGate: InputHistoryRemovalGate
   ) {
     // HUD と画面の隅のペット（#321）に同じ表示内容を伝える
     let petCorner = PetCornerPresenter(
@@ -219,8 +225,10 @@ final class AppComposition {
     self.editModeShortcut = editModeShortcut
     // 録音は ShortcutCoordinator の作成時に登録済み。Edit Mode は未割り当て（既定）なら何も登録しない
     let settingsOpener = self.settingsOpener
+    // 翻訳と聞くは、録音・Edit Mode・互いと同じ調停で1つずつにする（#438）
+    let panelArbiter = PanelFeatureArbiter(gate: session)
     let translation = Self.makeTranslation(
-      session: session, settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore,
+      arbiter: panelArbiter, settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore,
       database: openDatabase, usage: usage, preview: preview,
       openSettings: { [weak settingsOpener] in settingsOpener?.open($0) })
     self.translation = translation
@@ -229,10 +237,20 @@ final class AppComposition {
       onPress: { [weak translation] in translation?.toggle() },
       bindingID: FeatureShortcut.translationBindingID, label: "翻訳")
     self.translationShortcut = translationShortcut
-    // 翻訳はオフ（既定）・未割り当ての間は何も登録しない（#438）
+    let ask = Self.makeAsk(
+      arbiter: panelArbiter, settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore,
+      database: openDatabase, usage: usage, preview: preview, historyGate: askHistoryGate,
+      openSettings: { [weak settingsOpener] in settingsOpener?.open($0) })
+    self.ask = ask
+    let askShortcut = FeatureShortcut(
+      registrar: registrar, systemShortcuts: SystemShortcuts.loadEnabledBindings,
+      onPress: { [weak ask] in ask?.toggle() },
+      bindingID: FeatureShortcut.askBindingID, label: "気軽に聞く")
+    self.askShortcut = askShortcut
+    // 翻訳・聞くはオフ（既定）・未割り当ての間は何も登録しない（#438）
     let shortcutAssignments = ShortcutAssignments.connect(
       recording: shortcuts, editMode: editModeShortcut, translation: translationShortcut,
-      initial: initialSettings)
+      ask: askShortcut, initial: initialSettings)
     self.shortcutAssignments = shortcutAssignments
     Self.followRecordingSettings(
       session: session, assignments: shortcutAssignments, from: sessionSettings)
@@ -240,6 +258,7 @@ final class AppComposition {
       store: settingsStore, source: FrankfurterExchangeRateSource())
     exchangeRates.start()
     self.exchangeRates = exchangeRates
+    Self.removeExpiredAskHistory(database: openDatabase, gate: askHistoryGate)
     #if DEBUG
       InteractivePanelProbe.showIfRequested()
     #endif
@@ -285,7 +304,7 @@ final class AppComposition {
   /// 送信は `TranslationRequestPipeline` が、送るたびに設定・同意の写し・API キー・データベースを読み直して行う。
   /// 機密入力の判定は、判定のたびに保存済みの除外アプリを読む（7章, AC-12）
   private static func makeTranslation(
-    session: SessionCoordinator, settingsStore: AppSettingsStore, apiKeyStore: any APIKeyStore,
+    arbiter: PanelFeatureArbiter, settingsStore: AppSettingsStore, apiKeyStore: any APIKeyStore,
     database: @escaping @MainActor () async throws -> UtterDatabase,
     usage: any UsageEventRecording, preview: InsertionPreviewPanel,
     openSettings: @escaping @MainActor (PanelSettingsDestination) -> Void
@@ -301,7 +320,7 @@ final class AppComposition {
       speaker: SystemTranslationSpeaker(),
       sensitivePolicy: savedSensitivePolicy)
     let controller = TranslationController(
-      coordinator: coordinator, arbiter: PanelFeatureArbiter(gate: session), presenter: panel)
+      coordinator: coordinator, arbiter: arbiter, presenter: panel)
     panel.onClose = { [weak coordinator] in coordinator?.close() }
     panel.actions = TranslationPanelActions(
       select: { [weak coordinator] in coordinator?.select($0) },
@@ -329,6 +348,85 @@ final class AppComposition {
       },
       close: { [weak coordinator] in coordinator?.close() })
     return controller
+  }
+
+  /// 気軽に聞くの組み立て（2.9節, #446）。選択テキストの読み取りは Edit Mode と同じ AX のアダプター、
+  /// 回答の挿入は挿入と同じ部品とプレビューを使う。録音・Edit Mode・翻訳とは `PanelFeatureArbiter` で調停する。
+  ///
+  /// 開いたときの入力欄の記録は、選択テキストの読み取りとは別の AX のアダプターで持ち、挿入部品にも同じものを渡す
+  /// （読み取りのたびに記録が入れ替わり、挿入先が消えたと判定しないため）。
+  /// 送信は `AskRequestPipeline` が、送るたびに設定・同意の写し・API キー・データベースを読み直して行う。
+  /// 履歴は送るたびに保存済みの設定を読み直し、オンのときだけ残す（ASK-08）。
+  /// 機密入力の判定は、判定のたびに保存済みの除外アプリを読む（7章, AC-12）
+  private static func makeAsk(
+    arbiter: PanelFeatureArbiter, settingsStore: AppSettingsStore, apiKeyStore: any APIKeyStore,
+    database: @escaping @MainActor () async throws -> UtterDatabase,
+    usage: any UsageEventRecording, preview: InsertionPreviewPanel,
+    historyGate: InputHistoryRemovalGate,
+    openSettings: @escaping @MainActor (PanelSettingsDestination) -> Void
+  ) -> AskController {
+    let target = AccessibilityInsertionTarget()
+    let insertionTarget = AccessibilityInsertionTarget()
+    let panel = AskPanel()
+    let coordinator = AskCoordinator(
+      inspector: target, insertionTarget: insertionTarget, field: target,
+      permissions: SystemInsertionPermissions(), clock: ContinuousInsertionClock(),
+      presenter: panel,
+      sender: AskRequestPipeline(
+        settingsStore: settingsStore, apiKeyStore: apiKeyStore, database: database, usage: usage),
+      history: AskHistoryAccessor(
+        settings: { AppSettingsStore(defaults: .standard).load() }, database: database,
+        removalGate: historyGate),
+      appNaming: WorkspaceAskAppNaming(), clipboard: PasteboardAskClipboard(),
+      inserter: SystemAskInserter(
+        target: insertionTarget, preview: preview, sensitivePolicy: savedSensitivePolicy),
+      sensitivePolicy: savedSensitivePolicy)
+    let controller = AskController(coordinator: coordinator, arbiter: arbiter, presenter: panel)
+    panel.onClose = { [weak coordinator] in coordinator?.close() }
+    panel.onEscape = { [weak coordinator] in coordinator?.escape() }
+    panel.actions = AskPanelActions(
+      ask: { [weak coordinator] in coordinator?.ask($0) ?? false },
+      attachSelection: { [weak coordinator] in coordinator?.attachSelection() },
+      attachClipboard: { [weak coordinator] in coordinator?.attachClipboard() },
+      removeAttachment: { [weak coordinator] in coordinator?.removeAttachment($0) },
+      retry: { [weak coordinator] in coordinator?.retry() },
+      stop: { [weak coordinator] in coordinator?.stop() },
+      copy: { [weak coordinator] in
+        if coordinator?.copyAnswer(at: $0) != true { NSSound.beep() }
+      },
+      insert: { [weak coordinator] index in
+        guard let coordinator else { return }
+        Task { await coordinator.insertAnswer(at: index) }
+      },
+      openHistory: { [weak coordinator] in coordinator?.openHistory() },
+      searchHistory: { [weak coordinator] in coordinator?.searchHistory($0) },
+      closeHistory: { [weak coordinator] in coordinator?.closeHistory() },
+      reopen: { [weak coordinator] in coordinator?.reopen($0) },
+      removeHistory: { [weak coordinator] id in
+        guard let coordinator else { return }
+        Task { await coordinator.removeHistory(id) }
+      },
+      openSettings: { [weak coordinator] destination in
+        // 設定の画面に移るため、パネルを閉じて録音の調停を終える
+        coordinator?.close()
+        openSettings(destination)
+      },
+      close: { [weak coordinator] in coordinator?.close() })
+    return controller
+  }
+
+  /// 保持期間を過ぎた質問の履歴を消す（起動時, ASK-08）。消せなくても起動は続ける（次の保存のときにも消す）
+  private static func removeExpiredAskHistory(
+    database: @escaping @MainActor () async throws -> UtterDatabase,
+    gate: InputHistoryRemovalGate
+  ) {
+    Task {
+      guard let opened = try? await database() else { return }
+      let retention = AppSettingsStore(defaults: .standard).load().askHistoryRetention
+      let store = AskHistoryStore(database: opened, removalGate: gate)
+      _ = try? await Task.detached { try store.removeExpired(retention: retention, now: Date()) }
+        .value
+    }
   }
 
   /// 実行中のアプリの表示名（HUD のチップと挿入完了に出す, REC-03）。起動していない・名前がなければ `nil`

@@ -125,6 +125,8 @@ struct SettingsView: View {
         openAIAPIKey: openAIAPIKeyModel)
     case .translation:
       TranslationSettingsTab(model: model)
+    case .ask:
+      AskSettingsTab(model: model)
     case .apps:
       AppSpecificSettingsTab(model: model)
     case .privacy:

@@ -436,4 +436,65 @@ struct SettingsModelTests {
     #expect(model.costDisplay(for: summary).limit == nil)
     #expect(model.costDisplay(for: summary).remaining == nil)
   }
+
+  /// 履歴を消した回数を数える
+  @MainActor
+  private final class AskHistoryRemovals {
+    var count = 0
+  }
+
+  private func askModel(_ removals: AskHistoryRemovals) -> SettingsModel {
+    let usageStore = self.usageStore
+    let now = self.now
+    return SettingsModel(
+      store: store, openUsageStore: { usageStore },
+      removeAskHistory: { removals.count += 1 }, now: { now }, calendar: calendar)
+  }
+
+  @Test("ASK-08: 履歴をオフにして保存したら、消すを選んだ（既定）ときだけ残っている履歴を消す")
+  func disablingAskHistoryRemoves() async throws {
+    try store.save(AppSettings(askHistoryEnabled: true))
+    let removals = AskHistoryRemovals()
+    let model = askModel(removals)
+    #expect(!model.isDisablingAskHistory)
+
+    model.form.askHistoryEnabled = false
+    #expect(model.isDisablingAskHistory)
+    #expect(model.removesAskHistoryOnDisable)
+    #expect(model.save())
+    await model.askHistoryRemoval?.value
+
+    #expect(removals.count == 1)
+    #expect(!store.load().askHistoryEnabled)
+  }
+
+  @Test("ASK-08: 履歴をオフにするときに残すを選んだら、消さない")
+  func disablingAskHistoryKeeps() async throws {
+    try store.save(AppSettings(askHistoryEnabled: true))
+    let removals = AskHistoryRemovals()
+    let model = askModel(removals)
+
+    model.form.askHistoryEnabled = false
+    model.removesAskHistoryOnDisable = false
+    #expect(model.save())
+    await model.askHistoryRemoval?.value
+
+    #expect(removals.count == 0)
+    #expect(!store.load().askHistoryEnabled)
+  }
+
+  @Test("ASK-08: 履歴がオフのまま・オンにする保存では消さない")
+  func askHistoryNotRemovedOtherwise() async throws {
+    let removals = AskHistoryRemovals()
+    let model = askModel(removals)
+
+    model.form.askEnabled = true
+    #expect(model.save())
+    model.form.askHistoryEnabled = true
+    #expect(!model.isDisablingAskHistory)
+    #expect(model.save())
+    await model.askHistoryRemoval?.value
+
+    #expect(removals.count == 0)
+  }
 }

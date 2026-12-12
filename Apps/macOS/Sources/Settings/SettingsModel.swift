@@ -52,10 +52,23 @@ final class SettingsModel {
 
   private(set) var usageStatisticsRemoval: UsageStatisticsRemoval = .idle
 
+  /// 質問の履歴をオフにして保存するときに、残っている履歴を消すか（ASK-08）。既定は消す。
+  /// 保存済みの設定で履歴がオンのまま、画面でオフにしたときだけ使う
+  var removesAskHistoryOnDisable = true
+
+  /// 画面で履歴をオフにしていて、保存すると履歴を使わなくなるか（残っている履歴を消すかを選ぶ欄を出す）
+  var isDisablingAskHistory: Bool {
+    saved.askHistoryEnabled && !form.askHistoryEnabled
+  }
+
   private let store: AppSettingsStore
   private let openUsageStore: @Sendable () async throws -> MonthlyUsageStore
   /// 統計をすべて消す。消せたら `true`。予算の判定に使う月の合計は消さない
   private let removeUsageStatistics: @Sendable () async -> Bool
+  /// 質問の履歴をすべて消す（ASK-08）。消す前に全削除の世代を進め、それより前に始めた保存を書き込ませない
+  private let removeAskHistory: @MainActor () async -> Void
+  /// 履歴を消している途中の処理（テストで待つ）
+  private(set) var askHistoryRemoval: Task<Void, Never>?
   /// 一度開いた保存先を使い回す（読み直すたびにデータベースを開き直さない）
   private var usageStore: MonthlyUsageStore?
   private let now: @Sendable () -> Date
@@ -85,12 +98,14 @@ final class SettingsModel {
     store: AppSettingsStore,
     openUsageStore: @escaping @Sendable () async throws -> MonthlyUsageStore,
     removeUsageStatistics: @escaping @Sendable () async -> Bool = { false },
+    removeAskHistory: @escaping @MainActor () async -> Void = {},
     now: @escaping @Sendable () -> Date = { Date() },
     calendar: Calendar = .current
   ) {
     self.store = store
     self.openUsageStore = openUsageStore
     self.removeUsageStatistics = removeUsageStatistics
+    self.removeAskHistory = removeAskHistory
     self.now = now
     self.calendar = calendar
     let settings = store.load()
@@ -226,6 +241,17 @@ final class SettingsModel {
       showsSavedNotice = false
       return false
     }
+    // 履歴をオフにして保存したら、選んだときだけ残っている履歴を消す（ASK-08）。
+    // 保存済みの値で判定し、ほかの画面で先にオフにしていたときは消さない
+    if latest.askHistoryEnabled, !settings.askHistoryEnabled, removesAskHistoryOnDisable {
+      let previous = askHistoryRemoval
+      let removeAskHistory = removeAskHistory
+      askHistoryRemoval = Task {
+        await previous?.value
+        await removeAskHistory()
+      }
+    }
+    removesAskHistoryOnDisable = true
     saved = settings
     form = SettingsForm(settings: settings)
     issues = []

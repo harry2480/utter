@@ -6,6 +6,7 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
   case styleAndDictionary
   case refinement
   case translation
+  case ask
   case apps
   case privacy
   case speechRecognition
@@ -17,6 +18,7 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
     case .styleAndDictionary: "文体と辞書"
     case .refinement: "整形の実行先と費用"
     case .translation: "翻訳"
+    case .ask: "気軽に聞く"
     case .apps: "アプリ別の設定"
     case .privacy: "プライバシー"
     case .speechRecognition: "認識モデルと省電力"
@@ -30,6 +32,7 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
     case .styleAndDictionary: "character.book.closed"
     case .refinement: "text.badge.checkmark"
     case .translation: "character.bubble"
+    case .ask: "bubble.left.and.text.bubble.right"
     case .apps: "app.badge"
     case .privacy: "hand.raised"
     case .speechRecognition: "waveform"
