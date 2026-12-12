@@ -22,6 +22,13 @@ struct AskCoordinatorTests {
         id: AskCoordinatorTests.target, app: AskCoordinatorTests.app, secureField: .off)
     ],
     recorded: AskCoordinatorTests.target)
+  /// 挿入先の記録（`inserter` と同じ入力欄の識別子）。選択の読み取りとは別のもの
+  let insertionTarget = StubInspector(
+    targets: [
+      FocusedInsertionTarget(
+        id: AskCoordinatorTests.target, app: AskCoordinatorTests.app, secureField: .off)
+    ],
+    recorded: AskCoordinatorTests.target)
   let permissions = StubPermissions()
   let presenter = StubAskPresenter()
   let sender = StubAskRequestSender()
@@ -38,7 +45,8 @@ struct AskCoordinatorTests {
 
   private func coordinator() -> AskCoordinator {
     AskCoordinator(
-      inspector: inspector, field: selectionField, permissions: permissions, clock: clock,
+      inspector: inspector, insertionTarget: insertionTarget, field: selectionField,
+      permissions: permissions, clock: clock,
       presenter: presenter, sender: sender, history: history, appNaming: StubAskAppNaming(),
       clipboard: clipboard, inserter: inserter)
   }
@@ -124,9 +132,11 @@ struct AskCoordinatorTests {
   @Test("ASK-05: 記録で入力欄の識別子が振り直されても、記録した後の前面と比べて挿入を出す")
   func insertAfterRecordAssignsNewID() {
     let renewed = InsertionTargetID(rawValue: "renewed")
-    inspector.recorded = renewed
-    inspector.onRecord = { [inspector] in
-      inspector.targets = [FocusedInsertionTarget(id: renewed, app: Self.app, secureField: .off)]
+    insertionTarget.recorded = renewed
+    insertionTarget.onRecord = { [insertionTarget] in
+      insertionTarget.targets = [
+        FocusedInsertionTarget(id: renewed, app: Self.app, secureField: .off)
+      ]
     }
     let coordinator = coordinator()
     coordinator.begin()
@@ -134,9 +144,25 @@ struct AskCoordinatorTests {
     #expect(coordinator.content?.canInsert == true)
   }
 
+  @Test("ASK-05: 選択テキストを添えても、開いたときに記録した挿入先を記録し直さない")
+  func attachingKeepsInsertionTarget() async {
+    sender.storedPreferences.attachesSelectionAutomatically = true
+    var insertionRecords = 0
+    insertionTarget.onRecord = { insertionRecords += 1 }
+    let coordinator = coordinator()
+    coordinator.begin()
+    coordinator.attachSelection()
+    await asked(coordinator)
+
+    await coordinator.insertAnswer(at: 0)
+
+    #expect(insertionRecords == 1)
+    #expect(inserter.inserted.first?.target == Self.target)
+  }
+
   @Test("ASK-05: 開いたときの入力欄がなければ、挿入を出さない")
   func noInsertWithoutTarget() async {
-    inspector.recorded = nil
+    insertionTarget.recorded = nil
     let coordinator = coordinator()
     await asked(coordinator)
 

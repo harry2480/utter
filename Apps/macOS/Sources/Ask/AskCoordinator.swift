@@ -37,8 +37,9 @@ final class AskCoordinator {
     let generation: Int
   }
 
-  private let inspector: any InsertionTargetInspector
   private let selection: SelectionReplacer
+  /// 挿入先の記録と挿入（`inserter` と同じ入力欄の識別子）。選択の読み取りは記録し直して前の識別子を無効にするため、別のものにする
+  private let insertionTarget: any InsertionTargetInspector
   private let presenter: any AskPresenting
   private let sender: any AskRequestSending
   private let history: any AskHistoryAccess
@@ -65,8 +66,12 @@ final class AskCoordinator {
   var onFinish: (() -> Void)?
 
   /// - Parameter sensitivePolicy: 機密入力の判定。利用者の除外アプリを反映するため、判定のたびに呼ぶ（7章）
+  /// - Parameters:
+  ///   - inspector: 選択テキストの読み取りと前面の判定に使う
+  ///   - insertionTarget: 開いたときの入力欄の記録に使う。`inserter` が入力欄を確かめるのと同じものを渡す
   init(
     inspector: any InsertionTargetInspector,
+    insertionTarget: any InsertionTargetInspector,
     field: any SelectionFieldAccess,
     permissions: any InsertionPermissions,
     clock: any InsertionClock,
@@ -79,7 +84,7 @@ final class AskCoordinator {
     sensitivePolicy: @escaping @MainActor () -> SensitiveInputPolicy = { SensitiveInputPolicy() },
     now: @escaping () -> Date = { Date() }
   ) {
-    self.inspector = inspector
+    self.insertionTarget = insertionTarget
     selection = SelectionReplacer(
       inspector: inspector, field: field, permissions: permissions, clock: clock,
       sensitivePolicy: sensitivePolicy)
@@ -110,9 +115,10 @@ final class AskCoordinator {
       presenter.showPanel(active.content)
       return nil
     }
-    // 記録するたびに入力欄の識別子が振られるため、記録してから前面を読んで比べる（`SelectionReplacer.capture()` と同じ順）。
-    // 記録は入力欄を覚えるだけで、中身は読まない
-    let recorded = inspector.recordTarget()
+    // 記録するたびに入力欄の識別子が振られるため、記録してから同じものでフォーカス中の入力欄を読んで比べる
+    // （`SelectionReplacer.capture()` と同じ順）。記録は入力欄を覚えるだけで、中身は読まない
+    let recorded = insertionTarget.recordTarget()
+    let insertionFocus = insertionTarget.focusedTarget()
     let (focused, decision) = selection.currentFocus()
     guard decision.allowsCloudTransmission else {
       presenter.showNotice(.sensitiveInput)
@@ -122,7 +128,7 @@ final class AskCoordinator {
     generation += 1
     var content = AskPanelContent()
     content.appName = focused?.app.flatMap(appNaming.displayName(forApp:))
-    content.canInsert = recorded != nil && recorded == focused?.id
+    content.canInsert = recorded != nil && recorded == insertionFocus?.id
     content.historyEnabled = history.isEnabled
     active = ActiveConversation(
       startedAt: now(), startDecision: decision, historyGeneration: history.currentGeneration(),
