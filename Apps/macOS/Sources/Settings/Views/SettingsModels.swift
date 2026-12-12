@@ -51,7 +51,10 @@ final class SettingsModels {
       removeAskHistory: {
         guard let opened = try? await database.database() else { return false }
         let store = AskHistoryStore(database: opened, removalGate: askHistoryGate)
-        return (try? await Task.detached { try store.removeAll() }.value) != nil
+        let removed = (try? await Task.detached { try store.removeAll() }.value) != nil
+        // 消せなくても世代は進んでいる。聞くパネルが出している一覧を消させる
+        NotificationCenter.default.post(name: .askHistoryRemovedAll, object: nil)
+        return removed
       })
     apiKeyModel = APIKeySettingsModel(store: claudeAPIKeyStore)
     openAIAPIKeyModel = APIKeySettingsModel(store: openAIAPIKeyStore)

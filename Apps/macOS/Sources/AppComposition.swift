@@ -412,6 +412,12 @@ final class AppComposition {
         openSettings(destination)
       },
       close: { [weak coordinator] in coordinator?.close() })
+    // 設定画面から履歴を全部消したら、出している一覧を消す。アプリの終了まで同じものを使うため、登録は解除しない
+    _ = NotificationCenter.default.addObserver(
+      forName: .askHistoryRemovedAll, object: nil, queue: .main
+    ) { [weak coordinator] _ in
+      MainActor.assumeIsolated { coordinator?.historyRemovedAll() }
+    }
     return controller
   }
 

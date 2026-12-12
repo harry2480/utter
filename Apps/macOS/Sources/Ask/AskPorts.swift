@@ -174,6 +174,11 @@ enum AskAttachmentProblem: Hashable, Sendable {
 }
 
 /// 履歴を探している間の表示（ASK-08）
+extension Notification.Name {
+  /// 設定画面から質問の履歴を全部消した（ASK-08）。聞くパネルが出している履歴の一覧を消す。本文は載せない
+  static let askHistoryRemovedAll = Notification.Name("UtterAskHistoryRemovedAll")
+}
+
 struct AskHistoryBrowser: Hashable, Sendable {
   var query = ""
   var results: [AskConversation] = []

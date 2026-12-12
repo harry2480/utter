@@ -506,6 +506,15 @@ final class AskCoordinator {
     update(conversation)
   }
 
+  /// 設定画面から履歴を全部消したとき。出している一覧を消し、履歴がオンなら探し直す（オフなら履歴の表示を閉じる, ASK-08）
+  func historyRemovedAll() {
+    guard var conversation = active, let browser = conversation.content.history else { return }
+    conversation.content.history?.results = []
+    conversation.content.history?.generation = nil
+    update(conversation)
+    searchHistory(browser.query)
+  }
+
   /// 出している結果を探した後に、設定画面から履歴を全部消していたら、結果を捨てて探し直す。捨てたら `false`
   private func historyResultsStillValid() -> Bool {
     guard var conversation = active, let browser = conversation.content.history else {

@@ -484,6 +484,33 @@ struct AskCoordinatorTests {
     #expect(history.queries == ["", ""])
   }
 
+  @Test("ASK-08: 設定画面から全部消したと知らされたら、出している一覧をすぐ消して探し直す")
+  func clearsListWhenRemovedAll() async throws {
+    history.isEnabled = true
+    history.stored = [
+      AskConversation(
+        startedAt: Date(timeIntervalSince1970: 0),
+        turns: [AskConversation.Turn(question: "前の質問", answer: "前の回答")])
+    ]
+    let coordinator = coordinator()
+    coordinator.begin()
+    coordinator.openHistory()
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.history?.results.count == 1)
+
+    try history.removeAll()
+    coordinator.historyRemovedAll()
+    #expect(coordinator.content?.history?.results.isEmpty == true)
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.history?.results.isEmpty == true)
+    #expect(history.queries == ["", ""])
+
+    // 履歴をオフにしてから消したときは、履歴の表示を閉じる
+    history.isEnabled = false
+    coordinator.historyRemovedAll()
+    #expect(coordinator.content?.history == nil)
+  }
+
   @Test("ASK-08: 探している間に設定画面から全部消したら、消す前の結果を出さずに探し直す")
   func discardsSearchStartedBeforeRemovingAll() async throws {
     history.isEnabled = true
