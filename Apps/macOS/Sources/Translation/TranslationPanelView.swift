@@ -328,6 +328,8 @@ struct TranslationPanelView: View {
   private var isEditingSituation: Bool { model.isEditingSituation }
 
   private func startEditingSituation(_ current: String?) {
+    // パネルを開いたまま設定で消した直近の状況を、候補に残さない
+    actions.refreshSituations()
     situationDraft = current ?? ""
     model.isEditingSituation = true
   }

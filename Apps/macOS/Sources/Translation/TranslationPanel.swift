@@ -24,6 +24,8 @@ struct TranslationPanelActions {
   var applySituation: (String) -> Bool
   /// 状況を外して訳し直す（#442）
   var clearSituation: () -> Void
+  /// 候補に出す直近の状況を読み直す（状況の入力欄を開くとき, #442）
+  var refreshSituations: () -> Void
   var openSettings: (PanelSettingsDestination) -> Void
   var close: () -> Void
 }
@@ -138,7 +140,8 @@ final class TranslationPanel: TranslationPresenting {
   private static let inactiveActions = TranslationPanelActions(
     select: { _ in }, selectNext: {}, copy: {}, replace: {}, undo: {}, retry: {},
     chooseTarget: { _ in }, speak: { _ in }, adjust: { _ in }, backTranslate: { _ in },
-    applySituation: { _ in false }, clearSituation: {}, openSettings: { _ in }, close: {})
+    applySituation: { _ in false }, clearSituation: {}, refreshSituations: {},
+    openSettings: { _ in }, close: {})
 
   private static func makeNoticePanel() -> NSPanel {
     let panel = NSPanel(

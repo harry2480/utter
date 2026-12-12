@@ -1089,6 +1089,25 @@ struct TranslationCoordinatorTests {
     #expect(sender.requests.last?.situation == nil)
   }
 
+  @Test("TRN-06: パネルを開いたまま直近の状況が消されたら、読み直すと候補から消え、決めた状況は残す")
+  func refreshRecentSituations() async {
+    sender.storedPreferences.recentSituations = ["同僚あて"]
+    let coordinator = coordinator()
+    await translated(coordinator)
+    coordinator.applySituation("上司あて")
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.recentSituations == ["上司あて", "同僚あて"])
+
+    // 設定画面で消した
+    sender.storedPreferences.recentSituations = []
+    coordinator.refreshRecentSituations()
+
+    #expect(coordinator.content?.recentSituations.isEmpty == true)
+    #expect(coordinator.content?.situation == "上司あて")
+    #expect(presenter.panels.last?.recentSituations.isEmpty == true)
+    #expect(sender.requests.count == 2)
+  }
+
   @Test("TRN-11: パネルの内容の文字列表現に、状況と直近の状況の本文を出さない")
   func situationIsRedacted() async {
     sender.storedPreferences.recentSituations = ["社外秘の取引先"]

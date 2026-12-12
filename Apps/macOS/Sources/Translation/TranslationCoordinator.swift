@@ -453,6 +453,17 @@ final class TranslationCoordinator {
     return true
   }
 
+  /// 候補に出す直近の状況を、保存済みの値から読み直す（状況の入力欄を開くたびに呼ぶ）。
+  /// パネルを開いたまま設定で消した・ほかで足した直近の状況を、候補に反映する。決めた状況はそのまま残す
+  func refreshRecentSituations() {
+    guard var translation = active else { return }
+    let recent = sender.preferences().recentSituations
+    guard translation.content.recentSituations != recent else { return }
+    translation.content.recentSituations = recent
+    active = translation
+    presenter.showPanel(translation.content)
+  }
+
   /// 状況を外して、同じ原文で訳し直す（TRN-06）。状況を決めていなければ何もしない
   func clearSituation() {
     guard var translation = active, translation.content.situation != nil else { return }
