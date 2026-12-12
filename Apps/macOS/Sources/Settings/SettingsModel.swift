@@ -63,6 +63,30 @@ final class SettingsModel {
 
   private(set) var askHistoryRemovalState: AskHistoryRemoval = .idle
 
+  /// 翻訳パネルの「@」で直近に使った状況の件数（TRN-06, #442）。保存済みの値から読む。
+  /// 状況はパネルが保存するため、画面を開いている間に増えたら `adoptExternalChanges()` で読み直す
+  private(set) var recentTranslationSituationCount = 0
+  /// 直前の「直近の状況を消す」が保存できなかったか
+  private(set) var recentTranslationSituationsClearFailed = false
+
+  /// 翻訳パネルの直近の状況をすべて消す（TRN-06）。編集中のほかの項目は保存しない。消せたら `true`
+  @discardableResult
+  func clearRecentTranslationSituations() -> Bool {
+    // ほかの画面・パネルの保存を上書きしないよう、保存の直前に最新を読む
+    var latest = store.load()
+    latest.translationPreferences.recentSituations = []
+    do {
+      try store.save(latest)
+    } catch {
+      recentTranslationSituationsClearFailed = true
+      return false
+    }
+    saved.translationPreferences.recentSituations = []
+    recentTranslationSituationCount = 0
+    recentTranslationSituationsClearFailed = false
+    return true
+  }
+
   /// 質問の履歴をオフにして保存するときに、残っている履歴を消すか（ASK-08）。既定は消す。
   /// 保存済みの設定で履歴がオンのまま、画面でオフにしたときだけ使う
   var removesAskHistoryOnDisable = true
@@ -122,6 +146,7 @@ final class SettingsModel {
     let settings = store.load()
     saved = settings
     form = SettingsForm(settings: settings)
+    recentTranslationSituationCount = settings.translationPreferences.recentSituations.count
   }
 
   /// まだ保存していない変更があるか。編集中の値が、最後に読み込んだ・保存した値と違えば true
@@ -146,6 +171,8 @@ final class SettingsModel {
   func reload() {
     saved = store.load()
     form = SettingsForm(settings: saved)
+    recentTranslationSituationCount = saved.translationPreferences.recentSituations.count
+    recentTranslationSituationsClearFailed = false
     issues = []
     saveFailed = false
     showsSavedNotice = false
@@ -197,6 +224,9 @@ final class SettingsModel {
     saved.refinementMode = latest.refinementMode
     saved.refinementEngine = latest.refinementEngine
     saved.cloudRefinementProvider = latest.cloudRefinementProvider
+    // 翻訳パネルが足した直近の状況は画面で編集しないため、そのまま取り込む
+    saved.translationPreferences.recentSituations = latest.translationPreferences.recentSituations
+    recentTranslationSituationCount = latest.translationPreferences.recentSituations.count
     // 保存済みの値が変わって編集中の値と同じになったら、前の保存で出た問題の表示を消す。
     // `form` の didSet は `saved` を進める前に走るため、ここで改めて判定する
     if !hasUnsavedChanges {
@@ -268,6 +298,7 @@ final class SettingsModel {
     removesAskHistoryOnDisable = true
     saved = settings
     form = SettingsForm(settings: settings)
+    recentTranslationSituationCount = settings.translationPreferences.recentSituations.count
     issues = []
     saveFailed = false
     savedNoticeID += 1

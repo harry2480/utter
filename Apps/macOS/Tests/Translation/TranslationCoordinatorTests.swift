@@ -57,12 +57,13 @@ struct TranslationCoordinatorTests {
   }
 
   private func coordinator(
-    detected: DetectedLanguage = .language(.english)
+    detected: DetectedLanguage = .language(.english),
+    sensitivePolicy: @escaping @MainActor () -> SensitiveInputPolicy = { SensitiveInputPolicy() }
   ) -> TranslationCoordinator {
     TranslationCoordinator(
       inspector: inspector, field: selectionField, permissions: permissions, clock: clock,
       detector: StubLanguageDetector(detected), presenter: presenter, sender: sender,
-      speaker: speaker)
+      speaker: speaker, sensitivePolicy: sensitivePolicy)
   }
 
   /// 始めて、訳案が届き終わるまで待つ
@@ -926,6 +927,206 @@ struct TranslationCoordinatorTests {
     #expect(sender.requests.last?.source == "Thanks.")
   }
 
+  // MARK: 状況（@）
+
+  @Test("TRN-06, CTX-03: @ で状況を決めると、同じ原文に状況を添えて1回だけ訳し直し、直近の状況に保存する")
+  func applySituationRetranslates() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(sender.requests.first?.situation == nil)
+
+    #expect(coordinator.applySituation("  上司あて \n"))
+    #expect(coordinator.content?.situation == "上司あて")
+    await coordinator.waitForTranslation()
+
+    #expect(sender.requests.count == 2)
+    #expect(sender.requests.last?.kind == .translate)
+    #expect(sender.requests.last?.source == "Thanks.")
+    #expect(sender.requests.last?.situation == "上司あて")
+    #expect(sender.rememberedSituations == ["上司あて"])
+    #expect(coordinator.content?.recentSituations == ["上司あて"])
+    #expect(coordinator.content?.phase == .finished)
+  }
+
+  @Test("TRN-06: 状況は言い直しに添え、戻し訳には添えない。外すと状況なしで1回訳し直す")
+  func situationFollowUpsAndClear() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator)
+    coordinator.applySituation("取引先へのメール")
+    await coordinator.waitForTranslation()
+
+    coordinator.adjust(.shorter)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.situation == "取引先へのメール")
+    coordinator.toggleBackTranslation(Self.politer.tone)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.kind == .backTranslate(Self.politer))
+    #expect(sender.requests.last?.situation == nil)
+    #expect(sender.requests.count == 4)
+
+    coordinator.clearSituation()
+    #expect(coordinator.content?.situation == nil)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 5)
+    #expect(sender.requests.last?.kind == .translate)
+    #expect(sender.requests.last?.situation == nil)
+    // 状況がないときに外しても送らない
+    coordinator.clearSituation()
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 5)
+  }
+
+  @Test("TRN-07: 送っている途中に状況を決めると、前の送信を止めて1回だけ送り直し、前の送信の続きは出さない")
+  func applySituationWhileTranslating() async {
+    sender.keepsOpen = true
+    sender.events = { request in Array(Self.answer(for: request).prefix(1)) }
+    let coordinator = coordinator()
+    #expect(coordinator.begin() == nil)
+    await waitUntil { coordinator.content?.candidates.isEmpty == false }
+    let stale = sender.openStream
+
+    sender.keepsOpen = false
+    sender.events = { Self.answer(for: $0) }
+    coordinator.applySituation("上司あて")
+    stale?.yield(
+      .finished(
+        TranslationResult(
+          candidates: [TranslationCandidate(tone: .natural, text: "古い")], note: nil,
+          backTranslation: nil, usage: nil)))
+    stale?.finish()
+    await coordinator.waitForTranslation()
+
+    #expect(sender.requests.count == 2)
+    #expect(sender.requests.last?.situation == "上司あて")
+    #expect(coordinator.content?.candidates == [Self.natural, Self.polite])
+    #expect(coordinator.content?.phase == .finished)
+  }
+
+  @Test("TRN-09: 保存する状況と送る状況の文字数の上限は同じ")
+  func situationLimitsMatch() {
+    #expect(
+      TranslationPreferences.maxSituationCharacters == TranslationLimits.maxSituationCharacters)
+  }
+
+  @Test("TRN-06: 空白だけの状況を決めると状況を外す。状況がなければ送らない")
+  func blankSituationClears() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.applySituation(" "))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 1)
+
+    coordinator.applySituation("友人あて")
+    await coordinator.waitForTranslation()
+    #expect(coordinator.applySituation("\n"))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 3)
+    #expect(sender.requests.last?.situation == nil)
+    #expect(sender.rememberedSituations == ["友人あて"])
+  }
+
+  @Test("TRN-09: 200文字を超える状況は送らず保存もしない。200文字までは送る")
+  func situationTooLong() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+
+    #expect(!coordinator.applySituation(String(repeating: "あ", count: 201)))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 1)
+    #expect(sender.rememberedSituations.isEmpty)
+    #expect(coordinator.content?.situation == nil)
+    #expect(coordinator.content?.phase == .finished)
+
+    #expect(coordinator.applySituation(String(repeating: "あ", count: 200)))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 2)
+  }
+
+  @Test("TRN-06, 7章: 開始時の前面アプリが除外アプリになっていたら、状況を保存せず、送らない")
+  func situationNotRememberedForExcludedApp() async {
+    let policy = PolicyBox()
+    let coordinator = coordinator(sensitivePolicy: { policy.value })
+    await translated(coordinator)
+    policy.value = SensitiveInputPolicy(excludedApps: [Self.app])
+
+    #expect(coordinator.applySituation("上司あて"))
+    await coordinator.waitForTranslation()
+
+    #expect(sender.rememberedSituations.isEmpty)
+    #expect(coordinator.content?.recentSituations.isEmpty == true)
+    #expect(sender.requests.count == 1)
+    #expect(coordinator.content?.phase == .problem(.sensitiveInput))
+  }
+
+  @Test("TRN-07, AC-06: 状況を決めたときも、送るたびに同意を確かめ、同意がなければ送らない")
+  func situationChecksConsent() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    sender.unavailable = .consentNotGranted
+
+    coordinator.applySituation("上司あて")
+    await coordinator.waitForTranslation()
+
+    #expect(sender.decisions.count == 2)
+    #expect(sender.requests.count == 1)
+    #expect(coordinator.content?.phase == .problem(.consentNotGranted))
+  }
+
+  @Test("TRN-06: 開くと直近の状況を候補に出し、次の翻訳には決めた状況を引き継がない")
+  func situationIsPerPanel() async {
+    sender.storedPreferences.recentSituations = ["同僚あて"]
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.content?.recentSituations == ["同僚あて"])
+    coordinator.applySituation("上司あて")
+    await coordinator.waitForTranslation()
+    coordinator.close()
+
+    await translated(coordinator)
+    #expect(coordinator.content?.situation == nil)
+    #expect(coordinator.content?.recentSituations == ["上司あて", "同僚あて"])
+    #expect(sender.requests.last?.situation == nil)
+  }
+
+  @Test("TRN-06: パネルを開いたまま直近の状況が消されたら、読み直すと候補から消え、決めた状況は残す")
+  func refreshRecentSituations() async {
+    sender.storedPreferences.recentSituations = ["同僚あて"]
+    let coordinator = coordinator()
+    await translated(coordinator)
+    coordinator.applySituation("上司あて")
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.recentSituations == ["上司あて", "同僚あて"])
+
+    // 設定画面で消した
+    sender.storedPreferences.recentSituations = []
+    coordinator.refreshRecentSituations()
+
+    #expect(coordinator.content?.recentSituations.isEmpty == true)
+    #expect(coordinator.content?.situation == "上司あて")
+    #expect(presenter.panels.last?.recentSituations.isEmpty == true)
+    #expect(sender.requests.count == 2)
+  }
+
+  @Test("TRN-11: パネルの内容の文字列表現に、状況と直近の状況の本文を出さない")
+  func situationIsRedacted() async {
+    sender.storedPreferences.recentSituations = ["社外秘の取引先"]
+    let coordinator = coordinator()
+    await translated(coordinator)
+    coordinator.applySituation("極秘の相手")
+    guard let content = coordinator.content else {
+      Issue.record("パネルが開いていない")
+      return
+    }
+    for text in [
+      String(describing: content), String(reflecting: content),
+      Mirror(reflecting: content).children.map { "\($0.value)" }.joined(),
+    ] {
+      #expect(!text.contains("極秘"))
+      #expect(!text.contains("社外秘"))
+    }
+  }
+
   // MARK: 閉じる
 
   @Test("#441: 閉じると送信を止め、後から届いた訳案は出さない。元に戻せる置き換えは残す")
@@ -1073,4 +1274,10 @@ struct TranslationControllerTests {
     #expect(gate.resumeCount == 1)
     #expect(!controller.isOpen)
   }
+}
+
+/// テストの途中で機密入力の判定を変えるための箱
+@MainActor
+private final class PolicyBox {
+  var value = SensitiveInputPolicy()
 }

@@ -15,6 +15,8 @@ protocol TranslationRequestSending: AnyObject {
   func preferences() -> TranslationPreferences
   /// パネルで選んだ訳す先を、次回の初期値として保存する
   func rememberTarget(_ language: TextLanguage)
+  /// パネルの「@」で決めた状況を、直近の状況の先頭に保存する（TRN-06）。機密・除外アプリで始めた翻訳では呼ばない
+  func rememberSituation(_ situation: String)
   /// 送ってよい文脈（CTX-03）：前面アプリのスタイル区分（使わない設定なら `nil`）と辞書語
   func context(forApp app: String?) async -> TranslationContext
   /// 送る。同意がない・API キーがない・予算を確かめられないなどの場合は送らずに理由を返す。
@@ -58,6 +60,8 @@ enum TranslationProblem: Hashable, Sendable {
   case cloudUnavailable
   /// 原文が文字数の上限を超える（TRN-09）
   case sourceTooLong
+  /// 「@」の状況が文字数の上限を超える（TRN-09）
+  case situationTooLong
   /// 入力先がパスワード欄・機密アプリ・除外アプリになった、または判定できない（7章）
   case sensitiveInput
   /// 通信・時間切れ・応答の検証などで訳案を得られなかった。手動の「もう一度」だけで送り直す（例外10, AI-04）
@@ -69,7 +73,7 @@ enum TranslationProblem: Hashable, Sendable {
     case .consentNotGranted: .consent
     case .apiKeyNotSet, .apiKeyUnavailable, .apiKeyRejected: .apiKey
     case .budgetExceeded, .budgetUnavailable, .cloudUnavailable: .cloudCost
-    case .sourceTooLong, .sensitiveInput, .failed: nil
+    case .sourceTooLong, .situationTooLong, .sensitiveInput, .failed: nil
     }
   }
 
@@ -86,6 +90,7 @@ enum TranslationProblem: Hashable, Sendable {
     switch failure {
     case .request(.alreadyInTarget): return nil
     case .request(.sourceTooLong): self = .sourceTooLong
+    case .request(.situationTooLong): self = .situationTooLong
     case .request: self = .failed
     case .stream(.consentNotGranted): self = .consentNotGranted
     case .stream(.sensitiveInputSuppressed): self = .sensitiveInput
@@ -136,6 +141,11 @@ struct TranslationPanelContent: Hashable, Sendable {
   var adjustment: TranslationAdjustmentState?
   /// 戻し訳（TRN-06, #442）。出している間だけ持つ。訳案が変わると消える
   var backTranslation: TranslationBackTranslationState?
+  /// 「@」で決めた状況（相手・場面など, TRN-06）。訳す・言い直すときに、利用者自身の指示として添える（CTX-03）。
+  /// このパネルの中だけで使い、次の翻訳には引き継がない
+  var situation: String?
+  /// 状況の候補に出す、直近に使った状況（新しい順）
+  var recentSituations: [String] = []
 
   /// 何かを送っている途中か。送っている間は、ほかの送信（チップ・戻し訳）を始めない（TRN-07：操作1回につき送信1回）
   var isSending: Bool {
@@ -224,7 +234,8 @@ extension TranslationPanelContent: CustomStringConvertible, CustomReflectable {
   /// 本文は出さず、文字数・件数・状態だけを出す（TRN-11）
   var description: String {
     "TranslationPanelContent(sourceCharacters: \(source.count), target: \(target), "
-      + "candidates: \(candidates.count), phase: \(phase))"
+      + "candidates: \(candidates.count), phase: \(phase), "
+      + "situationCharacters: \(situation?.count ?? 0), recentSituations: \(recentSituations.count))"
   }
 
   var customMirror: Mirror {
@@ -233,6 +244,7 @@ extension TranslationPanelContent: CustomStringConvertible, CustomReflectable {
       children: [
         "sourceCharacters": source.count, "target": target.rawValue,
         "candidates": candidates.count, "phase": phase,
+        "situationCharacters": situation?.count ?? 0, "recentSituations": recentSituations.count,
       ],
       displayStyle: .struct)
   }

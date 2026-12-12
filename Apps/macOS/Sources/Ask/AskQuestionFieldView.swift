@@ -5,13 +5,18 @@ import SwiftUI
 /// 聞くパネルの質問の入力欄（ASK-01）。
 ///
 /// Enter で送り、⌘Enter で改行する。⌘↑ で履歴を開く。日本語入力の変換中（未確定の文字がある間）の Enter は入力メソッドの確定に使い、送らない。
-/// SwiftUI の `TextField` では変換の確定の Enter と送る Enter を区別できないため、`NSTextView` で受ける
+/// SwiftUI の `TextField` では変換の確定の Enter と送る Enter を区別できないため、`NSTextView` で受ける。
+/// 翻訳パネルの「@」の状況の入力（#442）にも使う（改行は入れず、履歴も開かない）
 struct AskQuestionFieldView: NSViewRepresentable {
   @Binding var text: String
   var placeholder: String
   var isEnabled: Bool
+  /// 読み上げで伝える入力欄の名前
+  var accessibilityLabel = "質問"
+  /// ⌘Enter で改行を入れるか
+  var allowsNewline = true
   var onSubmit: () -> Void
-  var onHistory: () -> Void
+  var onHistory: () -> Void = {}
 
   func makeNSView(context: Context) -> NSScrollView {
     let textView = AskQuestionTextView()
@@ -27,7 +32,7 @@ struct AskQuestionFieldView: NSViewRepresentable {
     textView.isHorizontallyResizable = false
     textView.autoresizingMask = [.width]
     textView.textContainer?.widthTracksTextView = true
-    textView.setAccessibilityLabel("質問")
+    textView.setAccessibilityLabel(accessibilityLabel)
     let scrollView = NSScrollView()
     scrollView.documentView = textView
     scrollView.hasVerticalScroller = true
@@ -48,6 +53,7 @@ struct AskQuestionFieldView: NSViewRepresentable {
     }
     textView.isEditable = isEnabled
     textView.placeholder = placeholder
+    textView.allowsNewline = allowsNewline
     textView.onSubmit = { context.coordinator.parent.onSubmit() }
     textView.onHistory = { context.coordinator.parent.onHistory() }
     textView.needsDisplay = true
@@ -77,6 +83,7 @@ final class AskQuestionTextView: NSTextView {
   var onSubmit: (() -> Void)?
   var onHistory: (() -> Void)?
   var placeholder = ""
+  var allowsNewline = true
 
   override func keyDown(with event: NSEvent) {
     let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
@@ -86,7 +93,7 @@ final class AskQuestionTextView: NSTextView {
       super.keyDown(with: event)
     } else if keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter {
       if modifiers == .command {
-        insertNewlineIgnoringFieldEditor(nil)
+        if allowsNewline { insertNewlineIgnoringFieldEditor(nil) }
       } else if modifiers.isEmpty {
         onSubmit?()
       } else {

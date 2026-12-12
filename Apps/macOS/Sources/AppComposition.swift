@@ -342,13 +342,29 @@ final class AppComposition {
       speak: { [weak coordinator] in coordinator?.toggleSpeech($0) },
       adjust: { [weak coordinator] in coordinator?.adjust($0) },
       backTranslate: { [weak coordinator] in coordinator?.toggleBackTranslation($0) },
+      applySituation: { [weak coordinator] in coordinator?.applySituation($0) ?? false },
+      clearSituation: { [weak coordinator] in coordinator?.clearSituation() },
+      refreshSituations: { [weak coordinator] in coordinator?.refreshRecentSituations() },
       openSettings: { [weak coordinator] destination in
         // 設定の画面に移るため、パネルを閉じて録音の調停を終える
         coordinator?.close()
         openSettings(destination)
       },
       close: { [weak coordinator] in coordinator?.close() })
+    followRecentSituations(coordinator)
     return controller
+  }
+
+  /// 設定画面で直近の状況（TRN-06・09, #442）を消したら、開いているパネルの候補にも映す。
+  ///
+  /// 設定は UserDefaults に保存されるため、その変更の通知で読み直す。パネルが開いていないとき・候補が変わらないときは何もしない
+  private static func followRecentSituations(_ coordinator: TranslationCoordinator) {
+    // アプリの終了まで登録したままにするため、戻り値（登録の解除に使う）は持たない
+    _ = NotificationCenter.default.addObserver(
+      forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+    ) { [weak coordinator] _ in
+      MainActor.assumeIsolated { coordinator?.refreshRecentSituations() }
+    }
   }
 
   /// 聞くパネルで添えた選択テキストを翻訳へ渡せるか（ASK-09, #447）。設定と同意の画面を読むたびに読み直す。

@@ -46,6 +46,52 @@ struct SettingsModelTests {
       store: store, openUsageStore: { usageStore }, now: { now }, calendar: calendar)
   }
 
+  @Test("TRN-06, #442: 直近の状況は件数を出し、「消す」で編集中の値を保存せずに消す。画面を開いている間にパネルが足した分も消す")
+  func clearRecentTranslationSituations() throws {
+    var settings = AppSettings()
+    settings.translationPreferences.recentSituations = ["上司あて"]
+    settings.translationPreferences.lastTarget = "es"
+    try store.save(settings)
+    let model = makeModel()
+    #expect(model.recentTranslationSituationCount == 1)
+
+    // パネルが状況を足した（保存先が変わった）
+    settings.translationPreferences.rememberSituation("同僚あて")
+    try store.save(settings)
+    model.adoptExternalChanges()
+    #expect(model.recentTranslationSituationCount == 2)
+
+    // 編集中の値は保存しない
+    model.form.translationClosesAfterReplace = false
+    #expect(model.clearRecentTranslationSituations())
+
+    let saved = store.load().translationPreferences
+    #expect(saved.recentSituations.isEmpty)
+    #expect(saved.lastTarget == "es")
+    #expect(saved.closesAfterReplace)
+    #expect(model.recentTranslationSituationCount == 0)
+    #expect(model.hasUnsavedChanges)
+
+    // 後で保存しても、消した状況は戻らない
+    #expect(model.save())
+    #expect(store.load().translationPreferences.recentSituations.isEmpty)
+    #expect(!store.load().translationPreferences.closesAfterReplace)
+  }
+
+  @Test("TRN-06, #442: 保存しても、画面を開いている間にパネルが足した直近の状況を消さない")
+  func saveKeepsRecentTranslationSituations() throws {
+    let model = makeModel()
+    var settings = store.load()
+    settings.translationPreferences.rememberSituation("上司あて")
+    try store.save(settings)
+
+    model.form.translationClosesAfterReplace = false
+    #expect(model.save())
+
+    #expect(store.load().translationPreferences.recentSituations == ["上司あて"])
+    #expect(model.recentTranslationSituationCount == 1)
+  }
+
   private func costSettings(limit: Decimal = 10) throws -> AppSettings {
     AppSettings(
       refinementEngine: .cloudAI,

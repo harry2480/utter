@@ -59,6 +59,14 @@ enum TranslationMessage {
     problem == .failed ? "戻し訳を取得できませんでした。" : text(for: problem)
   }
 
+  /// 「@」の状況の決まった候補（TRN-06）。直近に使った状況と並べて出す
+  static let situationPresets = ["上司あて", "同僚あて（チャット）", "取引先へのメール", "友人あて", "SNS への投稿"]
+
+  /// 状況が上限を超えているときの案内（TRN-09）
+  static func situationTooLong(characters: Int) -> String {
+    "状況は\(TranslationLimits.maxSituationCharacters)文字までです（いま\(characters)文字）。短くすると訳し直せます。"
+  }
+
   /// 送れない・訳せなかった理由（例外8・10）
   static func text(for problem: TranslationProblem) -> String {
     switch problem {
@@ -74,6 +82,8 @@ enum TranslationMessage {
     case .cloudUnavailable: "送信の設定（整形用モデル名）を使えないため、送信しませんでした。"
     case .sourceTooLong:
       "選択したテキストが長すぎるため、送信しませんでした（\(TranslationLimits.maxSourceCharacters)文字まで）。"
+    case .situationTooLong:
+      "状況が長すぎるため、送信しませんでした（\(TranslationLimits.maxSituationCharacters)文字まで）。"
     case .sensitiveInput: "パスワード欄など、送信しない入力先になったため、送信しませんでした。"
     case .failed: "訳案を取得できませんでした。"
     }

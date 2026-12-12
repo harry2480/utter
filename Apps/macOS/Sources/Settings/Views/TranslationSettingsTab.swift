@@ -25,6 +25,13 @@ struct TranslationSettingsTab: View {
     "送るには、同意の画面で「翻訳」への同意と、「整形の実行先と費用」タブで Claude API キーの保存が要ります。月次予算を設定しているときは、上限に収まるときだけ送ります。",
   ].joined()
 
+  /// 「@」の状況の説明（TRN-06, CTX-03）
+  static let situationCaption = [
+    "翻訳パネルで「@」を打つと、相手・場面などの状況を足して訳し直せます。打った状況は、あなた自身の指示として Claude へ送ります。",
+    "直近に使った状況は\(TranslationPreferences.maxRecentSituations)件までこの Mac にだけ保存し、候補に出します。",
+    "パスワード欄・機密アプリ・除外アプリで始めた翻訳では保存しません。",
+  ].joined()
+
   var body: some View {
     SettingsTabPage {
       SettingsCardSection(title: "翻訳") {
@@ -65,6 +72,20 @@ struct TranslationSettingsTab: View {
           title: "置き換えた後にパネルを閉じる",
           detail: "オフにすると、置き換えた後もパネルを開いたままにし、別の訳案で置き換え直したり元に戻したりできます。",
           isOn: $model.form.translationClosesAfterReplace)
+      }
+      SettingsCardSection(title: "状況（@）", footer: Self.situationCaption) {
+        UtterSettingRow(
+          title: "直近に使った状況",
+          detail: model.recentTranslationSituationCount == 0
+            ? "保存している状況はありません。"
+            : "\(model.recentTranslationSituationCount)件をこの Mac に保存しています。"
+        ) {
+          Button("消す") { model.clearRecentTranslationSituations() }
+            .disabled(model.recentTranslationSituationCount == 0)
+        }
+        if model.recentTranslationSituationsClearFailed {
+          SettingsErrorText("直近の状況を消せませんでした。もう一度「消す」を押してください。")
+        }
       }
       SettingsCardSection(title: "送信", footer: Self.sendingCaption) {
         UtterSettingRow(title: "クラウドへの送信の同意") {

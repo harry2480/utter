@@ -18,12 +18,18 @@ final class StubTranslationRequestSender: TranslationRequestSending {
   private(set) var requests: [TranslationRequest] = []
   private(set) var decisions: [SensitiveInputDecision] = []
   private(set) var rememberedTargets: [TextLanguage] = []
+  private(set) var rememberedSituations: [String] = []
 
   func preferences() -> TranslationPreferences { storedPreferences }
 
   func rememberTarget(_ language: TextLanguage) {
     rememberedTargets.append(language)
     storedPreferences.lastTarget = language.rawValue
+  }
+
+  func rememberSituation(_ situation: String) {
+    rememberedSituations.append(situation)
+    storedPreferences.rememberSituation(situation)
   }
 
   func context(forApp app: String?) async -> TranslationContext { translationContext }

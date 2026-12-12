@@ -174,6 +174,66 @@ struct AppSettingsTests {
     #expect(notObject.translationPreferences == TranslationPreferences())
   }
 
+  @Test("TRN-06, TRN-09, #442: 直近の状況は新しい順に5件まで覚え、同じ文は先頭へ移し、空・200文字を超える文は足さない")
+  func translationRecentSituations() throws {
+    var preferences = TranslationPreferences()
+    func remember(_ situation: String) -> Bool { preferences.rememberSituation(situation) }
+    #expect(preferences.recentSituations.isEmpty)
+
+    #expect(remember("  上司あて  "))
+    #expect(remember("同僚あて"))
+    #expect(preferences.recentSituations == ["同僚あて", "上司あて"])
+    // 同じ文は先頭へ移す。先頭のままなら変えない
+    #expect(remember("上司あて"))
+    #expect(preferences.recentSituations == ["上司あて", "同僚あて"])
+    #expect(!remember("上司あて"))
+    // 空・空白だけ・上限を超える文は足さない
+    #expect(!remember(" \n"))
+    #expect(!remember(String(repeating: "あ", count: 201)))
+    #expect(remember(String(repeating: "あ", count: 200)))
+
+    for index in 1...6 { preferences.rememberSituation("状況\(index)") }
+    #expect(preferences.recentSituations == ["状況6", "状況5", "状況4", "状況3", "状況2"])
+
+    var settings = AppSettings()
+    settings.translationPreferences = preferences
+    #expect(
+      try roundTrip(settings).translationPreferences.recentSituations
+        == preferences.recentSituations)
+  }
+
+  @Test("TRN-06, #442: 保存された直近の状況は、読むときも空・上限超え・重複を除いて5件までにし、読めなければ空にする")
+  func translationRecentSituationsDecoding() throws {
+    let long = String(repeating: "い", count: 201)
+    let decoded = try decode(
+      #"{"version": 2, "translationPreferences": {"recentSituations": ["a", " ", "a", "\#(long)", "b", "c", "d", "e", "f"]}}"#
+    ).translationPreferences
+    #expect(decoded.recentSituations == ["a", "b", "c", "d", "e"])
+
+    let broken = try decode(
+      #"{"version": 2, "translationPreferences": {"recentSituations": [1, 2], "lastTarget": "es"}}"#
+    ).translationPreferences
+    #expect(broken.recentSituations.isEmpty)
+    #expect(broken.lastTarget == "es")
+  }
+
+  @Test("TRN-11, #442: 文字列表現・リフレクションには直近の状況の本文を出さず、件数だけを出す")
+  func translationRecentSituationsAreRedacted() {
+    var settings = AppSettings()
+    settings.translationPreferences.rememberSituation("社外秘の相手あて")
+    let texts = [
+      String(describing: settings), String(reflecting: settings),
+      String(describing: settings.translationPreferences),
+      String(reflecting: settings.translationPreferences),
+      Mirror(reflecting: settings.translationPreferences).children.map { "\($0.value)" }
+        .joined(),
+    ]
+    for text in texts {
+      #expect(!text.contains("社外秘"))
+    }
+    #expect(String(describing: settings.translationPreferences).contains("recentSituations: 1"))
+  }
+
   @Test("ASK-03, CTX-03, #446: 気軽に聞くの設定は既定（整形用モデル名・スタイルを添える・選択テキストは添えない）で、保存・復元できる")
   func askPreferencesRoundTrip() throws {
     let defaults = AppSettings().askPreferences
