@@ -17,6 +17,8 @@ import UtterText
 /// - 置き換えた後に別の訳案へ替えるときは、置き換えた範囲に前の訳案が残っているかを確かめて置き換える。元に戻す先は最初の原文のまま
 /// - 元に戻すときは、置き換えた範囲が訳案のままなら原文へ書き戻し、書き換えられていれば上書きせず原文を退避する（TRN-05）
 /// - 原文・訳案はログに出さず、履歴にも残さない（TRN-11）
+/// - 訳案は端末の中の音声合成で読み上げる（#443）。その言語の声がなければ出さない。閉じる・別の訳案を選ぶ・訳し直すと止める。
+///   パネルを開いている間は録音を始めない（`PanelFeatureArbiter`）ため、閉じるときに止めれば録音中に読み上げない
 @MainActor
 final class TranslationCoordinator {
   /// 開いている翻訳
@@ -30,6 +32,7 @@ final class TranslationCoordinator {
   private let detector: any LanguageDetecting
   private let presenter: any TranslationPresenting
   private let sender: any TranslationRequestSending
+  private let speaker: any TranslationSpeaking
 
   private var active: ActiveTranslation?
   /// 置き換えて、元に戻せる範囲
@@ -41,6 +44,8 @@ final class TranslationCoordinator {
   private var requestNumber = 0
   /// 置き換え・元に戻すの途中か。読み戻しを待つ間に重ねて操作されても、二重に書き換えない
   private var isWriting = false
+  /// 読み上げの番号。止めた後に届いた「読み終えた」を今の読み上げのものと取り違えない
+  private var speechNumber = 0
 
   /// パネルを閉じた（始められなかったときを含む）ときに1回呼ぶ。調停の終了に使う
   var onFinish: (() -> Void)?
@@ -54,6 +59,7 @@ final class TranslationCoordinator {
     detector: any LanguageDetecting,
     presenter: any TranslationPresenting,
     sender: any TranslationRequestSending,
+    speaker: any TranslationSpeaking,
     sensitivePolicy: @escaping @MainActor () -> SensitiveInputPolicy = { SensitiveInputPolicy() },
     timing: InsertionTiming = InsertionTiming()
   ) {
@@ -63,6 +69,7 @@ final class TranslationCoordinator {
     self.detector = detector
     self.presenter = presenter
     self.sender = sender
+    self.speaker = speaker
   }
 
   /// パネルを開いているか
@@ -83,6 +90,7 @@ final class TranslationCoordinator {
   @discardableResult
   func begin() -> SelectionCaptureFailure? {
     stopTranslation()
+    stopSpeaking()
     if active != nil {
       active = nil
       presenter.dismissPanel()
@@ -107,7 +115,8 @@ final class TranslationCoordinator {
     active = ActiveTranslation(
       selection: captured,
       content: TranslationPanelContent(
-        source: captured.text, sourceLanguage: sourceLanguage, target: target),
+        source: captured.text, sourceLanguage: sourceLanguage, target: target,
+        canSpeak: speaker.canSpeak(target)),
       generation: generation)
     startTranslation()
     return nil
@@ -135,6 +144,7 @@ final class TranslationCoordinator {
     guard var translation = active else { return }
     sender.rememberTarget(language)
     translation.content.target = language
+    translation.content.canSpeak = speaker.canSpeak(language)
     active = translation
     startTranslation()
   }
@@ -151,6 +161,8 @@ final class TranslationCoordinator {
   private func startTranslation() {
     guard var translation = active else { return }
     stopTranslation()
+    stopSpeaking()
+    translation.content.speakingTone = nil
     requestNumber += 1
     let number = requestNumber
     translation.content.candidates = []
@@ -242,8 +254,12 @@ final class TranslationCoordinator {
   }
 
   private func finish(_ number: Int, failure: TranslationFailure) {
+    // 失敗画面では訳案の行（止めるボタン）が隠れるので、出す前に読み上げを止める。
+    guard isCurrent(number) else { return }
+    stopSpeaking()
     update(number) { content in
       content.inProgress = nil
+      content.speakingTone = nil
       content.phase = TranslationProblem(failure).map { .problem($0) } ?? .alreadyInTarget
     }
   }
@@ -271,6 +287,7 @@ final class TranslationCoordinator {
       .flatMap { tones.firstIndex(of: $0) }
       .map { tones[($0 + 1) % tones.count] } ?? tones[0]
     translation.content.selectedTone = next
+    stopSpeaking(unless: next, in: &translation.content)
     active = translation
     presenter.showPanel(translation.content)
   }
@@ -281,8 +298,57 @@ final class TranslationCoordinator {
       translation.content.completedCandidates.contains(where: { $0.tone == tone })
     else { return }
     translation.content.selectedTone = tone
+    stopSpeaking(unless: tone, in: &translation.content)
     active = translation
     presenter.showPanel(translation.content)
+  }
+
+  // MARK: - 読み上げ
+
+  /// 訳案を読み上げる。その訳案を読み上げている途中なら止める（#443）。
+  ///
+  /// 読み上げる訳案を選ぶ（ほかの訳案の読み上げは止める）。届き終わっていない訳案・声のない言語では何もしない
+  func toggleSpeech(_ tone: TranslationTone) {
+    guard var translation = active, translation.content.canSpeak,
+      let candidate = translation.content.completedCandidates.first(where: { $0.tone == tone })
+    else { return }
+    if translation.content.speakingTone == tone {
+      stopSpeaking()
+      translation.content.speakingTone = nil
+    } else {
+      stopSpeaking()
+      let number = speechNumber
+      translation.content.selectedTone = tone
+      translation.content.speakingTone = tone
+      speaker.speak(candidate.text, in: translation.content.target) { [weak self] in
+        self?.didFinishSpeaking(number)
+      }
+    }
+    active = translation
+    presenter.showPanel(translation.content)
+  }
+
+  private func didFinishSpeaking(_ number: Int) {
+    guard number == speechNumber, var translation = active,
+      translation.content.speakingTone != nil
+    else { return }
+    translation.content.speakingTone = nil
+    active = translation
+    presenter.showPanel(translation.content)
+  }
+
+  /// 読み上げを止める。止めた後に届いた「読み終えた」は無視する
+  private func stopSpeaking() {
+    speechNumber += 1
+    speaker.stop()
+  }
+
+  /// 別の訳案を選んだら読み上げを止める
+  private func stopSpeaking(unless tone: TranslationTone, in content: inout TranslationPanelContent)
+  {
+    guard let speaking = content.speakingTone, speaking != tone else { return }
+    stopSpeaking()
+    content.speakingTone = nil
   }
 
   /// 選んでいる訳案をコピーする（⌘C）。コピーできたら `true`
@@ -395,6 +461,7 @@ final class TranslationCoordinator {
   /// パネルを閉じる（Esc・閉じるボタン）。送信中なら止める。元に戻せる置き換えは残す
   func close() {
     stopTranslation()
+    stopSpeaking()
     guard active != nil else { return }
     active = nil
     presenter.dismissPanel()

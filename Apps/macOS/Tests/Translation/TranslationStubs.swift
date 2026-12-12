@@ -12,6 +12,9 @@ final class StubTranslationRequestSender: TranslationRequestSending {
   var unavailable: TranslationProblem?
   /// 依頼ごとに返す出来事
   var events: (TranslationRequest) -> [TranslationEvent] = { _ in [] }
+  /// `true` なら `events` を流した後もストリームを閉じず、`openStream` から続きを流せるようにする
+  var keepsOpen = false
+  private(set) var openStream: AsyncStream<TranslationEvent>.Continuation?
   private(set) var requests: [TranslationRequest] = []
   private(set) var decisions: [SensitiveInputDecision] = []
   private(set) var rememberedTargets: [TextLanguage] = []
@@ -34,13 +37,14 @@ final class StubTranslationRequestSender: TranslationRequestSending {
     if let unavailable { return .unavailable(unavailable) }
     guard decision.allowsCloudTransmission else { return .unavailable(.sensitiveInput) }
     requests.append(request)
-    let events = events(request)
-    return .started(
-      StoppableAsyncStream(
-        AsyncStream { continuation in
-          for event in events { continuation.yield(event) }
-          continuation.finish()
-        }))
+    let (stream, continuation) = AsyncStream.makeStream(of: TranslationEvent.self)
+    for event in events(request) { continuation.yield(event) }
+    if keepsOpen {
+      openStream = continuation
+    } else {
+      continuation.finish()
+    }
+    return .started(StoppableAsyncStream(stream))
   }
 }
 
@@ -80,5 +84,30 @@ final class StubTranslationPresenter: TranslationPresenting {
   func copy(_ text: String) -> Bool {
     events.append(.copy(text))
     return true
+  }
+}
+
+/// 読み上げの Stub（#443）。読み上げた文字列・言語と止めた回数を記録する。
+/// 受け取った「読み終えた」の通知は残しておき、テストから遅れて届いたことにもできる
+@MainActor
+final class StubTranslationSpeaker: TranslationSpeaking {
+  /// 声がある言語
+  var voices: Set<TextLanguage> = [.japanese, .english]
+  private(set) var spoken: [(text: String, language: TextLanguage)] = []
+  private(set) var stopCount = 0
+  /// 読み上げるたびに受け取った「読み終えた」の通知（古い順）
+  private(set) var finishes: [@MainActor () -> Void] = []
+
+  func canSpeak(_ language: TextLanguage) -> Bool { voices.contains(language) }
+
+  func speak(
+    _ text: String, in language: TextLanguage, onFinish: @escaping @MainActor () -> Void
+  ) {
+    spoken.append((text, language))
+    finishes.append(onFinish)
+  }
+
+  func stop() {
+    stopCount += 1
   }
 }

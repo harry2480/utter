@@ -64,6 +64,18 @@ enum UtterTheme {
   /// 警告の面
   static let windowWarningFill = Color(WindowPalette.warningFill)
 
+  // 翻訳パネル（#441, #443）。システムの外観に合わせる。値は `TranslationPanelPalette`
+  /// 翻訳パネルの面
+  static let translationSurface = Color(translation: \.surface)
+  /// 訳案の行
+  static let translationRow = Color(translation: \.row)
+  /// 選んでいる訳案の行
+  static let translationSelectedRow = Color(translation: \.selectedRow)
+  /// 翻訳パネルの主文字
+  static let translationText = Color(translation: \.text)
+  /// 翻訳パネルの補助文字
+  static let translationSecondaryText = Color(translation: \.secondaryText)
+
   /// ペットの線と目（#318）。明暗どちらの背景でも同じ色で描く
   static let petInk = Color(hex: 0x3B2A20)
   /// ペットの目の光
@@ -116,6 +128,19 @@ extension Color {
   /// `SRGBColor` の色（#305）
   init(_ color: SRGBColor) {
     self.init(hex: color.hex)
+  }
+
+  /// 外観（ライト・ダーク）で `TranslationPanelPalette` の色を切り替える
+  fileprivate init(translation color: KeyPath<TranslationPanelPalette, SRGBColor>) {
+    let lightColor = TranslationPanelPalette.light[keyPath: color]
+    let darkColor = TranslationPanelPalette.dark[keyPath: color]
+    self.init(
+      nsColor: NSColor(name: nil) { appearance in
+        let color =
+          appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? darkColor : lightColor
+        let (red, green, blue) = color.components
+        return NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
+      })
   }
 
   fileprivate init(hex: UInt32) {

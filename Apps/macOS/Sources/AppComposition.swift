@@ -298,6 +298,7 @@ final class AppComposition {
       presenter: panel,
       sender: TranslationRequestPipeline(
         settingsStore: settingsStore, apiKeyStore: apiKeyStore, database: database, usage: usage),
+      speaker: SystemTranslationSpeaker(),
       sensitivePolicy: savedSensitivePolicy)
     let controller = TranslationController(
       coordinator: coordinator, arbiter: PanelFeatureArbiter(gate: session), presenter: panel)
@@ -318,6 +319,7 @@ final class AppComposition {
       },
       retry: { [weak coordinator] in coordinator?.retry() },
       chooseTarget: { [weak coordinator] in coordinator?.chooseTarget($0) },
+      speak: { [weak coordinator] in coordinator?.toggleSpeech($0) },
       openSettings: { [weak coordinator] destination in
         // 設定の画面に移るため、パネルを閉じて録音の調停を終える
         coordinator?.close()
