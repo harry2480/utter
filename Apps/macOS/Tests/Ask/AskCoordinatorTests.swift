@@ -512,26 +512,38 @@ struct AskCoordinatorTests {
     #expect(history.records.last?.conversation.id != saved.id)
   }
 
-  @Test("ASK-08: 保存が終わる前に会話を消しても、後から保存して消した会話を戻さない")
-  func removeWaitsForPendingRecord() async {
+  /// 履歴から開き直した会話に続けて質問し、その保存を待たせたまま履歴を開く。開き直した会話を返す
+  private func reopenedWithHeldRecord(_ coordinator: AskCoordinator) async throws -> AskConversation
+  {
     history.isEnabled = true
     history.savesToStored = true
     let saved = AskConversation(
       startedAt: Date(timeIntervalSince1970: 0),
       turns: [AskConversation.Turn(question: "前の質問", answer: "前の回答")])
     history.stored = [saved]
-    let coordinator = coordinator()
     coordinator.begin()
     coordinator.openHistory()
     await coordinator.waitForHistory()
     coordinator.reopen(saved.id)
-    // 続けて質問し、同じ会話の保存が終わる前に履歴を開いて消す
-    history.recordDelay = .milliseconds(200)
-    #expect(coordinator.ask("続き"))
+    history.holdsRecords = true
+    #expect(coordinator.ask("続き1"))
     await coordinator.waitForAnswer()
+    try await waitUntil { history.heldRecordCount == 1 }
     coordinator.openHistory()
+    try await waitUntil { coordinator.content?.history?.results.map(\.id) == [saved.id] }
+    return saved
+  }
 
-    await coordinator.removeHistory(saved.id)
+  @Test("ASK-08: 保存が終わる前に会話を消しても、後から保存して消した会話を戻さない")
+  func removeWaitsForPendingRecord() async throws {
+    let coordinator = coordinator()
+    let saved = try await reopenedWithHeldRecord(coordinator)
+
+    let removal = Task { await coordinator.removeHistory(saved.id) }
+    // 消し始めたら、一覧から外れる
+    try await waitUntil { coordinator.content?.history?.results.isEmpty == true }
+    history.releaseRecords()
+    await removal.value
     await coordinator.waitForHistory()
 
     #expect(history.removed == [saved.id])
@@ -539,9 +551,46 @@ struct AskCoordinatorTests {
   }
 
   @Test("ASK-08: 削除を待つ間に同じ会話の保存が予約されても、消した会話を戻さない")
-  func removeBeforeLaterRecord() async {
+  func removeBeforeLaterRecord() async throws {
+    let coordinator = coordinator()
+    let saved = try await reopenedWithHeldRecord(coordinator)
+
+    let removal = Task { await coordinator.removeHistory(saved.id) }
+    try await waitUntil { coordinator.content?.history?.results.isEmpty == true }
+    // 削除を待つ間に、履歴を閉じて続けて質問する
+    coordinator.closeHistory()
+    #expect(coordinator.ask("続き2"))
+    await coordinator.waitForAnswer()
+    history.releaseRecords()
+    await removal.value
+    await coordinator.waitForHistory()
+
+    #expect(!history.stored.contains { $0.id == saved.id })
+    #expect(history.records.last?.conversation.turns.map(\.question) == ["前の質問", "続き1", "続き2"])
+  }
+
+  @Test("ASK-08: 消している途中の会話は、一覧に出さず開き直さない")
+  func pendingRemovalCannotReopen() async throws {
+    let coordinator = coordinator()
+    let saved = try await reopenedWithHeldRecord(coordinator)
+
+    let removal = Task { await coordinator.removeHistory(saved.id) }
+    try await waitUntil { coordinator.content?.history?.results.isEmpty == true }
+    coordinator.searchHistory("")
+    await Task.yield()
+    coordinator.reopen(saved.id)
+
+    #expect(coordinator.content?.history != nil)
+    #expect(coordinator.content?.history?.results.contains { $0.id == saved.id } != true)
+    history.releaseRecords()
+    await removal.value
+    await coordinator.waitForHistory()
+    #expect(!history.stored.contains { $0.id == saved.id })
+  }
+
+  @Test("ASK-08: 履歴を開いた後に設定でオフにしたら、探す・開き直す・消すをせず、履歴の表示を閉じる")
+  func historyDisabledAfterOpening() async {
     history.isEnabled = true
-    history.savesToStored = true
     let saved = AskConversation(
       startedAt: Date(timeIntervalSince1970: 0),
       turns: [AskConversation.Turn(question: "前の質問", answer: "前の回答")])
@@ -550,22 +599,16 @@ struct AskCoordinatorTests {
     coordinator.begin()
     coordinator.openHistory()
     await coordinator.waitForHistory()
+
+    history.isEnabled = false
     coordinator.reopen(saved.id)
-    history.recordDelay = .milliseconds(200)
-    #expect(coordinator.ask("続き1"))
-    await coordinator.waitForAnswer()
-    coordinator.openHistory()
-
-    // 削除を始めた後、待つ間に履歴を閉じて続けて質問する
-    let removal = Task { await coordinator.removeHistory(saved.id) }
-    await Task.yield()
-    coordinator.closeHistory()
-    #expect(coordinator.ask("続き2"))
-    await coordinator.waitForAnswer()
-    await removal.value
-    await coordinator.waitForHistory()
-
-    #expect(!history.stored.contains { $0.id == saved.id })
+    #expect(coordinator.content?.turns.isEmpty == true)
+    #expect(coordinator.content?.history == nil)
+    #expect(coordinator.content?.historyEnabled == false)
+    await coordinator.removeHistory(saved.id)
+    coordinator.searchHistory("前")
+    #expect(history.removed.isEmpty)
+    #expect(history.queries == [""])
   }
 
   @Test("ASK-08: Esc は履歴を探している間は履歴だけを閉じる")

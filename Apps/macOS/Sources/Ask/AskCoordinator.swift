@@ -59,6 +59,8 @@ final class AskCoordinator {
   /// 履歴の検索。新しい検索を始めたら前の結果は出さない
   private var historySearch: Task<Void, Never>?
   private var historySearchNumber = 0
+  /// 消している途中の会話。一覧に出さず、開き直さない
+  private var pendingRemovals: Set<UUID> = []
   /// 挿入の途中か。重ねて押されても二重に入れない
   private var isInserting = false
 
@@ -435,19 +437,33 @@ final class AskCoordinator {
     await historySearch?.value
   }
 
+  /// 履歴の操作の前に、最新の設定で履歴がオンかを確かめる。オフに切り替わっていたら履歴の表示を閉じ、操作しない（ASK-08）
+  private func historyStillEnabled() -> Bool {
+    guard history.isEnabled else {
+      guard var conversation = active else { return false }
+      historySearch?.cancel()
+      conversation.content.historyEnabled = false
+      conversation.content.history = nil
+      update(conversation)
+      return false
+    }
+    return true
+  }
+
   /// 履歴を探す画面を開く（⌘↑）。履歴がオフなら何もしない（ASK-08）
   func openHistory() {
-    guard var conversation = active, conversation.content.historyEnabled,
-      !conversation.content.isAnswering
+    guard let conversation = active, conversation.content.historyEnabled,
+      !conversation.content.isAnswering, historyStillEnabled(), var current = active
     else { return }
-    conversation.content.history = AskHistoryBrowser()
-    update(conversation)
+    current.content.history = AskHistoryBrowser()
+    update(current)
     searchHistory("")
   }
 
-  /// 履歴を `query` で探す。質問か回答に含むものを新しい順に出す
+  /// 履歴を `query` で探す。質問か回答に含むものを新しい順に出す。消している途中の会話は出さない
   func searchHistory(_ query: String) {
-    guard var conversation = active, conversation.content.history != nil else { return }
+    guard active?.content.history != nil, historyStillEnabled(), var conversation = active
+    else { return }
     conversation.content.history?.query = query
     update(conversation)
     historySearch?.cancel()
@@ -465,7 +481,7 @@ final class AskCoordinator {
     guard number == historySearchNumber, var conversation = active,
       conversation.content.history != nil
     else { return }
-    conversation.content.history?.results = results
+    conversation.content.history?.results = results.filter { !pendingRemovals.contains($0.id) }
     update(conversation)
   }
 
@@ -477,15 +493,19 @@ final class AskCoordinator {
     update(conversation)
   }
 
-  /// 履歴の会話を開き直す。続けて質問すると、その会話のやり取りを添え、同じ上限で数える（ASK-06）
+  /// 履歴の会話を開き直す。続けて質問すると、その会話のやり取りを添え、同じ上限で数える（ASK-06）。
+  /// 消している途中の会話は開き直さない
   func reopen(_ id: UUID) {
-    guard var conversation = active, !conversation.content.isAnswering,
-      let found = conversation.content.history?.results.first(where: { $0.id == id })
+    guard let conversation = active, !conversation.content.isAnswering,
+      !pendingRemovals.contains(id),
+      conversation.content.history?.results.contains(where: { $0.id == id }) == true,
+      historyStillEnabled(), var current = active,
+      let found = current.content.history?.results.first(where: { $0.id == id })
     else { return }
     historySearch?.cancel()
-    conversation.id = found.id
-    conversation.startedAt = found.startedAt
-    conversation.content.turns = found.turns.map { turn in
+    current.id = found.id
+    current.startedAt = found.startedAt
+    current.content.turns = found.turns.map { turn in
       AskTurn(
         question: turn.question,
         attachments: turn.attachments.map {
@@ -493,22 +513,27 @@ final class AskCoordinator {
         },
         answer: turn.answer, phase: .finished)
     }
-    conversation.content.history = nil
-    conversation.content.attachmentProblem = nil
-    update(conversation)
+    current.content.history = nil
+    current.content.attachmentProblem = nil
+    update(current)
   }
 
   /// 履歴を1件消す（ASK-08）。
   ///
-  /// 開いている会話を消すときは、待つ前に新しい会話として扱い、この後の保存で消した会話を作り直さない。
-  /// 削除は保存と同じ列に並べ、予約済みの保存が削除の後に書き込んで消した会話が戻らないようにする
+  /// 待つ前に一覧から外し、消し終わるまで開き直せないようにする。開いている会話を消すときは、待つ前に新しい会話として扱い、
+  /// この後の保存で消した会話を作り直さない。削除は保存と同じ列に並べ、予約済みの保存が削除の後に書き込んで消した会話が戻らないようにする。
+  /// 消せなかったら一覧を探し直し、もう一度操作できるようにする
   func removeHistory(_ id: UUID) async {
-    guard var conversation = active, conversation.content.history != nil else { return }
+    guard active?.content.history != nil, !pendingRemovals.contains(id), historyStillEnabled(),
+      var conversation = active
+    else { return }
+    pendingRemovals.insert(id)
+    conversation.content.history?.results.removeAll { $0.id == id }
     if conversation.id == id {
       conversation.id = UUID()
       conversation.startedAt = now()
-      active = conversation
     }
+    update(conversation)
     let previous = historyWrite
     let history = history
     let removal = Task {
@@ -516,9 +541,11 @@ final class AskCoordinator {
       return await history.remove(id)
     }
     historyWrite = Task { _ = await removal.value }
-    guard await removal.value, var current = active, current.content.history != nil else { return }
-    current.content.history?.results.removeAll { $0.id == id }
-    update(current)
+    let removed = await removal.value
+    pendingRemovals.remove(id)
+    if !removed, let query = active?.content.history?.query {
+      searchHistory(query)
+    }
   }
 }
 

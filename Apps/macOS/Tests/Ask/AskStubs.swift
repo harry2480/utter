@@ -28,7 +28,7 @@ final class StubAskRequestSender: AskRequestSending {
 
   func send(
     _ request: AskRequest,
-    sensitivity: @escaping @MainActor () -> SensitiveInputDecision
+    sensitivity: @escaping @MainActor @Sendable () -> SensitiveInputDecision
   ) async -> AskSendStart {
     let decision = sensitivity()
     decisions.append(decision)
@@ -56,8 +56,20 @@ final class StubAskHistory: AskHistoryAccess {
   var stored: [AskConversation] = []
   private(set) var queries: [String] = []
   private(set) var removed: [UUID] = []
-  /// 保存を遅らせる（保存と削除の順序を確かめる）
-  var recordDelay: Duration = .zero
+  /// `true` の間は、保存を `releaseRecords()` まで待たせる（保存と削除の順序を確かめる）
+  var holdsRecords = false
+  private var heldRecords: [CheckedContinuation<Void, Never>] = []
+
+  /// 待たせている保存の数
+  var heldRecordCount: Int { heldRecords.count }
+
+  /// 待たせている保存を進め、この後の保存は待たせない
+  func releaseRecords() {
+    holdsRecords = false
+    let held = heldRecords
+    heldRecords = []
+    for continuation in held { continuation.resume() }
+  }
   /// 保存した会話を、探したときに返す会話にも入れる
   var savesToStored = false
 
@@ -69,7 +81,9 @@ final class StubAskHistory: AskHistoryAccess {
     _ conversation: AskConversation, startDecision: SensitiveInputDecision,
     generation: InputHistoryRemovalGate.Generation
   ) async {
-    if recordDelay > .zero { try? await Task.sleep(for: recordDelay) }
+    if holdsRecords {
+      await withCheckedContinuation { heldRecords.append($0) }
+    }
     records.append((conversation, startDecision))
     if savesToStored {
       stored.removeAll { $0.id == conversation.id }

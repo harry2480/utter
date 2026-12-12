@@ -85,7 +85,7 @@ final class AskRequestPipeline: AskRequestSending {
 
   func send(
     _ request: AskRequest,
-    sensitivity: @escaping @MainActor () -> SensitiveInputDecision
+    sensitivity: @escaping @MainActor @Sendable () -> SensitiveInputDecision
   ) async -> AskSendStart {
     await previousSend?.value
     // 前の送信を待つ間にパネルを閉じた・止めたなら送らない
@@ -118,11 +118,12 @@ final class AskRequestPipeline: AskRequestSending {
 
     // 予算の確認を待つ間の撤回・前面の変化も反映するよう、保存先を読み直して同意の写しを最新にし、前面を判定し直す。
     // 同意は写しを読むクロージャで渡し、予約を待つ間に同意の画面で撤回しても、送る直前の確認に反映する（#347）。
-    // 前面はメインスレッドでしか読めないため、ここで判定した値を渡す（翻訳・Edit Mode と同じ）
+    // 前面はメインスレッドでしか読めないため、送信の処理が予約の後に呼ぶ判定はメインスレッドで行い、
+    // 予約を待つ間に前面が変わっても送る直前の判定に反映する（ASK-04）
     _ = settingsStore.load()
     let latestConsent = settingsStore.consentMirror.latestConsent()
-    let decision = sensitivity()
-    guard decision.allowsCloudTransmission else { return .unavailable(.sensitiveInput) }
+    guard sensitivity().allowsCloudTransmission else { return .unavailable(.sensitiveInput) }
+    let liveSensitivity = MainThreadSensitivity.live(sensitivity)
     let router = AskRouter(
       sender: AIStreamingSender(provider: provider, timeouts: timeouts), builder: builder)
     let sent = CloudSendCapture()
@@ -137,7 +138,7 @@ final class AskRequestPipeline: AskRequestSending {
       }
     }
     let events = router.ask(
-      request, consent: latestConsent, budget: budget, sensitivity: { decision },
+      request, consent: latestConsent, budget: budget, sensitivity: liveSensitivity,
       didSend: { sent.capture($0) }, didFinish: { finishedSignal.finish() })
     return .started(
       recording(
@@ -285,7 +286,7 @@ final class AskHistoryAccessor: AskHistoryAccess {
   }
 
   func remove(_ id: UUID) async -> Bool {
-    guard let store = await store() else { return false }
+    guard isEnabled, let store = await store() else { return false }
     return (try? await Task.detached { try store.remove(conversation: id) }.value) != nil
   }
 

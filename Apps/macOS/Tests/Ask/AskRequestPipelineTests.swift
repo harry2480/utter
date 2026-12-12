@@ -182,20 +182,46 @@ struct AskRequestPipelineTests {
   func rechecksSensitivityAfterBudget() async throws {
     let provider = Self.answering()
     let pipeline = try pipeline(Self.ready(), provider: provider)
-    var calls = 0
+    let calls = LockedValue(0)
     let start = await pipeline.send(
       Self.request,
       sensitivity: {
-        calls += 1
-        return calls == 1 ? Self.allowed : Self.secure
+        calls.update { $0 += 1 }
+        return calls.value == 1 ? Self.allowed : Self.secure
       })
 
     guard case .unavailable(.sensitiveInput) = start else {
       Issue.record("送らない理由が機密入力になっていない")
       return
     }
-    #expect(calls == 2)
+    #expect(calls.value == 2)
     #expect(provider.callCount == 0)
+  }
+
+  @Test("ASK-04: 予算の予約を待つ間に前面がパスワード欄になったら、予約の後の送る直前の判定で気づいて送らない")
+  func rechecksSensitivityAfterReservation() async throws {
+    let provider = Self.answering()
+    let pipeline = try pipeline(Self.ready(), provider: provider)
+    // 送信部の2回（予算の確認の前と後）と、送信の処理の予約の前は許可し、予約の後の送る直前だけパスワード欄にする
+    let calls = LockedValue(0)
+    let start = await pipeline.send(
+      Self.request,
+      sensitivity: {
+        calls.update { $0 += 1 }
+        return calls.value <= 3 ? Self.allowed : Self.secure
+      })
+    guard case .started(let stream) = start else {
+      Issue.record("送信を始めていない")
+      return
+    }
+    var events: [AskEvent] = []
+    for await event in stream { events.append(event) }
+
+    #expect(events == [.failed(.stream(.sensitiveInputSuppressed))])
+    #expect(calls.value == 4)
+    #expect(provider.callCount == 0)
+    // 予約は取り消し、費用を計上しない
+    #expect(try MonthlyUsageStore(database: database).entries().isEmpty)
   }
 
   @Test("AI-04, AI-05: 円の予算をドルに直すレートがなく、予算を確かめられなければ送らない")

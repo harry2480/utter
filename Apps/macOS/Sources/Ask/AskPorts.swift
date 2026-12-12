@@ -17,10 +17,10 @@ protocol AskRequestSending: AnyObject {
   func style(forApp app: String?) -> RefinementStyle?
   /// 送る。同意がない・API キーがない・予算を確かめられないなどの場合は送らずに理由を返す。
   ///
-  /// - Parameter sensitivity: その時点の前面の判定。予算の確認の前と、送る直前に呼ぶ（ASK-04）
+  /// - Parameter sensitivity: その時点の前面の判定。予算の確認の前と後、予約の後の送る直前に呼ぶ（ASK-04）
   func send(
     _ request: AskRequest,
-    sensitivity: @escaping @MainActor () -> SensitiveInputDecision
+    sensitivity: @escaping @MainActor @Sendable () -> SensitiveInputDecision
   ) async -> AskSendStart
 }
 
