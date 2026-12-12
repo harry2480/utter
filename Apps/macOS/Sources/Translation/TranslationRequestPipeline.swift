@@ -87,6 +87,14 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     try? settingsStore.save(settings)
   }
 
+  func rememberSituation(_ situation: String) {
+    // ほかの画面の保存を上書きしないよう、保存の直前に最新を読む
+    var settings = settingsStore.load()
+    guard settings.translationPreferences.rememberSituation(situation) else { return }
+    // 保存できなくても翻訳は続ける（候補に出ないだけ）
+    try? settingsStore.save(settings)
+  }
+
   func context(forApp app: String?) async -> TranslationContext {
     let settings = settingsStore.load()
     let style: RefinementStyle? =

@@ -2,9 +2,14 @@
 ///
 /// 言語は BCP 47 の言語タグ（`ja`・`en`・`zh-Hans` など）、トーンは翻訳の識別子（`natural`・`polite`・`casual`・`literal`）で持つ。
 /// 読めない項目は、項目ごとに既定値へ戻す（ほかの項目は捨てない）。
+/// 直近の状況（`recentSituations`）は利用者が打った文のため、文字列表現・リフレクションでは件数だけを出す（TRN-11）。
 public struct TranslationPreferences: Codable, Hashable, Sendable {
   /// 表示できるトーンの識別子（表示する順）
   public static let allTones = ["natural", "polite", "casual", "literal"]
+  /// 覚えておく直近の状況の件数（TRN-06）
+  public static let maxRecentSituations = 5
+  /// 状況の文字数の上限（TRN-09。翻訳の送信経路の上限と同じ値）
+  public static let maxSituationCharacters = 200
 
   /// 原文が日本語以外のときの訳す先。既定は日本語
   public var defaultTarget: String
@@ -18,11 +23,14 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
   public var closesAfterReplace: Bool
   /// 直前にパネルで選んだ訳す先。次回の初期値にする。選んでいなければ `nil`
   public var lastTarget: String?
+  /// パネルの「@」で直近に使った状況（相手・場面など, TRN-06）。新しい順に `maxRecentSituations` 件まで。
+  /// 機密・除外アプリで始めた翻訳では足さない（呼び出し側が判定する）。設定から消せる
+  public var recentSituations: [String]
 
   public init(
     defaultTarget: String = "ja", targetForJapanese: String = "en",
     tones: [String] = TranslationPreferences.allTones, usesAppStyle: Bool = true,
-    closesAfterReplace: Bool = true, lastTarget: String? = nil
+    closesAfterReplace: Bool = true, lastTarget: String? = nil, recentSituations: [String] = []
   ) {
     self.defaultTarget = defaultTarget
     self.targetForJapanese = targetForJapanese
@@ -30,6 +38,32 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
     self.usesAppStyle = usesAppStyle
     self.closesAfterReplace = closesAfterReplace
     self.lastTarget = lastTarget
+    self.recentSituations = Self.normalizedSituations(recentSituations)
+  }
+
+  /// 状況を直近の先頭に足す。前後の空白を除き、空・上限を超える文は足さない。同じ文は先頭へ移す。足したら `true`
+  @discardableResult
+  public mutating func rememberSituation(_ situation: String) -> Bool {
+    let trimmed = situation.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard Self.isUsableSituation(trimmed) else { return false }
+    let updated = Self.normalizedSituations([trimmed] + recentSituations)
+    guard updated != recentSituations else { return false }
+    recentSituations = updated
+    return true
+  }
+
+  /// 前後の空白を除き、空・上限を超える文と重複を除いて、先頭から `maxRecentSituations` 件にする
+  public static func normalizedSituations(_ situations: [String]) -> [String] {
+    var seen: Set<String> = []
+    return Array(
+      situations
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { isUsableSituation($0) && seen.insert($0).inserted }
+        .prefix(maxRecentSituations))
+  }
+
+  private static func isUsableSituation(_ situation: String) -> Bool {
+    !situation.isEmpty && situation.count <= maxSituationCharacters
   }
 
   /// 知らない識別子と重複を除き、`allTones` の順に並べる。空になれば全部に戻す
@@ -46,6 +80,7 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
     case usesAppStyle
     case closesAfterReplace
     case lastTarget
+    case recentSituations
   }
 
   /// 失敗しない。読めない項目は既定値にする
@@ -65,7 +100,8 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
       tones: value([String].self, .tones) ?? defaults.tones,
       usesAppStyle: value(Bool.self, .usesAppStyle) ?? defaults.usesAppStyle,
       closesAfterReplace: value(Bool.self, .closesAfterReplace) ?? defaults.closesAfterReplace,
-      lastTarget: Self.language(value(String.self, .lastTarget)))
+      lastTarget: Self.language(value(String.self, .lastTarget)),
+      recentSituations: value([String].self, .recentSituations) ?? [])
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -76,11 +112,32 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
     try container.encode(usesAppStyle, forKey: .usesAppStyle)
     try container.encode(closesAfterReplace, forKey: .closesAfterReplace)
     try container.encodeIfPresent(lastTarget, forKey: .lastTarget)
+    try container.encode(recentSituations, forKey: .recentSituations)
   }
 
   /// 空白だけ・空の言語タグは読めない値として扱う
   private static func language(_ value: String?) -> String? {
     guard let value, !value.allSatisfy(\.isWhitespace) else { return nil }
     return value
+  }
+}
+
+extension TranslationPreferences: CustomStringConvertible, CustomReflectable {
+  /// 直近の状況は件数だけを出す（利用者が打った文をログに出さない, TRN-11）
+  public var description: String {
+    "TranslationPreferences(defaultTarget: \(defaultTarget), targetForJapanese: \(targetForJapanese), "
+      + "tones: \(tones), usesAppStyle: \(usesAppStyle), closesAfterReplace: \(closesAfterReplace), "
+      + "lastTarget: \(lastTarget ?? "nil"), recentSituations: \(recentSituations.count))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "defaultTarget": defaultTarget, "targetForJapanese": targetForJapanese, "tones": tones,
+        "usesAppStyle": usesAppStyle, "closesAfterReplace": closesAfterReplace,
+        "lastTarget": lastTarget as Any, "recentSituations": recentSituations.count,
+      ],
+      displayStyle: .struct)
   }
 }

@@ -1,3 +1,4 @@
+import Foundation
 import UtterAI
 import UtterCore
 import UtterPersistence
@@ -22,6 +23,8 @@ import UtterText
 /// - チップで言い直す・戻し訳を出す（TRN-06, #442）。どちらも操作1回につき1回だけ送り、送るたびに同意・予算・機密を確かめる（TRN-07）。
 ///   言い直している間も前の訳案を残し、そこから置き換え・コピーできる。失敗しても前の訳案は残し、自動で送り直さない。
 ///   送っている間はほかの送信を始めない
+/// - 「@」で状況を決める・外すと、同じ原文で訳し直す（TRN-06, #442）。状況は訳す・言い直すときに利用者自身の指示として添え（CTX-03）、
+///   戻し訳には添えない。決めた状況は、開始時の入力欄・前面アプリで送ってよいときだけ直近の状況に保存する
 @MainActor
 final class TranslationCoordinator {
   /// 開いている翻訳
@@ -127,12 +130,13 @@ final class TranslationCoordinator {
     let detected = detector.detect(captured.text)
     let sourceLanguage: TextLanguage? =
       if case .language(let language) = detected { language } else { nil }
-    let target = Self.initialTarget(for: detected, preferences: sender.preferences())
+    let preferences = sender.preferences()
+    let target = Self.initialTarget(for: detected, preferences: preferences)
     active = ActiveTranslation(
       selection: captured,
       content: TranslationPanelContent(
         source: captured.text, sourceLanguage: sourceLanguage, target: target,
-        canSpeak: speaker.canSpeak(target)),
+        canSpeak: speaker.canSpeak(target), recentSituations: preferences.recentSituations),
       generation: generation)
     startTranslation()
     return nil
@@ -240,11 +244,14 @@ final class TranslationCoordinator {
         TranslationPreferences.normalizedTones(preferences.tones)
           .compactMap(TranslationTone.init(rawValue:))
       }
+    // 状況は訳し方の指示のため、訳す・言い直すときだけ添える（戻し訳は直訳寄りに戻すだけ）
+    let situation: String? =
+      if case .backTranslate = kind { nil } else { translation.content.situation }
     let request = TranslationRequest(
       source: captured.text, sourceLanguage: translation.content.sourceLanguage,
       targetLanguage: translation.content.target, tones: tones,
       style: preferences.usesAppStyle ? context.style : nil,
-      dictionaryTerms: context.dictionaryTerms, kind: kind)
+      dictionaryTerms: context.dictionaryTerms, situation: situation, kind: kind)
     if let issue = request.issue {
       fail(number, kind, TranslationProblem(.request(issue)))
       return
@@ -417,6 +424,41 @@ final class TranslationCoordinator {
     active = translation
     presenter.showPanel(translation.content)
     startRequest(.backTranslate(candidate))
+  }
+
+  // MARK: - 状況（@）
+
+  /// 「@」で状況を決め、同じ原文で訳し直す（TRN-06）。前後の空白を除き、空なら状況を外す。
+  ///
+  /// 上限を超える状況は送らずに `false` を返す（TRN-09。画面で理由を出す）。送っている途中なら止めて送り直す（訳す先の切り替えと同じ）。
+  /// 決めた状況は、開始時の入力欄と前面アプリで送ってよいときだけ直近の状況に保存する（機密・除外アプリで始めたときは保存しない）。
+  /// 送るのは1回だけで、同意・予算・機密は送るときに確かめる（TRN-07）
+  @discardableResult
+  func applySituation(_ text: String) -> Bool {
+    guard var translation = active else { return false }
+    let situation = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !situation.isEmpty else {
+      clearSituation()
+      return true
+    }
+    guard situation.count <= TranslationLimits.maxSituationCharacters else { return false }
+    let captured = translation.selection
+    if selection.sensitivity(of: captured.target, app: captured.app).allowsCloudTransmission {
+      sender.rememberSituation(situation)
+      translation.content.recentSituations = sender.preferences().recentSituations
+    }
+    translation.content.situation = situation
+    active = translation
+    startTranslation()
+    return true
+  }
+
+  /// 状況を外して、同じ原文で訳し直す（TRN-06）。状況を決めていなければ何もしない
+  func clearSituation() {
+    guard var translation = active, translation.content.situation != nil else { return }
+    translation.content.situation = nil
+    active = translation
+    startTranslation()
   }
 
   // MARK: - 選ぶ・コピー

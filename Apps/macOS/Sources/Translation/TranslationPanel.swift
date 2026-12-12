@@ -20,15 +20,12 @@ struct TranslationPanelActions {
   var adjust: (TranslationAdjustment) -> Void
   /// 訳案の戻し訳を出す・隠す（#442）
   var backTranslate: (TranslationTone) -> Void
+  /// 「@」で状況を決めて訳し直す。上限を超えて送らなかったら `false`（#442）
+  var applySituation: (String) -> Bool
+  /// 状況を外して訳し直す（#442）
+  var clearSituation: () -> Void
   var openSettings: (PanelSettingsDestination) -> Void
   var close: () -> Void
-}
-
-/// 翻訳パネルに出す内容。パネルを開いたまま中身だけを差し替える
-@MainActor
-@Observable
-final class TranslationPanelModel {
-  var content: TranslationPanelContent?
 }
 
 /// 翻訳パネル・通知・退避の表示（`TranslationPresenting`, #441）。
@@ -68,9 +65,15 @@ final class TranslationPanel: TranslationPresenting {
     let panel = InteractivePanel(title: "utter — 翻訳")
     panel.onClose = { [weak self] in
       self?.model.content = nil
+      self?.model.isEditingSituation = false
       self?.panel = nil
       self?.onClose?()
     }
+    // パネルは Esc を SwiftUI より先に受けるため、状況を打っている間は入力をやめるだけにする（日本語入力の変換中の Esc はパネルが渡す）
+    panel.onEscape = { [weak self, weak panel] in
+      if self?.model.cancelSituationEditing() != true { panel?.close() }
+    }
+    model.isEditingSituation = false
     self.panel = panel
     panel.present(
       TranslationPanelView(model: model, actions: actions ?? Self.inactiveActions),
@@ -84,6 +87,7 @@ final class TranslationPanel: TranslationPresenting {
     self.panel = nil
     panel.close()
     model.content = nil
+    model.isEditingSituation = false
   }
 
   func showNotice(_ notice: TranslationNotice) {
@@ -134,7 +138,7 @@ final class TranslationPanel: TranslationPresenting {
   private static let inactiveActions = TranslationPanelActions(
     select: { _ in }, selectNext: {}, copy: {}, replace: {}, undo: {}, retry: {},
     chooseTarget: { _ in }, speak: { _ in }, adjust: { _ in }, backTranslate: { _ in },
-    openSettings: { _ in }, close: {})
+    applySituation: { _ in false }, clearSituation: {}, openSettings: { _ in }, close: {})
 
   private static func makeNoticePanel() -> NSPanel {
     let panel = NSPanel(

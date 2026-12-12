@@ -283,6 +283,21 @@ struct TranslationRequestPipelineTests {
     #expect(pipeline.preferences().lastTarget == "ko")
   }
 
+  @Test("TRN-06, #442: パネルで決めた状況を、ほかの設定を残したまま直近の状況の先頭に保存する")
+  func remembersSituation() throws {
+    var settings = Self.ready()
+    settings.translationPreferences.lastTarget = "es"
+    let pipeline = try pipeline(settings)
+    pipeline.rememberSituation(" 上司あて ")
+    pipeline.rememberSituation("同僚あて")
+
+    let saved = store.load()
+    #expect(saved.translationPreferences.recentSituations == ["同僚あて", "上司あて"])
+    #expect(saved.translationPreferences.lastTarget == "es")
+    #expect(saved.consentState == settings.consentState)
+    #expect(pipeline.preferences().recentSituations == ["同僚あて", "上司あて"])
+  }
+
   @Test("AI-08: 統計の結果の区分。送らずに終えたものは記録しない")
   func usageOutcome() {
     let finished = TranslationEvent.finished(

@@ -8,11 +8,15 @@ import UtterText
 /// 置き換えた後にパネルを閉じない設定では、元に戻すを出す。送れない理由は、設定を開くボタンと一緒に出す。
 /// 訳す先の言語の声が端末にあれば、訳案ごとに読み上げのボタンを出す（#443）。
 /// 訳案が届き終わったら、チップで言い直す・訳案ごとに戻し訳を出す（#442）。言い直している間も前の訳案から置き換えられる。
+/// 「@」を打つか「@ 状況を足す」を押すと、状況（相手・場面など）の入力欄を出す。決めると同じ原文で訳し直す（#442）。
+/// 入力欄では日本語入力の確定の Enter で決めず、確定した後の Enter で決める。Esc で入力をやめる（パネルが受けて `TranslationPanelModel` に渡す）。
 /// 色は `TranslationPanelPalette`（外観に合わせてライト・ダークを切り替え、文字は 4.5:1 以上）で、後ろが透けない面を敷く。
 struct TranslationPanelView: View {
   let model: TranslationPanelModel
   let actions: TranslationPanelActions
   @FocusState private var focused: Bool
+  /// 入力中の状況
+  @State private var situationDraft = ""
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
@@ -29,6 +33,7 @@ struct TranslationPanelView: View {
         if content.phase == .finished {
           chips(content)
         }
+        situation(content)
         footer(content)
       }
     }
@@ -40,17 +45,34 @@ struct TranslationPanelView: View {
     .focusEffectDisabled()
     .focused($focused)
     .onAppear { focused = true }
+    // 状況の入力欄で打っている間は、訳案の操作に使わない（Enter は状況を決める、⌘C は入力欄の文をコピーする）
+    .onChange(of: model.isEditingSituation) { _, isEditing in
+      // Esc（パネルが受ける）で入力をやめたときも、打ちかけの状況を捨てて訳案の操作に戻す
+      guard !isEditing else { return }
+      situationDraft = ""
+      focused = true
+    }
     .onKeyPress(.tab) {
+      guard !isEditingSituation else { return .ignored }
       actions.selectNext()
       return .handled
     }
     .onKeyPress(.return) {
+      guard !isEditingSituation else { return .ignored }
       actions.replace()
       return .handled
     }
     .onKeyPress(characters: ["c"], phases: .down) { press in
-      guard press.modifiers == .command else { return .ignored }
+      guard press.modifiers == .command, !isEditingSituation else { return .ignored }
       actions.copy()
+      return .handled
+    }
+    .onKeyPress(characters: ["@", "＠"], phases: .down) { press in
+      let modifiers = press.modifiers.subtracting(.capsLock)
+      guard modifiers.isEmpty || modifiers == .shift, !isEditingSituation else {
+        return .ignored
+      }
+      startEditingSituation(nil)
       return .handled
     }
   }
@@ -216,6 +238,112 @@ struct TranslationPanelView: View {
       }
     }
     .disabled(!content.canFollowUp)
+  }
+
+  /// 「@」の状況（TRN-06）。決めた状況はチップのように出し、押すと変えられる。外すと状況なしで訳し直す
+  @ViewBuilder
+  private func situation(_ content: TranslationPanelContent) -> some View {
+    if isEditingSituation {
+      situationEditor(content)
+    } else if let situation = content.situation {
+      HStack(spacing: 4) {
+        Button {
+          startEditingSituation(situation)
+        } label: {
+          Text("@ \(situation)")
+            .lineLimit(1)
+            .truncationMode(.tail)
+        }
+        .controlSize(.small)
+        .help("状況を変える")
+        .accessibilityLabel("状況")
+        .accessibilityValue(situation)
+        .accessibilityHint("押すと状況を変えられます")
+        Button {
+          actions.clearSituation()
+        } label: {
+          Image(systemName: "xmark.circle.fill")
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel("状況を外して訳し直す")
+        .help("状況を外して訳し直す")
+      }
+    } else {
+      Button("@ 状況を足す") { startEditingSituation(nil) }
+        .controlSize(.small)
+        .help("相手・場面などを足して訳し直す（@）")
+    }
+  }
+
+  /// 状況の入力欄と候補のメニュー。候補を選ぶとすぐ決める
+  private func situationEditor(_ content: TranslationPanelContent) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      HStack(spacing: 6) {
+        Text("@")
+          .foregroundStyle(UtterTheme.translationSecondaryText)
+          .accessibilityHidden(true)
+        // 日本語入力の変換の確定の Enter で決めないよう、聞くパネルと同じ入力欄（未確定の文字がある間の Enter は確定に使う）を使う
+        AskQuestionFieldView(
+          text: $situationDraft, placeholder: "相手・場面（例：取引先へのメール）", isEnabled: true,
+          accessibilityLabel: "状況", allowsNewline: false,
+          onSubmit: { submitSituation(situationDraft) }
+        )
+        .frame(height: 28)
+        .background(UtterTheme.translationRow, in: RoundedRectangle(cornerRadius: 6))
+        Menu {
+          if !content.recentSituations.isEmpty {
+            Section("最近使った状況") {
+              ForEach(content.recentSituations, id: \.self) { candidate in
+                Button(candidate) { submitSituation(candidate) }
+              }
+            }
+          }
+          Section("候補") {
+            ForEach(TranslationMessage.situationPresets, id: \.self) { candidate in
+              Button(candidate) { submitSituation(candidate) }
+            }
+          }
+        } label: {
+          Image(systemName: "list.bullet")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityLabel("状況の候補")
+        .help("状況の候補")
+        Button("訳し直す") { submitSituation(situationDraft) }
+          .controlSize(.small)
+        Button("やめる") { finishEditingSituation() }
+          .controlSize(.small)
+      }
+      // 決めるときと同じく、前後の空白を除いて数える
+      let characters = situationDraft.trimmingCharacters(in: .whitespacesAndNewlines).count
+      if characters > TranslationLimits.maxSituationCharacters {
+        Text(TranslationMessage.situationTooLong(characters: characters))
+          .font(.callout)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+  }
+
+  private var isEditingSituation: Bool { model.isEditingSituation }
+
+  private func startEditingSituation(_ current: String?) {
+    situationDraft = current ?? ""
+    model.isEditingSituation = true
+  }
+
+  /// 状況を決めて訳し直す。上限を超えていれば送らず、入力欄を残して理由を出す
+  private func submitSituation(_ text: String) {
+    if actions.applySituation(text) {
+      finishEditingSituation()
+    } else {
+      situationDraft = text
+    }
+  }
+
+  /// 入力欄を閉じる。打ちかけの状況は `onChange` で捨てる
+  private func finishEditingSituation() {
+    model.isEditingSituation = false
   }
 
   private func footer(_ content: TranslationPanelContent) -> some View {

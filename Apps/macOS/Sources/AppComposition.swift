@@ -342,6 +342,8 @@ final class AppComposition {
       speak: { [weak coordinator] in coordinator?.toggleSpeech($0) },
       adjust: { [weak coordinator] in coordinator?.adjust($0) },
       backTranslate: { [weak coordinator] in coordinator?.toggleBackTranslation($0) },
+      applySituation: { [weak coordinator] in coordinator?.applySituation($0) ?? false },
+      clearSituation: { [weak coordinator] in coordinator?.clearSituation() },
       openSettings: { [weak coordinator] destination in
         // 設定の画面に移るため、パネルを閉じて録音の調停を終える
         coordinator?.close()
