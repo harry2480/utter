@@ -12,6 +12,8 @@ struct AskPanelActions {
   var attachSelection: () -> Void
   var attachClipboard: () -> Void
   var removeAttachment: (AskAttachment.Kind) -> Void
+  /// 添えた選択テキストで翻訳を始める（ASK-09, #447）
+  var translateSelection: () -> Void
   var retry: () -> Void
   var stop: () -> Void
   var copy: (Int) -> Void
@@ -116,6 +118,7 @@ final class AskPanel: AskPresenting {
 
   private static let inactiveActions = AskPanelActions(
     ask: { _ in false }, attachSelection: {}, attachClipboard: {}, removeAttachment: { _ in },
+    translateSelection: {},
     retry: {}, stop: {}, copy: { _ in }, insert: { _ in }, openHistory: {},
     searchHistory: { _ in }, closeHistory: {}, reopen: { _ in }, removeHistory: { _ in },
     openSettings: { _ in }, close: {})

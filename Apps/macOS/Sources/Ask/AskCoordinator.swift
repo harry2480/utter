@@ -32,7 +32,7 @@ final class AskCoordinator {
     /// 開いたときの入力欄。回答の挿入先
     let recordedTarget: InsertionTargetID?
     var content: AskPanelContent
-    /// 最後に添えた選択テキストの読んだ入力欄・範囲（翻訳へ渡す, #447）
+    /// 添えている選択テキストの読んだ入力欄・範囲（翻訳へ渡す, #447）。質問を送る・外す・開き直すと手放す
     var attachedSelection: CapturedSelection?
     let generation: Int
   }
@@ -46,6 +46,7 @@ final class AskCoordinator {
   private let appNaming: any AskAppNaming
   private let clipboard: any AskClipboardReading
   private let inserter: any AskInserting
+  private let translationAvailability: @MainActor () -> AskTranslationAvailability
   private let now: () -> Date
 
   private var active: ActiveConversation?
@@ -66,11 +67,14 @@ final class AskCoordinator {
 
   /// パネルを閉じた（開けなかったときを含む）ときに1回呼ぶ。調停の終了に使う
   var onFinish: (() -> Void)?
+  /// 添えた選択テキストで翻訳を始める（ASK-09, #447）。聞くパネルを閉じ、`onFinish` を呼んだ後に呼ぶ
+  var onTranslate: ((TranslationHandoff) -> Void)?
 
   /// - Parameter sensitivePolicy: 機密入力の判定。利用者の除外アプリを反映するため、判定のたびに呼ぶ（7章）
   /// - Parameters:
   ///   - inspector: 選択テキストの読み取りと前面の判定に使う
   ///   - insertionTarget: 開いたときの入力欄の記録に使う。`inserter` が入力欄を確かめるのと同じものを渡す
+  ///   - translationAvailability: 添えた選択テキストを翻訳へ渡せるか（翻訳のオン・オフと翻訳の同意, ASK-09）。画面を出すたびに呼ぶ
   init(
     inspector: any InsertionTargetInspector,
     insertionTarget: any InsertionTargetInspector,
@@ -84,6 +88,7 @@ final class AskCoordinator {
     clipboard: any AskClipboardReading,
     inserter: any AskInserting,
     sensitivePolicy: @escaping @MainActor () -> SensitiveInputPolicy = { SensitiveInputPolicy() },
+    translationAvailability: @escaping @MainActor () -> AskTranslationAvailability = { .disabled },
     now: @escaping () -> Date = { Date() }
   ) {
     self.insertionTarget = insertionTarget
@@ -96,6 +101,7 @@ final class AskCoordinator {
     self.appNaming = appNaming
     self.clipboard = clipboard
     self.inserter = inserter
+    self.translationAvailability = translationAvailability
     self.now = now
   }
 
@@ -105,7 +111,7 @@ final class AskCoordinator {
   /// パネルの今の内容。開いていなければ `nil`
   var content: AskPanelContent? { active?.content }
 
-  /// 最後に添えた選択テキスト（翻訳へ渡す, #447）。添えていなければ `nil`
+  /// 添えている選択テキスト（翻訳へ渡す, #447）。添えていなければ `nil`
   var attachedSelection: CapturedSelection? { active?.attachedSelection }
 
   // MARK: - 開く
@@ -139,7 +145,7 @@ final class AskCoordinator {
       // 自動で添えるときは、選択がない・読めないことを理由として出さない
       attachSelection(quietly: true)
     }
-    if let active { presenter.showPanel(active.content) }
+    if let active { update(active) }
     return nil
   }
 
@@ -160,11 +166,15 @@ final class AskCoordinator {
       let attachment = AskAttachment(kind: .selection, text: captured.text)
       if Self.attachmentLength(others + [attachment]) > AskLimits.maxAttachmentCharacters {
         conversation.content.attachmentProblem = .tooLong
+        conversation.attachedSelection = nil
       } else {
         conversation.content.attachments = others + [attachment]
         conversation.attachedSelection = captured
       }
     case .failure(let failure):
+      // 読み直すと入力欄の記録が入れ替わり、前に添えた入力欄と同じかを確かめられないため、翻訳へは渡さない
+      // （質問に添える文は残す。添え直すと渡せる, ASK-09）
+      conversation.attachedSelection = nil
       let problem = AskAttachmentProblem(failure)
       let silent = quietly && (problem == .noSelection || problem == .selectionUnreadable)
       if !silent { conversation.content.attachmentProblem = problem }
@@ -220,6 +230,8 @@ final class AskCoordinator {
     conversation.content.turns.append(
       AskTurn(question: question, attachments: conversation.content.attachments))
     conversation.content.attachments = []
+    // 送った選択テキストは画面から外れるため、翻訳へ渡すボタンも出さない（ASK-09）
+    conversation.attachedSelection = nil
     update(conversation)
     startRequest()
     return true
@@ -331,6 +343,9 @@ final class AskCoordinator {
   }
 
   private func update(_ conversation: ActiveConversation) {
+    var conversation = conversation
+    conversation.content.translation =
+      conversation.attachedSelection == nil ? nil : translationAvailability()
     active = conversation
     presenter.showPanel(conversation.content)
   }
@@ -377,6 +392,29 @@ final class AskCoordinator {
     guard active != nil else { return }
     active = nil
     presenter.dismissPanel()
+  }
+
+  // MARK: - 翻訳へ渡す
+
+  /// 添えている選択テキストで翻訳を始める（ASK-09, #447）。
+  /// 送ると選択テキストを手放し、回答の途中は添えられないため、回答の途中には渡さない。
+  ///
+  /// 押したときに設定と同意を読み直し、翻訳がオフ・翻訳の同意がなければ、渡さずに理由を出す（聞く側の同意では翻訳を送らない）。
+  /// 渡せるときは、聞くパネルを閉じて調停を終えてから、添えたときの入力欄・範囲・文を翻訳へ渡す。
+  /// 翻訳側が、機密の判定を済ませてから選択を読み直し、同じでなければ始めない。翻訳側の確認（機密・同意・予算）は省かない
+  func translateSelection() {
+    guard let conversation = active, let attached = conversation.attachedSelection else { return }
+    guard translationAvailability() == .available else {
+      update(conversation)
+      return
+    }
+    let selection = selection
+    let handoff = TranslationHandoff(
+      range: attached.range, text: attached.text,
+      isSameField: { selection.currentFocus().target?.id == attached.target })
+    finishConversation()
+    onFinish?()
+    onTranslate?(handoff)
   }
 
   // MARK: - コピー・挿入
@@ -558,6 +596,9 @@ final class AskCoordinator {
     }
     current.content.history = nil
     current.content.attachmentProblem = nil
+    // 開き直した会話と関係のない選択を翻訳へ渡さない（ASK-09）
+    current.content.attachments.removeAll { $0.kind == .selection }
+    current.attachedSelection = nil
     update(current)
   }
 

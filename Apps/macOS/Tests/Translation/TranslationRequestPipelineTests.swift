@@ -171,6 +171,19 @@ struct TranslationRequestPipelineTests {
     #expect(usage.events.isEmpty)
   }
 
+  @Test("ASK-09, AC-06: 聞くパネルから渡したときも、質問の送信の同意では翻訳を送らない")
+  func askConsentDoesNotSendTranslation() async throws {
+    var settings = RefinementSettings.ready()
+    settings.consentState.grant(.transmission(.ask(.claude)))
+    let provider = Self.answering()
+
+    let result = try await send(pipeline(settings, provider: provider))
+
+    #expect(result == .failure(TranslationProblemError(problem: .consentNotGranted)))
+    #expect(provider.callCount == 0)
+    #expect(usage.events.isEmpty)
+  }
+
   @Test("TRN-08: API キーが保存されていなければ送らない")
   func requiresAPIKey() async throws {
     let provider = Self.answering()

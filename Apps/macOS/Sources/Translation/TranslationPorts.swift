@@ -252,6 +252,39 @@ enum TranslationNotice: Hashable, Sendable {
   case restored(verified: Bool)
   /// アプリの取り消し（⌘Z）などで、すでに原文に戻っていた
   case alreadyRestored
+  /// 気軽に聞くで添えたときと同じ入力欄・同じ範囲・同じ文が選ばれていない（読めないときを含む）ため始めない（ASK-09, #447）
+  case selectionChangedSinceAsk
+}
+
+/// 気軽に聞くで添えた選択テキスト。翻訳へ渡して、同じ選択で始める（ASK-09, #447）。
+/// 選択テキストを持つため、記録・ログ出力しない（文字列表現・リフレクションでは本文を伏せる）
+struct TranslationHandoff {
+  /// 添えたときの選択範囲（UTF-16 単位）
+  let range: FieldSnapshot.Selection
+  /// 添えたときの選択テキスト
+  let text: String
+  /// 前面の入力欄が、添えたときと同じ入力欄か。入力欄の識別子は読んだ側のアダプターごとに振るため、聞く側で確かめる
+  let isSameField: @MainActor () -> Bool
+
+  /// 読み直した選択が、添えたときと同じ入力欄・同じ範囲・同じ文か
+  @MainActor
+  func matches(_ captured: CapturedSelection) -> Bool {
+    captured.range == range && captured.text == text && isSameField()
+  }
+}
+
+extension TranslationHandoff: CustomStringConvertible, CustomReflectable {
+  /// 本文は出さず、範囲と文字数だけを出す（ASK-10, TRN-11）
+  var description: String {
+    "TranslationHandoff(range: \(range.location)+\(range.length), characters: \(text.count))"
+  }
+
+  var customMirror: Mirror {
+    Mirror(
+      self,
+      children: ["range": "\(range.location)+\(range.length)", "characters": text.count],
+      displayStyle: .struct)
+  }
 }
 
 /// 翻訳パネル・通知・退避を表示する

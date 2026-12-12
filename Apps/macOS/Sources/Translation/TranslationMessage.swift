@@ -100,6 +100,8 @@ enum TranslationMessage {
     case .restored(verified: true): "原文に戻しました。"
     case .restored(verified: false): "原文に戻しましたが、反映を確認できませんでした。入力欄を確かめてください。"
     case .alreadyRestored: "すでに原文に戻っていたため、何もしませんでした。"
+    case .selectionChangedSinceAsk:
+      "聞くパネルで添えたときと選択が変わっているため（読めないときを含む）、翻訳を始めませんでした。訳すテキストを選び直してから始めてください。"
     }
   }
 

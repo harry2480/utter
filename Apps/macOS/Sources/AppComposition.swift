@@ -240,6 +240,7 @@ final class AppComposition {
     let ask = Self.makeAsk(
       arbiter: panelArbiter, settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore,
       database: openDatabase, usage: usage, preview: preview, historyGate: askHistoryGate,
+      translation: translation,
       openSettings: { [weak settingsOpener] in settingsOpener?.open($0) })
     self.ask = ask
     let askShortcut = FeatureShortcut(
@@ -350,6 +351,17 @@ final class AppComposition {
     return controller
   }
 
+  /// 聞くパネルで添えた選択テキストを翻訳へ渡せるか（ASK-09, #447）。設定と同意の画面を読むたびに読み直す。
+  /// 翻訳の同意で決め、質問の同意では渡さない
+  private static func askTranslationAvailability(settingsStore: AppSettingsStore)
+    -> AskTranslationAvailability
+  {
+    // 同意は `ConsentSettingsController.currentConsent()` と同じく保存済みの設定から読む。設定は1回だけ読む
+    let settings = settingsStore.load()
+    guard settings.translationEnabled else { return .disabled }
+    return settings.consentState.allows(.translation(.claude)) ? .available : .consentNotGranted
+  }
+
   /// 気軽に聞くの組み立て（2.9節, #446）。選択テキストの読み取りは Edit Mode と同じ AX のアダプター、
   /// 回答の挿入は挿入と同じ部品とプレビューを使う。録音・Edit Mode・翻訳とは `PanelFeatureArbiter` で調停する。
   ///
@@ -362,7 +374,7 @@ final class AppComposition {
     arbiter: PanelFeatureArbiter, settingsStore: AppSettingsStore, apiKeyStore: any APIKeyStore,
     database: @escaping @MainActor () async throws -> UtterDatabase,
     usage: any UsageEventRecording, preview: InsertionPreviewPanel,
-    historyGate: InputHistoryRemovalGate,
+    historyGate: InputHistoryRemovalGate, translation: TranslationController,
     openSettings: @escaping @MainActor (PanelSettingsDestination) -> Void
   ) -> AskController {
     let target = AccessibilityInsertionTarget()
@@ -380,8 +392,11 @@ final class AppComposition {
       appNaming: WorkspaceAskAppNaming(), clipboard: PasteboardAskClipboard(),
       inserter: SystemAskInserter(
         target: insertionTarget, preview: preview, sensitivePolicy: savedSensitivePolicy),
-      sensitivePolicy: savedSensitivePolicy)
+      sensitivePolicy: savedSensitivePolicy,
+      translationAvailability: { askTranslationAvailability(settingsStore: settingsStore) })
     let controller = AskController(coordinator: coordinator, arbiter: arbiter, presenter: panel)
+    // 聞くパネルを閉じて調停を終えてから、添えた選択で翻訳を始める（ASK-09, #447）
+    coordinator.onTranslate = { [weak translation] in translation?.begin(handoff: $0) }
     panel.onClose = { [weak coordinator] in coordinator?.close() }
     panel.onEscape = { [weak coordinator] in coordinator?.escape() }
     panel.actions = AskPanelActions(
@@ -389,6 +404,7 @@ final class AppComposition {
       attachSelection: { [weak coordinator] in coordinator?.attachSelection() },
       attachClipboard: { [weak coordinator] in coordinator?.attachClipboard() },
       removeAttachment: { [weak coordinator] in coordinator?.removeAttachment($0) },
+      translateSelection: { [weak coordinator] in coordinator?.translateSelection() },
       retry: { [weak coordinator] in coordinator?.retry() },
       stop: { [weak coordinator] in coordinator?.stop() },
       copy: { [weak coordinator] in

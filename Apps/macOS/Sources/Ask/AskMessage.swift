@@ -61,6 +61,16 @@ enum AskMessage {
     }
   }
 
+  /// 翻訳へ渡せない理由（ASK-09, #447）。渡せるときは `nil`
+  static func text(for availability: AskTranslationAvailability) -> String? {
+    switch availability {
+    case .available: nil
+    case .disabled: "翻訳がオフのため、翻訳へ渡せません。設定の「翻訳」でオンにすると渡せます。"
+    case .consentNotGranted:
+      "翻訳の選択テキストを Claude へ送る同意がないため、翻訳へ渡せません。同意の画面で「Claude による翻訳」に同意すると渡せます。"
+    }
+  }
+
   /// 通知
   static func text(for notice: AskNotice) -> String {
     switch notice {

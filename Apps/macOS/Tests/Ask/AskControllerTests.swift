@@ -18,17 +18,38 @@ struct AskControllerTests {
     ],
     recorded: AskControllerTests.target)
 
-  private func controller(arbiter: PanelFeatureArbiter) -> AskController {
+  private func controller(
+    arbiter: PanelFeatureArbiter,
+    field: FakeTextField = FakeTextField(
+      value: "", selection: FieldSnapshot.Selection(location: 0, length: 0))
+  ) -> AskController {
     let log = InsertionLog()
     let coordinator = AskCoordinator(
       inspector: inspector, insertionTarget: inspector,
-      field: StubEditField(
-        field: FakeTextField(value: "", selection: FieldSnapshot.Selection(location: 0, length: 0)),
-        target: Self.target, log: log),
+      field: StubEditField(field: field, target: Self.target, log: log),
       permissions: StubPermissions(), clock: StubClock(log: log), presenter: presenter,
       sender: sender, history: StubAskHistory(), appNaming: StubAskAppNaming(),
-      clipboard: StubAskClipboard(), inserter: inserter)
+      clipboard: StubAskClipboard(), inserter: inserter, translationAvailability: { .available })
     return AskController(coordinator: coordinator, arbiter: arbiter, presenter: presenter)
+  }
+
+  @Test("ASK-09: 翻訳へ渡すときは、聞くの調停を終えてから渡すため、翻訳を始められる")
+  func translationHandoffReleasesArbiter() {
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    let controller = controller(
+      arbiter: arbiter,
+      field: FakeTextField(
+        value: "Hello. Thanks.", selection: FieldSnapshot.Selection(location: 7, length: 7)))
+    var began: PanelFeatureArbiter.Denial?? = .none
+    controller.coordinator.onTranslate = { _ in began = .some(arbiter.begin(.translation)) }
+    controller.begin()
+    controller.coordinator.attachSelection()
+
+    controller.coordinator.translateSelection()
+
+    #expect(began == .some(nil))
+    #expect(arbiter.active == .translation)
+    #expect(!controller.isOpen)
   }
 
   @Test("ASK-01: 録音・整形・Edit Mode の進行中は開かず、通知だけ出す")

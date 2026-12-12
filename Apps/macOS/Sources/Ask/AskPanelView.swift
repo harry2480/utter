@@ -140,6 +140,21 @@ struct AskPanelView: View {
     if actions.ask(question) { question = "" }
   }
 
+  /// 添えた選択テキストで翻訳を始める（ASK-09, #447）。渡せなければ理由を出す。
+  /// パネルを開いたまま設定で翻訳をオンにした・同意したときに押せるよう、ボタンは押せるままにし、押したときに読み直す
+  @ViewBuilder
+  private func translateButton(_ availability: AskTranslationAvailability) -> some View {
+    Button("翻訳する →") { actions.translateSelection() }
+      .controlSize(.small)
+      .help("聞くパネルを閉じ、添えた選択テキストで翻訳を始めます（選択が変わっていれば始めません）")
+    if let reason = AskMessage.text(for: availability) {
+      Text(reason)
+        .font(.callout)
+        .foregroundStyle(UtterTheme.translationSecondaryText)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
   @ViewBuilder
   private func attachments(_ content: AskPanelContent) -> some View {
     VStack(alignment: .leading, spacing: 6) {
@@ -165,6 +180,9 @@ struct AskPanelView: View {
       }
       .controlSize(.small)
       .disabled(content.isAnswering || !content.canAsk)
+      if let translation = content.translation {
+        translateButton(translation)
+      }
       if let problem = content.attachmentProblem {
         Text(AskMessage.text(for: problem))
           .font(.callout)
