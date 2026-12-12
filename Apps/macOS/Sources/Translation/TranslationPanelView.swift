@@ -143,6 +143,7 @@ struct TranslationPanelView: View {
           // 戻し訳は届き終わった訳案だけ。出している行では、隠すボタンにする
           backTranslation: content.phase == .finished
             ? CandidateRow.BackTranslation(
+              openSettings: actions.openSettings,
               state: content.backTranslation?.tone == candidate.tone
                 ? content.backTranslation : nil,
               isEnabled: content.canFollowUp
@@ -177,6 +178,7 @@ struct TranslationPanelView: View {
         Text(TranslationMessage.adjustmentFailure(problem))
           .font(.callout)
           .fixedSize(horizontal: false, vertical: true)
+        settingsButton(for: problem)
       } else {
         HStack(spacing: 6) {
           ProgressView().controlSize(.small)
@@ -192,7 +194,17 @@ struct TranslationPanelView: View {
         }
       }
     }
-    .accessibilityElement(children: .combine)
+  }
+
+  /// 直せる設定を開くボタン（TRN-08）。言い直し・戻し訳の失敗でも、最初の翻訳の失敗と同じく出す
+  @ViewBuilder
+  private func settingsButton(for problem: TranslationProblem) -> some View {
+    if let destination = problem.settingsDestination {
+      Button(TranslationMessage.buttonTitle(for: destination)) {
+        actions.openSettings(destination)
+      }
+      .controlSize(.small)
+    }
   }
 
   /// 言い直しのチップ（TRN-06）。送っている間は押せない（操作1回につき送信1回, TRN-07）
@@ -251,6 +263,7 @@ private struct CandidateRow: View {
   }
 
   struct BackTranslation {
+    let openSettings: (TranslationSettingsDestination) -> Void
     /// この行の戻し訳。出していなければ `nil`
     let state: TranslationBackTranslationState?
     let isEnabled: Bool
@@ -286,8 +299,8 @@ private struct CandidateRow: View {
         }
         .padding(.top, 6)
       }
-      if let state = backTranslation?.state {
-        BackTranslationView(state: state)
+      if let backTranslation, let state = backTranslation.state {
+        BackTranslationView(state: state, openSettings: backTranslation.openSettings)
       }
     }
   }
@@ -328,8 +341,21 @@ private struct CandidateRow: View {
 /// 戻し訳（訳案を原文の言語へ戻したもの）の表示
 private struct BackTranslationView: View {
   let state: TranslationBackTranslationState
+  let openSettings: (TranslationSettingsDestination) -> Void
 
   var body: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      content
+      // 直せる設定を開くボタン（TRN-08）
+      if let destination = state.problem?.settingsDestination {
+        Button(TranslationMessage.buttonTitle(for: destination)) { openSettings(destination) }
+          .controlSize(.small)
+          .padding(.horizontal, 8)
+      }
+    }
+  }
+
+  private var content: some View {
     HStack(alignment: .top, spacing: 6) {
       Image(systemName: "arrow.uturn.backward")
         .accessibilityHidden(true)

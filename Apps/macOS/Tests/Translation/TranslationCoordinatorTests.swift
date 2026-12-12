@@ -652,6 +652,37 @@ struct TranslationCoordinatorTests {
     #expect(coordinator.canUndo)
   }
 
+  @Test("TRN-06: 置き換えの読み戻しを待つ間に戻し訳を始めても、置き換えた訳案を置き換え済みにする")
+  func backTranslationDuringReplaceKeepsReplacedTone() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator, closesAfterReplace: false)
+    clock.onSleep = { coordinator.toggleBackTranslation(.polite) }
+
+    #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
+    await coordinator.waitForTranslation()
+
+    #expect(sender.requests.last?.kind == .backTranslate(Self.polite))
+    #expect(coordinator.content?.replacedTone == .natural)
+    #expect(await coordinator.replace() == .noCandidate)
+  }
+
+  @Test("TRN-06: 置き換えの読み戻しを待つ間に言い直しが届き終わったら、新しい訳案を置き換え済みにしない")
+  func adjustDuringReplaceDoesNotMarkNewCandidates() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator, closesAfterReplace: false)
+    clock.onSleep = {
+      coordinator.adjust(.morePolite)
+      await coordinator.waitForTranslation()
+    }
+
+    #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
+
+    #expect(coordinator.content?.candidates == [Self.politer, Self.politest])
+    #expect(coordinator.content?.replacedTone == nil)
+  }
+
   @Test("TRN-07: 言い直しに失敗しても前の訳案を残し、自動で送り直さない。チップを押し直すと1回送る")
   func adjustFailureKeepsPrevious() async {
     let coordinator = coordinator()

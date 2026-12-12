@@ -47,6 +47,9 @@ final class TranslationCoordinator {
   private var requestNumber = 0
   /// 置き換え・元に戻すの途中か。読み戻しを待つ間に重ねて操作されても、二重に書き換えない
   private var isWriting = false
+  /// 訳案の世代。訳し直す・言い直しが届き終わると増やす（戻し訳では増やさない）。
+  /// 読み戻しを待つ間に訳案が差し替わったら、新しい訳案を置き換え済みにしない
+  private var candidateGeneration = 0
   /// 読み上げの番号。止めた後に届いた「読み終えた」を今の読み上げのものと取り違えない
   private var speechNumber = 0
 
@@ -175,6 +178,7 @@ final class TranslationCoordinator {
     translation.content.backTranslation = nil
     // 訳し直した訳案は、同じトーンでも置き換えられるようにする。元に戻す先（`committed`）は残す
     translation.content.replacedTone = nil
+    candidateGeneration += 1
     active = translation
     presenter.showPanel(translation.content)
     startRequest(.translate)
@@ -296,6 +300,7 @@ final class TranslationCoordinator {
       guard isCurrent(number) else { return }
       // 読み上げている前の訳案は言い直しで消えるので止める
       if active?.content.speakingTone != nil { stopSpeaking() }
+      candidateGeneration += 1
       update(number) { content in
         content.candidates = result.candidates
         content.inProgress = nil
@@ -492,8 +497,8 @@ final class TranslationCoordinator {
     guard candidate.tone != translation.content.replacedTone else { return .noCandidate }
     isWriting = true
     defer { isWriting = false }
-    // 読み戻しを待つ間に訳し直したら、新しい訳案を置き換え済みにしない
-    let number = requestNumber
+    // 読み戻しを待つ間に訳し直した・言い直しが届き終わったら、新しい訳案を置き換え済みにしない
+    let candidates = candidateGeneration
     let previous = committed
     let base = previous?.currentSelection ?? translation.selection
 
@@ -516,9 +521,8 @@ final class TranslationCoordinator {
         if sender.preferences().closesAfterReplace {
           close()
         } else {
-          // 読み戻しを待つ間に言い直しが届き終わる（送信の番号は変わらない）と訳案が差し替わるため、
-          // 置き換えた訳案が今も同じトーン・同じ文で残っているときだけ置き換え済みにする
-          if requestNumber == number, current.content.candidates.contains(candidate) {
+          // 戻し訳を始めても訳案は変わらないので、送信の番号ではなく訳案の世代で見分ける
+          if candidateGeneration == candidates {
             current.content.replacedTone = candidate.tone
           }
           current.content.canUndo = committed != nil
