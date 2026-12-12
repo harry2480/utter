@@ -177,6 +177,8 @@ enum AskAttachmentProblem: Hashable, Sendable {
 struct AskHistoryBrowser: Hashable, Sendable {
   var query = ""
   var results: [AskConversation] = []
+  /// `results` を探し始めたときの全削除の世代。まだ結果を出していなければ `nil`
+  var generation: InputHistoryRemovalGate.Generation?
 }
 
 /// 聞くパネルに出す内容。質問・回答・添えた文を持つため、記録・ログ出力しない（文字列表現・リフレクションでは本文を伏せる）

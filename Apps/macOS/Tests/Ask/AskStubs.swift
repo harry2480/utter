@@ -73,8 +73,17 @@ final class StubAskHistory: AskHistoryAccess {
   /// 保存した会話を、探したときに返す会話にも入れる
   var savesToStored = false
 
+  /// 全削除の世代。`removeAll()` で進める
+  let removalGate = InputHistoryRemovalGate()
+
   func currentGeneration() -> InputHistoryRemovalGate.Generation {
-    InputHistoryRemovalGate().current
+    removalGate.current
+  }
+
+  /// 設定画面から履歴をすべて消したとき（世代を進め、探したときに返す会話を空にする）
+  func removeAll() throws {
+    try AskHistoryStore(database: UtterDatabase.inMemory(), removalGate: removalGate).removeAll()
+    stored = []
   }
 
   func record(

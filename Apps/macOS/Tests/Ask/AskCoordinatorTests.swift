@@ -462,6 +462,51 @@ struct AskCoordinatorTests {
     #expect(history.records.last?.decision.allowsHistory == true)
   }
 
+  @Test("ASK-08: 履歴の一覧を出した後に設定画面から全部消したら、一覧に残った会話を開き直さず探し直す")
+  func doesNotReopenAfterRemovingAll() async throws {
+    history.isEnabled = true
+    let saved = AskConversation(
+      startedAt: Date(timeIntervalSince1970: 0),
+      turns: [AskConversation.Turn(question: "前の質問", answer: "前の回答")])
+    history.stored = [saved]
+    let coordinator = coordinator()
+    coordinator.begin()
+    coordinator.openHistory()
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.history?.results.map(\.id) == [saved.id])
+
+    try history.removeAll()
+    coordinator.reopen(saved.id)
+    await coordinator.waitForHistory()
+
+    #expect(coordinator.content?.turns.isEmpty == true)
+    #expect(coordinator.content?.history?.results.isEmpty == true)
+    #expect(history.queries == ["", ""])
+  }
+
+  @Test("ASK-08: 探している間に設定画面から全部消したら、消す前の結果を出さずに探し直す")
+  func discardsSearchStartedBeforeRemovingAll() async throws {
+    history.isEnabled = true
+    history.stored = [
+      AskConversation(
+        startedAt: Date(timeIntervalSince1970: 0),
+        turns: [AskConversation.Turn(question: "前の質問", answer: "前の回答")])
+    ]
+    history.holdsSearches = true
+    let coordinator = coordinator()
+    coordinator.begin()
+    coordinator.openHistory()
+    while history.heldSearchCount == 0 { await Task.yield() }
+
+    try history.removeAll()
+    history.releaseSearches()
+    await coordinator.waitForHistory()
+    await coordinator.waitForHistory()
+
+    #expect(coordinator.content?.history?.results.isEmpty == true)
+    #expect(history.queries == ["", ""])
+  }
+
   @Test("ASK-06, ASK-08: 履歴の会話を開き直して続けて質問すると、その会話のやり取りを添え、同じ会話として保存する")
   func reopensConversation() async {
     history.isEnabled = true
