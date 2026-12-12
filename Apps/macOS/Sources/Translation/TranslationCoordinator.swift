@@ -453,7 +453,7 @@ final class TranslationCoordinator {
     return true
   }
 
-  /// 候補に出す直近の状況を、保存済みの値から読み直す（状況の入力欄を開くたびに呼ぶ）。
+  /// 候補に出す直近の状況を、保存済みの値から読み直す（状況の入力欄を開くたびと、設定が変わったときに呼ぶ）。
   /// パネルを開いたまま設定で消した・ほかで足した直近の状況を、候補に反映する。決めた状況はそのまま残す
   func refreshRecentSituations() {
     guard var translation = active else { return }

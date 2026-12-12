@@ -351,7 +351,20 @@ final class AppComposition {
         openSettings(destination)
       },
       close: { [weak coordinator] in coordinator?.close() })
+    followRecentSituations(coordinator)
     return controller
+  }
+
+  /// 設定画面で直近の状況（TRN-06・09, #442）を消したら、開いているパネルの候補にも映す。
+  ///
+  /// 設定は UserDefaults に保存されるため、その変更の通知で読み直す。パネルが開いていないとき・候補が変わらないときは何もしない
+  private static func followRecentSituations(_ coordinator: TranslationCoordinator) {
+    // アプリの終了まで登録したままにするため、戻り値（登録の解除に使う）は持たない
+    _ = NotificationCenter.default.addObserver(
+      forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+    ) { [weak coordinator] _ in
+      MainActor.assumeIsolated { coordinator?.refreshRecentSituations() }
+    }
   }
 
   /// 聞くパネルで添えた選択テキストを翻訳へ渡せるか（ASK-09, #447）。設定と同意の画面を読むたびに読み直す。
