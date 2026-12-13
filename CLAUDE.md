@@ -21,7 +21,7 @@ scripts/install-ios-device.sh  # iOS アプリを開発用署名でビルドし�
 python3 scripts/make-app-icon.py  # アプリアイコン（iOS・macOS）を描き出す（Pillow が要る）
 scripts/coverage.sh      # カバレッジ計測（coverage/*.lcov、CI で Codecov へ送信）
 scripts/merge-pr.sh [PR] # PR をマージコミットでマージしてブランチ削除（squash 禁止）
-scripts/pr-create-at.sh <時刻> <ブランチ> <タイトル> <本文>  # 時刻に PR を作り CodeRabbit の反応を待つ（失敗したら3分おきに作り直す）
+scripts/pr-create-at.sh <時刻> <ブランチ> <タイトル> <本文のファイル>  # 時刻に PR を作り CodeRabbit の反応を待つ（失敗したら3分おきに作り直す）
 scripts/coderabbit-rereview.sh <PR> [時刻]  # 時刻に CodeRabbit へ再レビューを依頼し、反応を待つ
 scripts/coderabbit-wait.sh <PR> [ISO時刻]   # CodeRabbit のレビュー・スレッドへの返事・要約の更新・枠切れを待つ
 scripts/loop-once.sh     # Loopを1回だけ実行
@@ -29,6 +29,8 @@ scripts/loop.sh          # 最大5回までLoopを反復（LOOP_MAX_ITERATIONS�
 ```
 
 Loopを使う場合は [docs/loop-engineering.md](docs/loop-engineering.md) の初期設定、Issue信頼境界、auto-merge条件に従う。Loop関連コマンドは `.claude/commands/loop-*.md` に定義する。
+
+Issue 群を計画から PR・CodeRabbit レビュー・マージまで順に進めるときは、`issue-pipeline` スキル（[.claude/skills/issue-pipeline/SKILL.md](.claude/skills/issue-pipeline/SKILL.md)）の手順に従う（「#433 配下を順にマージまで進めて」のように指示する）。
 
 ---
 

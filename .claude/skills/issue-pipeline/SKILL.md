@@ -1,0 +1,76 @@
+---
+description: Issue 群を1つずつ、計画 → 実装 → レビュー → Codex レビュー → PR → CodeRabbit レビュー → マージまで進める。引数は追跡 Issue の番号か、Issue 番号の並び。「この Issue 群を順に進めて」「#433 配下をマージまで」と指示されたときに使う
+---
+
+# Issue 群をマージまで進めるスキル
+
+引数：追跡 Issue の番号（例：`433`）か、Issue 番号の並び（例：`434 435 436`）。
+追跡 Issue のときは、本文の一覧と `gh issue list` から配下の Issue を集める。
+
+最初に、対象の Issue と前提の関係（「前提：#…」）を読み、着手する順番を決めて利用者に示す。
+`/goal` で回すときも同じ手順で進める。
+
+## 流れ（1つの Issue ごと）
+
+1. **前提を確かめる** — 前提の Issue がマージ済みかを確かめる。済んでいなければ、着手できる別の Issue へ進む
+2. **計画** — 完了条件・[docs/要件定義.md](../../../docs/要件定義.md)・[docs/アーキテクチャ.md](../../../docs/アーキテクチャ.md) を読み、変えるファイルとテストを決める
+3. **実装** — main からブランチ（`feature/…`）を切って実装する。テストの表示名には Issue 番号ではなく機能 ID を入れる（`ASK-08`・`TRN-03` など）。文書（アーキテクチャ・実機確認の手順）も同じブランチで直す
+4. **検証** — `scripts/verify.sh`（macOS だけの変更なら `scripts/verify.sh macos`）を回す。**通ったときだけコミット・push する**
+5. **レビュー** — 差分をレビューする（`review` スキル、または `code-reviewer` エージェント）。指摘を直して検証し直す
+6. **Codex レビュー** — `codex review --base main`（未コミットの差分なら `codex review --uncommitted`）を回し、指摘を直して検証し直す
+7. **PR** — 下の「CodeRabbit の枠の扱い」に従って PR を作る。本文は `Closes #<番号>`（実機確認が残る Issue は `Refs #<番号>`）とし、末尾にツールの署名を入れる
+   - 変更が小さく CodeRabbit を挟まなくてよいと判断したときは、本文に `@coderabbitai ignore` を付ける（基本は CodeRabbit のレビューを受ける）
+8. **CodeRabbit の指摘への対応** — 下の「レビューの待ち方」で反応を待ち、指摘を直して検証し、push する
+   - **指摘のスレッドに日本語で返信する**（`gh api repos/<owner>/<repo>/pulls/<PR>/comments/<コメント id>/replies -f body=…`）。新しい会話（PR へのコメント）は立てない
+   - 直さない指摘にも、理由を返信する
+   - 直した後の再レビューは、枠が戻る時刻に `scripts/coderabbit-rereview.sh <PR> <時刻>` で依頼する
+9. **マージ** — CodeRabbit の Approve と CI の成功がそろったら（`@coderabbitai ignore` を付けた PR は CodeRabbit がレビューしないため、手順5・6のレビューの指摘を直し終えたうえで CI の成功だけを条件にする）、`scripts/merge-pr.sh <PR>` でマージし、`git switch main && git pull` で最新にする。Issue が閉じたかを確かめる
+10. **後続の取り込み** — 進めている後続の Issue のブランチに main を取り込み直し、検証し直す
+
+すべての Issue を終えたら、閉じた Issue・残った Issue と残る理由（実機確認など）をまとめて報告する。
+
+## CodeRabbit の枠の扱い
+
+- レビューは1時間に1回まで。最後のレビューの時刻は、`coderabbitai[bot]` のレビューだけで数える（こちらの返信も COMMENTED のレビューとして記録されるため）。どの PR でも同じ枠を使う
+
+  ```sh
+  gh pr list --state all --limit 20 --json number --jq '.[].number' | while read -r n; do
+    gh api "repos/{owner}/{repo}/pulls/$n/reviews" --jq '.[] | select(.user.login == "coderabbitai[bot]") | .submitted_at'
+  done | sort | tail -1   # UTC。報告では JST に直す
+  ```
+
+- 枠が切れている間は push だけにする。PR の作成と再レビューの依頼は、枠が戻る時刻に予約する
+  - PR：`scripts/pr-create-at.sh <時刻> <ブランチ> <タイトル> <本文のファイルのパス>`（第4引数は本文そのものではなくファイルのパス。GitHub の 500 などで作れなければ3分おきに作り直す）
+  - 再レビュー：`scripts/coderabbit-rereview.sh <PR> <時刻>`
+  - 時刻の形式は `scripts/wait-until.sh` と同じ（`HH:MM`・`YYYY-MM-DDTHH:MM` はローカル時刻）
+  - どちらも待ちが長いため、バックグラウンドで実行し、出力をファイルに残す
+- 待っている間は、ほかの Issue を進める。ただし、2つの PR で同じ枠を取り合わないよう、予約の時刻をずらす
+
+## レビューの待ち方
+
+`scripts/coderabbit-wait.sh`（`pr-create-at.sh`・`coderabbit-rereview.sh` も中で使う）は、次のどれかで待ちを終える。出力の `^(REVIEW|THREAD_REPLY|SUMMARY_UPDATED|RATELIMIT|TIMEOUT)` の行を見て、中身を読む。
+
+| 出力 | 起きたこと | すること |
+|---|---|---|
+| `REVIEW APPROVED` | Approve が出た | CI を確かめてマージへ |
+| `REVIEW CHANGES_REQUESTED` など | 指摘が出た | 新しい指摘と、既存のスレッドへの返事の両方を読んで対応する |
+| `THREAD_REPLY` | 既存のスレッドに返事をした | 確認を求めていることがある（「この取りこぼしを許容するか」など）。答えるか直す |
+| `SUMMARY_UPDATED unresolved-threads` | レビューを出さずに要約だけを書き換えた | 新しい指摘が0件でも、未解決のスレッドが残っていると Approve を出さない。未解決のスレッドの最後の返事を読み、答えるか直してから再レビューを依頼する |
+| `RATELIMIT` | 枠が切れていた | 枠が戻る時刻に再レビューを予約する |
+| `TIMEOUT` | 4時間反応がない | PR の状態を読み、必要なら再レビューを依頼する |
+
+未解決のスレッドは GraphQL の `reviewThreads { isResolved }` で数える。
+
+## 守ること
+
+- 時間に左右されるテストを書かない。固定の待ちのあとで件数を確かめる形は CI で落ちる（#456）。条件が成り立つまで待つか、時間によらない性質を確かめる
+- 実機での確認が要る Issue は、確認が済むまで閉じない（PR は `Refs`）。手順は docs に残し、結果が出ていなければ「未実施」のままにする。その Issue に依存する後続には進まない
+- 副作用のある行為（PR・マージ・コメント）は、依頼の範囲の中だけで行う。依頼にないことは先に聞く
+- 進めなくなったら（権限の拒否・実機確認・利用者の判断待ち）、達成できない理由と残作業を書いて `/goal clear` を案内する。止められた操作を、形を変えて再試行しない
+- 時刻は JST で報告する
+- プライバシーとアーキテクチャのルールは [CLAUDE.md](../../../CLAUDE.md) に従う
+
+## 対象外
+
+- Loop（[docs/loop-engineering.md](../../../docs/loop-engineering.md)）の自動実行への組み込み
+- 1つの PR の指摘への対応だけなら、`loop-resolve-coderabbit`・`resolve-reviews` を使ってよい
