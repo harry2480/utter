@@ -15,12 +15,13 @@ description: Issue 群を1つずつ、計画 → 実装 → レビュー → Cod
 1. **前提を確かめる** — 前提の Issue がマージ済みかを確かめる。済んでいなければ、着手できる別の Issue へ進む
 2. **計画** — 完了条件・[docs/要件定義.md](../../../docs/要件定義.md)・[docs/アーキテクチャ.md](../../../docs/アーキテクチャ.md) を読み、変えるファイルとテストを決める
 3. **実装** — main からブランチ（`feature/…`）を切って実装する。テストの表示名には Issue 番号ではなく機能 ID を入れる（`ASK-08`・`TRN-03` など）。文書（アーキテクチャ・実機確認の手順）も同じブランチで直す
-4. **検証** — `scripts/verify.sh`（macOS だけの変更なら `scripts/verify.sh macos`）を回す。**通ったときだけコミット・push する**
-5. **レビュー** — 差分をレビューする（`review` スキル、または `code-reviewer` エージェント）。指摘を直して検証し直す
-6. **Codex レビュー** — `codex review --base main`（未コミットの差分なら `codex review --uncommitted`）を回し、指摘を直して検証し直す
-7. **PR** — 下の「CodeRabbit の枠の扱い」に従って PR を作る。本文は `Closes #<番号>`（実機確認が残る Issue は `Refs #<番号>`）とし、末尾にツールの署名を入れる
+4. **検証** — `scripts/verify.sh`（macOS だけの変更なら `scripts/verify.sh macos`）を回す。**通ったときだけコミット・push する**（手順5・6で直したときも同じ）
+5. **レビュー** — 差分をレビューする（`review` スキル、または `code-reviewer` エージェント）。指摘を直して検証し直し、通ったらコミット・push する
+6. **Codex レビュー** — `codex review --base main`（未コミットの差分なら `codex review --uncommitted`）を回し、指摘を直して検証し直し、通ったらコミット・push する
+7. **PR** — 手順5・6の修正がすべて push 済みであることを `git status`・`git log origin/<ブランチ>..` で確かめてから、下の「CodeRabbit の枠の扱い」に従って PR を作る。本文は `Closes #<番号>`（実機確認が残る Issue は `Refs #<番号>`）とし、末尾にツールの署名を入れる
    - 変更が小さく CodeRabbit を挟まなくてよいと判断したときは、本文に `@coderabbitai ignore` を付ける（基本は CodeRabbit のレビューを受ける）
 8. **CodeRabbit の指摘への対応** — 下の「レビューの待ち方」で反応を待ち、指摘を直して検証し、push する
+   - 直す前に、PR のブランチの作業場所に移る。`git worktree list` で PR のブランチを開いている worktree を探し、あればそこへ移る。なければ `git worktree add ../utter-<PR のブランチ> <PR のブランチ>` で作ってそこへ移る（今の Issue の作業には触れない）。どちらも `git branch --show-current` で PR のブランチにいることを確かめてから直す
    - **指摘のスレッドに日本語で返信する**（`gh api repos/<owner>/<repo>/pulls/<PR>/comments/<コメント id>/replies -f body=…`）。新しい会話（PR へのコメント）は立てない
    - 直さない指摘にも、理由を返信する
    - 直した後の再レビューは、枠が戻る時刻に `scripts/coderabbit-rereview.sh <PR> <時刻>` で依頼する
@@ -34,10 +35,17 @@ description: Issue 群を1つずつ、計画 → 実装 → レビュー → Cod
 - レビューは1時間に1回まで。最後のレビューの時刻は、`coderabbitai[bot]` のレビューだけで数える（こちらの返信も COMMENTED のレビューとして記録されるため）。どの PR でも同じ枠を使う
 
   ```sh
-  gh pr list --state all --limit 20 --json number --jq '.[].number' | while read -r n; do
-    gh api "repos/{owner}/{repo}/pulls/$n/reviews" --jq '.[] | select(.user.login == "coderabbitai[bot]") | .submitted_at' 2>/dev/null
-  done | sort | tail -1   # UTC。報告では JST に直す
+  # 更新の新しい順に20件の PR を見る（レビューが付くと PR の更新時刻も進む）。レビューは全ページ取る
+  times=$(set -o pipefail
+    gh api "repos/{owner}/{repo}/pulls?state=all&sort=updated&direction=desc&per_page=20" --jq '.[].number' 2>/dev/null |
+      while read -r n; do
+        gh api --paginate "repos/{owner}/{repo}/pulls/$n/reviews" \
+          --jq '.[] | select(.user.login == "coderabbitai[bot]") | .submitted_at' 2>/dev/null || exit 1
+      done) && printf '%s\n' "$times" | sort | tail -1 ||   # UTC。報告では JST に直す
+    echo "レビューの時刻を取れなかった" >&2
   ```
+
+  取得に失敗したとき（認証・通信のエラー）は、予約の時刻を決めずに原因を報告する
 
 - 枠が切れている間は push だけにする。PR の作成と再レビューの依頼は、枠が戻る時刻に予約する
   - PR：`scripts/pr-create-at.sh <時刻> <ブランチ> <タイトル> <本文のファイルのパス>`（第4引数は本文そのものではなくファイルのパス。GitHub の 500 などで作れなければ3分おきに作り直す）
@@ -52,10 +60,11 @@ description: Issue 群を1つずつ、計画 → 実装 → レビュー → Cod
 
 | 出力 | 起きたこと | すること |
 |---|---|---|
-| `REVIEW APPROVED` | Approve が出た | CI を確かめてマージへ |
+| `REVIEW APPROVED` | Approve が出た | Approve の commit（reviews の `commit_id`）が PR の現在の head（`gh pr view <PR> --json headRefOid`）と一致するかを確かめる。一致すれば CI を確かめてマージへ。違えば再レビューを依頼する |
 | `REVIEW CHANGES_REQUESTED` など | 指摘が出た | 新しい指摘と、既存のスレッドへの返事の両方を読んで対応する |
 | `THREAD_REPLY` | 既存のスレッドに返事をした | 確認を求めていることがある（「この取りこぼしを許容するか」など）。答えるか直す |
 | `SUMMARY_UPDATED unresolved-threads` | レビューを出さずに要約だけを書き換えた | 新しい指摘が0件でも、未解決のスレッドが残っていると Approve を出さない。未解決のスレッドの最後の返事を読み、答えるか直してから再レビューを依頼する |
+| `SUMMARY_UPDATED`（上以外） | 要約だけを書き換えた | 要約と新しい指摘・スレッドを読む。指摘があれば対応し、なければ `reviewDecision` を確かめる。Approve が出ていなければ、待ちを続ける（`coderabbit-wait.sh <PR>`）か、枠が戻る時刻に再レビューを依頼する |
 | `RATELIMIT` | 枠が切れていた | 枠が戻る時刻に再レビューを予約する |
 | `TIMEOUT` | 4時間反応がない | PR の状態を読み、必要なら再レビューを依頼する |
 
