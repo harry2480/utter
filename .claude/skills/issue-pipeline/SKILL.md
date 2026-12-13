@@ -20,12 +20,12 @@ description: Issue 群を1つずつ、計画 → 実装 → レビュー → Cod
 6. **Codex レビュー** — `codex review --base main`（未コミットの差分なら `codex review --uncommitted`）を回し、指摘を直して検証し直し、通ったらコミット・push する
 7. **PR** — 手順5・6の修正がすべて push 済みであることを `git status`・`git log origin/<ブランチ>..` で確かめてから、下の「CodeRabbit の枠の扱い」に従って PR を作る。本文は `Closes #<番号>`（実機確認が残る Issue は `Refs #<番号>`）とし、末尾にツールの署名を入れる
    - 変更が小さく CodeRabbit を挟まなくてよいと判断したときは、本文に `@coderabbitai ignore` を付ける（基本は CodeRabbit のレビューを受ける）
-8. **CodeRabbit の指摘への対応** — 下の「レビューの待ち方」で反応を待ち、指摘を直して検証し、push する
+8. **CodeRabbit の指摘への対応** — 下の「レビューの待ち方」で反応を待ち、指摘を直して検証し、push する。`@coderabbitai ignore` を付けた PR は CodeRabbit が反応しないため、待たずに手順9へ進む
    - 直す前に、PR のブランチの作業場所に移る。`git worktree list` で PR のブランチを開いている worktree を探し、あればそこへ移る。なければ `git worktree add ../utter-<PR のブランチ> <PR のブランチ>` で作ってそこへ移る（今の Issue の作業には触れない）。どちらも `git branch --show-current` で PR のブランチにいることを確かめてから直す
    - **指摘のスレッドに日本語で返信する**（`gh api repos/<owner>/<repo>/pulls/<PR>/comments/<コメント id>/replies -f body=…`）。新しい会話（PR へのコメント）は立てない
    - 直さない指摘にも、理由を返信する
    - 直した後の再レビューは、枠が戻る時刻に `scripts/coderabbit-rereview.sh <PR> <時刻>` で依頼する
-9. **マージ** — CodeRabbit の Approve と CI の成功がそろったら（`@coderabbitai ignore` を付けた PR は CodeRabbit がレビューしないため、手順5・6のレビューの指摘を直し終えたうえで CI の成功だけを条件にする）、`scripts/merge-pr.sh <PR>` でマージし、`git switch main && git pull` で最新にする。Issue が閉じたかを確かめる
+9. **マージ** — CodeRabbit の Approve と CI の成功がそろったら（`@coderabbitai ignore` を付けた PR は CodeRabbit がレビューしないため、手順5・6のレビューの指摘を直し終えたうえで CI の成功だけを条件にする）、`scripts/merge-pr.sh <PR>` でマージする。続いて main を開いている作業場所（`git worktree list` で探す。ふつうはリポジトリの元のフォルダ）に移って `git pull` で最新にする（PR の worktree の中では main を開けない）。PR 用に作った worktree は `git worktree remove` で片付ける。Issue が閉じたかを確かめる
 10. **後続の取り込み** — 進めている後続の Issue のブランチに main を取り込み直し、検証し直す
 
 すべての Issue を終えたら、閉じた Issue・残った Issue と残る理由（実機確認など）をまとめて報告する。
@@ -35,9 +35,12 @@ description: Issue 群を1つずつ、計画 → 実装 → レビュー → Cod
 - レビューは1時間に1回まで。最後のレビューの時刻は、`coderabbitai[bot]` のレビューだけで数える（こちらの返信も COMMENTED のレビューとして記録されるため）。どの PR でも同じ枠を使う
 
   ```sh
-  # 更新の新しい順に20件の PR を見る（レビューが付くと PR の更新時刻も進む）。レビューは全ページ取る
+  # 枠は1時間なので、直近2時間に更新された PR だけを見れば足りる（レビューが付くと PR の更新時刻も進む）。
+  # PR の一覧もレビューも全ページ取る。何も出なければ、2時間以内のレビューはない（枠は空いている）
+  since=$(date -u -v-2H +%FT%TZ)
   times=$(set -o pipefail
-    gh api "repos/{owner}/{repo}/pulls?state=all&sort=updated&direction=desc&per_page=20" --jq '.[].number' 2>/dev/null |
+    gh api --paginate "repos/{owner}/{repo}/pulls?state=all&sort=updated&direction=desc&per_page=100" \
+      --jq ".[] | select(.updated_at >= \"$since\") | .number" 2>/dev/null |
       while read -r n; do
         gh api --paginate "repos/{owner}/{repo}/pulls/$n/reviews" \
           --jq '.[] | select(.user.login == "coderabbitai[bot]") | .submitted_at' 2>/dev/null || exit 1
@@ -64,7 +67,7 @@ description: Issue 群を1つずつ、計画 → 実装 → レビュー → Cod
 | `REVIEW CHANGES_REQUESTED` など | 指摘が出た | 新しい指摘と、既存のスレッドへの返事の両方を読んで対応する |
 | `THREAD_REPLY` | 既存のスレッドに返事をした | 確認を求めていることがある（「この取りこぼしを許容するか」など）。答えるか直す |
 | `SUMMARY_UPDATED unresolved-threads` | レビューを出さずに要約だけを書き換えた | 新しい指摘が0件でも、未解決のスレッドが残っていると Approve を出さない。未解決のスレッドの最後の返事を読み、答えるか直してから再レビューを依頼する |
-| `SUMMARY_UPDATED`（上以外） | 要約だけを書き換えた | 要約と新しい指摘・スレッドを読む。指摘があれば対応し、なければ `reviewDecision` を確かめる。Approve が出ていなければ、待ちを続ける（`coderabbit-wait.sh <PR>`）か、枠が戻る時刻に再レビューを依頼する |
+| `SUMMARY_UPDATED`（上以外） | 要約だけを書き換えた | 要約と新しい指摘・スレッドを読む。指摘があれば対応し、なければ `reviewDecision` を確かめる。Approve が出ていなければ、待ちを続ける（`coderabbit-wait.sh <PR> <最初に待ち始めた時刻（ISO 8601, UTC）>`。時刻を省くと、確かめている間に出たレビューを見逃す）か、枠が戻る時刻に再レビューを依頼する |
 | `RATELIMIT` | 枠が切れていた | 枠が戻る時刻に再レビューを予約する |
 | `TIMEOUT` | 4時間反応がない | PR の状態を読み、必要なら再レビューを依頼する |
 
