@@ -35,7 +35,7 @@ description: Issue 群を1つずつ、計画 → 実装 → レビュー → Cod
 
   ```sh
   gh pr list --state all --limit 20 --json number --jq '.[].number' | while read -r n; do
-    gh api "repos/{owner}/{repo}/pulls/$n/reviews" --jq '.[] | select(.user.login == "coderabbitai[bot]") | .submitted_at'
+    gh api "repos/{owner}/{repo}/pulls/$n/reviews" --jq '.[] | select(.user.login == "coderabbitai[bot]") | .submitted_at' 2>/dev/null
   done | sort | tail -1   # UTC。報告では JST に直す
   ```
 
