@@ -9,6 +9,14 @@ pr=${1:?PR番号を指定してください}
 dir=$(cd "$(dirname "$0")" && pwd)
 
 "$dir/wait-until.sh" "${2:-now}"
+
+# 予約している間に、現在の head への Approve が届いていれば依頼しない
+repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+head=$(gh pr view "$pr" --json headRefOid -q .headRefOid)
+latest=$(gh api "repos/$repo/pulls/$pr/reviews" --paginate \
+  --jq '.[] | select(.user.login=="coderabbitai[bot]") | "\(.state) \(.commit_id)"' | tail -1)
+if [ "$latest" = "APPROVED $head" ]; then echo "REVIEW APPROVED"; exit 0; fi
+
 since=$(date -u +%FT%TZ)
 gh pr comment "$pr" --body "@coderabbitai review" >/dev/null
 exec "$dir/coderabbit-wait.sh" "$pr" "$since"

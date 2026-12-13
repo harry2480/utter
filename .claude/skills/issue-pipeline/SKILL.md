@@ -52,7 +52,7 @@ description: Issue 群を1つずつ、計画 → 実装 → レビュー → Cod
 
 - 枠が切れている間は push だけにする。PR の作成と再レビューの依頼は、枠が戻る時刻に予約する
   - PR：`scripts/pr-create-at.sh <時刻> <ブランチ> <タイトル> <本文のファイルのパス>`（第4引数は本文そのものではなくファイルのパス。GitHub の 500 などで作れなければ3分おきに作り直す）
-  - 再レビュー：`scripts/coderabbit-rereview.sh <PR> <時刻>`
+  - 再レビュー：`scripts/coderabbit-rereview.sh <PR> <時刻>`（予約の時刻に、現在の head への CodeRabbit の Approve がすでにあれば、依頼せずに `REVIEW APPROVED` を出して終わる）
   - 時刻の形式は `scripts/wait-until.sh` と同じ（`HH:MM`・`YYYY-MM-DDTHH:MM` はローカル時刻）
   - どちらも待ちが長いため、バックグラウンドで実行し、出力をファイルに残す
 - 待っている間は、ほかの Issue を進める。ただし、2つの PR で同じ枠を取り合わないよう、予約の時刻をずらす
