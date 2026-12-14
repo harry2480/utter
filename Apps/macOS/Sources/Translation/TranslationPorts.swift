@@ -20,6 +20,8 @@ protocol TranslationRequestSending: AnyObject {
   func rememberSituation(_ situation: String)
   /// キーフレーズのカードを開いているかを、次の翻訳の初期値として保存する（TRN-15）
   func rememberKeyPhrasesExpanded(_ expanded: Bool)
+  /// 調整パネルで選んだ値（AI モデル・翻訳スタイル・ヨミガナ・Enter で送信, TRN-16）を保存する。設定画面の翻訳タブと同じ値
+  func rememberAdjustOptions(_ options: TranslationAdjustOptions)
   /// 送ってよい文脈（CTX-03）：前面アプリのスタイル区分（使わない設定なら `nil`）と辞書語
   func context(forApp app: String?) async -> TranslationContext
   /// 送る。同意がない・API キーがない・予算を確かめられないなどの場合は送らずに理由を返す。
@@ -71,6 +73,51 @@ protocol TranslationUsageReading: AnyObject {
 @MainActor
 final class NoTranslationUsage: TranslationUsageReading {
   func monthlyCostText() async -> String? { nil }
+}
+
+/// 調整パネル（TRN-16）で選ぶ値。設定画面の翻訳タブと同じ `TranslationPreferences` の項目を読み書きする。
+/// 選んだ値は次の翻訳から使い、いま出ている訳案は言い直さない
+struct TranslationAdjustOptions: Hashable, Sendable {
+  var modelTier: TranslationModelTier
+  var style: TranslationStyleChoice
+  var reading: TranslationReadingChoice
+  var sendsOnEnter: Bool
+
+  init(_ preferences: TranslationPreferences = TranslationPreferences()) {
+    modelTier = preferences.modelTier
+    style = preferences.style
+    reading = preferences.reading
+    sendsOnEnter = preferences.sendsOnEnter
+  }
+
+  /// 設定に書き込む（ほかの項目は変えない）
+  func apply(to preferences: inout TranslationPreferences) {
+    preferences.modelTier = modelTier
+    preferences.style = style
+    preferences.reading = reading
+    preferences.sendsOnEnter = sendsOnEnter
+  }
+}
+
+extension TranslationStyle {
+  /// 設定の値から、送る翻訳スタイルにする
+  init(_ choice: TranslationStyleChoice) {
+    switch choice {
+    case .literal: self = .literal
+    case .natural: self = .natural
+    }
+  }
+}
+
+extension TranslationReadingChoice {
+  /// 届いたヨミガナ（ひらがな）を、選んだ表記で表示する文にする。表示しない設定なら `nil`
+  func display(_ reading: String) -> String? {
+    switch self {
+    case .hidden: nil
+    case .hiragana: reading
+    case .katakana: reading.applyingTransform(.hiraganaToKatakana, reverse: false) ?? reading
+    }
+  }
 }
 
 /// 送ってよい文脈（CTX-03）。前面アプリの名前・ウィンドウタイトル・URL は持たない
@@ -210,6 +257,9 @@ struct TranslationPanelContent: Hashable, Sendable {
   var keyPhrases: [TranslationKeyPhrase] = []
   /// キーフレーズのカードを開いているか。最後に開閉した状態（`TranslationPreferences.keyPhrasesExpanded`）で始める
   var keyPhrasesExpanded = true
+  /// 訳案ごとのヨミガナ（TRN-16）。送ったときの設定の表記（ひらがな・カタカナ）にした表示用の文。
+  /// 表示するだけで、置き換え・コピーには使わない。訳し直す・言い直すと、その応答のものに替わる。履歴には残さない
+  var readings: [TranslationTone: String] = [:]
 
   /// キーフレーズのカードを出すか。訳案が届き終わり、キーフレーズが1つ以上あるときだけ（0個なら出さない）
   var showsKeyPhrases: Bool {
@@ -305,7 +355,7 @@ extension TranslationPanelContent: CustomStringConvertible, CustomReflectable {
     "TranslationPanelContent(sourceCharacters: \(source.count), target: \(target), "
       + "candidates: \(candidates.count), phase: \(phase), "
       + "situationCharacters: \(situation?.count ?? 0), recentSituations: \(recentSituations.count), "
-      + "keyPhrases: \(keyPhrases.count))"
+      + "keyPhrases: \(keyPhrases.count), readings: \(readings.count))"
   }
 
   var customMirror: Mirror {
@@ -315,7 +365,7 @@ extension TranslationPanelContent: CustomStringConvertible, CustomReflectable {
         "sourceCharacters": source.count, "target": target.rawValue,
         "candidates": candidates.count, "phase": phase,
         "situationCharacters": situation?.count ?? 0, "recentSituations": recentSituations.count,
-        "keyPhrases": keyPhrases.count,
+        "keyPhrases": keyPhrases.count, "readings": readings.count,
       ],
       displayStyle: .struct)
   }
@@ -422,6 +472,8 @@ protocol TranslationPresenting: AnyObject {
   func showHistory(_ history: TranslationHistoryList)
   /// 今月の推定費用を出す。`nil` なら出さない（AI-08）
   func showUsage(_ text: String?)
+  /// 調整パネル（TRN-16）の値と、下の入力欄の Enter の動きを出す
+  func showAdjustOptions(_ options: TranslationAdjustOptions)
   /// ウィンドウを閉じる
   func dismissPanel()
   /// 外を押して後ろへ下がっているパネルを最前面に戻す。戻したら `true`（下がっていない・開いていなければ `false`）

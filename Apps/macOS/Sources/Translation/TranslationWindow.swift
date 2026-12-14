@@ -36,6 +36,10 @@ struct TranslationPanelActions {
   var refreshSituations: () -> Void
   /// キーフレーズのカードを開く・閉じる（TRN-15）
   var toggleKeyPhrases: () -> Void
+  /// 調整パネルで値を選んだ（TRN-16）。保存して次の翻訳から使う。いまの訳案は言い直さない
+  var setAdjustOptions: (TranslationAdjustOptions) -> Void
+  /// 調整パネルに出す値を、保存済みの値から読み直す（パネルを開くとき）
+  var refreshAdjustOptions: () -> Void
   var openSettings: (PanelSettingsDestination) -> Void
   var close: () -> Void
 }
@@ -94,6 +98,10 @@ final class TranslationWindow: TranslationPresenting {
     model.usageText = text
   }
 
+  func showAdjustOptions(_ options: TranslationAdjustOptions) {
+    model.adjustOptions = options
+  }
+
   private func presentIfNeeded() {
     if let panel, panel.isVisible { return }
     let panel = InteractivePanel(title: "utter — 翻訳")
@@ -102,11 +110,13 @@ final class TranslationWindow: TranslationPresenting {
       self?.panel = nil
       self?.onClose?()
     }
-    // ウィンドウは Esc を SwiftUI より先に受けるため、状況を打っている間は入力をやめるだけにする（日本語入力の変換中の Esc はパネルが渡す）
+    // ウィンドウは Esc を SwiftUI より先に受けるため、調整パネルを開いている間は閉じるだけ、状況を打っている間は入力をやめるだけにする
+    // （日本語入力の変換中の Esc はパネルが渡す）
     panel.onEscape = { [weak self, weak panel] in
       if self?.model.cancelSituationEditing() != true { panel?.close() }
     }
     model.isEditingSituation = false
+    model.isAdjustPanelOpen = false
     self.panel = panel
     panel.present(
       TranslationWindowView(model: model, actions: actions ?? Self.inactiveActions),
@@ -166,7 +176,8 @@ final class TranslationWindow: TranslationPresenting {
     select: { _ in }, selectNext: {}, copy: {}, copySource: {}, replace: {}, undo: {}, retry: {},
     chooseTarget: { _ in }, speak: { _ in }, adjust: { _ in }, backTranslate: { _ in },
     applySituation: { _ in false }, clearSituation: {}, refreshSituations: {},
-    toggleKeyPhrases: {}, openSettings: { _ in }, close: {})
+    toggleKeyPhrases: {}, setAdjustOptions: { _ in }, refreshAdjustOptions: {},
+    openSettings: { _ in }, close: {})
 
   private static func makeNoticePanel() -> NSPanel {
     let panel = NSPanel(

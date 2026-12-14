@@ -32,6 +32,9 @@ import UtterText
 /// - キーフレーズ（TRN-15）は、設定「キーフレーズを出す」がオンのとき、最初の翻訳（訳す先の切り替え・状況・もう一度を含む）の
 ///   同じ1回の応答で求める。全体が届いて検証を通ってから出し、訳し直すと消す。言い直し・戻し訳では求めず、前のキーフレーズを残す。
 ///   履歴にも訳案と一緒に保存し、開き直すと出す。カードの開閉は次の翻訳の初期値として覚える
+/// - 調整パネル（TRN-16）で選んだ AI モデル・翻訳スタイル・ヨミガナ・Enter で送信は、設定に保存して次の送信から使う。
+///   いま出ている訳案は言い直さない（送信も始めない）。ヨミガナは訳す先が日本語のときだけ、訳す・言い直すときの同じ1回の応答で求め、
+///   表示するだけで置き換え・コピーには使わない。履歴には残さない
 @MainActor
 final class TranslationCoordinator {
   /// 原文をどこから得たか
@@ -224,6 +227,7 @@ final class TranslationCoordinator {
   private func openWindowIfNeeded() {
     guard !isWindowOpen else { return }
     isWindowOpen = true
+    presenter.showAdjustOptions(adjustOptions)
     reloadHistory()
     reloadUsage()
   }
@@ -482,6 +486,7 @@ final class TranslationCoordinator {
     translation.content.inProgress = nil
     translation.content.note = nil
     translation.content.keyPhrases = []
+    translation.content.readings = [:]
     translation.content.selectedTone = nil
     translation.content.phase = .translating
     translation.content.adjustment = nil
@@ -539,7 +544,11 @@ final class TranslationCoordinator {
       style: preferences.usesAppStyle ? context.style : nil,
       dictionaryTerms: context.dictionaryTerms, situation: situation, kind: kind,
       // 最初の翻訳だけで求める（言い直し・戻し訳では `TranslationRequest` が求めない）
-      includesKeyPhrases: preferences.showsKeyPhrases)
+      includesKeyPhrases: preferences.showsKeyPhrases,
+      // 調整パネルの値（TRN-16）は、送るときの保存済みの値を使う。ヨミガナは訳す先が日本語のときだけ `TranslationRequest` が求める
+      translationStyle: TranslationStyle(preferences.style),
+      includesReadings: preferences.reading != .hidden)
+    let reading = preferences.reading
     if let issue = request.issue {
       fail(number, kind, TranslationProblem(.request(issue)))
       return
@@ -570,7 +579,7 @@ final class TranslationCoordinator {
       case .partial(let draft):
         receive(draft, kind, number)
       case .finished(let result):
-        complete(result, kind, number)
+        complete(result, kind, number, reading: reading)
         ended = true
       case .failed(let failure):
         fail(number, kind, TranslationProblem(failure))
@@ -605,8 +614,12 @@ final class TranslationCoordinator {
   }
 
   /// 全体が届いて検証を通ったものを出す
-  private func complete(_ result: TranslationResult, _ kind: TranslationRequest.Kind, _ number: Int)
-  {
+  private func complete(
+    _ result: TranslationResult, _ kind: TranslationRequest.Kind, _ number: Int,
+    reading: TranslationReadingChoice
+  ) {
+    // ヨミガナは送ったときの表記（ひらがな・カタカナ）で出す
+    let readings = result.readings.compactMapValues(reading.display)
     switch kind {
     case .translate:
       update(number) { content in
@@ -614,6 +627,7 @@ final class TranslationCoordinator {
         content.inProgress = nil
         content.note = result.note
         content.keyPhrases = result.keyPhrases
+        content.readings = readings
         if content.selectedCandidate == nil {
           content.selectedTone = result.candidates.first?.tone
         }
@@ -630,6 +644,7 @@ final class TranslationCoordinator {
         content.inProgress = nil
         content.note = result.note
         content.adjustment = nil
+        content.readings = readings
         content.speakingTone = nil
         // 言い直した訳案は、同じトーンでも置き換えられるようにする
         content.replacedTone = nil
@@ -770,6 +785,25 @@ final class TranslationCoordinator {
     translation.content.situation = nil
     active = translation
     startTranslation()
+  }
+
+  // MARK: - 調整パネル
+
+  /// 調整パネル（TRN-16）に出す、保存済みの値
+  var adjustOptions: TranslationAdjustOptions {
+    TranslationAdjustOptions(sender.preferences())
+  }
+
+  /// 調整パネルで選んだ値を保存し、パネルと下の入力欄に映す。次の翻訳から使い、いま出ている訳案は言い直さない（送らない）
+  func setAdjustOptions(_ options: TranslationAdjustOptions) {
+    sender.rememberAdjustOptions(options)
+    presenter.showAdjustOptions(adjustOptions)
+  }
+
+  /// 保存済みの値を読み直してパネルに映す（調整パネルを開くときと、設定画面で変えたとき）
+  func refreshAdjustOptions() {
+    guard isWindowOpen else { return }
+    presenter.showAdjustOptions(adjustOptions)
   }
 
   // MARK: - キーフレーズ

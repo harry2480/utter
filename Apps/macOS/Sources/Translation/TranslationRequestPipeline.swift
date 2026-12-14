@@ -15,7 +15,8 @@ import UtterText
 /// 4. 予算上限を確かめられる（AI-04, AI-05。整形と同じ月次予算・単価表・今月の累計から `BudgetGuard` を作る）
 ///
 /// 整形の処理系（Local Basic / クラウド AI / ChatGPT）の選択は見ない（翻訳は Claude への送信が前提で、同意を別に求めるため）。
-/// モデル名は整形用モデル名（AI-07）を使う。推定費用は整形と同じ累計に記録する。
+/// モデル名は、翻訳の AI モデル（TRN-16）が「高速」なら整形用モデル名（AI-07）、「高精度」なら高精度のモデル名を、送るたびに読んで使う。
+/// 予算の予約・推定費用・統計は、そのモデルの単価で求める。推定費用は整形と同じ累計に記録する。
 /// 送るのは原文・言語・トーン・スタイル区分・辞書語だけで、bundle ID・URL・ウィンドウタイトルは送らない（CTX-03）。
 /// 推定費用の累計を保存できなかった（`BudgetGuard.hasPersistenceFailure`）後は、アプリを起動し直すまで送らない（安全側）。
 /// 統計の記録の口（`UsageEventRecording`）を渡すと、送った翻訳（止めたもの・予算超過で送らなかったものを含む）の
@@ -104,6 +105,15 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     try? settingsStore.save(settings)
   }
 
+  func rememberAdjustOptions(_ options: TranslationAdjustOptions) {
+    // ほかの画面の保存を上書きしないよう、保存の直前に最新を読む
+    var settings = settingsStore.load()
+    guard TranslationAdjustOptions(settings.translationPreferences) != options else { return }
+    options.apply(to: &settings.translationPreferences)
+    // 保存できなくても翻訳は続ける（パネルの表示だけ変わり、次の翻訳は保存済みの値を使う）
+    try? settingsStore.save(settings)
+  }
+
   func context(forApp app: String?) async -> TranslationContext {
     let settings = settingsStore.load()
     let style: RefinementStyle? =
@@ -132,7 +142,9 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     guard !Task.isCancelled else { return .unavailable(.failed) }
     let settings = settingsStore.load()
     guard !hasUsagePersistenceFailure else { return .unavailable(.budgetUnavailable) }
-    guard let configuration = try? ClaudeProvider.Configuration(model: settings.refinementModel)
+    let model = settings.translationPreferences.resolvedModel(
+      refinementModel: settings.refinementModel)
+    guard let configuration = try? ClaudeProvider.Configuration(model: model)
     else { return .unavailable(.cloudUnavailable) }
     let provider = makeProvider(configuration, apiKeyStore)
     let consent = ConsentSettingsController(store: settingsStore).currentConsent()

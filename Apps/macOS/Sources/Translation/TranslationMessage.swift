@@ -1,4 +1,5 @@
 import UtterAI
+import UtterPersistence
 import UtterText
 
 /// 翻訳（2.8節, #441）の画面と通知の文言。原文・訳案は埋め込まない（TRN-11）
@@ -56,6 +57,31 @@ enum TranslationMessage {
   }
 
   /// チップの表示名（TRN-06）
+  /// AI モデルの選択の表示名（TRN-16）
+  static func name(of tier: TranslationModelTier) -> String {
+    switch tier {
+    case .fast: "高速"
+    case .accurate: "高精度"
+    }
+  }
+
+  /// 翻訳スタイルの表示名（TRN-16）
+  static func name(of style: TranslationStyleChoice) -> String {
+    switch style {
+    case .literal: "直訳"
+    case .natural: "自然"
+    }
+  }
+
+  /// ヨミガナの表示名（TRN-16）
+  static func name(of reading: TranslationReadingChoice) -> String {
+    switch reading {
+    case .hidden: "表示しない"
+    case .hiragana: "ひらがな"
+    case .katakana: "カタカナ"
+    }
+  }
+
   static func name(of adjustment: TranslationAdjustment) -> String {
     switch adjustment {
     case .moreCasual: "もっとカジュアルに"
@@ -95,7 +121,7 @@ enum TranslationMessage {
     case .budgetExceeded: "月次予算の上限に達するため、送信しませんでした。"
     case .budgetUnavailable:
       "予算の上限を確かめられないため、送信しませんでした。月次予算と単価表を確かめてください。"
-    case .cloudUnavailable: "送信の設定（整形用モデル名）を使えないため、送信しませんでした。"
+    case .cloudUnavailable: "送信の設定（モデル名）を使えないため、送信しませんでした。"
     case .sourceTooLong:
       "選択したテキストが長すぎるため、送信しませんでした（\(TranslationLimits.maxSourceCharacters)文字まで）。"
     case .situationTooLong:
@@ -111,6 +137,7 @@ enum TranslationMessage {
     case .consent: "同意の画面を開く…"
     case .apiKey: "API キーの設定を開く…"
     case .cloudCost: "費用の設定を開く…"
+    case .translation: "翻訳の設定を開く…"
     }
   }
 

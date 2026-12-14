@@ -16,8 +16,10 @@ struct AskQuestionFieldView: NSViewRepresentable {
   var accessibilityLabel = "質問"
   /// `newlineModifier`＋Enter で改行を入れるか
   var allowsNewline = true
-  /// 改行を入れる修飾キー。聞くパネルは ⌘、翻訳ウィンドウの下の入力欄は Shift
+  /// 改行を入れる修飾キー。聞くパネルは ⌘、翻訳ウィンドウの下の入力欄は Shift（「Enter キーで送信」がオフなら修飾キーなし, TRN-16）
   var newlineModifier: NSEvent.ModifierFlags = .command
+  /// 送る修飾キー。既定は修飾キーなし（Enter）。翻訳ウィンドウの下の入力欄で「Enter キーで送信」がオフなら Shift
+  var submitModifier: NSEvent.ModifierFlags = []
   /// 表示されたらすぐフォーカスを移すか
   var focusesOnAppear = true
   /// 値が変わるたびにフォーカスを移す（翻訳ウィンドウの「あたらしく翻訳」）。`nil` なら使わない
@@ -67,6 +69,7 @@ struct AskQuestionFieldView: NSViewRepresentable {
     textView.placeholder = placeholder
     textView.allowsNewline = allowsNewline
     textView.newlineModifier = newlineModifier
+    textView.submitModifier = submitModifier
     textView.onSubmit = { context.coordinator.parent.onSubmit() }
     textView.onHistory = { context.coordinator.parent.onHistory() }
     textView.onFocusChange = { context.coordinator.parent.onFocusChange($0) }
@@ -98,7 +101,7 @@ struct AskQuestionFieldView: NSViewRepresentable {
   }
 }
 
-/// Enter・⌘Enter（または Shift+Enter）・⌘↑ を受ける入力欄
+/// Enter（送る）・⌘Enter または Shift+Enter（改行）・⌘↑ を受ける入力欄。送る・改行する修飾キーは入れ替えられる（TRN-16）
 final class AskQuestionTextView: NSTextView {
   var onSubmit: (() -> Void)?
   var onHistory: (() -> Void)?
@@ -106,6 +109,7 @@ final class AskQuestionTextView: NSTextView {
   var placeholder = ""
   var allowsNewline = true
   var newlineModifier: NSEvent.ModifierFlags = .command
+  var submitModifier: NSEvent.ModifierFlags = []
 
   override func becomeFirstResponder() -> Bool {
     let became = super.becomeFirstResponder()
@@ -128,7 +132,7 @@ final class AskQuestionTextView: NSTextView {
     } else if keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter {
       if modifiers == newlineModifier {
         if allowsNewline { insertNewlineIgnoringFieldEditor(nil) }
-      } else if modifiers.isEmpty {
+      } else if modifiers == submitModifier {
         onSubmit?()
       } else {
         super.keyDown(with: event)
