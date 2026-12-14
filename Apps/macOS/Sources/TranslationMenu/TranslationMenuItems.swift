@@ -15,11 +15,13 @@ struct TranslationMenuItems: View {
     }
     if translation.isOpen {
       Button("翻訳パネルを閉じる") {
+        closeMenuBarPanel()
         translation.coordinator.close()
       }
     }
     if translation.canUndo {
       Button("直前の翻訳を元に戻す") {
+        closeMenuBarPanel()
         Task { await translation.undo() }
       }
       // パネルを開いている間・録音や Edit Mode の途中は、入力欄への書き込みが重ならないよう押せなくする

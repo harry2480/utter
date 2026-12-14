@@ -15,11 +15,13 @@ struct EditModeMenuItems: View {
     }
     if editMode.canCancel {
       Button("Edit をキャンセル") {
+        closeMenuBarPanel()
         editMode.cancel()
       }
     }
     if editMode.canUndo {
       Button("直前の Edit を元に戻す") {
+        closeMenuBarPanel()
         Task { await editMode.undo() }
       }
       .disabled(editMode.phase != .idle)
