@@ -53,20 +53,29 @@ enum HUDPanelPlacement {
 
   /// 表示中に内容を更新したときの枠。`area` は今載っている画面の HUD を置ける範囲（分からなければ `nil`）。
   ///
-  /// 右下の隅は、今の大きさとペットの枠（`cornerPet`）で置き直す。HUD が上へ伸びてペットと重なるとき・表示中にペットを
-  /// 動かしたときにも避け、ペットが離れたら元の高さ（Dock の上）へ戻す。ほかの場所と、画面が分からないときは大きさだけ変える
+  /// 画面が分かるときは、どの場所でも今の大きさで画面の端から置き直す（表示を始めたときと同じ位置になる）。
+  /// 今の枠を基準に置き直すと、AppKit が中身の大きさに合わせてウインドウを直す動き（上端を保つ）と交互になり、
+  /// 端数の分だけ少しずつ上へずれていくため（録音中に HUD が上がっていく）。
+  /// 右下の隅は、ペットの枠（`cornerPet`）も見て置き直す。HUD が上へ伸びてペットと重なるとき・表示中にペットを
+  /// 動かしたときにも避け、ペットが離れたら元の高さ（Dock の上）へ戻す。画面が分からないときは大きさだけ変える
   static func updatedFrame(
     _ frame: CGRect, to size: CGSize, in area: CGRect?, placement: HUDPlacement, inset: CGFloat,
     cornerPet: CGRect?
   ) -> CGRect {
-    guard placement == .bottomTrailing, let area else {
+    guard let area else {
       return resizedFrame(frame, to: size, placement: placement)
     }
     return initialFrame(
       size: size, in: area, placement: placement, inset: inset, cornerPet: cornerPet)
   }
 
-  /// 表示中に大きさが変わったときの枠。横は中央（右下の隅なら右端）を、縦は伸びる側の反対の端を保つ
+  /// 中身の大きさを、ウインドウの枠に使う大きさにする。端数があると、AppKit が丸めた枠と計算した枠が食い違い、
+  /// 内容の更新のたびに置き直し続けるため、整数に切り上げる（`PetSize.footprint` と同じ）
+  static func panelSize(fitting size: CGSize) -> CGSize {
+    CGSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
+  }
+
+  /// 画面が分からないときに、表示中に大きさが変わったときの枠。横は中央（右下の隅なら右端）を、縦は伸びる側の反対の端を保つ
   static func resizedFrame(_ frame: CGRect, to size: CGSize, placement: HUDPlacement) -> CGRect {
     let x =
       placement == .bottomTrailing ? frame.maxX - size.width : frame.midX - size.width / 2

@@ -46,7 +46,7 @@ final class HUDPanel: NSPanel {
   /// HUD が伸びたとき・ペットを動かしたときにも避ける（`HUDPanelPlacement.updatedFrame`）。
   func present(placement: HUDPlacement, inset: CGFloat = 0, cornerPet: CGRect? = nil) {
     guard let contentView else { return }
-    let size = contentView.fittingSize
+    let size = HUDPanelPlacement.panelSize(fitting: contentView.fittingSize)
     defer { currentPlacement = placement }
     if isVisible, placement != currentPlacement {
       let area = (screen ?? Self.screenUnderPointer()).map(Self.area(of:)) ?? .zero

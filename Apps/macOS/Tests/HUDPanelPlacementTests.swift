@@ -106,20 +106,46 @@ struct HUDPanelPlacementTests {
     #expect(lifted.minY == cornerPet.maxY + HUDPanelPlacement.petSpacing)
   }
 
-  @Test("表示中の更新は、右下の隅以外と画面が分からないときは大きさだけ変え、ペットを避けない")
-  func updatedFrameKeepsEdgeElsewhere() {
+  @Test("表示中の更新は、画面が分からないときだけ今の枠を基準に大きさを変える")
+  func updatedFrameWithoutScreenKeepsEdge() {
     let pet = PetCornerPlacement.frame(size: PetSize.large.footprint, in: visible)
     let taller = CGSize(width: size.width, height: 140)
     for placement in HUDPlacement.allCases {
       let frame = HUDPanelPlacement.initialFrame(
         size: size, in: visible, placement: placement, inset: 0)
-      for area in placement == .bottomTrailing ? [CGRect?.none] : [visible, nil] {
-        #expect(
-          HUDPanelPlacement.updatedFrame(
-            frame, to: taller, in: area, placement: placement, inset: 0, cornerPet: pet)
-            == HUDPanelPlacement.resizedFrame(frame, to: taller, placement: placement))
-      }
+      #expect(
+        HUDPanelPlacement.updatedFrame(
+          frame, to: taller, in: nil, placement: placement, inset: 0, cornerPet: pet)
+          == HUDPanelPlacement.resizedFrame(frame, to: taller, placement: placement))
     }
+  }
+
+  @Test("表示中の更新は、画面が分かれば今の枠がずれていても画面の端から置き直し、上下へずれていかない")
+  func updatedFrameDoesNotDrift() {
+    let taller = CGSize(width: size.width, height: 140)
+    for placement in HUDPlacement.allCases {
+      let start = HUDPanelPlacement.initialFrame(
+        size: size, in: visible, placement: placement, inset: 0)
+      // AppKit がウインドウを直して、今の枠が少し上へずれた
+      let drifted = start.offsetBy(dx: 0, dy: 0.5)
+      #expect(
+        HUDPanelPlacement.updatedFrame(
+          drifted, to: size, in: visible, placement: placement, inset: 0, cornerPet: nil)
+          == start)
+      #expect(
+        HUDPanelPlacement.updatedFrame(
+          drifted, to: taller, in: visible, placement: placement, inset: 0, cornerPet: nil)
+          == HUDPanelPlacement.initialFrame(
+            size: taller, in: visible, placement: placement, inset: 0))
+    }
+  }
+
+  @Test("中身の大きさの端数は、整数に切り上げてウインドウの大きさにする")
+  func panelSizeRoundsUp() {
+    #expect(
+      HUDPanelPlacement.panelSize(fitting: CGSize(width: 240.3, height: 44.6))
+        == CGSize(width: 241, height: 45))
+    #expect(HUDPanelPlacement.panelSize(fitting: size) == size)
   }
 
   @Test("画面の隅のペットと重ならないとき・右下の隅以外では、ペットを避けずに置く")
