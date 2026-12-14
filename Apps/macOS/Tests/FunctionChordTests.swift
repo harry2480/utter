@@ -23,6 +23,12 @@ private func keyUp(_ code: Int, flags: UInt64 = fnFlag) -> KeyTapEvent {
   KeyTapEvent(kind: .keyUp, keyCode: code, flags: flags)
 }
 
+/// 記録中かどうかを、テストの途中で切り替える
+@MainActor
+private final class RecordingFlag {
+  var isOn = true
+}
+
 /// Fn＋キーの機能のショートカット（REC-02, TRN-01, ASK-01, #469）
 @MainActor
 struct FunctionChordTests {
@@ -34,7 +40,7 @@ struct FunctionChordTests {
   {
     FunctionChordRegistrar(
       tapFactory: taps, permissions: permissions, onConsumedKey: onConsumedKey,
-      schedule: { $0() })
+      schedule: { $0() }, isRecordingShortcut: { false })
   }
 
   // MARK: - 登録内容
@@ -104,6 +110,25 @@ struct FunctionChordTests {
     #expect(tap.send(keyDown(kVK_ANSI_J, flags: fnFlag | commandFlag)) == true)
     #expect(tap.send(keyDown(kVK_ANSI_K)) == true)
     #expect(pressed == 0)
+  }
+
+  @Test("REC-02: ショートカットを記録している間は押下を止めず、機能も始めない（同じ Fn＋キーを記録し直せる）")
+  func recordingShortcutPassesChord() throws {
+    permissions.granted = [.accessibility]
+    var pressed = 0
+    let recording = RecordingFlag()
+    let registrar = FunctionChordRegistrar(
+      tapFactory: taps, permissions: permissions, schedule: { $0() },
+      isRecordingShortcut: { recording.isOn })
+    _ = try registrar.register(spec("fn+j"), onPress: { pressed += 1 }).get()
+    let tap = try #require(taps.live(.filter))
+    #expect(tap.send(keyDown(kVK_ANSI_J)) == true)
+    #expect(tap.send(keyUp(kVK_ANSI_J)) == true)
+    #expect(pressed == 0)
+
+    recording.isOn = false
+    #expect(tap.send(keyDown(kVK_ANSI_J)) == false)
+    #expect(pressed == 1)
   }
 
   @Test("REC-02: 押し始めを見ていないリピートは止めるだけで、機能を始めない")
@@ -204,7 +229,7 @@ struct FunctionChordTests {
       onConsumedKey: { [unowned harness] event in
         if notifiesRecording { harness.controller.noteKeyConsumedByChord(event) }
       },
-      schedule: { $0() })
+      schedule: { $0() }, isRecordingShortcut: { false })
     _ = try registrar.register(spec("fn+j"), onPress: { pressed += 1 }).get()
     let listen = try #require(harness.taps.live(.listen))
     let filter = try #require(harness.taps.live(.filter))

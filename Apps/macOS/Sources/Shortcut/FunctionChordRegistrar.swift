@@ -33,6 +33,7 @@ final class FunctionChordRegistrar: FunctionChordRegistering {
   private let permissions: any EventTapPermissionChecking
   private let onConsumedKey: @MainActor (KeyTapEvent) -> Void
   private let schedule: @MainActor (@escaping @MainActor () -> Void) -> Void
+  private let isRecordingShortcut: @MainActor () -> Bool
   private var chords: [HotKeyRegistrationID: Chord] = [:] {
     // 打鍵ごとに作り直さないよう、判定に渡す登録内容を持っておく
     didSet { specs = chords.mapValues(\.spec) }
@@ -51,18 +52,22 @@ final class FunctionChordRegistrar: FunctionChordRegistering {
   ///   - onConsumedKey: 止めたキーの押下・解放を知らせる（録音の修飾キー単独の判定に渡す）
   ///   - schedule: `onPress` を呼ぶ時機。タップのコールバックの中で重い処理をして OS にタップを止められないよう、
   ///     既定ではコールバックを抜けてから呼ぶ。テストはその場で呼ぶ
+  ///   - isRecordingShortcut: 設定画面・初回セットアップでショートカットを記録している最中か。記録中は押下を止めず、
+  ///     機能も始めない（同じ Fn＋キーを記録し直せるように）
   init(
     tapFactory: any KeyEventTapFactory,
     permissions: any EventTapPermissionChecking,
     onConsumedKey: @escaping @MainActor (KeyTapEvent) -> Void = { _ in },
     schedule: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void = { work in
       Task { @MainActor in work() }
-    }
+    },
+    isRecordingShortcut: @escaping @MainActor () -> Bool = { ShortcutRecordingActivity.isActive }
   ) {
     self.tapFactory = tapFactory
     self.permissions = permissions
     self.onConsumedKey = onConsumedKey
     self.schedule = schedule
+    self.isRecordingShortcut = isRecordingShortcut
   }
 
   isolated deinit {
@@ -108,6 +113,8 @@ final class FunctionChordRegistrar: FunctionChordRegistering {
 
   /// タップのイベントを判定する。`true` で前面のアプリへ渡し、`false` で止める
   private func receive(_ event: KeyTapEvent) -> Bool {
+    // 記録中の押下は記録の画面へ渡す。記録の前に止めた押下の解放は、続けて止める
+    if event.kind == .keyDown, isRecordingShortcut() { return true }
     let verdict = filter.handle(event, chords: specs)
     switch verdict {
     case .pass:
