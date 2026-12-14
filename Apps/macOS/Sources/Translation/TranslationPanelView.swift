@@ -30,6 +30,9 @@ struct TranslationPanelView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxHeight: Self.maxBodyHeight)
+        // 中身の高さ（上限まで）だけ場所を取らせる。付けないとスクロールの領域は縦に縮められ、訳案が届く前の大きさで
+        // 出したパネルが伸びず、訳案が見えない（#472。聞くパネルの `AskPanelView.turns` と同じ）
+        .fixedSize(horizontal: false, vertical: true)
         if content.phase == .finished {
           chips(content)
         }
