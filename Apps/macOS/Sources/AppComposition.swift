@@ -131,8 +131,9 @@ final class AppComposition {
       retentionHours: initialSettings.temporaryAudioRetentionHours)
     let audioQueue = audioStore.map(TemporaryAudioStoreQueue.init)
     let sessionSettings = Self.sessionSettings(from: initialSettings)
-    // 録音は同時に1つだけのため、録音のセッションと Edit Mode で同じものを使う
-    let recorder = AVAudioEngineRecorder()
+    // 録音は同時に1つだけのため、録音のセッションと Edit Mode で同じものを使う。
+    // 入力感度（REC-07）は起動時の保存値で始め、設定画面で変わったら次の録音から使う（`followRecordingSettings`）
+    let recorder = AVAudioEngineRecorder(inputSensitivity: initialSettings.inputSensitivity)
     // 6章の区間を名前だけの Signpost で出す（#52）。記録していなければほぼ無コストのため、ビルド構成によらず常に出す
     let measurer = SignpostPerfIntervals()
     let session = SessionCoordinator(
@@ -259,7 +260,8 @@ final class AppComposition {
       ask: askShortcut, initial: initialSettings)
     self.shortcutAssignments = shortcutAssignments
     Self.followRecordingSettings(
-      session: session, assignments: shortcutAssignments, from: sessionSettings)
+      session: session, assignments: shortcutAssignments, recorder: recorder,
+      from: sessionSettings, inputSensitivity: initialSettings.inputSensitivity)
     Self.followChordPermissions(shortcutAssignments)
     let exchangeRates = ExchangeRateRefresher(
       store: settingsStore, source: FrankfurterExchangeRateSource())
@@ -519,16 +521,20 @@ final class AppComposition {
     }
   }
 
-  /// 設定画面で録音の設定が変わったら、セッションとショートカットへ送り直す（REC-01, REC-02, REC-05, 2.2節, AC-14）。
+  /// 設定画面で録音の設定が変わったら、セッション・ショートカット・録音へ送り直す（REC-01, REC-02, REC-05, REC-07, 2.2節, AC-14）。
   ///
   /// 保持モードと同じく UserDefaults の変更の通知で読み直し、値が変わったときだけ送る。
-  /// どちらも進行中のセッションは変えず、セッションは次の開始時から、録音ショートカットは待機に戻ってから使う。
+  /// どれも進行中のセッションは変えず、セッションと入力感度は次の開始時から、録音ショートカットは待機に戻ってから使う。
+  /// 入力感度は録音のセッションと Edit Mode で共有する録音（`AVAudioEngineRecorder`）へ送る。
   /// 録音と Edit Mode のショートカットは、二重に登録しない順序で一緒に送る（`ShortcutAssignments`）。
   /// Edit Mode の押下は始める・止めるだけのため、Edit の途中で登録し直しても進行中の Edit は変えない
   private static func followRecordingSettings(
-    session: SessionCoordinator, assignments: ShortcutAssignments, from initial: SessionSettings
+    session: SessionCoordinator, assignments: ShortcutAssignments,
+    recorder: AVAudioEngineRecorder, from initial: SessionSettings,
+    inputSensitivity initialSensitivity: InputSensitivity
   ) {
     let tracker = ChangeTracker(current: initial)
+    let sensitivityTracker = ChangeTracker(current: initialSensitivity)
     // アプリの終了まで登録したままにするため、戻り値（登録の解除に使う）は持たない
     _ = NotificationCenter.default.addObserver(
       forName: UserDefaults.didChangeNotification, object: nil, queue: .main
@@ -539,6 +545,10 @@ final class AppComposition {
         let sessionSettings = Self.sessionSettings(from: settings)
         if tracker.replace(with: sessionSettings) {
           session.useSettings(sessionSettings)
+        }
+        let sensitivity = settings.inputSensitivity
+        if sensitivityTracker.replace(with: sensitivity) {
+          Task { await recorder.useInputSensitivity(sensitivity) }
         }
         assignments.update(from: settings)
       }

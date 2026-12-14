@@ -457,6 +457,30 @@ struct AppSettingsTests {
     #expect(unknown.historyEnabled)
   }
 
+  @Test("REC-07: 入力感度は既定で標準。保存・復元でき、ない・読めない・知らない値は標準で読む")
+  func inputSensitivityDefaultsAndMigration() throws {
+    #expect(AppSettings().inputSensitivity == .standard)
+    for sensitivity in InputSensitivity.allCases {
+      #expect(
+        try roundTrip(AppSettings(inputSensitivity: sensitivity)).inputSensitivity == sensitivity)
+    }
+
+    // 項目を足す前に保存した版 2 の値は、ほかの項目を変えずに標準で読む（版を上げない）
+    let stored = try decode(#"{"version": 2, "historyEnabled": true}"#)
+    #expect(stored.inputSensitivity == .standard)
+    #expect(stored.historyEnabled)
+    // 版 1 の保存値も標準で読む
+    #expect(try decode(#"{"historyEnabled": true}"#).inputSensitivity == .standard)
+
+    let unknown = try decode(
+      #"{"version": 2, "historyEnabled": true, "inputSensitivity": "extreme"}"#)
+    #expect(unknown.inputSensitivity == .standard)
+    #expect(unknown.historyEnabled)
+    let broken = try decode(#"{"version": 2, "historyEnabled": true, "inputSensitivity": 4}"#)
+    #expect(broken.inputSensitivity == .standard)
+    #expect(broken.historyEnabled)
+  }
+
   @Test("REC-03: 効果音は既定でオン。保存・復元でき、ない・読めない値はオンで読む")
   func sessionSoundsDefaultsAndMigration() throws {
     #expect(AppSettings().sessionSoundsEnabled)
@@ -1412,6 +1436,7 @@ struct AppSettingsTests {
         "usageStatisticsEnabled", "modelRetentionMode",
         "performanceRetentionAllowed", "temporaryAudioRetentionHours",
         "disabledStyleGroups", "hudStyle", "hudPlacement", "hudSize", "sessionSoundsEnabled",
+        "inputSensitivity",
         "petEnabled", "petID", "petSize",
         "petPlacement",
         "petOnlyWhileActive", "petPosition", "spokenSymbolConversionEnabled",
