@@ -485,7 +485,9 @@ struct SettingsForm: Hashable, Sendable {
       settings.editModeShortcut = nil
       return
     }
-    if ShortcutRecorder.issue(for: shortcut, systemShortcuts: []) != nil {
+    if ShortcutRecorder.issue(
+      for: shortcut, systemShortcuts: [], acceptsFunctionChord: true) != nil
+    {
       issues.append(.editModeShortcut)
     } else if shortcut == recordingShortcut {
       issues.append(.editModeShortcutSameAsRecording)
@@ -499,7 +501,9 @@ struct SettingsForm: Hashable, Sendable {
   private func applyTranslation(to settings: inout AppSettings, issues: inout [SettingsIssue]) {
     settings.translationEnabled = translationEnabled
     if let shortcut = translationShortcut {
-      if ShortcutRecorder.issue(for: shortcut, systemShortcuts: []) != nil {
+      if ShortcutRecorder.issue(
+        for: shortcut, systemShortcuts: [], acceptsFunctionChord: true) != nil
+      {
         issues.append(.translationShortcut)
       } else if shortcut == recordingShortcut || shortcut == editModeShortcut {
         issues.append(.translationShortcutConflict)
@@ -525,7 +529,9 @@ struct SettingsForm: Hashable, Sendable {
   private func applyAsk(to settings: inout AppSettings, issues: inout [SettingsIssue]) {
     settings.askEnabled = askEnabled
     if let shortcut = askShortcut {
-      if ShortcutRecorder.issue(for: shortcut, systemShortcuts: []) != nil {
+      if ShortcutRecorder.issue(
+        for: shortcut, systemShortcuts: [], acceptsFunctionChord: true) != nil
+      {
         issues.append(.askShortcut)
       } else if shortcut == recordingShortcut || shortcut == editModeShortcut
         || shortcut == translationShortcut

@@ -91,6 +91,13 @@ final class ShortcutAssignments {
     applyFeatures()
   }
 
+  /// アクセシビリティの許可を待っている Fn＋キーを登録し直す（`FeatureShortcut.retryIfWaitingForPermission`, #469）
+  func retryWaitingForPermission() {
+    for feature in features {
+      feature.shortcut.retryIfWaitingForPermission()
+    }
+  }
+
   /// 登録する順の機能と、その割当
   private var features: [(shortcut: FeatureShortcut, combination: KeyCombination?)] {
     var result: [(FeatureShortcut, KeyCombination?)] = [(editMode, editModeShortcut)]

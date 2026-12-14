@@ -60,6 +60,8 @@ enum GlobalShortcutStatusText {
       case .functionModifier: return "Fn を含む組み合わせには対応していません"
       case .unsupportedKey: return "このキーには対応していません"
       case .missingModifier: return "Command・Option・Control のいずれかと組み合わせてください"
+      case .unsupportedFunctionChordKey: return "Fn と組み合わせられるのは英字・数字のキーです"
+      case .systemGlobeChord: return "macOS が地球儀キーで使う組み合わせです"
       }
     case .registrationFailed(let failure):
       switch failure {

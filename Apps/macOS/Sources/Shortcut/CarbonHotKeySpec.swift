@@ -50,4 +50,8 @@ enum HotKeySpecIssue: Error, Hashable, Sendable {
   case unsupportedKey
   /// F1〜F20 以外のキーで、Command・Option・Control のいずれも含まない
   case missingModifier
+  /// Fn と組み合わせられないキー（英字・数字以外。`FunctionChordSpec`, #469）
+  case unsupportedFunctionChordKey
+  /// macOS が地球儀キーで使う組み合わせ（Fn＋E の絵文字など。`FunctionChordSpec`, #469）
+  case systemGlobeChord
 }

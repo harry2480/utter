@@ -41,7 +41,9 @@ struct RecordingShortcutRow: View {
               // ボタンを押した直後のキーウインドウが設定ウインドウ
               recording.start(
                 systemShortcuts: SystemShortcuts.loadEnabledBindings(), in: NSApp.keyWindow,
-                modifierOnlyMode: acceptsModifierOnly ? model.form.recordingTrigger : nil
+                modifierOnlyMode: acceptsModifierOnly ? model.form.recordingTrigger : nil,
+                // 機能のショートカット（修飾キー単独を受け付けない行）は Fn＋キーを受け付ける（#469）
+                acceptsFunctionChord: !acceptsModifierOnly
               ) {
                 model.form[keyPath: shortcut] = $0
               }
@@ -113,16 +115,18 @@ final class ShortcutRecordingMonitor {
   /// - Parameters:
   ///   - window: 記録を受け付けるウインドウ（設定ウインドウ）。ほかのウインドウへの入力は奪わない
   ///   - modifierOnlyMode: 修飾キー単独を受け付けるときの録音の操作方式（`ShortcutRecorder`）。受け付けないなら `nil`
+  ///   - acceptsFunctionChord: Fn＋キーを受け付けるか（機能のショートカットだけ, #469）
   func start(
     systemShortcuts: [ShortcutBinding], in window: NSWindow?,
-    modifierOnlyMode: ShortcutTriggerMode?,
+    modifierOnlyMode: ShortcutTriggerMode?, acceptsFunctionChord: Bool = false,
     onRecord: @escaping (KeyCombination) -> Void
   ) {
     stop()
     // 記録を始めたときに押されている修飾キーは、すべて離すまで単独の記録に使わない
     recorder = ShortcutRecorder(
       systemShortcuts: systemShortcuts, modifierOnlyMode: modifierOnlyMode,
-      heldModifiers: ShortcutRecorder.modifiers(from: NSEvent.modifierFlags))
+      heldModifiers: ShortcutRecorder.modifiers(from: NSEvent.modifierFlags),
+      acceptsFunctionChord: acceptsFunctionChord)
     self.onRecord = onRecord
     windowNumber = window?.windowNumber
     isRecording = true
