@@ -132,6 +132,7 @@ final class AskPanel: AskPresenting {
       styleMask: [.titled, .nonactivatingPanel, .utilityWindow],
       backing: .buffered, defer: true)
     panel.title = "utter — 聞く"
+    panel.hideStandardWindowButtons()
     panel.isFloatingPanel = true
     panel.level = .floating
     panel.hidesOnDeactivate = false

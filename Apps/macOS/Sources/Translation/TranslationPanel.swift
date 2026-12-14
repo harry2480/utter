@@ -149,6 +149,7 @@ final class TranslationPanel: TranslationPresenting {
       styleMask: [.titled, .nonactivatingPanel, .utilityWindow],
       backing: .buffered, defer: true)
     panel.title = "utter — 翻訳"
+    panel.hideStandardWindowButtons()
     panel.isFloatingPanel = true
     panel.level = .floating
     panel.hidesOnDeactivate = false
