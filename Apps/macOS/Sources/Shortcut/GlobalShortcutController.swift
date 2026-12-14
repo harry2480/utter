@@ -280,6 +280,17 @@ final class GlobalShortcutController {
     reset()
   }
 
+  /// Fn＋キーのタップ（`FunctionChordRegistrar`）が止めたキーの押下・解放を、修飾キー単独の判定に渡す（#469）。
+  ///
+  /// 止めたキーは、タップの順序によっては修飾キー単独の監視のタップに届かない。届かないと Fn＋J を押して離したことを
+  /// Fn 単独の押下とみなして録音を始めてしまうため、ここでも渡す（両方に届いても、同じキーの押下・解放を重ねて数えるだけで結果は変わらない）
+  func noteKeyConsumedByChord(_ event: KeyTapEvent) {
+    guard event.kind == .keyDown || event.kind == .keyUp,
+      detector?.observedEvents.contains(event.kind) == true
+    else { return }
+    receiveModifierEvent(event)
+  }
+
   private func receiveModifierEvent(_ event: KeyTapEvent) {
     guard var detector else { return }
     let phases = detector.handle(event)

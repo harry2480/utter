@@ -74,6 +74,7 @@ final class ShortcutAssignments {
       updateRecording(recording)
     }
     applyFeatures()
+    onFunctionChordsChange?(usesFunctionChords)
   }
 
   /// 保存された設定（UserDefaults の変更の通知で読み直したもの）の録音と各機能の割当を送る。
@@ -90,6 +91,21 @@ final class ShortcutAssignments {
   func recordingRegistrationDidChange() {
     applyFeatures()
   }
+
+  /// Fn＋キーの許可の変化を反映する（`FeatureShortcut.refreshChordPermission`, #469）
+  func refreshChordPermissions() {
+    for feature in features {
+      feature.shortcut.refreshChordPermission()
+    }
+  }
+
+  /// Fn＋キーを割り当てた機能があるか（オフの機能は数えない）。許可の定期的な確認は、これが `true` の間だけ動かす
+  var usesFunctionChords: Bool {
+    features.contains { $0.combination?.modifiers.contains(.function) == true }
+  }
+
+  /// `update` のたびに、Fn＋キーを割り当てた機能があるか（`usesFunctionChords`）を渡す
+  var onFunctionChordsChange: (@MainActor (Bool) -> Void)?
 
   /// 登録する順の機能と、その割当
   private var features: [(shortcut: FeatureShortcut, combination: KeyCombination?)] {

@@ -219,9 +219,14 @@ final class AppComposition {
       settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, database: openDatabase,
       usage: usage, preview: preview)
     self.editMode = editMode
+    // Fn＋キー（Fn＋J 等）の機能のショートカットは、アクセシビリティのイベントタップで受けて止める（#469）。
+    // 止めたキーは録音の Fn 単独の判定にも渡し、Fn＋キーで録音が始まらないようにする
+    let chordRegistrar = FunctionChordRegistrar(
+      tapFactory: CGKeyEventTapFactory(), permissions: SystemEventTapPermissions(),
+      onConsumedKey: { [weak shortcuts] in shortcuts?.noteKeyConsumedByChord($0) })
     let editModeShortcut = EditModeShortcut(
       registrar: registrar, systemShortcuts: SystemShortcuts.loadEnabledBindings,
-      onPress: { [weak editMode] in editMode?.toggle() })
+      onPress: { [weak editMode] in editMode?.toggle() }, chordRegistrar: chordRegistrar)
     self.editModeShortcut = editModeShortcut
     // 録音は ShortcutCoordinator の作成時に登録済み。Edit Mode は未割り当て（既定）なら何も登録しない
     let settingsOpener = self.settingsOpener
@@ -235,7 +240,7 @@ final class AppComposition {
     let translationShortcut = FeatureShortcut(
       registrar: registrar, systemShortcuts: SystemShortcuts.loadEnabledBindings,
       onPress: { [weak translation] in translation?.toggle() },
-      bindingID: FeatureShortcut.translationBindingID, label: "翻訳")
+      bindingID: FeatureShortcut.translationBindingID, label: "翻訳", chordRegistrar: chordRegistrar)
     self.translationShortcut = translationShortcut
     let ask = Self.makeAsk(
       arbiter: panelArbiter, settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore,
@@ -246,7 +251,7 @@ final class AppComposition {
     let askShortcut = FeatureShortcut(
       registrar: registrar, systemShortcuts: SystemShortcuts.loadEnabledBindings,
       onPress: { [weak ask] in ask?.toggle() },
-      bindingID: FeatureShortcut.askBindingID, label: "気軽に聞く")
+      bindingID: FeatureShortcut.askBindingID, label: "気軽に聞く", chordRegistrar: chordRegistrar)
     self.askShortcut = askShortcut
     // 翻訳・聞くはオフ（既定）・未割り当ての間は何も登録しない（#438）
     let shortcutAssignments = ShortcutAssignments.connect(
@@ -255,6 +260,7 @@ final class AppComposition {
     self.shortcutAssignments = shortcutAssignments
     Self.followRecordingSettings(
       session: session, assignments: shortcutAssignments, from: sessionSettings)
+    Self.followChordPermissions(shortcutAssignments)
     let exchangeRates = ExchangeRateRefresher(
       store: settingsStore, source: FrankfurterExchangeRateSource())
     exchangeRates.start()
@@ -538,6 +544,26 @@ final class AppComposition {
       }
     }
   }
+
+  /// Fn＋キーの許可の変化を反映する（#469）。
+  /// 許可の変化を知らせる OS の通知はなく、utter はメニューバーのアプリで前面に来ることが少ないため、前面に来たときに加えて、
+  /// Fn＋キーを割り当てている間だけ定期的に確かめる（割り当てていなければタイマーを止める）
+  private static func followChordPermissions(_ assignments: ShortcutAssignments) {
+    // アプリの終了まで登録したままにするため、戻り値（登録の解除に使う）は持たない
+    _ = NotificationCenter.default.addObserver(
+      forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+    ) { [weak assignments] _ in
+      MainActor.assumeIsolated { assignments?.refreshChordPermissions() }
+    }
+    let poller = RepeatingTimer(interval: chordPermissionCheckInterval) { [weak assignments] in
+      assignments?.refreshChordPermissions()
+    }
+    assignments.onFunctionChordsChange = { poller.setRunning($0) }
+    poller.setRunning(assignments.usesFunctionChords)
+  }
+
+  /// Fn＋キーの許可を確かめる間隔（仮置き。録音の権限の確認 `ShortcutCoordinator.permissionCheckInterval` と同じ）
+  private static let chordPermissionCheckInterval: TimeInterval = 5
 
   /// セッションに使う録音・入力の設定。保存された設定から作る（`SessionSettings.fromSettings`）。
   ///

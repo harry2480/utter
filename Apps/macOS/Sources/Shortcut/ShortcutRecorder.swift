@@ -6,7 +6,9 @@ import UtterCore
 ///
 /// 「記録」を押した後の次のキー入力を `KeyCombination` にする。受け付けるのは、RegisterEventHotKey で登録できる
 /// 通常のキーの組み合わせ（`CarbonHotKeySpec`）と、録音ショートカットに限り修飾キー1つの単独（右 Option 等。左右を区別する, #390）。
-/// Fn は単独で、録音の操作方式が Toggle のときだけ受け付ける。Fn をほかのキーと組み合わせたもの、Push-to-talk の Fn 単独は扱わない
+/// Fn＋キー（Fn＋J 等）は、機能のショートカット（Edit Mode・翻訳・気軽に聞く）でだけ受け付ける（`acceptsFunctionChord`。
+/// 英字・数字のキーだけで、macOS が地球儀キーで使う組み合わせは断る。`FunctionChordSpec`, #469）。
+/// 録音ショートカットの Fn は単独で、録音の操作方式が Toggle のときだけ受け付ける。録音への Fn＋キー、Push-to-talk の Fn 単独は扱わない
 /// （Push-to-talk は Fn の押下で録音を始めるため、Fn+← などの普段の操作でも始まる。システムのショートカットの一覧は
 /// F キー・矢印キーの項目の Fn のビットを外して照合するため、重なりとしても検出できない）。
 /// 修飾キーなしの Esc は記録の取り消しに使う。
@@ -36,6 +38,8 @@ struct ShortcutRecorder: Sendable {
   let systemShortcuts: [ShortcutBinding]
   /// 修飾キー単独を受け付けるときの録音の操作方式（競合の判定に使う）。`nil` なら受け付けない（Edit Mode のショートカット）
   let modifierOnlyMode: ShortcutTriggerMode?
+  /// Fn＋キーを受け付けるか（機能のショートカットだけ, #469）
+  let acceptsFunctionChord: Bool
   /// 最後に通常のキーを押してから、同時に押された修飾キー。修飾キーだけを押して離したことの判定に使う
   private var pressedModifiers: ShortcutModifiers = []
   /// 最後に通常のキーを押してから押した修飾キーの物理キー（左右の区別）。修飾キー単独の記録に使う
@@ -51,12 +55,14 @@ struct ShortcutRecorder: Sendable {
   ///     Edit Mode のショートカットは修飾キー単独を扱わないため `nil`
   ///   - heldModifiers: 記録を始めたときに押されている修飾キー。押されていれば、すべて離すまで修飾キー単独として扱わない
   ///     （記録の前から押していたキーを離したことを、押して離したと取り違えない）
+  ///   - acceptsFunctionChord: Fn＋キーを受け付けるか。機能のショートカット（Edit Mode・翻訳・気軽に聞く）だけ `true`
   init(
     systemShortcuts: [ShortcutBinding], modifierOnlyMode: ShortcutTriggerMode? = nil,
-    heldModifiers: ShortcutModifiers = []
+    heldModifiers: ShortcutModifiers = [], acceptsFunctionChord: Bool = false
   ) {
     self.systemShortcuts = systemShortcuts
     self.modifierOnlyMode = modifierOnlyMode
+    self.acceptsFunctionChord = acceptsFunctionChord
     awaitingAllReleased = !heldModifiers.isEmpty
   }
 
@@ -112,7 +118,8 @@ struct ShortcutRecorder: Sendable {
   /// 組み合わせを割り当てられれば記録を終え、割り当てられなければ理由を返す
   private func outcome(for combination: KeyCombination) -> Outcome {
     if let issue = Self.issue(
-      for: combination, systemShortcuts: systemShortcuts, modifierOnlyMode: modifierOnlyMode)
+      for: combination, systemShortcuts: systemShortcuts, modifierOnlyMode: modifierOnlyMode,
+      acceptsFunctionChord: acceptsFunctionChord)
     {
       return .rejected(issue)
     }
@@ -144,16 +151,23 @@ struct ShortcutRecorder: Sendable {
   /// 修飾キー単独は `modifierOnlyMode` があるときだけ受け付け、その操作方式で実際に起きる競合だけを見る
   /// （Toggle は他のキーを挟まずに離したときだけ反応するため、その修飾キーを含むショートカットとの重なりを除く）。
   /// 他アプリが独自に処理するショートカットは検出できない。
-  /// - Parameter modifierOnlyMode: 修飾キー単独を受け付けるときの録音の操作方式。`nil` なら修飾キー単独を受け付けない
+  /// Fn＋キーは `acceptsFunctionChord` のときだけ、イベントタップで受けられるか（`FunctionChordSpec`）を確かめる。
+  /// - Parameters:
+  ///   - modifierOnlyMode: 修飾キー単独を受け付けるときの録音の操作方式。`nil` なら修飾キー単独を受け付けない
+  ///   - acceptsFunctionChord: Fn＋キーを受け付けるか。機能のショートカットだけ `true`
   static func issue(
     for combination: KeyCombination, systemShortcuts: [ShortcutBinding],
-    modifierOnlyMode: ShortcutTriggerMode? = nil
+    modifierOnlyMode: ShortcutTriggerMode? = nil, acceptsFunctionChord: Bool = false
   ) -> ShortcutRecordingIssue? {
     if combination.isModifierOnly {
       return modifierOnlyIssue(
         for: combination, systemShortcuts: systemShortcuts, mode: modifierOnlyMode)
     }
-    if case .failure(let issue) = CarbonHotKeySpec.make(for: combination) {
+    if acceptsFunctionChord, combination.modifiers.contains(.function) {
+      if case .failure(let issue) = FunctionChordSpec.make(for: combination) {
+        return ShortcutRecordingIssue(issue)
+      }
+    } else if case .failure(let issue) = CarbonHotKeySpec.make(for: combination) {
       return ShortcutRecordingIssue(issue)
     }
     let issues = ShortcutValidator(capabilities: .keyCombinationsOnly).issues(
@@ -231,6 +245,10 @@ enum ShortcutRecordingIssue: Error, Hashable, Sendable {
   case modifierOverlapsSystemShortcut
   /// Fn 単独の Push-to-talk。Fn+← などの普段の操作で録音が始まるため受け付けない（Toggle だけ）
   case functionPushToTalk
+  /// Fn＋キーで、Fn と組み合わせられないキー（英字・数字以外, #469）
+  case unsupportedFunctionChordKey
+  /// macOS が地球儀キーで使う組み合わせ（Fn＋E の絵文字など, #469）
+  case systemGlobeChord
 
   init(_ issue: HotKeySpecIssue) {
     switch issue {
@@ -238,6 +256,8 @@ enum ShortcutRecordingIssue: Error, Hashable, Sendable {
     case .functionModifier: self = .functionModifier
     case .unsupportedKey: self = .unsupportedKey
     case .missingModifier: self = .missingModifier
+    case .unsupportedFunctionChordKey: self = .unsupportedFunctionChordKey
+    case .systemGlobeChord: self = .systemGlobeChord
     }
   }
 
@@ -258,7 +278,7 @@ enum ShortcutRecordingIssue: Error, Hashable, Sendable {
     case .multipleModifiers:
       "修飾キーだけで割り当てるときは、Fn か右 Option などの修飾キーを1つだけ押して離してください。"
     case .functionModifier:
-      "Fn（地球儀キー）は、録音ショートカットの Toggle で単独のときだけ割り当てられます。ほかのキーとの組み合わせには対応していません。"
+      "録音ショートカットの Fn（地球儀キー）は、Toggle で単独のときだけ割り当てられます。Fn＋キーは Edit Mode・翻訳・気軽に聞くに割り当てられます。"
     case .unsupportedKey:
       "このキーには対応していません。英数字・Space・Return・Tab・Delete・矢印・F1〜F20 などを使ってください。"
     case .missingModifier:
@@ -271,6 +291,10 @@ enum ShortcutRecordingIssue: Error, Hashable, Sendable {
       "この修飾キーを含むシステムのショートカットと重なるため、Push-to-talk では使えません。Toggle にするか、別のキーにしてください。"
     case .functionPushToTalk:
       "Fn は Fn+← などの普段の操作にも使うため、Push-to-talk では使えません。Toggle にするか、別のキーにしてください。"
+    case .unsupportedFunctionChordKey:
+      "Fn と組み合わせられるのは英字・数字のキーです。"
+    case .systemGlobeChord:
+      "macOS が地球儀キーで使う組み合わせ（Fn＋E の絵文字など）です。別のキーにしてください。"
     }
   }
 }

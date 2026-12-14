@@ -93,6 +93,11 @@ final class ShortcutCoordinator {
     permissionTimer?.invalidate()
   }
 
+  /// Fn＋キーのタップが止めたキーを、録音の修飾キー単独の判定に渡す（`GlobalShortcutController.noteKeyConsumedByChord`, #469）
+  func noteKeyConsumedByChord(_ event: KeyTapEvent) {
+    controller?.noteKeyConsumedByChord(event)
+  }
+
   /// RegisterEventHotKey でいま登録している組み合わせ（`GlobalShortcutController.registeredCombination`）
   var registeredCombination: KeyCombination? {
     controller?.registeredCombination

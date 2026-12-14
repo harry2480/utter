@@ -6,8 +6,10 @@ import UtterCore
 /// 機能ごとに1つ作り、競合検出の ID（`bindingID`）と表示名（`label`）で区別する。
 /// 録音ショートカットとは別のキーにし、既定は未割り当て（何も登録しない）。押下だけを受け取り、`onPress` を呼ぶ
 /// （押すたびに始める・止める Toggle。Push-to-talk は扱わない）。
-/// 通常のキー組み合わせだけを RegisterEventHotKey で登録する（権限不要, PERM-01）。修飾キー単独は扱わない
+/// 通常のキー組み合わせは RegisterEventHotKey で登録する（権限不要, PERM-01）。修飾キー単独は扱わない
 /// （録音ショートカットと違い、入力監視の権限を増やしてまで使う場面がないため, #390）。
+/// Fn＋キー（Fn＋J 等）は RegisterEventHotKey で扱えないため、アクセシビリティのイベントタップで受けて止める
+/// （`FunctionChordRegistrar`, #469。録音の Fn 単独の Toggle と併用できる）。
 /// 録音ショートカットと同じキー・ほかの機能のショートカット・システムのショートカットとの競合・Esc の予約は、
 /// 登録の前に確かめて登録しない。押されたキーはログに出さない。
 @MainActor
@@ -28,9 +30,11 @@ final class FeatureShortcut {
   /// 登録の状態。メニューの表示に使う
   private(set) var status: EditModeShortcutStatus = .unassigned
   @ObservationIgnored private let registrar: any HotKeyRegistering
+  @ObservationIgnored private let chordRegistrar: (any FunctionChordRegistering)?
   @ObservationIgnored private let systemShortcuts: () -> [ShortcutBinding]
   @ObservationIgnored private let onPress: @MainActor () -> Void
   @ObservationIgnored private var registration: HotKeyRegistrationID?
+  @ObservationIgnored private var chordRegistration: HotKeyRegistrationID?
   /// 今の割当（Edit Mode のショートカットと、比べた録音ショートカット）。同じ割当なら登録し直さない
   @ObservationIgnored private var assignment: Assignment?
 
@@ -48,16 +52,19 @@ final class FeatureShortcut {
   ///   - onPress: ショートカットが押されたときに呼ぶ
   ///   - bindingID: 競合検出で使う ID。既定は Edit Mode
   ///   - label: メニューに出す機能の名前。既定は Edit Mode
+  ///   - chordRegistrar: Fn＋キーの登録。`nil` なら Fn を含む組み合わせは登録しない
   init(
     registrar: any HotKeyRegistering,
     systemShortcuts: @escaping () -> [ShortcutBinding],
     onPress: @escaping @MainActor () -> Void,
     bindingID: String = FeatureShortcut.editModeBindingID,
-    label: String = "Edit Mode"
+    label: String = "Edit Mode",
+    chordRegistrar: (any FunctionChordRegistering)? = nil
   ) {
     self.bindingID = bindingID
     self.label = label
     self.registrar = registrar
+    self.chordRegistrar = chordRegistrar
     self.systemShortcuts = systemShortcuts
     self.onPress = onPress
   }
@@ -65,6 +72,9 @@ final class FeatureShortcut {
   isolated deinit {
     if let registration {
       registrar.unregister(registration)
+    }
+    if let chordRegistration {
+      chordRegistrar?.unregister(chordRegistration)
     }
   }
 
@@ -112,6 +122,29 @@ final class FeatureShortcut {
     unregister()
   }
 
+  /// Fn＋キーの許可の変化を反映する（PERM-02, #469）。
+  ///
+  /// - 許可を待っている（または許可の直後でタップを作れなかった）なら登録し直す
+  /// - 登録中に許可が取り消されたら、登録を外して理由を出す（反応しないのに有効と見せない）
+  ///
+  /// 許可の変化を知らせる OS の通知はないため、Fn＋キーを割り当てている間は定期的に、またアプリが前面に来たときに呼ぶ
+  /// （`ShortcutAssignments.refreshChordPermissions`）。Fn＋キーでなければ何もしない
+  func refreshChordPermission() {
+    guard let assignment, let chordRegistrar else { return }
+    switch status {
+    case .unavailable(_, .chordUnavailable(.permissionMissing)),
+      .unavailable(_, .chordUnavailable(.tapCreationFailed)):
+      unregister()
+      status = register(assignment)
+    case .active(let shortcut) where chordRegistration != nil:
+      guard !chordRegistrar.isPermissionGranted else { return }
+      unregister()
+      status = .unavailable(shortcut, .chordUnavailable(.permissionMissing))
+    default:
+      return
+    }
+  }
+
   /// メニューに出す文言。未割り当てなら `nil`
   var statusText: String? {
     status.text(label: label)
@@ -142,6 +175,9 @@ final class FeatureShortcut {
       !Self.isHarmlessOverlap($0, recordingMode: assignment.recordingMode)
     }
     guard issues.isEmpty else { return .unavailable(shortcut, .invalid(issues)) }
+    if shortcut.modifiers.contains(.function) {
+      return registerChord(shortcut)
+    }
     let spec: CarbonHotKeySpec
     switch CarbonHotKeySpec.make(for: shortcut) {
     case .success(let made): spec = made
@@ -160,10 +196,30 @@ final class FeatureShortcut {
     }
   }
 
+  /// Fn＋キーをイベントタップで登録する（#469）
+  private func registerChord(_ shortcut: KeyCombination) -> FeatureShortcutStatus {
+    guard let chordRegistrar else {
+      return .unavailable(shortcut, .unsupported(.functionModifier))
+    }
+    let spec: FunctionChordSpec
+    switch FunctionChordSpec.make(for: shortcut) {
+    case .success(let made): spec = made
+    case .failure(let issue): return .unavailable(shortcut, .unsupported(issue))
+    }
+    switch chordRegistrar.register(spec, onPress: { [weak self] in self?.onPress() }) {
+    case .success(let id):
+      chordRegistration = id
+      return .active(shortcut)
+    case .failure(let failure):
+      return .unavailable(shortcut, .chordUnavailable(failure))
+    }
+  }
+
   /// 録音ショートカットとの修飾キーの重なりのうち、実際には起きないもの（#390）。
   ///
   /// 修飾キー単独の録音ショートカットの Toggle は、他のキーを挟まずに離したときだけ反応する（`ModifierOnlyDetector`）ため、
-  /// その修飾キーを含む Edit Mode のショートカット（右 Option に対する ⌥⌘E 等）を押しても録音は始まらない。
+  /// その修飾キーを含む Edit Mode のショートカット（右 Option に対する ⌥⌘E、Fn に対する Fn＋J 等）を押しても録音は始まらない
+  /// （Fn＋キーはタップで止めるため、止めたキーを録音の判定にも知らせる。`FunctionChordRegistrar`）。
   /// Push-to-talk は押下で始めるため、重なりは競合として残す（`GlobalShortcutController.applicableIssues` と同じ扱い）
   private static func isHarmlessOverlap(
     _ issue: ShortcutValidationIssue, recordingMode: ShortcutTriggerMode
@@ -179,6 +235,10 @@ final class FeatureShortcut {
       registrar.unregister(registration)
     }
     registration = nil
+    if let chordRegistration {
+      chordRegistrar?.unregister(chordRegistration)
+    }
+    chordRegistration = nil
   }
 }
 
@@ -209,6 +269,8 @@ enum FeatureShortcutUnavailableReason: Hashable, Sendable {
   case unsupported(HotKeySpecIssue)
   /// 登録に失敗した（他アプリとの競合など）
   case registrationFailed(HotKeyRegistrationFailure)
+  /// Fn＋キーのイベントタップを使えない（アクセシビリティの許可がないなど, #469）
+  case chordUnavailable(FunctionChordFailure)
 }
 
 extension FeatureShortcutStatus {
@@ -229,6 +291,10 @@ extension FeatureShortcutStatus {
       "\(label): \(ShortcutNotation.display(shortcut)) は録音と同じキーのため使えません"
     case .unavailable(let shortcut, .waitingForRecordingRelease):
       "\(label): \(ShortcutNotation.display(shortcut)) は録音の終了後に使えます"
+    case .unavailable(let shortcut, .chordUnavailable(.permissionMissing)):
+      "\(label): \(ShortcutNotation.display(shortcut)) を使うには、アクセシビリティの許可が要ります"
+    case .unavailable(let shortcut, .unsupported(.systemGlobeChord)):
+      "\(label): \(ShortcutNotation.display(shortcut)) は macOS が地球儀キーで使うため登録できません"
     case .unavailable(let shortcut, _):
       "\(label): \(ShortcutNotation.display(shortcut)) を登録できません（ほかの割当と重なっている可能性があります）"
     }

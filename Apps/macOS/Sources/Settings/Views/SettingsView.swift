@@ -205,6 +205,7 @@ private struct RecordingSettingsTab: View {
   /// Edit Mode のショートカットの説明（AC-14, AC-06）
   static let editModeCaption = [
     "録音とは別のキーを割り当てます。未割り当ての間は Edit Mode を使いません。",
+    "Fn（地球儀キー）＋英字・数字（Fn＋J など）も割り当てられます（アクセシビリティの許可が要ります）。",
     "押すと選択テキストを読み、指示を録音します。もう一度押すと録音を止め、選択テキストと指示を Claude へ送って編集案を表示します。",
     "送るには、クラウド送信の同意の画面で「選択テキストの編集」への同意と、Claude API キー・月次予算・単価表が要ります。",
   ].joined()
