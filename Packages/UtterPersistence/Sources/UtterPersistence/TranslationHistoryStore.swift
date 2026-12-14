@@ -1,0 +1,215 @@
+import Foundation
+import GRDB
+import UtterCore
+
+/// 翻訳の履歴の保存層（TRN-12, 7章）。
+///
+/// 訳した原文と訳案を、この Mac の中だけに保存する。同期しない。設定（`TranslationPreferences.historyEnabled`）が
+/// 有効なときだけ保存する（既定は有効）。1回の翻訳につき1件で、言い直し・訳す先の切り替えで訳案が変わるたびに同じ件を保存し直す。
+/// 作りは質問の履歴（`AskHistoryStore`, ASK-08）にそろえる。
+/// - 機密・除外アプリ・パスワード欄で始めた翻訳（判定できなかったときを含む）は残さない
+/// - 保存の前に、保持期間（`AskHistoryRetention`。質問の履歴と同じ選択肢）を過ぎた履歴を消す。起動時は `removeExpired` を呼ぶ
+/// - 履歴を無効にするときは、設定を先に無効にしてから `removeAll()` を呼ぶ。`record` は設定を書き込みの中で読むため、
+///   無効にする前に始まった保存も無効にした後に書き込まれない。全削除の前に始めた保存（`removalGate` の世代が古い）も書き込まない
+/// - 本文はログ・統計に出さない。削除した本文がファイルに残らないよう、`UtterDatabase` は削除した領域を上書きする設定で開く
+public struct TranslationHistoryStore: Sendable {
+  private let database: UtterDatabase
+  /// 全削除の世代。保存と設定の全削除で同じものを共有する
+  public let removalGate: InputHistoryRemovalGate
+
+  public init(
+    database: UtterDatabase, removalGate: InputHistoryRemovalGate = InputHistoryRemovalGate()
+  ) {
+    self.database = database
+    self.removalGate = removalGate
+  }
+
+  /// 翻訳を履歴に保存する（同じ `id` は置き換える）。保存しなかった理由を返し、保存したら `nil` を返す。
+  ///
+  /// - Parameters:
+  ///   - entry: 保存する翻訳。原文が空・訳案がなければ保存しない
+  ///   - startDecision: 翻訳を始めたときの入力先の判定。機密入力なら保存しない
+  ///   - generation: 翻訳を始めた時点の全削除の世代（`removalGate.current`）。これより後に全削除していれば保存しない
+  ///   - now: 保存する時刻。最終更新にし、保持期間の判定にも使う
+  ///   - historyEnabled: 設定で履歴が有効か。無効化との順序を保つため、書き込みの中で最新の設定を読む
+  ///   - retention: 保持期間。書き込みの中で最新の設定を読み、過ぎた履歴を保存の前に消す
+  @discardableResult
+  public func record(
+    _ entry: TranslationHistoryEntry,
+    startDecision: SensitiveInputDecision,
+    generation: InputHistoryRemovalGate.Generation,
+    now: Date,
+    historyEnabled: @Sendable () -> Bool,
+    retention: @Sendable () -> AskHistoryRetention
+  ) throws -> TranslationHistorySkipReason? {
+    guard startDecision.allowsHistory else { return .sensitiveInput }
+    let candidates = entry.candidates.filter { !$0.text.allSatisfy(\.isWhitespace) }
+    guard !entry.source.allSatisfy(\.isWhitespace), !candidates.isEmpty else { return .empty }
+    let encoded = String(decoding: try Self.encoder.encode(candidates), as: UTF8.self)
+    let removalGate = removalGate
+    return try database.writer.write { db in
+      guard historyEnabled() else { return .disabled }
+      guard removalGate.current == generation else { return .removedAll }
+      try Self.deleteExpired(db, retention: retention(), now: now)
+      try db.execute(
+        sql: """
+          INSERT OR REPLACE INTO translationHistory
+            (entryID, createdAt, updatedAt, source, sourceLanguage, target, candidates, note)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          """,
+        arguments: [
+          entry.id.uuidString, entry.createdAt.timeIntervalSince1970, now.timeIntervalSince1970,
+          entry.source, entry.sourceLanguage, entry.target, encoded, entry.note,
+        ])
+      return nil
+    }
+  }
+
+  /// 最終更新の新しい順の履歴。`limit` を渡すとその件数までにする
+  public func entries(limit: Int? = nil) throws -> [TranslationHistoryEntry] {
+    let limit = limit.map { max(0, $0) } ?? -1
+    return try database.writer.read { db in
+      try Row.fetchAll(
+        db,
+        sql: """
+          SELECT entryID, createdAt, updatedAt, source, sourceLanguage, target, candidates, note
+          FROM translationHistory ORDER BY updatedAt DESC, id DESC LIMIT ?
+          """,
+        arguments: [limit]
+      ).compactMap(Self.entry(from:))
+    }
+  }
+
+  /// 履歴を1件消す。なければ何もしない
+  public func remove(entry id: UUID) throws {
+    try database.writer.write { db in
+      try db.execute(
+        sql: "DELETE FROM translationHistory WHERE entryID = ?", arguments: [id.uuidString])
+    }
+  }
+
+  /// 保持期間を過ぎた履歴を消す（起動時に呼ぶ）。消した件数を返す
+  @discardableResult
+  public func removeExpired(retention: AskHistoryRetention, now: Date) throws -> Int {
+    try database.writer.write { db in
+      try Self.deleteExpired(db, retention: retention, now: now)
+    }
+  }
+
+  /// 履歴をすべて消す（設定の「履歴を消す」）。
+  ///
+  /// 削除を書き込む前に全削除の世代を進め、それより前に始めた保存が後から書き込まれないようにする
+  public func removeAll() throws {
+    removalGate.advance()
+    try database.writer.write { db in
+      try db.execute(sql: "DELETE FROM translationHistory")
+    }
+  }
+
+  @discardableResult
+  private static func deleteExpired(_ db: Database, retention: AskHistoryRetention, now: Date)
+    throws -> Int
+  {
+    try db.execute(
+      sql: "DELETE FROM translationHistory WHERE updatedAt < ?",
+      arguments: [retention.cutoff(at: now).timeIntervalSince1970])
+    return db.changesCount
+  }
+
+  private static let encoder = JSONEncoder()
+
+  private static func entry(from row: Row) -> TranslationHistoryEntry? {
+    guard let id = UUID(uuidString: row["entryID"]),
+      let json: String = row["candidates"],
+      let candidates = try? JSONDecoder().decode(
+        [TranslationHistoryEntry.Candidate].self, from: Data(json.utf8))
+    else { return nil }
+    return TranslationHistoryEntry(
+      id: id, createdAt: Date(timeIntervalSince1970: row["createdAt"]),
+      updatedAt: Date(timeIntervalSince1970: row["updatedAt"]), source: row["source"],
+      sourceLanguage: row["sourceLanguage"], target: row["target"], candidates: candidates,
+      note: row["note"])
+  }
+}
+
+/// 履歴に残す1回の翻訳（TRN-12）。原文・訳案を持つため、記録・ログ出力しない（文字列表現・リフレクションでは本文を伏せる）
+public struct TranslationHistoryEntry: Hashable, Sendable, Identifiable {
+  /// 訳案1つ。トーンは翻訳の識別子（`natural`・`polite`・`casual`・`literal`）
+  public struct Candidate: Hashable, Sendable, Codable {
+    public let tone: String
+    public let text: String
+
+    public init(tone: String, text: String) {
+      self.tone = tone
+      self.text = text
+    }
+  }
+
+  public let id: UUID
+  /// 翻訳を始めた時刻
+  public let createdAt: Date
+  /// 最後に保存した時刻。保存する前は `createdAt`
+  public let updatedAt: Date
+  /// 原文
+  public let source: String
+  /// 端末の中で判定した原文の言語（言語タグ）。判定できなければ `nil`
+  public let sourceLanguage: String?
+  /// 訳す先（言語タグ）
+  public let target: String
+  /// 訳案（表示する順）
+  public let candidates: [Candidate]
+  /// 短い解説
+  public let note: String?
+
+  public init(
+    id: UUID = UUID(), createdAt: Date, updatedAt: Date? = nil, source: String,
+    sourceLanguage: String?, target: String, candidates: [Candidate], note: String?
+  ) {
+    self.id = id
+    self.createdAt = createdAt
+    self.updatedAt = updatedAt ?? createdAt
+    self.source = source
+    self.sourceLanguage = sourceLanguage
+    self.target = target
+    self.candidates = candidates
+    self.note = note
+  }
+}
+
+// 本文をログに出さないよう、文字列表現とリフレクションには時刻と件数・文字数だけを出す
+extension TranslationHistoryEntry: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "TranslationHistoryEntry(createdAt: \(createdAt.timeIntervalSince1970), "
+      + "updatedAt: \(updatedAt.timeIntervalSince1970), sourceLength: \(source.count), "
+      + "target: \(target), candidates: \(candidates.count))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "createdAt": createdAt, "updatedAt": updatedAt, "sourceLength": source.count,
+        "target": target, "candidates": candidates.count,
+      ])
+  }
+}
+
+extension TranslationHistoryEntry.Candidate: CustomStringConvertible, CustomReflectable {
+  public var description: String { "Candidate(tone: \(tone), length: \(text.count))" }
+
+  public var customMirror: Mirror {
+    Mirror(self, children: ["tone": tone, "length": text.count])
+  }
+}
+
+/// 翻訳の履歴に保存しなかった理由
+public enum TranslationHistorySkipReason: Hashable, Sendable {
+  /// 設定で履歴が無効
+  case disabled
+  /// 機密・除外アプリ・パスワード欄で始めた（判定できなかったときを含む）
+  case sensitiveInput
+  /// 原文か訳案がない
+  case empty
+  /// 翻訳を始めた後に、履歴を全削除した
+  case removedAll
+}

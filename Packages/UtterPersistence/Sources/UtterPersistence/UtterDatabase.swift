@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-/// 辞書・使用量・任意の入力履歴・使用量と費用の統計・任意の質問の履歴を保存する SQLite データベース（3章, TXT-03, AI-05, AI-08, 7章, ASK-08）。
+/// 辞書・使用量・任意の入力履歴・使用量と費用の統計・任意の質問の履歴・翻訳の履歴を保存する SQLite データベース（3章, TXT-03, AI-05, AI-08, 7章, ASK-08, TRN-12）。
 ///
 /// 開くたびにスキーマ移行（マイグレーション）を適用する。テストは `inMemory()` を使う。
 /// iOS の入力履歴（iOS-HIST-05）は、同じスキーマを別のファイルとして開き、`inputHistory` 表だけを使う。
@@ -118,6 +118,20 @@ public struct UtterDatabase: Sendable {
         table.column("updatedAt", .double).notNull().indexed()
         table.column("turns", .text).notNull()
         table.column("searchText", .text).notNull()
+      }
+    }
+    // 翻訳の履歴（TRN-12）。この Mac の中だけに保存し、設定でオフにできる。1回の翻訳を1行にし、訳案は JSON で持つ
+    migrator.registerMigration("v7") { db in
+      try db.create(table: "translationHistory") { table in
+        table.autoIncrementedPrimaryKey("id")
+        table.column("entryID", .text).notNull().unique()
+        table.column("createdAt", .double).notNull()
+        table.column("updatedAt", .double).notNull().indexed()
+        table.column("source", .text).notNull()
+        table.column("sourceLanguage", .text)
+        table.column("target", .text).notNull()
+        table.column("candidates", .text).notNull()
+        table.column("note", .text)
       }
     }
     return migrator
