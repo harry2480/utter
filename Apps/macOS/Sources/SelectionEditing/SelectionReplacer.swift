@@ -203,11 +203,12 @@ final class SelectionReplacer {
     return .success(CapturedSelection(target: id, app: focused.app, range: range, text: selected))
   }
 
-  /// 選択中のテキストだけを読む（気軽に聞くで質問に添える, ASK-03）。置き換え・復元に使わないため、値・選択範囲との一致は求めない。
+  /// 選択中のテキストだけを読む（気軽に聞くで質問に添える ASK-03、翻訳のコピーだけの始め方 TRN-02）。置き換え・復元に使わないため、値・選択範囲との一致は求めない。
   ///
   /// Web ページや読み取り専用の文書など、値や選択範囲を読めない場所で選んだ文も添えられるようにする。
-  /// 読む前に機密入力かを判定し、該当すれば読まない（7章）。空白だけなら選択がないとみなす
-  func readSelectedText() -> Result<String, SelectionCaptureFailure> {
+  /// 読む前に機密入力かを判定し、該当すれば読まない（7章）。空白だけなら選択がないとみなす。
+  /// 範囲は読めればそれを、読めなければ文の長さを入れる（置き換えには使わない。送る直前の機密の判定に入力欄と前面アプリを使う）
+  func readSelectedText() -> Result<CapturedSelection, SelectionCaptureFailure> {
     guard permissions.isAccessibilityTrusted() else { return .failure(.accessibilityNotTrusted) }
     guard let id = inspector.recordTarget(), let focused = inspector.focusedTarget(),
       focused.id == id
@@ -216,7 +217,10 @@ final class SelectionReplacer {
     guard reasons.isEmpty else { return .failure(.sensitiveInput(reasons)) }
     guard let text = field.selectedText(of: id) else { return .failure(.selectionUnreadable) }
     guard !text.allSatisfy(\.isWhitespace) else { return .failure(.noSelection) }
-    return .success(text)
+    let range =
+      field.snapshot(of: id).selection
+      ?? FieldSnapshot.Selection(location: 0, length: text.utf16.count)
+    return .success(CapturedSelection(target: id, app: focused.app, range: range, text: text))
   }
 
   // MARK: - 判定

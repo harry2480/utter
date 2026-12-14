@@ -113,9 +113,20 @@ final class TranslationCoordinator {
     generation += 1
 
     let captured: CapturedSelection
+    var canReplace = true
     switch selection.capture() {
     case .success(let value):
       captured = value
+    case .failure(.selectionUnreadable) where handoff == nil:
+      // 値と選択範囲を確かめられない場所（Electron 製アプリの本文・Web ページなど）では、選択中の文だけを読み、
+      // 置き換えずにコピーだけ使える翻訳にする。選択中の文も読めなければ、始められない理由を出す
+      guard case .success(let value) = selection.readSelectedText() else {
+        presenter.showNotice(Self.notice(for: .selectionUnreadable, handoff: nil))
+        onFinish?()
+        return .selectionUnreadable
+      }
+      captured = value
+      canReplace = false
     case .failure(let failure):
       presenter.showNotice(Self.notice(for: failure, handoff: handoff))
       onFinish?()
@@ -132,12 +143,11 @@ final class TranslationCoordinator {
       if case .language(let language) = detected { language } else { nil }
     let preferences = sender.preferences()
     let target = Self.initialTarget(for: detected, preferences: preferences)
-    active = ActiveTranslation(
-      selection: captured,
-      content: TranslationPanelContent(
-        source: captured.text, sourceLanguage: sourceLanguage, target: target,
-        canSpeak: speaker.canSpeak(target), recentSituations: preferences.recentSituations),
-      generation: generation)
+    var content = TranslationPanelContent(
+      source: captured.text, sourceLanguage: sourceLanguage, target: target,
+      canSpeak: speaker.canSpeak(target), recentSituations: preferences.recentSituations)
+    content.canReplace = canReplace
+    active = ActiveTranslation(selection: captured, content: content, generation: generation)
     startTranslation()
     return nil
   }
@@ -565,7 +575,7 @@ final class TranslationCoordinator {
   /// 置き換えられなければ、訳案をコピーできるパネルへ退避してパネルを閉じる（例外6）。
   @discardableResult
   func replace() async -> TranslationReplaceResult {
-    guard !isWriting, let translation = active,
+    guard !isWriting, let translation = active, translation.content.canReplace,
       let candidate = translation.content.applicableCandidate
     else { return .noCandidate }
     guard candidate.tone != translation.content.replacedTone else { return .noCandidate }

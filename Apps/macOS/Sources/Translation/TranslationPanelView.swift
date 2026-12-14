@@ -62,7 +62,8 @@ struct TranslationPanelView: View {
     }
     .onKeyPress(.return) {
       guard !isEditingSituation else { return .ignored }
-      actions.replace()
+      // 置き換えられない場所で選んだ文は、Enter でコピーする
+      if model.content?.canReplace == false { actions.copy() } else { actions.replace() }
       return .handled
     }
     .onKeyPress(characters: ["c"], phases: .down) { press in
@@ -353,9 +354,13 @@ struct TranslationPanelView: View {
 
   private func footer(_ content: TranslationPanelContent) -> some View {
     HStack {
-      Text("Tab: 次の訳案　Enter: 置き換え　⌘C: コピー")
-        .font(.caption)
-        .foregroundStyle(UtterTheme.translationSecondaryText)
+      Text(
+        content.canReplace
+          ? "Tab: 次の訳案　Enter: 置き換え　⌘C: コピー"
+          : "置き換えられない場所のため、コピーして使ってください　Tab: 次の訳案　Enter・⌘C: コピー"
+      )
+      .font(.caption)
+      .foregroundStyle(UtterTheme.translationSecondaryText)
       Spacer()
       if content.canUndo {
         Button("元に戻す") { actions.undo() }
@@ -364,10 +369,12 @@ struct TranslationPanelView: View {
       Button("コピー") { actions.copy() }
         .disabled(content.applicableCandidate == nil)
       // Enter は上の onKeyPress で受ける（既定のボタンにもすると、1回の Enter で2回置き換えるおそれがある）
-      Button("置き換え") { actions.replace() }
-        .disabled(
-          content.applicableCandidate == nil
-            || content.applicableCandidate?.tone == content.replacedTone)
+      if content.canReplace {
+        Button("置き換え") { actions.replace() }
+          .disabled(
+            content.applicableCandidate == nil
+              || content.applicableCandidate?.tone == content.replacedTone)
+      }
     }
   }
 

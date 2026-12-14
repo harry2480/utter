@@ -94,6 +94,41 @@ struct TranslationCoordinatorTests {
     #expect(finished == 1)
   }
 
+  @Test("TRN-02: 値と選択範囲を確かめられない場所（Electron 製アプリの本文など）では、選んだ文だけで訳し、置き換えずにコピーだけ使える")
+  func readOnlySelectionTranslatesWithoutReplacing() async {
+    field.readable = false
+    let coordinator = coordinator()
+    await translated(coordinator)
+
+    #expect(sender.requests.count == 1)
+    #expect(coordinator.content?.source == "Thanks.")
+    #expect(coordinator.content?.canReplace == false)
+    #expect(await coordinator.replace() == .noCandidate)
+    #expect(field.value == Self.value)
+  }
+
+  @Test("TRN-02: 値と選択範囲を確かめられず、選んだ文も読めなければ、始めずに理由を出す")
+  func unreadableSelectionDoesNotStart() async {
+    field.readable = false
+    selectionField.selectedTextReadable = false
+    let coordinator = coordinator()
+    var finished = 0
+    coordinator.onFinish = { finished += 1 }
+
+    #expect(coordinator.begin() == .selectionUnreadable)
+    #expect(presenter.notices == [.couldNotStart(.selectionUnreadable)])
+    #expect(presenter.panels.isEmpty)
+    #expect(sender.requests.isEmpty)
+    #expect(finished == 1)
+  }
+
+  @Test("TRN-02: 入力欄で選んだ文は、これまでどおり置き換えられる")
+  func editableSelectionCanReplace() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.content?.canReplace == true)
+  }
+
   @Test("TRN-08: 選択がなければ始めず、送らない")
   func noSelection() async {
     field.selection = FieldSnapshot.Selection(location: 7, length: 0)

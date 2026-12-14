@@ -169,9 +169,9 @@ final class AskCoordinator {
       // 置き換えに使う範囲が分からないため、翻訳へは渡さない（ASK-09）
       conversation.attachedSelection = nil
       switch selection.readSelectedText() {
-      case .success(let text):
+      case .success(let captured):
         let others = conversation.content.attachments.filter { $0.kind != .selection }
-        let attachment = AskAttachment(kind: .selection, text: text)
+        let attachment = AskAttachment(kind: .selection, text: captured.text)
         if Self.attachmentLength(others + [attachment]) > AskLimits.maxAttachmentCharacters {
           conversation.content.attachmentProblem = .tooLong
         } else {
