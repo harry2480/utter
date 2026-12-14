@@ -260,7 +260,7 @@ final class AppComposition {
     self.shortcutAssignments = shortcutAssignments
     Self.followRecordingSettings(
       session: session, assignments: shortcutAssignments, from: sessionSettings)
-    Self.retryChordsOnActivation(shortcutAssignments)
+    Self.followChordPermissions(shortcutAssignments)
     let exchangeRates = ExchangeRateRefresher(
       store: settingsStore, source: FrankfurterExchangeRateSource())
     exchangeRates.start()
@@ -545,24 +545,24 @@ final class AppComposition {
     }
   }
 
-  /// アクセシビリティの許可を待っている Fn＋キーを登録し直す（#469）。
-  /// 許可の変化を知らせる OS の通知はなく、utter はメニューバーのアプリで前面に来ることが少ないため、
-  /// 前面に来たときに加えて定期的に確かめる（待っている機能がなければ状態を見るだけで、権限は確かめない）
-  private static func retryChordsOnActivation(_ assignments: ShortcutAssignments) {
+  /// Fn＋キーの許可の変化を反映する（#469）。
+  /// 許可の変化を知らせる OS の通知はなく、utter はメニューバーのアプリで前面に来ることが少ないため、前面に来たときに加えて、
+  /// Fn＋キーを割り当てている間だけ定期的に確かめる（割り当てていなければタイマーを止める）
+  private static func followChordPermissions(_ assignments: ShortcutAssignments) {
     // アプリの終了まで登録したままにするため、戻り値（登録の解除に使う）は持たない
     _ = NotificationCenter.default.addObserver(
       forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
     ) { [weak assignments] _ in
-      MainActor.assumeIsolated { assignments?.retryWaitingForPermission() }
+      MainActor.assumeIsolated { assignments?.refreshChordPermissions() }
     }
-    let timer = Timer(timeInterval: chordPermissionCheckInterval, repeats: true) {
-      [weak assignments] _ in
-      MainActor.assumeIsolated { assignments?.retryWaitingForPermission() }
+    let poller = RepeatingTimer(interval: chordPermissionCheckInterval) { [weak assignments] in
+      assignments?.refreshChordPermissions()
     }
-    RunLoop.main.add(timer, forMode: .common)
+    assignments.onFunctionChordsChange = { poller.setRunning($0) }
+    poller.setRunning(assignments.usesFunctionChords)
   }
 
-  /// Fn＋キーの許可待ちを確かめる間隔（仮置き。録音の権限の確認 `ShortcutCoordinator.permissionCheckInterval` と同じ）
+  /// Fn＋キーの許可を確かめる間隔（仮置き。録音の権限の確認 `ShortcutCoordinator.permissionCheckInterval` と同じ）
   private static let chordPermissionCheckInterval: TimeInterval = 5
 
   /// セッションに使う録音・入力の設定。保存された設定から作る（`SessionSettings.fromSettings`）。

@@ -8,6 +8,8 @@ protocol FunctionChordRegistering: AnyObject {
     -> Result<HotKeyRegistrationID, FunctionChordFailure>
   /// 登録を解除する。解除後は `onPress` を呼ばない
   func unregister(_ id: HotKeyRegistrationID)
+  /// タップに要る許可（アクセシビリティ）があるか。後から取り消されたことの検出に使う
+  var isPermissionGranted: Bool { get }
 }
 
 /// Fn＋キーを登録できない理由
@@ -74,6 +76,10 @@ final class FunctionChordRegistrar: FunctionChordRegistering {
     tap?.invalidate()
   }
 
+  var isPermissionGranted: Bool {
+    permissions.isGranted(KeyEventTapMode.filter.requiredPermission)
+  }
+
   /// タップを作っているか（登録が1つ以上あるか）
   var isActive: Bool {
     tap != nil
@@ -85,7 +91,7 @@ final class FunctionChordRegistrar: FunctionChordRegistering {
     guard !chords.values.contains(where: { $0.spec == spec }) else {
       return .failure(.alreadyRegistered)
     }
-    guard permissions.isGranted(KeyEventTapMode.filter.requiredPermission) else {
+    guard isPermissionGranted else {
       return .failure(.permissionMissing)
     }
     if tap == nil {
@@ -124,9 +130,8 @@ final class FunctionChordRegistrar: FunctionChordRegistering {
       return false
     case .fire(let id):
       onConsumedKey(event)
-      if let onPress = chords[id]?.onPress {
-        schedule(onPress)
-      }
+      // 呼ぶまでの間に解除されたら呼ばない
+      schedule { [weak self] in self?.chords[id]?.onPress() }
       return false
     }
   }

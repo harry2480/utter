@@ -23,6 +23,18 @@ private func keyUp(_ code: Int, flags: UInt64 = fnFlag) -> KeyTapEvent {
   KeyTapEvent(kind: .keyUp, keyCode: code, flags: flags)
 }
 
+/// 機能を呼ぶのを保留し、後でまとめて呼ぶ
+@MainActor
+private final class HeldWork {
+  var items: [@MainActor () -> Void] = []
+
+  func runAll() {
+    let work = items
+    items = []
+    for item in work { item() }
+  }
+}
+
 /// 記録中かどうかを、テストの途中で切り替える
 @MainActor
 private final class RecordingFlag {
@@ -129,6 +141,30 @@ struct FunctionChordTests {
     recording.isOn = false
     #expect(tap.send(keyDown(kVK_ANSI_J)) == false)
     #expect(pressed == 1)
+  }
+
+  @Test("REC-02: 押下の後、機能を呼ぶ前に解除されたら呼ばない")
+  func unregisteredBeforeScheduledPressDoesNotFire() throws {
+    permissions.granted = [.accessibility]
+    var pressed = 0
+    let held = HeldWork()
+    let registrar = FunctionChordRegistrar(
+      tapFactory: taps, permissions: permissions, schedule: { held.items.append($0) },
+      isRecordingShortcut: { false })
+    let id = try registrar.register(spec("fn+j"), onPress: { pressed += 1 }).get()
+    let tap = try #require(taps.live(.filter))
+    tap.send(keyDown(kVK_ANSI_J))
+    registrar.unregister(id)
+    held.runAll()
+    #expect(pressed == 0)
+
+    // 登録したままなら、後から呼んでも呼ぶ
+    let again = try registrar.register(spec("fn+j"), onPress: { pressed += 1 }).get()
+    let next = try #require(taps.live(.filter))
+    next.send(keyDown(kVK_ANSI_J))
+    held.runAll()
+    #expect(pressed == 1)
+    registrar.unregister(again)
   }
 
   @Test("REC-02: 押し始めを見ていないリピートは止めるだけで、機能を始めない")
@@ -288,6 +324,8 @@ struct FunctionChordTests {
     let assignments = ShortcutAssignments(
       editMode: editMode, translation: translation, ask: ask, updateRecording: { _ in },
       heldByRecording: { nil })
+    var chordStates: [Bool] = []
+    assignments.onFunctionChordsChange = { chordStates.append($0) }
     let fnJ = try combination("fn+j")
     let fnL = try combination("fn+l")
     assignments.update(
@@ -306,6 +344,8 @@ struct FunctionChordTests {
         recordingTrigger: .toggle, recordingShortcut: ModifierOnlyKey.function.combination,
         translationEnabled: false, translationShortcut: fnJ, askEnabled: false, askShortcut: fnL))
     #expect(!registrar.isActive)
+    // 許可の定期的な確認は、Fn＋キーを割り当てている間だけ動かす
+    #expect(chordStates == [true, false])
   }
 
   @Test("REC-02: Push-to-talk の録音（修飾キー単独）と重なる Fn＋キーは、押下で録音が始まるため登録しない")
@@ -344,12 +384,18 @@ struct FunctionChordTests {
     // 許可の直後でタップを作れなかったときも、次の確認で登録し直す
     permissions.granted = [.accessibility]
     taps.succeeds = false
-    translation.retryIfWaitingForPermission()
+    translation.refreshChordPermission()
     #expect(translation.status == .unavailable(fnJ, .chordUnavailable(.tapCreationFailed)))
     taps.succeeds = true
-    translation.retryIfWaitingForPermission()
+    translation.refreshChordPermission()
     #expect(translation.status == .active(fnJ))
     #expect(registrar.isActive)
+
+    // 登録中に許可を取り消されたら、登録を外して理由を出す（PERM-02）
+    permissions.granted = []
+    translation.refreshChordPermission()
+    #expect(translation.status == .unavailable(fnJ, .chordUnavailable(.permissionMissing)))
+    #expect(!registrar.isActive)
   }
 
   @Test("REC-02: Fn＋キーの登録を渡さなければ（録音の結線など）、Fn を含む組み合わせは登録しない")
@@ -360,6 +406,17 @@ struct FunctionChordTests {
     #expect(
       edit.apply(fnJ, recordingShortcut: nil, heldByRecording: nil)
         == .unavailable(fnJ, .unsupported(.functionModifier)))
+  }
+
+  @Test("REC-02: 許可の確認のタイマーは、動かすときだけ作り、止めたら外す")
+  func repeatingTimerStartsAndStops() {
+    let timer = RepeatingTimer(interval: 60) {}
+    #expect(!timer.isRunning)
+    timer.setRunning(true)
+    timer.setRunning(true)
+    #expect(timer.isRunning)
+    timer.setRunning(false)
+    #expect(!timer.isRunning)
   }
 
   // MARK: - 記録と保存

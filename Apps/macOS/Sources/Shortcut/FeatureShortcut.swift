@@ -122,16 +122,27 @@ final class FeatureShortcut {
     unregister()
   }
 
-  /// アクセシビリティの許可を待っている（または許可の直後でタップを作れなかった）Fn＋キーを登録し直す。
+  /// Fn＋キーの許可の変化を反映する（PERM-02, #469）。
   ///
-  /// 許可の変化を知らせる OS の通知はないため、定期的に・アプリが前面に来たときに呼ぶ（`AppComposition`）。待っていなければ何もしない
-  func retryIfWaitingForPermission() {
-    guard case .unavailable(_, .chordUnavailable(let failure)) = status,
-      failure == .permissionMissing || failure == .tapCreationFailed,
-      let assignment
-    else { return }
-    unregister()
-    status = register(assignment)
+  /// - 許可を待っている（または許可の直後でタップを作れなかった）なら登録し直す
+  /// - 登録中に許可が取り消されたら、登録を外して理由を出す（反応しないのに有効と見せない）
+  ///
+  /// 許可の変化を知らせる OS の通知はないため、Fn＋キーを割り当てている間は定期的に、またアプリが前面に来たときに呼ぶ
+  /// （`ShortcutAssignments.refreshChordPermissions`）。Fn＋キーでなければ何もしない
+  func refreshChordPermission() {
+    guard let assignment, let chordRegistrar else { return }
+    switch status {
+    case .unavailable(_, .chordUnavailable(.permissionMissing)),
+      .unavailable(_, .chordUnavailable(.tapCreationFailed)):
+      unregister()
+      status = register(assignment)
+    case .active(let shortcut) where chordRegistration != nil:
+      guard !chordRegistrar.isPermissionGranted else { return }
+      unregister()
+      status = .unavailable(shortcut, .chordUnavailable(.permissionMissing))
+    default:
+      return
+    }
   }
 
   /// メニューに出す文言。未割り当てなら `nil`
