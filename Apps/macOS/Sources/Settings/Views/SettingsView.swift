@@ -79,19 +79,17 @@ struct SettingsView: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
-  /// 上部のタブ。7つの名前を省略せずに出すため、幅が足りなければ横にスクロールする
+  /// 上部のタブ。名前を省略せずに出し、幅が足りなければ横にスクロールせず次の行へ折り返す
   private var topTabs: some View {
-    ScrollView(.horizontal) {
-      HStack(spacing: 4) {
-        ForEach(SettingsTab.allCases, id: \.self) { tab in
-          tabButton(tab)
-            .fixedSize()
-        }
+    WrappingTabsLayout(spacing: 4) {
+      ForEach(SettingsTab.allCases, id: \.self) { tab in
+        tabButton(tab)
+          .fixedSize()
       }
-      .padding(.horizontal, 12)
-      .padding(.vertical, 8)
     }
-    .scrollIndicators(.automatic)
+    .padding(.horizontal, 12)
+    .padding(.vertical, 8)
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   /// タブの切り替えのボタン。選んでいるタブは背景と太字で分かり、VoiceOver では「選択済み」と読む
