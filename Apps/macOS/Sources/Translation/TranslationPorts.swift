@@ -18,6 +18,8 @@ protocol TranslationRequestSending: AnyObject {
   func rememberTarget(_ language: TextLanguage)
   /// パネルの「@」で決めた状況を、直近の状況の先頭に保存する（TRN-06）。機密・除外アプリで始めた翻訳では呼ばない
   func rememberSituation(_ situation: String)
+  /// キーフレーズのカードを開いているかを、次の翻訳の初期値として保存する（TRN-15）
+  func rememberKeyPhrasesExpanded(_ expanded: Bool)
   /// 送ってよい文脈（CTX-03）：前面アプリのスタイル区分（使わない設定なら `nil`）と辞書語
   func context(forApp app: String?) async -> TranslationContext
   /// 送る。同意がない・API キーがない・予算を確かめられないなどの場合は送らずに理由を返す。
@@ -203,6 +205,16 @@ struct TranslationPanelContent: Hashable, Sendable {
   var recentSituations: [String] = []
   /// 原文をどこから得たか。選択以外（打った文・履歴）は `canReplace` を `false` にする
   var sourceKind: TranslationSourceKind = .selection
+  /// キーフレーズ（TRN-15）。訳案と同じ応答で全体が届いて検証を通ってから入れる（途中では出さない）。
+  /// 訳し直す（訳す先の切り替え・状況・もう一度）と消し、言い直し・戻し訳では残す
+  var keyPhrases: [TranslationKeyPhrase] = []
+  /// キーフレーズのカードを開いているか。最後に開閉した状態（`TranslationPreferences.keyPhrasesExpanded`）で始める
+  var keyPhrasesExpanded = true
+
+  /// キーフレーズのカードを出すか。訳案が届き終わり、キーフレーズが1つ以上あるときだけ（0個なら出さない）
+  var showsKeyPhrases: Bool {
+    phase == .finished && !keyPhrases.isEmpty
+  }
 
   /// 何かを送っている途中か。送っている間は、ほかの送信（チップ・戻し訳）を始めない（TRN-07：操作1回につき送信1回）
   var isSending: Bool {
@@ -292,7 +304,8 @@ extension TranslationPanelContent: CustomStringConvertible, CustomReflectable {
   var description: String {
     "TranslationPanelContent(sourceCharacters: \(source.count), target: \(target), "
       + "candidates: \(candidates.count), phase: \(phase), "
-      + "situationCharacters: \(situation?.count ?? 0), recentSituations: \(recentSituations.count))"
+      + "situationCharacters: \(situation?.count ?? 0), recentSituations: \(recentSituations.count), "
+      + "keyPhrases: \(keyPhrases.count))"
   }
 
   var customMirror: Mirror {
@@ -302,6 +315,7 @@ extension TranslationPanelContent: CustomStringConvertible, CustomReflectable {
         "sourceCharacters": source.count, "target": target.rawValue,
         "candidates": candidates.count, "phase": phase,
         "situationCharacters": situation?.count ?? 0, "recentSituations": recentSituations.count,
+        "keyPhrases": keyPhrases.count,
       ],
       displayStyle: .struct)
   }

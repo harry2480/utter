@@ -77,6 +77,8 @@ struct SettingsForm: Hashable, Sendable {
   var translationUsesAppStyle: Bool
   /// 置き換えた後にパネルを閉じるか
   var translationClosesAfterReplace: Bool
+  /// 訳案と同じ応答でキーフレーズを求めて出すか（TRN-15）
+  var translationShowsKeyPhrases: Bool
   /// 訳した原文・訳案を端末に残すか（TRN-12）
   var translationHistoryEnabled: Bool
   /// 翻訳の履歴の保持期間
@@ -180,6 +182,7 @@ struct SettingsForm: Hashable, Sendable {
     translationTones = Set(translation.tones)
     translationUsesAppStyle = translation.usesAppStyle
     translationClosesAfterReplace = translation.closesAfterReplace
+    translationShowsKeyPhrases = translation.showsKeyPhrases
     translationHistoryEnabled = translation.historyEnabled
     translationHistoryRetention = translation.historyRetention
     askEnabled = settings.askEnabled
@@ -528,6 +531,7 @@ struct SettingsForm: Hashable, Sendable {
     if !tones.isEmpty { preferences.tones = tones }
     preferences.usesAppStyle = translationUsesAppStyle
     preferences.closesAfterReplace = translationClosesAfterReplace
+    preferences.showsKeyPhrases = translationShowsKeyPhrases
     preferences.historyEnabled = translationHistoryEnabled
     preferences.historyRetention = translationHistoryRetention
     settings.translationPreferences = preferences

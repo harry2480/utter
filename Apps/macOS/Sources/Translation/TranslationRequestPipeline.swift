@@ -95,6 +95,15 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     try? settingsStore.save(settings)
   }
 
+  func rememberKeyPhrasesExpanded(_ expanded: Bool) {
+    // ほかの画面の保存を上書きしないよう、保存の直前に最新を読む
+    var settings = settingsStore.load()
+    guard settings.translationPreferences.keyPhrasesExpanded != expanded else { return }
+    settings.translationPreferences.keyPhrasesExpanded = expanded
+    // 保存できなくても翻訳は続ける（次回の開閉の初期値が変わらないだけ）
+    try? settingsStore.save(settings)
+  }
+
   func context(forApp app: String?) async -> TranslationContext {
     let settings = settingsStore.load()
     let style: RefinementStyle? =
@@ -260,7 +269,8 @@ final class TranslationRequestPipeline: TranslationRequestSending {
   }
 
   /// 送信前に予約する見込みの使用量。少なめに見積もらないよう、入力はプロンプトのバイト数（1トークン1バイト以上）に
-  /// 余裕を足し、出力は上限（max_tokens）にする（整形・Edit Mode と同じ見積もり方）
+  /// 余裕を足し、出力は上限（max_tokens）にする（整形・Edit Mode と同じ見積もり方）。
+  /// キーフレーズを求める依頼では、書き方の指示がプロンプトに、キーフレーズの分（TRN-15）が上限に入るため、その分も予約する
   static func expectedUsage(for request: TranslationRequest, maxOutputTokens: Int) -> TokenUsage {
     let (messages, _) = TranslationPromptBuilder().messages(request)
     let promptBytes =

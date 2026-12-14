@@ -283,6 +283,35 @@ struct TranslationRequestPipelineTests {
     #expect(pipeline.preferences().lastTarget == "ko")
   }
 
+  @Test("TRN-15: キーフレーズを求める依頼は、書き方の指示とキーフレーズの分の出力も見込んで予算を予約する")
+  func expectedUsageIncludesKeyPhrases() {
+    let without = Self.request
+    let with = TranslationRequest(
+      source: "Thanks.", sourceLanguage: .english, targetLanguage: .japanese, tones: [.natural],
+      includesKeyPhrases: true)
+    let plain = TranslationRequestPipeline.expectedUsage(for: without, maxOutputTokens: 4_096)
+    let phrases = TranslationRequestPipeline.expectedUsage(for: with, maxOutputTokens: 4_096)
+
+    #expect(
+      phrases.outputTokens
+        == plain.outputTokens + TranslationKeyPhraseLimits.outputTokenAllowance)
+    #expect(phrases.inputTokens > plain.inputTokens)
+  }
+
+  @Test("TRN-15: キーフレーズのカードの開閉を、ほかの設定を残したまま次回の初期値として保存する")
+  func remembersKeyPhrasesExpanded() throws {
+    var settings = Self.ready()
+    settings.translationPreferences.lastTarget = "es"
+    let pipeline = try pipeline(settings)
+    pipeline.rememberKeyPhrasesExpanded(false)
+
+    let saved = store.load()
+    #expect(!saved.translationPreferences.keyPhrasesExpanded)
+    #expect(saved.translationPreferences.showsKeyPhrases)
+    #expect(saved.translationPreferences.lastTarget == "es")
+    #expect(!pipeline.preferences().keyPhrasesExpanded)
+  }
+
   @Test("TRN-06, #442: パネルで決めた状況を、ほかの設定を残したまま直近の状況の先頭に保存する")
   func remembersSituation() throws {
     var settings = Self.ready()

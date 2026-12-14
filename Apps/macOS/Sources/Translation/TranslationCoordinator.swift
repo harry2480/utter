@@ -29,6 +29,9 @@ import UtterText
 ///   送っている間はほかの送信を始めない
 /// - 「@」で状況を決める・外すと、同じ原文で訳し直す（TRN-06, #442）。状況は訳す・言い直すときに利用者自身の指示として添え（CTX-03）、
 ///   戻し訳には添えない。決めた状況は、開始時の入力欄・前面アプリで送ってよいときだけ直近の状況に保存する
+/// - キーフレーズ（TRN-15）は、設定「キーフレーズを出す」がオンのとき、最初の翻訳（訳す先の切り替え・状況・もう一度を含む）の
+///   同じ1回の応答で求める。全体が届いて検証を通ってから出し、訳し直すと消す。言い直し・戻し訳では求めず、前のキーフレーズを残す。
+///   履歴にも訳案と一緒に保存し、開き直すと出す。カードの開閉は次の翻訳の初期値として覚える
 @MainActor
 final class TranslationCoordinator {
   /// 原文をどこから得たか
@@ -197,6 +200,7 @@ final class TranslationCoordinator {
       source: captured.text, sourceLanguage: sourceLanguage, target: target,
       canSpeak: speaker.canSpeak(target), recentSituations: preferences.recentSituations)
     content.canReplace = canReplace
+    content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
     active = makeActive(
       .selection(captured), content: content,
       startDecision: selection.sensitivity(of: captured.target, app: captured.app))
@@ -280,6 +284,7 @@ final class TranslationCoordinator {
       canSpeak: speaker.canSpeak(target), recentSituations: preferences.recentSituations)
     content.canReplace = false
     content.sourceKind = .typed
+    content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
     active = makeActive(.typed, content: content, startDecision: selection.currentFocus().decision)
     startTranslation()
     return true
@@ -304,15 +309,18 @@ final class TranslationCoordinator {
         TranslationCandidate(tone: $0, text: candidate.text)
       }
     }
+    let preferences = sender.preferences()
     var content = TranslationPanelContent(
       source: entry.source, sourceLanguage: entry.sourceLanguage.map(TextLanguage.init(rawValue:)),
       target: target, candidates: candidates, note: entry.note,
       selectedTone: candidates.first?.tone,
       phase: candidates.isEmpty ? .problem(.failed) : .finished,
       canSpeak: speaker.canSpeak(target),
-      recentSituations: sender.preferences().recentSituations)
+      recentSituations: preferences.recentSituations)
     content.canReplace = false
     content.sourceKind = .history
+    content.keyPhrases = entry.keyPhrases.compactMap(TranslationKeyPhrase.init(history:))
+    content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
     // 開き直した後に言い直す・訳す先を変えたときは、送る直前の前面で判定し、同じ件を保存し直す
     active = makeActive(
       .history, content: content, startDecision: selection.currentFocus().decision,
@@ -391,7 +399,8 @@ final class TranslationCoordinator {
       sourceLanguage: translation.content.sourceLanguage?.rawValue,
       target: translation.content.target.rawValue,
       candidates: candidates.map { .init(tone: $0.tone.rawValue, text: $0.text) },
-      note: translation.content.note)
+      note: translation.content.note,
+      keyPhrases: translation.content.keyPhrases.map(\.historyEntry))
     let previous = historyWrite
     let history = history
     let decision = translation.startDecision
@@ -472,6 +481,7 @@ final class TranslationCoordinator {
     translation.content.candidates = []
     translation.content.inProgress = nil
     translation.content.note = nil
+    translation.content.keyPhrases = []
     translation.content.selectedTone = nil
     translation.content.phase = .translating
     translation.content.adjustment = nil
@@ -527,7 +537,9 @@ final class TranslationCoordinator {
       source: translation.content.source, sourceLanguage: translation.content.sourceLanguage,
       targetLanguage: translation.content.target, tones: tones,
       style: preferences.usesAppStyle ? context.style : nil,
-      dictionaryTerms: context.dictionaryTerms, situation: situation, kind: kind)
+      dictionaryTerms: context.dictionaryTerms, situation: situation, kind: kind,
+      // 最初の翻訳だけで求める（言い直し・戻し訳では `TranslationRequest` が求めない）
+      includesKeyPhrases: preferences.showsKeyPhrases)
     if let issue = request.issue {
       fail(number, kind, TranslationProblem(.request(issue)))
       return
@@ -601,6 +613,7 @@ final class TranslationCoordinator {
         content.candidates = result.candidates
         content.inProgress = nil
         content.note = result.note
+        content.keyPhrases = result.keyPhrases
         if content.selectedCandidate == nil {
           content.selectedTone = result.candidates.first?.tone
         }
@@ -757,6 +770,17 @@ final class TranslationCoordinator {
     translation.content.situation = nil
     active = translation
     startTranslation()
+  }
+
+  // MARK: - キーフレーズ
+
+  /// キーフレーズのカードを開く・閉じる（TRN-15）。開閉は次の翻訳の初期値として覚える。送らない
+  func toggleKeyPhrases() {
+    guard var translation = active else { return }
+    translation.content.keyPhrasesExpanded.toggle()
+    sender.rememberKeyPhrasesExpanded(translation.content.keyPhrasesExpanded)
+    active = translation
+    presenter.showPanel(translation.content)
   }
 
   // MARK: - 選ぶ・コピー
