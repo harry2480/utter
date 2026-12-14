@@ -78,7 +78,9 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
       id: registry.identify(focused),
       app: NSRunningApplication(processIdentifier: focused.pid)?.bundleIdentifier,
       secureField: secureFieldSignal(focused),
-      isApplicationLevel: focused.isApplicationLevel)
+      isApplicationLevel: focused.isApplicationLevel,
+      isElectronApp: electronApps.isElectron(
+        bundleURL: NSRunningApplication(processIdentifier: focused.pid)?.bundleURL))
   }
 
   func secureEventInput() -> SensitiveSignal {

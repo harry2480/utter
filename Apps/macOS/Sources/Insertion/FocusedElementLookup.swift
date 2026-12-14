@@ -72,21 +72,22 @@ struct FocusedElementLookup<Element> {
   /// -25212 を返すが、役割（`AXRole`）の問い合わせを受けると公開し始める。公開を求める属性（`AXEnhancedUserInterface`・
   /// `AXManualAccessibility`）は書き換えない。促す相手は、アプリの要素そのものを使うときと同じキー入力の向かうアプリ
   /// （フォーカス中のアプリ、取れなければ最前面のアプリ）で、そのアプリ自身への問い合わせが -25212 以外で失敗した（応答しない）ときは促さない。
-  /// 探し直しても取れなければ、最初の結果（Electron 製ならアプリの要素そのもの）を返す
+  /// 探し直しても取れなければ、最後に探し直した結果（Electron 製ならアプリの要素そのもの）を返す。
+  /// 待つ間に入力先のアプリが替わっても、待つ前の古い結果は返さない
   func resolveRequestingTree(failureCodes codes: inout [Int32]) -> Result? {
     let (first, unexposed) = resolveDetailed(failureCodes: &codes)
     if let first, first.route != .applicationLevel { return first }
     // キー入力の向かうアプリ自身への問い合わせがすべて -25212 のときだけ、公開していないとみなして促す
     guard let unexposed, requestTree(unexposed) else { return first }
+    var latest = first
     for _ in 0..<Self.treeRetryLimit {
       pause()
       var retryCodes: [Int32] = []
-      if let retried = resolve(failureCodes: &retryCodes), retried.route != .applicationLevel {
-        codes = retryCodes
-        return retried
-      }
+      latest = resolve(failureCodes: &retryCodes)
+      codes = retryCodes
+      if let latest, latest.route != .applicationLevel { return latest }
     }
-    return first
+    return latest
   }
 
   func resolve() -> Result? {

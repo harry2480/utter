@@ -14,6 +14,9 @@ struct FocusedInsertionTarget: Hashable, Sendable {
   /// 入力欄が取れない Electron 製のアプリで、アプリそのものを入力対象にしたか。入力欄の種類（組み込みのターミナルなど）が
   /// 分からないため、改行を含む文字列は自動で入れない（INS-03, `FocusedElementLookup`）
   var isApplicationLevel = false
+  /// Electron 製のアプリの入力欄か（AX ツリーの公開を促して取れた入力欄を含む, #471）。組み込みのターミナル（VS Code など）の
+  /// 入力欄と区別できないため、アプリそのものを入力対象にしたときと同じく、改行を含む文字列は自動で入れない（INS-03）
+  var isElectronApp = false
 }
 
 /// フォーカス中の入力対象を調べる（INS-01）。

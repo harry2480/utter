@@ -381,4 +381,31 @@ struct FocusedElementLookupTests {
     #expect(lookup.resolveRequestingTree(failureCodes: &codes)?.route == .systemWide)
     #expect(requests.requested == ["app"])
   }
+
+  @Test("#471: 待つ間に入力先のアプリが替わったら、待つ前の結果ではなく最後に探し直した結果を返す")
+  func returnsLatestWhenTargetChanged() {
+    let requests = TreeRequests()
+    requests.exposesAfterPauses = nil
+    let other = Element(name: "other")
+    var current = "frontmost"
+    let lookup = FocusedElementLookup<Element>(
+      systemFocusedElement: { .failed(code: -25212) },
+      systemFocusedApplication: { .failed(code: -25212) },
+      frontmostApplication: { current == "frontmost" ? frontmost : other },
+      focusedElement: { _ in .failed(code: -25212) },
+      isApplicationLevelAllowed: { $0.name == "frontmost" },
+      isSameApplication: { $0.name == $1.name },
+      requestTree: {
+        requests.requested.append($0.name)
+        return true
+      },
+      pause: {
+        requests.pauses += 1
+        current = "other"
+      })
+    var codes: [Int32] = []
+    // 待つ前は frontmost のアプリの要素だったが、替わった先（other）は Electron 製でないため取れない
+    #expect(lookup.resolveRequestingTree(failureCodes: &codes) == nil)
+    #expect(requests.pauses == FocusedElementLookup<Element>.treeRetryLimit)
+  }
 }
