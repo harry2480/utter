@@ -5,6 +5,7 @@ import Foundation
 /// 1. システム全体の要素の `AXFocusedUIElement`
 /// 2. システム全体の要素の `AXFocusedApplication` の `AXFocusedUIElement`
 /// 3. 最前面のアプリ（NSWorkspace）の要素の `AXFocusedUIElement`
+/// （1〜3 で取れず 4 に進むとき、そのアプリで初めてなら、AX ツリーの公開を促して短く待ち、1 から探し直す。`resolveRequestingTree`, #471）
 /// 4. 入力欄が取れず、キー入力の向かうアプリ（2 で取れたアプリ、取れなければ最前面のアプリ）が Electron 製で、
 ///    そのアプリ自身への `AXFocusedUIElement` がすべて `kAXErrorNoValue`（-25212）を返したなら、そのアプリの要素そのもの
 ///    （`isApplicationLevelAllowed`）。-25212 はアプリが応答したうえで入力欄を公開していない印のため、
@@ -55,6 +56,38 @@ struct FocusedElementLookup<Element> {
   var isApplicationLevelAllowed: (Element) -> Bool = { _ in false }
   /// 2つのアプリの要素が同じアプリを指すか
   var isSameApplication: (Element, Element) -> Bool = { _, _ in false }
+  /// 入力欄を取れないアプリに、AX ツリーの公開を促す（#471）。属性は読むだけで書き換えない。
+  /// 待つ価値がある（このアプリで初めて促した）なら `true`。`false` なら待たない
+  var requestTree: (Element) -> Bool = { _ in false }
+  /// 促した後の探し直しの間に1回待つ
+  var pause: () -> Void = {}
+
+  /// 促した後に探し直す回数（`pause` の回数）。メインスレッドで待つため、合計を短くする（0.1 秒 × 3）
+  static var treeRetryLimit: Int { 3 }
+
+  /// `resolve(failureCodes:)` と同じ順で探す。入力欄を取れない（アプリの要素そのものしか取れない）ときは、
+  /// 最前面のアプリに AX ツリーの公開を促して（`requestTree`）、取れるまで `treeRetryLimit` 回まで探し直す（#471）。
+  ///
+  /// Chromium（Brave・Chrome などのブラウザ、Electron 製のアプリ）は、支援技術から求められるまで AX ツリーを公開せず
+  /// -25212 を返すが、役割（`AXRole`）の問い合わせを受けると公開し始める。公開を求める属性（`AXEnhancedUserInterface`・
+  /// `AXManualAccessibility`）は書き換えない。促す相手は、アプリの要素そのものを使うときと同じキー入力の向かうアプリ
+  /// （フォーカス中のアプリ、取れなければ最前面のアプリ）で、そのアプリ自身への問い合わせが -25212 以外で失敗した（応答しない）ときは促さない。
+  /// 探し直しても取れなければ、最初の結果（Electron 製ならアプリの要素そのもの）を返す
+  func resolveRequestingTree(failureCodes codes: inout [Int32]) -> Result? {
+    let (first, unexposed) = resolveDetailed(failureCodes: &codes)
+    if let first, first.route != .applicationLevel { return first }
+    // キー入力の向かうアプリ自身への問い合わせがすべて -25212 のときだけ、公開していないとみなして促す
+    guard let unexposed, requestTree(unexposed) else { return first }
+    for _ in 0..<Self.treeRetryLimit {
+      pause()
+      var retryCodes: [Int32] = []
+      if let retried = resolve(failureCodes: &retryCodes), retried.route != .applicationLevel {
+        codes = retryCodes
+        return retried
+      }
+    }
+    return first
+  }
 
   func resolve() -> Result? {
     var codes: [Int32] = []
@@ -64,12 +97,20 @@ struct FocusedElementLookup<Element> {
   /// `resolve()` と同じ順で探し、失敗した問い合わせのエラーコードを `failureCodes` に足す（すべて失敗したときのログ用）。
   /// 最前面のアプリが取れなかったときは `-1` を足す
   func resolve(failureCodes codes: inout [Int32]) -> Result? {
+    resolveDetailed(failureCodes: &codes).result
+  }
+
+  /// `resolve(failureCodes:)` の本体。入力欄を取れなかったとき、キー入力の向かうアプリが応答したうえで入力欄を公開していない
+  /// （そのアプリ自身への問い合わせがすべて -25212）なら、そのアプリも返す（`unexposed`。AX ツリーの公開を促す相手）
+  private func resolveDetailed(failureCodes codes: inout [Int32]) -> (
+    result: Result?, unexposed: Element?
+  ) {
     var focusedApp: Element?
     /// フォーカス中のアプリ自身への問い合わせのエラーコード
     var focusedAppCode: Int32?
     switch systemFocusedElement() {
     case .found(let element):
-      return Result(element: element, route: .systemWide, failureCodes: codes)
+      return (Result(element: element, route: .systemWide, failureCodes: codes), nil)
     case .failed(let code):
       codes.append(code)
     }
@@ -78,7 +119,9 @@ struct FocusedElementLookup<Element> {
       focusedApp = app
       switch focusedElement(app) {
       case .found(let element):
-        return Result(element: element, route: .systemWideFocusedApplication, failureCodes: codes)
+        return (
+          Result(element: element, route: .systemWideFocusedApplication, failureCodes: codes), nil
+        )
       case .failed(let code):
         codes.append(code)
         focusedAppCode = code
@@ -88,12 +131,13 @@ struct FocusedElementLookup<Element> {
     }
     guard let app = frontmostApplication() else {
       codes.append(-1)
-      return nil
+      // 最前面のアプリが取れなくても、フォーカス中のアプリが公開していなければ促す
+      return (nil, focusedAppCode == Self.noValue ? focusedApp : nil)
     }
     let frontmostCode: Int32
     switch focusedElement(app) {
     case .found(let element):
-      return Result(element: element, route: .frontmostApplication, failureCodes: codes)
+      return (Result(element: element, route: .frontmostApplication, failureCodes: codes), nil)
     case .failed(let code):
       codes.append(code)
       frontmostCode = code
@@ -108,10 +152,8 @@ struct FocusedElementLookup<Element> {
         candidateCodes.append(frontmostCode)
       }
     }
-    guard candidateCodes.allSatisfy({ $0 == Self.noValue }), isApplicationLevelAllowed(candidate)
-    else {
-      return nil
-    }
-    return Result(element: candidate, route: .applicationLevel, failureCodes: codes)
+    guard candidateCodes.allSatisfy({ $0 == Self.noValue }) else { return (nil, nil) }
+    guard isApplicationLevelAllowed(candidate) else { return (nil, candidate) }
+    return (Result(element: candidate, route: .applicationLevel, failureCodes: codes), candidate)
   }
 }
