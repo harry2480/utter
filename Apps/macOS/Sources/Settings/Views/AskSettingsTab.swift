@@ -3,7 +3,7 @@ import UtterPersistence
 
 /// 設定画面の「気軽に聞く」タブ（2.9節, ASK-01・03・08, #446）。
 ///
-/// 使うか・ショートカット・質問に使うモデル・スタイル区分を添えるか・選択テキストを自動で添えるか・履歴を残すかと期間を選ぶ。
+/// 使うか・ショートカット・質問に使うモデル・スタイル区分を添えるか・履歴を残すかと期間を選ぶ。
 /// 履歴をオフにして保存するときは、残っている履歴を消すかを選べる（ASK-08）。
 /// 送るには同意の画面での「Claude への質問」への同意と Claude API キーが要るため、同意の画面への導線と案内を出す。
 /// 変更は下の「保存」で反映する。
@@ -15,7 +15,8 @@ struct AskSettingsTab: View {
   static let shortcutCaption = [
     "録音・Edit Mode・翻訳とは別のキーを割り当てます。未割り当ての間は聞くパネルを開きません。",
     "Fn（地球儀キー）＋英字・数字（Fn＋J など）も割り当てられます（アクセシビリティの許可が要ります）。",
-    "押すと画面の上の中央に聞くパネルを開き、すぐ質問を打てます。開いている間にもう一度押すと閉じます。",
+    "押すと画面の上の中央に聞くパネルを開き、すぐ質問を打てます。前面のアプリで文を選んでいれば、その文を添えて開きます（送るのは質問を送ったときだけで、添えた文は外せます）。",
+    "開いている間にもう一度押すと閉じます。",
   ].joined()
 
   /// 送るものと必要なものの説明（AC-06, CTX-03）
@@ -52,11 +53,6 @@ struct AskSettingsTab: View {
           title: "前面のアプリのスタイル区分を添える",
           detail: "アプリ別の設定のスタイル区分（ビジネスなど）を、回答の言葉づかいの参考として送ります。アプリの名前は送りません。",
           isOn: $model.form.askUsesAppStyle)
-        UtterCardDivider()
-        UtterToggleRow(
-          title: "選択テキストを自動で添える",
-          detail: "オンにすると、パネルを開いたときに前面のアプリで選んでいるテキストを添えます。オフの間は、パネルの「選択テキストを添える」を押したときだけ読みます。",
-          isOn: $model.form.askAttachesSelectionAutomatically)
       }
       SettingsCardSection(title: "履歴", footer: Self.historyCaption) {
         UtterToggleRow(title: "質問の履歴を残す", isOn: $model.form.askHistoryEnabled)

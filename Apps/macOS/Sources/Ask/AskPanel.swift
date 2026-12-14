@@ -9,6 +9,8 @@ import UtterAI
 struct AskPanelActions {
   /// 質問を送る。送ったら `true`（入力欄を空にする）
   var ask: (String) -> Bool
+  /// よく使う質問のボタン（ASK-12）。その質問を添えた文と一緒にすぐ送る（入力欄は消さない）
+  var askQuick: (AskQuickQuestion) -> Void
   var attachSelection: () -> Void
   var attachClipboard: () -> Void
   var removeAttachment: (AskAttachment.Kind) -> Void
@@ -117,7 +119,8 @@ final class AskPanel: AskPresenting {
   }
 
   private static let inactiveActions = AskPanelActions(
-    ask: { _ in false }, attachSelection: {}, attachClipboard: {}, removeAttachment: { _ in },
+    ask: { _ in false }, askQuick: { _ in }, attachSelection: {}, attachClipboard: {},
+    removeAttachment: { _ in },
     translateSelection: {},
     retry: {}, stop: {}, copy: { _ in }, insert: { _ in }, openHistory: {},
     searchHistory: { _ in }, closeHistory: {}, reopen: { _ in }, removeHistory: { _ in },

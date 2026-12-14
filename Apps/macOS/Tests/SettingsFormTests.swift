@@ -931,7 +931,6 @@ struct SettingsFormTests {
     form.askShortcut = KeyCombination(key: .space, modifiers: [.control, .option])
     form.askModel = "  claude-test  "
     form.askUsesAppStyle = false
-    form.askAttachesSelectionAutomatically = true
     form.askHistoryEnabled = true
     form.askHistoryRetention = .thirtyDays
 
@@ -941,7 +940,6 @@ struct SettingsFormTests {
     #expect(saved.askShortcut == KeyCombination(key: .space, modifiers: [.control, .option]))
     #expect(saved.askPreferences.model == "claude-test")
     #expect(!saved.askPreferences.usesAppStyle)
-    #expect(saved.askPreferences.attachesSelectionAutomatically)
     #expect(saved.askHistoryEnabled)
     #expect(saved.askHistoryRetention == .thirtyDays)
     #expect(SettingsForm(settings: saved).askModel == "claude-test")

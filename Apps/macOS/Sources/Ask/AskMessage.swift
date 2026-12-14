@@ -2,9 +2,6 @@ import UtterAI
 
 /// 気軽に聞く（2.9節, #446）の画面と通知の文言。質問・回答・添えた文は埋め込まない（ASK-10）
 enum AskMessage {
-  /// よく使う質問（ASK-03）。押すと入力欄に入れる（送るのは利用者が Enter を押したとき）
-  static let quickQuestions = ["要約して", "わかりやすく説明して", "言い換えて", "返事を考えて"]
-
   /// 送れなかった・回答を得られなかった理由
   static func text(for problem: AskProblem) -> String {
     switch problem {

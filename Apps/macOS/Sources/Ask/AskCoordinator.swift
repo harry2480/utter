@@ -11,7 +11,8 @@ import UtterPersistence
 /// - 開くときに前面（パスワード欄・機密アプリ・除外アプリ、判定できないときを含む）を判定し、該当すれば開かずに通知だけ出す（ASK-04）
 /// - 開いた後も、選択テキスト・クリップボードを読む直前・スタイル区分を求める直前・送る前と送る直前に前面を判定し直し、
 ///   該当すれば読まず、送らず、理由を出す（すでに添えたものも送らない）
-/// - 選択テキスト・クリップボードは、利用者が添えると選んだとき（設定で選択テキストを自動で添えるときを含む）だけ読む（ASK-03）
+/// - 選択テキスト・クリップボードは、利用者が添えると選んだとき（ショートカットで開いたときの選択テキストを含む, ASK-11）だけ読む（ASK-03）
+/// - 添えた文があるときだけ、よく使う質問（`AskQuickQuestion`）のボタンで、その質問を添えた文と一緒にすぐ送る（ASK-12）
 /// - 送るのは打った質問・添えた文・この会話のやり取り・スタイル区分だけ。前面アプリの名前は画面に出すだけで送らない（CTX-03）
 /// - 質問1回につき1回だけ送る。失敗しても自動で送り直さない（「もう一度」だけで送り直す, AI-04）
 /// - 止めると届いた分を残す（ASK-05）。閉じると会話は終わり、次に開くと新しい会話になる（ASK-06）
@@ -117,8 +118,10 @@ final class AskCoordinator {
   // MARK: - 開く
 
   /// パネルを開く。前面が機密入力なら開かずに通知して理由を返す（`onFinish` も呼ぶ）。開いていればそのまま出す
+  /// - Parameter attachingSelection: 開いたときに前面のアプリの選択テキストを添えるか。ショートカットで開くとき
+  ///   （`AskController`）は `true`（ASK-11）。選択がない・読めないときは理由を出さない。機密入力の判定は読む直前にも行う
   @discardableResult
-  func begin() -> AskNotice? {
+  func begin(attachingSelection: Bool = false) -> AskNotice? {
     if let active {
       presenter.showPanel(active.content)
       return nil
@@ -141,7 +144,7 @@ final class AskCoordinator {
     active = ActiveConversation(
       startedAt: now(), startDecision: decision, historyGeneration: history.currentGeneration(),
       recordedTarget: recorded, content: content, generation: generation)
-    if sender.preferences().attachesSelectionAutomatically {
+    if attachingSelection {
       // 自動で添えるときは、選択がない・読めないことを理由として出さない
       attachSelection(quietly: true)
     }
@@ -235,6 +238,15 @@ final class AskCoordinator {
     update(conversation)
     startRequest()
     return true
+  }
+
+  /// よく使う質問のボタン（ASK-12）。添えた文があるときだけ、決まった質問を添えた文と一緒に `ask` と同じ経路ですぐ送る
+  /// （同意・API キー・予算・機密の判定もそのまま通る）。入力欄に打った文は送らず、そのまま残す（呼び出し側が消さない）。
+  /// 添えた文がない・送れない状態（送信中・往復数の上限）なら送らずに `false` を返す
+  @discardableResult
+  func ask(_ quick: AskQuickQuestion) -> Bool {
+    guard let content = active?.content, content.showsQuickQuestions else { return false }
+    return ask(quick.question)
   }
 
   /// 回答を得られなかった質問を、同じ質問・同じ添えた文でもう一度送る（利用者の操作だけで送り直す, AI-04）

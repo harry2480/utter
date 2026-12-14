@@ -196,12 +196,12 @@ struct AskCoordinatorTests {
   @Test("ASK-04: 前面がパスワード欄なら開かず、選択もクリップボードも読まず、通知だけ出して終える")
   func doesNotOpenOnSensitiveInput() {
     makeFrontSecure()
-    sender.storedPreferences.attachesSelectionAutomatically = true
     let coordinator = coordinator()
     var finished = 0
     coordinator.onFinish = { finished += 1 }
 
-    #expect(coordinator.begin() == .sensitiveInput)
+    // ショートカットで開くとき（選択テキストを添える, ASK-11）も読まない
+    #expect(coordinator.begin(attachingSelection: true) == .sensitiveInput)
 
     #expect(!coordinator.isOpen)
     #expect(presenter.panels.isEmpty)
@@ -220,7 +220,7 @@ struct AskCoordinatorTests {
     #expect(!coordinator.isOpen)
   }
 
-  @Test("ASK-01, ASK-03, CTX-03: 開くと前面のアプリの名前を出し、既定では選択テキストもクリップボードも読まない")
+  @Test("ASK-01, ASK-03, CTX-03: 開くと前面のアプリの名前を出し、選択テキストを添えると指定しなければ選択テキストもクリップボードも読まない")
   func opensWithoutReading() {
     let coordinator = coordinator()
     #expect(coordinator.begin() == nil)
@@ -234,18 +234,28 @@ struct AskCoordinatorTests {
     #expect(selectionField.selectedTextReads == 0)
   }
 
-  @Test("ASK-03: 選択テキストを自動で添える設定なら、開いたときに選択テキストを添える。選択がなければ理由を出さない")
-  func attachesSelectionAutomatically() {
-    sender.storedPreferences.attachesSelectionAutomatically = true
+  @Test("ASK-11: 選択テキストを添えて開く（ショートカット）と、選択テキストを添える。選択がなければ理由を出さない")
+  func attachesSelectionWhenOpening() {
     let coordinator = coordinator()
-    coordinator.begin()
+    coordinator.begin(attachingSelection: true)
 
     #expect(coordinator.content?.attachments == [AskAttachment(kind: .selection, text: "Thanks.")])
     #expect(coordinator.attachedSelection?.text == "Thanks.")
     coordinator.close()
 
     field.selection = FieldSnapshot.Selection(location: 0, length: 0)
-    coordinator.begin()
+    coordinator.begin(attachingSelection: true)
+    #expect(coordinator.content?.attachments.isEmpty == true)
+    #expect(coordinator.content?.attachmentProblem == nil)
+  }
+
+  @Test("ASK-11: 選択テキストを読めない（入力欄を記録できない）ときも、理由を出さずに開く")
+  func openingWithUnreadableSelectionIsQuiet() {
+    inspector.recorded = nil
+    let coordinator = coordinator()
+
+    #expect(coordinator.begin(attachingSelection: true) == nil)
+    #expect(coordinator.isOpen)
     #expect(coordinator.content?.attachments.isEmpty == true)
     #expect(coordinator.content?.attachmentProblem == nil)
   }
@@ -267,11 +277,10 @@ struct AskCoordinatorTests {
 
   @Test("ASK-05: 選択テキストを添えても、開いたときに記録した挿入先を記録し直さない")
   func attachingKeepsInsertionTarget() async {
-    sender.storedPreferences.attachesSelectionAutomatically = true
     var insertionRecords = 0
     insertionTarget.onRecord = { insertionRecords += 1 }
     let coordinator = coordinator()
-    coordinator.begin()
+    coordinator.begin(attachingSelection: true)
     coordinator.attachSelection()
     await asked(coordinator)
 
@@ -290,6 +299,99 @@ struct AskCoordinatorTests {
     #expect(coordinator.content?.canInsert == false)
     #expect(await coordinator.insertAnswer(at: 0) == nil)
     #expect(inserter.inserted.isEmpty)
+  }
+
+  // MARK: よく使う質問（ASK-12）
+
+  @Test("ASK-12: よく使う質問は「分かりやすく説明して」「要約して」「言い換えて」「返事を考えて」の順で、文言をそのまま送る")
+  func quickQuestionOrder() {
+    #expect(
+      AskQuickQuestion.allCases.map(\.question) == ["分かりやすく説明して", "要約して", "言い換えて", "返事を考えて"])
+  }
+
+  @Test("ASK-12: 添えた文がなければ、よく使う質問のボタンを出さず、押しても送らない")
+  func quickQuestionsHiddenWithoutAttachment() {
+    let coordinator = coordinator()
+    coordinator.begin()
+
+    #expect(coordinator.content?.showsQuickQuestions == false)
+    #expect(!coordinator.ask(AskQuickQuestion.summarize))
+    #expect(coordinator.content?.turns.isEmpty == true)
+    #expect(sender.requests.isEmpty)
+  }
+
+  @Test("ASK-11, ASK-12: ショートカットで開いて選択テキストが添わると、よく使う質問を押せば決まった質問と選択テキストで送る")
+  func quickQuestionSendsWithSelection() async {
+    let coordinator = coordinator()
+    coordinator.begin(attachingSelection: true)
+    #expect(coordinator.content?.showsQuickQuestions == true)
+    #expect(coordinator.content?.translation == .available)
+
+    #expect(coordinator.ask(AskQuickQuestion.explain))
+    await coordinator.waitForAnswer()
+
+    #expect(sender.requests.count == 1)
+    #expect(sender.requests.first?.question == "分かりやすく説明して")
+    #expect(
+      sender.requests.first?.attachments == [AskAttachment(kind: .selection, text: "Thanks.")])
+    #expect(coordinator.content?.turns.last?.phase == .finished)
+    // 送った文は画面から外れ、ボタンも消える
+    #expect(coordinator.content?.attachments.isEmpty == true)
+    #expect(coordinator.content?.showsQuickQuestions == false)
+  }
+
+  @Test("ASK-12: クリップボードを添えていてもボタンを出し、翻訳へ渡すボタンは出さない")
+  func quickQuestionWithClipboard() async {
+    clipboard.text = "コピーした文"
+    let coordinator = coordinator()
+    coordinator.begin()
+    coordinator.attachClipboard()
+
+    #expect(coordinator.content?.showsQuickQuestions == true)
+    #expect(coordinator.content?.translation == nil)
+    #expect(coordinator.ask(AskQuickQuestion.reply))
+    await coordinator.waitForAnswer()
+    #expect(sender.requests.first?.question == "返事を考えて")
+    #expect(sender.requests.first?.attachments == [AskAttachment(kind: .clipboard, text: "コピーした文")])
+  }
+
+  @Test("ASK-12: 送っている途中は、よく使う質問を押しても送らない")
+  func quickQuestionWhileAnswering() async {
+    sender.keepsOpen = true
+    sender.events = { _ in [.partial("途")] }
+    let coordinator = coordinator()
+    coordinator.begin(attachingSelection: true)
+    #expect(coordinator.ask(AskQuickQuestion.summarize))
+    while sender.openStream == nil { await Task.yield() }
+    coordinator.attachClipboard()  // 送っている途中は添えられない
+    #expect(coordinator.content?.isAnswering == true)
+
+    #expect(!coordinator.ask(AskQuickQuestion.rephrase))
+    #expect(sender.requests.count == 1)
+    sender.openStream?.finish()
+    await coordinator.waitForAnswer()
+  }
+
+  @Test("ASK-12, ASK-04, AC-06: よく使う質問も ask と同じ判定を通り、前面が機密入力・同意がなければ送らない")
+  func quickQuestionGoesThroughChecks() async {
+    let coordinator = coordinator()
+    coordinator.begin(attachingSelection: true)
+    makeFrontSecure()
+    #expect(coordinator.ask(AskQuickQuestion.summarize))
+    await coordinator.waitForAnswer()
+    #expect(sender.requests.isEmpty)
+    #expect(coordinator.content?.turns.last?.phase == .failed(.sensitiveInput))
+    coordinator.close()
+
+    inspector.targets = [
+      FocusedInsertionTarget(id: Self.target, app: Self.app, secureField: .off)
+    ]
+    sender.unavailable = .consentNotGranted
+    coordinator.begin(attachingSelection: true)
+    #expect(coordinator.ask(AskQuickQuestion.summarize))
+    await coordinator.waitForAnswer()
+    #expect(sender.requests.isEmpty)
+    #expect(coordinator.content?.turns.last?.phase == .failed(.consentNotGranted))
   }
 
   // MARK: 添える

@@ -52,6 +52,52 @@ struct AskControllerTests {
     #expect(!controller.isOpen)
   }
 
+  @Test("ASK-11: ショートカットで開くと、前面のアプリの選択テキストを添える（設定は要らない）")
+  func shortcutAttachesSelection() {
+    let controller = controller(
+      arbiter: PanelFeatureArbiter(gate: gate),
+      field: FakeTextField(
+        value: "Hello. Thanks.", selection: FieldSnapshot.Selection(location: 7, length: 7)))
+
+    controller.toggle()
+
+    #expect(controller.isOpen)
+    #expect(
+      controller.coordinator.content?.attachments == [
+        AskAttachment(kind: .selection, text: "Thanks.")
+      ])
+    #expect(controller.coordinator.content?.showsQuickQuestions == true)
+  }
+
+  @Test("ASK-11: ショートカットで開いたとき選択がなければ、何も添えず理由も出さない")
+  func shortcutWithoutSelectionIsQuiet() {
+    let controller = controller(arbiter: PanelFeatureArbiter(gate: gate))
+
+    controller.toggle()
+
+    #expect(controller.isOpen)
+    #expect(controller.coordinator.content?.attachments.isEmpty == true)
+    #expect(controller.coordinator.content?.attachmentProblem == nil)
+    #expect(controller.coordinator.content?.showsQuickQuestions == false)
+  }
+
+  @Test("ASK-11, ASK-04: 前面がパスワード欄なら、ショートカットで開こうとしても開かず、選択を読まない")
+  func shortcutDoesNotReadSensitiveInput() {
+    inspector.targets = [
+      FocusedInsertionTarget(id: Self.target, app: "com.example.chat", secureField: .on)
+    ]
+    let controller = controller(
+      arbiter: PanelFeatureArbiter(gate: gate),
+      field: FakeTextField(
+        value: "secret", selection: FieldSnapshot.Selection(location: 0, length: 6)))
+
+    controller.toggle()
+
+    #expect(!controller.isOpen)
+    #expect(controller.coordinator.content == nil)
+    #expect(presenter.notices == [.sensitiveInput])
+  }
+
   @Test("ASK-01: 録音・整形・Edit Mode の進行中は開かず、通知だけ出す")
   func sessionBusy() {
     gate.isIdle = false

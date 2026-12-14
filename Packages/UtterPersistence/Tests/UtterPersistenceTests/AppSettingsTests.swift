@@ -234,23 +234,20 @@ struct AppSettingsTests {
     #expect(String(describing: settings.translationPreferences).contains("recentSituations: 1"))
   }
 
-  @Test("ASK-03, CTX-03, #446: 気軽に聞くの設定は既定（整形用モデル名・スタイルを添える・選択テキストは添えない）で、保存・復元できる")
+  @Test("ASK-03, CTX-03, #446: 気軽に聞くの設定は既定（整形用モデル名・スタイルを添える）で、保存・復元できる")
   func askPreferencesRoundTrip() throws {
     let defaults = AppSettings().askPreferences
     #expect(defaults.model == nil)
     #expect(defaults.resolvedModel(refinementModel: "refine") == "refine")
     #expect(defaults.usesAppStyle)
-    #expect(!defaults.attachesSelectionAutomatically)
 
     var settings = AppSettings()
-    settings.askPreferences = AskPreferences(
-      model: " ask-model ", usesAppStyle: false, attachesSelectionAutomatically: true)
+    settings.askPreferences = AskPreferences(model: " ask-model ", usesAppStyle: false)
     let decoded = try roundTrip(settings).askPreferences
     // 前後の空白は除く
     #expect(decoded.model == "ask-model")
     #expect(decoded.resolvedModel(refinementModel: "refine") == "ask-model")
     #expect(!decoded.usesAppStyle)
-    #expect(decoded.attachesSelectionAutomatically)
     // 空のモデル名は整形用モデル名を使う
     #expect(AskPreferences(model: "  ").model == nil)
   }
@@ -266,7 +263,12 @@ struct AppSettingsTests {
     ).askPreferences
     #expect(broken.model == nil)
     #expect(broken.usesAppStyle)
-    #expect(broken.attachesSelectionAutomatically)
+    // なくした「選択テキストを自動で添える」（ASK-11）の保存済みの値は読み捨て、ほかの項目は読む
+    let legacy = try decode(
+      #"{"version": 2, "askPreferences": {"model": "m", "attachesSelectionAutomatically": true}}"#
+    ).askPreferences
+    #expect(legacy == AskPreferences(model: "m"))
+    #expect(try roundTrip(AppSettings()).askPreferences == AskPreferences())
 
     let notObject = try decode(#"{"version": 2, "askPreferences": 1}"#)
     #expect(notObject.askPreferences == AskPreferences())

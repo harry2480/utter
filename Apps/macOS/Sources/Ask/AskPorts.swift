@@ -216,6 +216,28 @@ struct AskPanelContent: Hashable, Sendable {
 
   /// 選択テキストを添えているか
   var hasSelectionAttachment: Bool { attachments.contains { $0.kind == .selection } }
+
+  /// よく使う質問のボタンを出すか（ASK-12）。選択テキスト・クリップボードを添えているときだけ
+  var showsQuickQuestions: Bool { !attachments.isEmpty }
+}
+
+/// よく使う質問（ASK-12）。添えた文の下にボタンで並べ、押すとその質問を添えた文と一緒にすぐ送る。
+/// 並びは `allCases` の順で、最後に「翻訳する →」（ASK-09）を置く
+enum AskQuickQuestion: CaseIterable, Hashable, Sendable {
+  case explain
+  case summarize
+  case rephrase
+  case reply
+
+  /// ボタンの文言で、そのまま質問として送る文
+  var question: String {
+    switch self {
+    case .explain: "分かりやすく説明して"
+    case .summarize: "要約して"
+    case .rephrase: "言い換えて"
+    case .reply: "返事を考えて"
+    }
+  }
 }
 
 extension AskPanelContent: CustomStringConvertible, CustomReflectable {
