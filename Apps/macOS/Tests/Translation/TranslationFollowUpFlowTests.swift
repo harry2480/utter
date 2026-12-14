@@ -1,0 +1,396 @@
+import Foundation
+import Testing
+import UtterAI
+import UtterCore
+import UtterPersistence
+import UtterText
+
+/// 続きの質問（TRN-17）のアプリ側の流れ。候補・送る材料・止める・コピー・履歴の保存と開き直し・下の入力欄の切り替え。
+/// AX・ウィンドウ・クラウド AI・データベースは Stub に置き換え、ネットワークに出ない
+@MainActor
+struct TranslationFollowUpFlowTests {
+  private static let target = InsertionTargetID(rawValue: "translated")
+  private static let app = "com.example.chat"
+  private static let value = "Hello. Let me take a look at it."
+
+  let log = InsertionLog()
+  let field = FakeTextField(
+    value: TranslationFollowUpFlowTests.value,
+    selection: FieldSnapshot.Selection(location: 7, length: 25))
+  let inspector = StubInspector(
+    targets: [
+      FocusedInsertionTarget(
+        id: TranslationFollowUpFlowTests.target, app: TranslationFollowUpFlowTests.app,
+        secureField: .off)
+    ],
+    recorded: TranslationFollowUpFlowTests.target)
+  let presenter = StubTranslationPresenter()
+  let sender = StubTranslationRequestSender()
+  let history = StubTranslationHistory()
+
+  private static let natural = TranslationCandidate(tone: .natural, text: "ちょっと見てみます。")
+  private static let polite = TranslationCandidate(tone: .polite, text: "拝見いたします。")
+  private static func phrase(_ text: String) -> TranslationKeyPhrase {
+    TranslationKeyPhrase(
+      phrase: text, isFrequent: false, pronunciation: nil,
+      meanings: [.init(partOfSpeech: .idiom, text: "意味")], example: nil, synonyms: [])
+  }
+
+  init() {
+    sender.events = { request in
+      [
+        .finished(
+          TranslationResult(
+            candidates: [Self.natural, Self.polite], note: "くだけた言い方", backTranslation: nil,
+            keyPhrases: request.includesKeyPhrases
+              ? [Self.phrase("take a look at"), Self.phrase("let me"), Self.phrase("it")] : [],
+            usage: nil))
+      ]
+    }
+    sender.followUpEvents = { request in
+      [
+        .partial("「\(request.question)」"),
+        .finished(.init(text: "回答：\(request.question)", usage: nil)),
+      ]
+    }
+  }
+
+  private func coordinator() -> TranslationCoordinator {
+    TranslationCoordinator(
+      inspector: inspector, field: StubEditField(field: field, target: Self.target, log: log),
+      permissions: StubPermissions(), clock: StubClock(log: log),
+      detector: StubLanguageDetector(.language(.english)), presenter: presenter, sender: sender,
+      speaker: StubTranslationSpeaker(), history: history,
+      now: { Date(timeIntervalSince1970: 1_800_000_000) })
+  }
+
+  private func translated(_ coordinator: TranslationCoordinator) async {
+    #expect(coordinator.begin() == nil)
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.phase == .finished)
+  }
+
+  // MARK: 候補
+
+  @Test("TRN-17: 候補は固定の文と、キーフレーズの先頭の語（最大2つ・重複なし）の使い方を聞く文。キーフレーズがなければ固定の文だけ")
+  func suggestions() {
+    #expect(
+      TranslationFollowUpSuggestion.suggestions(keyPhrases: [
+        Self.phrase("take a look at"), Self.phrase(" take a look at "), Self.phrase("let me"),
+        Self.phrase("it"),
+      ]) == [.explainMore, .phraseUsage("take a look at"), .phraseUsage("let me")])
+    #expect(TranslationFollowUpSuggestion.suggestions(keyPhrases: []) == [.explainMore])
+    #expect(TranslationFollowUpSuggestion.explainMore.question == "もう少し詳しく解説して")
+    #expect(
+      TranslationFollowUpSuggestion.phraseUsage("take a look at").question
+        == "「take a look at」の使い方を簡単に解説して")
+    // 語は文字列表現に出さない（TRN-11）
+    #expect(
+      !String(describing: TranslationFollowUpSuggestion.phraseUsage("secret")).contains("secret"))
+  }
+
+  @Test("TRN-17: 候補は訳案が届き終わってから出す。キーフレーズがなくても出す")
+  func showsSuggestionsAfterFinished() async {
+    sender.storedPreferences.showsKeyPhrases = false
+    let coordinator = coordinator()
+    await translated(coordinator)
+
+    #expect(presenter.panels.first?.showsFollowUpSuggestions == false)
+    #expect(coordinator.content?.showsFollowUpSuggestions == true)
+    #expect(coordinator.content?.followUpSuggestions == [.explainMore])
+    #expect(coordinator.content?.canAskFollowUp == true)
+  }
+
+  // MARK: 送る
+
+  @Test("TRN-17, CTX-03: 前の訳案（原文・訳案・解説）を材料に、選んだ文の入力欄で判定してから1回だけ送り、回答を届いた順に出す")
+  func asksWithMaterial() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    let suggestion = try? #require(coordinator.content?.followUpSuggestions.last)
+    #expect(coordinator.askFollowUp(suggestion ?? .explainMore))
+    #expect(coordinator.content?.isAnsweringFollowUp == true)
+    // 送っている間は、ほかの送信（言い直し・戻し訳・次の質問）を始めない
+    #expect(coordinator.content?.canFollowUp == false)
+    #expect(!coordinator.askFollowUp("もう1つ"))
+    await coordinator.waitForTranslation()
+
+    #expect(sender.followUpRequests.count == 1)
+    let request = sender.followUpRequests.first
+    #expect(request?.source == "Let me take a look at it.")
+    #expect(request?.candidates == [Self.natural, Self.polite])
+    #expect(request?.note == "くだけた言い方")
+    #expect(request?.targetLanguage == .japanese)
+    #expect(request?.question == "「let me」の使い方を簡単に解説して")
+    #expect(request?.history == [])
+    // 送る直前の判定は、選択を読んだ入力欄で行う
+    #expect(sender.followUpDecisions.allSatisfy { $0.allowsCloudTransmission })
+    // 回答は届いた順に出し、最後に全体に替わる
+    let answers = presenter.panels.compactMap { $0.followUps.last?.answer }
+    #expect(answers.contains("「「let me」の使い方を簡単に解説して」"))
+    #expect(coordinator.content?.followUps.last?.answer == "回答：「let me」の使い方を簡単に解説して")
+    #expect(coordinator.content?.followUps.last?.state == .finished)
+    // 訳案・置き換えの対象は変えない
+    #expect(coordinator.content?.applicableCandidate == Self.natural)
+  }
+
+  @Test("TRN-17: 続けて質問すると、これまでのやり取りを添える。空・上限を超える質問は送らない")
+  func continuesConversation() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(!coordinator.askFollowUp("  \n"))
+    #expect(!coordinator.askFollowUp(String(repeating: "あ", count: 2_001)))
+    #expect(coordinator.askFollowUp(" もう少し詳しく解説して "))
+    await coordinator.waitForTranslation()
+    #expect(coordinator.askFollowUp("例文は？"))
+    await coordinator.waitForTranslation()
+
+    #expect(sender.followUpRequests.map(\.question) == ["もう少し詳しく解説して", "例文は？"])
+    #expect(
+      sender.followUpRequests.last?.history == [
+        TranslationFollowUpExchange(question: "もう少し詳しく解説して", answer: "回答：もう少し詳しく解説して")
+      ])
+    #expect(coordinator.content?.followUps.count == 2)
+  }
+
+  @Test("TRN-17, AC-06, AI-04, 7章: 同意・API キー・予算がそろわない・機密の入力先なら送らず、やり取りに理由を出す")
+  func doesNotSendWhenUnavailable() async {
+    for problem in [
+      TranslationProblem.consentNotGranted, .apiKeyNotSet, .budgetUnavailable, .budgetExceeded,
+    ] {
+      let sender = StubTranslationRequestSender()
+      sender.events = self.sender.events
+      sender.followUpUnavailable = problem
+      let coordinator = TranslationCoordinator(
+        inspector: inspector, field: StubEditField(field: field, target: Self.target, log: log),
+        permissions: StubPermissions(), clock: StubClock(log: log),
+        detector: StubLanguageDetector(.language(.english)), presenter: presenter,
+        sender: sender, speaker: StubTranslationSpeaker(), history: history)
+      #expect(coordinator.begin() == nil)
+      await coordinator.waitForTranslation()
+      #expect(coordinator.askFollowUp("もう少し詳しく解説して"))
+      await coordinator.waitForTranslation()
+
+      #expect(sender.followUpRequests.isEmpty)
+      #expect(coordinator.content?.followUps.last?.state == .failed(problem))
+      #expect(coordinator.content?.followUps.last?.answer == "")
+      // 送れなかった質問は次の質問に添えない・履歴に残さない
+      #expect(coordinator.content?.followUps.last?.isExchange == false)
+      #expect(coordinator.content?.canAskFollowUp == true)
+    }
+    #expect(TranslationProblem.budgetExceeded.settingsDestination == .cloudCost)
+  }
+
+  @Test("TRN-17, 7章: 送る前に入力先がパスワード欄になったら送らない")
+  func suppressesSensitiveInput() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    // 送る直前に安全入力（パスワードの入力など）が始まった
+    inspector.secure = .on
+    #expect(coordinator.askFollowUp("もう少し詳しく解説して"))
+    await coordinator.waitForTranslation()
+
+    #expect(sender.followUpRequests.isEmpty)
+    #expect(sender.followUpDecisions.last?.allowsCloudTransmission == false)
+    #expect(coordinator.content?.followUps.last?.state == .failed(.sensitiveInput))
+  }
+
+  @Test("TRN-17: 失敗の理由を、同意・キー・予算の設定を開ける形の理由に変える")
+  func problemFromFailure() {
+    #expect(
+      TranslationProblem(TranslationFollowUpFailure.request(.questionTooLong)) == .questionTooLong)
+    #expect(
+      TranslationProblem(TranslationFollowUpFailure.request(.tooManyTurns)) == .followUpLimitReached
+    )
+    #expect(
+      TranslationProblem(TranslationFollowUpFailure.stream(.consentNotGranted))
+        == .consentNotGranted)
+    #expect(
+      TranslationProblem(TranslationFollowUpFailure.stream(.provider(.budgetExceeded)))
+        == .budgetExceeded)
+    #expect(
+      TranslationProblem(TranslationFollowUpFailure.stream(.sensitiveInputSuppressed))
+        == .sensitiveInput)
+    #expect(TranslationProblem(TranslationFollowUpFailure.emptyAnswer) == .failed)
+  }
+
+  // MARK: 止める・コピー
+
+  @Test("TRN-17: 回答の途中で止めると届いた分を残し、履歴にも届いた分を保存する。止めた後に届いた続きは出さない")
+  func stopKeepsDelivered() async {
+    sender.keepsFollowUpOpen = true
+    sender.followUpEvents = { _ in [.partial("途中まで")] }
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("もう少し詳しく解説して"))
+    for _ in 0..<200 where coordinator.content?.followUps.last?.answer != "途中まで" {
+      await Task.yield()
+    }
+    #expect(coordinator.content?.followUps.last?.answer == "途中まで")
+
+    coordinator.stopFollowUp()
+    sender.openFollowUpStream?.yield(.partial("途中まで、その後"))
+    sender.openFollowUpStream?.finish()
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    #expect(coordinator.content?.followUps.last?.state == .stopped)
+    #expect(coordinator.content?.followUps.last?.answer == "途中まで")
+    #expect(coordinator.content?.isSending == false)
+    #expect(
+      history.stored.first?.followUps == [
+        .init(question: "もう少し詳しく解説して", answer: "途中まで")
+      ])
+    // 止めた回答もコピーできる
+    let id = try? #require(coordinator.content?.followUps.last?.id)
+    #expect(coordinator.copyFollowUpAnswer(id ?? UUID()))
+    #expect(presenter.events.last == .copy("途中まで"))
+  }
+
+  @Test("TRN-17: 閉じると、回答の途中でも届いた分を履歴に保存する")
+  func closeKeepsDelivered() async {
+    sender.keepsFollowUpOpen = true
+    sender.followUpEvents = { _ in [.partial("途中")] }
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("もう少し詳しく解説して"))
+    for _ in 0..<200 where coordinator.content?.followUps.last?.answer != "途中" {
+      await Task.yield()
+    }
+    coordinator.close()
+    await coordinator.waitForHistory()
+
+    #expect(history.stored.first?.followUps == [.init(question: "もう少し詳しく解説して", answer: "途中")])
+  }
+
+  @Test("TRN-17: 回答はコピーだけ使え、届いている途中・回答がないものはコピーしない。⌘C・置き換えは訳案のまま")
+  func copiesAnswerOnly() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("もう少し詳しく解説して"))
+    await coordinator.waitForTranslation()
+    let id = coordinator.content?.followUps.last?.id ?? UUID()
+
+    #expect(coordinator.copyFollowUpAnswer(id))
+    #expect(presenter.events.last == .copy("回答：もう少し詳しく解説して"))
+    #expect(!coordinator.copyFollowUpAnswer(UUID()))
+    #expect(coordinator.copySelected())
+    #expect(presenter.events.last == .copy(Self.natural.text))
+  }
+
+  // MARK: 訳し直し・履歴
+
+  @Test("TRN-17: 訳し直す（訳す先の切り替え）とやり取りを消し、言い直しでは残す")
+  func clearsOnRetranslate() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("もう少し詳しく解説して"))
+    await coordinator.waitForTranslation()
+
+    coordinator.adjust(.shorter)
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.followUps.count == 1)
+
+    coordinator.chooseTarget(.korean)
+    #expect(coordinator.content?.followUps == [])
+    await coordinator.waitForTranslation()
+  }
+
+  @Test("TRN-12・17: 質問と回答を訳案と一緒に履歴に保存し、開き直すと出す。続けて質問するとそのやり取りを添える")
+  func savesAndReopensHistory() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("もう少し詳しく解説して"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    let saved = history.stored.first
+    #expect(
+      saved?.followUps == [.init(question: "もう少し詳しく解説して", answer: "回答：もう少し詳しく解説して")])
+    #expect(saved?.candidates.count == 2)
+
+    coordinator.startNew()
+    coordinator.openHistory(saved?.id ?? UUID())
+    #expect(coordinator.content?.sourceKind == .history)
+    #expect(coordinator.content?.followUps.map(\.question) == ["もう少し詳しく解説して"])
+    #expect(coordinator.content?.followUps.first?.state == .finished)
+    // 開き直しでは送らない
+    #expect(sender.followUpRequests.count == 1)
+
+    #expect(coordinator.askFollowUp("例文は？"))
+    await coordinator.waitForTranslation()
+    #expect(sender.followUpRequests.last?.history.map(\.question) == ["もう少し詳しく解説して"])
+    #expect(sender.followUpRequests.last?.source == "Let me take a look at it.")
+    await coordinator.waitForHistory()
+    #expect(history.stored.first?.id == saved?.id)
+    #expect(history.stored.first?.followUps.count == 2)
+  }
+
+  @Test("TRN-12・17: 履歴がオフなら、質問と回答も残さない")
+  func doesNotSaveWhenHistoryDisabled() async {
+    history.isEnabled = false
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("もう少し詳しく解説して"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    #expect(history.stored.isEmpty)
+  }
+
+  @Test("TRN-11: やり取りの文字列表現に本文を出さない")
+  func descriptionsHideText() {
+    let turn = TranslationFollowUpTurn(question: "秘密の質問", answer: "秘密の回答", state: .finished)
+    var content = TranslationPanelContent(
+      source: "秘密の原文", sourceLanguage: .english, target: .japanese)
+    content.followUps = [turn]
+    for text in [
+      String(describing: turn), String(reflecting: turn), String(describing: content),
+      String(describing: Mirror(reflecting: turn).children.map(\.value)),
+    ] {
+      #expect(!text.contains("秘密"))
+    }
+  }
+
+  // MARK: 下の入力欄
+
+  @Test("TRN-17: 「追加で質問する」で下の入力欄を質問を打つ欄にし、Esc・新しい翻訳・閉じると訳す欄に戻す")
+  func composeMode() {
+    let model = TranslationPanelModel()
+    model.startAskingFollowUp()
+    // 訳案が届いていなければ切り替えない
+    #expect(model.composeMode == .translate)
+
+    var content = TranslationPanelContent(
+      source: "Hello.", sourceLanguage: .english, target: .japanese,
+      candidates: [Self.natural], selectedTone: .natural, phase: .finished)
+    model.content = content
+    let request = model.composeFocusRequest
+    model.isAdjustPanelOpen = true
+    model.startAskingFollowUp()
+    #expect(model.composeMode == .question)
+    #expect(!model.isAdjustPanelOpen)
+    #expect(model.composeFocusRequest == request + 1)
+    #expect(model.composeMode.placeholder != TranslationComposeMode.translate.placeholder)
+    #expect(model.composeMode.maxCharacters == TranslationFollowUpLimits.maxQuestionCharacters)
+
+    // Esc で訳す欄に戻す（ウィンドウは閉じない）
+    #expect(model.cancelSituationEditing())
+    #expect(model.composeMode == .translate)
+    #expect(!model.cancelSituationEditing())
+
+    // 往復数の上限に達したら切り替えない
+    content.followUps = (0..<TranslationFollowUpLimits.maxTurns).map {
+      TranslationFollowUpTurn(question: "q\($0)", answer: "a", state: .finished)
+    }
+    model.content = content
+    model.startAskingFollowUp()
+    #expect(model.composeMode == .translate)
+
+    content.followUps = []
+    model.content = content
+    model.startAskingFollowUp()
+    model.reset()
+    #expect(model.composeMode == .translate)
+  }
+}

@@ -66,6 +66,35 @@ final class StubTranslationRequestSender: TranslationRequestSending {
     }
     return .started(StoppableAsyncStream(stream))
   }
+
+  /// 続きの質問（TRN-17）で送らない理由。`nil` なら `followUpEvents` を返す
+  var followUpUnavailable: TranslationProblem?
+  /// 続きの質問ごとに返す出来事
+  var followUpEvents: (TranslationFollowUpRequest) -> [TranslationFollowUpEvent] = { _ in [] }
+  /// `true` なら `followUpEvents` を流した後もストリームを閉じず、`openFollowUpStream` から続きを流せるようにする
+  var keepsFollowUpOpen = false
+  private(set) var openFollowUpStream: AsyncStream<TranslationFollowUpEvent>.Continuation?
+  private(set) var followUpRequests: [TranslationFollowUpRequest] = []
+  private(set) var followUpDecisions: [SensitiveInputDecision] = []
+
+  func sendFollowUp(
+    _ request: TranslationFollowUpRequest,
+    sensitivity: @escaping @MainActor () -> SensitiveInputDecision
+  ) async -> TranslationFollowUpSendStart {
+    let decision = sensitivity()
+    followUpDecisions.append(decision)
+    if let followUpUnavailable { return .unavailable(followUpUnavailable) }
+    guard decision.allowsCloudTransmission else { return .unavailable(.sensitiveInput) }
+    followUpRequests.append(request)
+    let (stream, continuation) = AsyncStream.makeStream(of: TranslationFollowUpEvent.self)
+    for event in followUpEvents(request) { continuation.yield(event) }
+    if keepsFollowUpOpen {
+      openFollowUpStream = continuation
+    } else {
+      continuation.finish()
+    }
+    return .started(StoppableAsyncStream(stream))
+  }
 }
 
 /// 翻訳パネル・通知・退避の記録。本文は比較にだけ使う

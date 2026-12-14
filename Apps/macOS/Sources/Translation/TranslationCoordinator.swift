@@ -35,6 +35,10 @@ import UtterText
 /// - 調整パネル（TRN-16）で選んだ AI モデル・翻訳スタイル・ヨミガナ・Enter で送信は、設定に保存して次の送信から使う。
 ///   いま出ている訳案は言い直さない（送信も始めない）。ヨミガナは訳す先が日本語のときだけ、訳す・言い直すときの同じ1回の応答で求め、
 ///   表示するだけで置き換え・コピーには使わない。履歴には残さない
+/// - 続きの質問（TRN-17）は、訳案が届き終わった後に、前の訳案（原文・訳案・解説）とこの翻訳でのこれまでのやり取りを材料に
+///   質問1回につき1回だけ送る。確認（翻訳の同意・API キー・予算・送る直前の機密の判定）とモデルは翻訳と同じ。
+///   回答は届いた順に出し、止めると届いた分を残す。回答はコピーだけ使え、置き換えには使わない。
+///   訳し直すと消し、言い直し・戻し訳では残す。履歴には訳案と一緒に保存し、開き直すと出す
 @MainActor
 final class TranslationCoordinator {
   /// 原文をどこから得たか
@@ -160,6 +164,7 @@ final class TranslationCoordinator {
   /// - Returns: 始められなかったときの理由。添えたときと選択が変わっていたときは `nil` のまま `onFinish` を呼ぶ
   @discardableResult
   func begin(handoff: TranslationHandoff? = nil) -> SelectionCaptureFailure? {
+    settleFollowUp(showsPanel: false)
     stopTranslation()
     stopSpeaking()
     if isWindowOpen {
@@ -249,6 +254,7 @@ final class TranslationCoordinator {
   /// 「あたらしく翻訳」。訳している翻訳を止めて、空の状態（下の入力欄に打てる状態）にする。元に戻せる置き換えは残す
   func startNew() {
     guard isWindowOpen else { return }
+    settleFollowUp(showsPanel: false)
     stopTranslation()
     stopSpeaking()
     generation += 1
@@ -271,6 +277,7 @@ final class TranslationCoordinator {
     guard isWindowOpen else { return false }
     let source = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !source.isEmpty else { return false }
+    settleFollowUp(showsPanel: false)
     stopTranslation()
     stopSpeaking()
     generation += 1
@@ -304,6 +311,7 @@ final class TranslationCoordinator {
       reloadHistory()
       return
     }
+    settleFollowUp(showsPanel: false)
     stopTranslation()
     stopSpeaking()
     generation += 1
@@ -325,6 +333,9 @@ final class TranslationCoordinator {
     content.sourceKind = .history
     content.keyPhrases = entry.keyPhrases.compactMap(TranslationKeyPhrase.init(history:))
     content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
+    content.followUps = entry.followUps.map {
+      TranslationFollowUpTurn(question: $0.question, answer: $0.answer, state: .finished)
+    }
     // 開き直した後に言い直す・訳す先を変えたときは、送る直前の前面で判定し、同じ件を保存し直す
     active = makeActive(
       .history, content: content, startDecision: selection.currentFocus().decision,
@@ -404,7 +415,11 @@ final class TranslationCoordinator {
       target: translation.content.target.rawValue,
       candidates: candidates.map { .init(tone: $0.tone.rawValue, text: $0.text) },
       note: translation.content.note,
-      keyPhrases: translation.content.keyPhrases.map(\.historyEntry))
+      keyPhrases: translation.content.keyPhrases.map(\.historyEntry),
+      // 続きの質問は、回答の一部でも届いたものだけ残す（TRN-17）
+      followUps: translation.content.followUps.filter(\.isExchange).map {
+        .init(question: $0.question, answer: $0.answer)
+      })
     let previous = historyWrite
     let history = history
     let decision = translation.startDecision
@@ -491,6 +506,8 @@ final class TranslationCoordinator {
     translation.content.phase = .translating
     translation.content.adjustment = nil
     translation.content.backTranslation = nil
+    // 続きの質問は前の訳案についてのものなので、訳し直すと消す（新しい訳案で聞き直す）
+    translation.content.followUps = []
     // 訳し直した訳案は、同じトーンでも置き換えられるようにする。元に戻す先（`committed`）は残す
     translation.content.replacedTone = nil
     candidateGeneration += 1
@@ -555,14 +572,7 @@ final class TranslationCoordinator {
     }
     // 送る前と送る直前に、選択を読んだ入力欄と開始時の前面アプリで判定し直す（7章）。
     // 打った文・履歴の翻訳は、その時点の前面（フォーカス中の要素と前面アプリ）で判定する
-    let start = await sender.send(
-      request,
-      sensitivity: { [weak self] in
-        // 判定できなければ送らない（7章）
-        guard let self else { return SelectionReplacer.undeterminedDecision }
-        guard let captured else { return selection.currentFocus().decision }
-        return selection.sensitivity(of: captured.target, app: captured.app)
-      })
+    let start = await sender.send(request, sensitivity: sendSensitivity(captured))
     guard isCurrent(number) else { return }
     let events: StoppableAsyncStream<TranslationEvent>
     switch start {
@@ -691,6 +701,19 @@ final class TranslationCoordinator {
     }
   }
 
+  /// 送る前と送る直前の入力先の判定。選んだ文は選択を読んだ入力欄と開始時の前面アプリで、
+  /// 打った文・履歴の翻訳はその時点の前面（フォーカス中の要素と前面アプリ）で判定する（7章）
+  private func sendSensitivity(_ captured: CapturedSelection?)
+    -> @MainActor () -> SensitiveInputDecision
+  {
+    { [weak self] in
+      // 判定できなければ送らない（7章）
+      guard let self else { return SelectionReplacer.undeterminedDecision }
+      guard let captured else { return selection.currentFocus().decision }
+      return selection.sensitivity(of: captured.target, app: captured.app)
+    }
+  }
+
   private func isCurrent(_ number: Int) -> Bool {
     number == requestNumber && active != nil && !Task.isCancelled
   }
@@ -736,6 +759,120 @@ final class TranslationCoordinator {
     active = translation
     presenter.showPanel(translation.content)
     startRequest(.backTranslate(candidate))
+  }
+
+  // MARK: - 続きの質問
+
+  /// 続きの質問（TRN-17）を送る。前の訳案（原文・届き終わった訳案・解説）と、この翻訳でのこれまでのやり取りを材料に1回だけ送り、
+  /// 回答を届いた順にやり取りとして出す。送れない（訳案が届いていない・ほかに送っている・往復数の上限・空・文字数の上限）なら
+  /// 送らずに `false`。送るときの確認（同意・API キー・予算・機密）は送信側が行い、送れなければやり取りに理由を出す
+  @discardableResult
+  func askFollowUp(_ text: String) -> Bool {
+    guard var translation = active, translation.content.canAskFollowUp else { return false }
+    let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !question.isEmpty,
+      question.count <= TranslationFollowUpLimits.maxQuestionCharacters
+    else { return false }
+    let request = TranslationFollowUpRequest(
+      source: translation.content.source, sourceLanguage: translation.content.sourceLanguage,
+      targetLanguage: translation.content.target,
+      candidates: translation.content.completedCandidates, note: translation.content.note,
+      // 送れなかった・得られなかったやり取りは添えない
+      history: translation.content.followUps.filter(\.isExchange).map {
+        TranslationFollowUpExchange(question: $0.question, answer: $0.answer)
+      },
+      question: question)
+    let turn = TranslationFollowUpTurn(question: question)
+    translation.content.followUps.append(turn)
+    active = translation
+    presenter.showPanel(translation.content)
+    stopTranslation()
+    requestNumber += 1
+    let number = requestNumber
+    translationTask = Task { [weak self] in
+      await self?.sendFollowUp(request, turn: turn.id, number: number)
+    }
+    return true
+  }
+
+  /// 候補を押した（TRN-17）。その文を質問として送る
+  @discardableResult
+  func askFollowUp(_ suggestion: TranslationFollowUpSuggestion) -> Bool {
+    askFollowUp(suggestion.question)
+  }
+
+  private func sendFollowUp(_ request: TranslationFollowUpRequest, turn: UUID, number: Int) async {
+    guard let translation = active else { return }
+    let start = await sender.sendFollowUp(
+      request, sensitivity: sendSensitivity(translation.selection))
+    guard isCurrent(number) else { return }
+    let events: StoppableAsyncStream<TranslationFollowUpEvent>
+    switch start {
+    case .unavailable(let problem):
+      updateTurn(turn, number) { $0.state = .failed(problem) }
+      return
+    case .started(let stream):
+      events = stream
+    }
+    for await event in events {
+      guard isCurrent(number) else { return }
+      switch event {
+      case .partial(let text):
+        updateTurn(turn, number) { $0.answer = text }
+      case .finished(let answer):
+        updateTurn(turn, number) {
+          $0.answer = answer.text
+          $0.state = .finished
+        }
+        recordHistory()
+        return
+      case .failed(let failure):
+        // 届いた分は残す
+        updateTurn(turn, number) { $0.state = .failed(TranslationProblem(failure)) }
+        recordHistory()
+        return
+      }
+    }
+    // 終わりの知らせがないまま閉じた（止めたときは今の送信でないとして何もしない）
+    updateTurn(turn, number) { $0.state = .failed(.failed) }
+    recordHistory()
+  }
+
+  private func updateTurn(
+    _ id: UUID, _ number: Int, _ change: (inout TranslationFollowUpTurn) -> Void
+  ) {
+    update(number) { content in
+      guard let index = content.followUps.firstIndex(where: { $0.id == id }) else { return }
+      change(&content.followUps[index])
+    }
+  }
+
+  /// 続きの質問の回答を止める（Esc・停止ボタン, TRN-17）。届いた分を残し、履歴に保存する。届いている途中でなければ何もしない
+  func stopFollowUp() {
+    settleFollowUp(showsPanel: true)
+  }
+
+  /// 回答の途中なら止め、届いた分を残して履歴に保存する。ウィンドウを閉じる・中身を替えるときは表示しない
+  /// （閉じている途中のウィンドウを出し直さない）
+  private func settleFollowUp(showsPanel: Bool) {
+    guard var translation = active, translation.content.isAnsweringFollowUp,
+      let last = translation.content.followUps.indices.last
+    else { return }
+    stopTranslation()
+    // 止めた送信の続きを出さない
+    requestNumber += 1
+    translation.content.followUps[last].state = .stopped
+    active = translation
+    if showsPanel { presenter.showPanel(translation.content) }
+    recordHistory()
+  }
+
+  /// 続きの質問の回答をコピーする（TRN-17）。置き換えには使わない。届いている途中・回答がなければ `false`
+  @discardableResult
+  func copyFollowUpAnswer(_ id: UUID) -> Bool {
+    guard let turn = active?.content.followUps.first(where: { $0.id == id }), turn.canCopy
+    else { return false }
+    return presenter.copy(turn.answer)
   }
 
   // MARK: - 状況（@）
@@ -1013,6 +1150,8 @@ final class TranslationCoordinator {
 
   /// ウィンドウを閉じる（Esc・閉じるボタン）。送信中なら止める。元に戻せる置き換えは残す
   func close() {
+    // 続きの質問の回答の途中なら、届いた分を残して履歴に保存してから閉じる
+    settleFollowUp(showsPanel: false)
     stopTranslation()
     stopSpeaking()
     guard isWindowOpen else { return }

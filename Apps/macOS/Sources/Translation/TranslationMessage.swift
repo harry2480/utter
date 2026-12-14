@@ -101,6 +101,16 @@ enum TranslationMessage {
     problem == .failed ? "戻し訳を取得できませんでした。" : text(for: problem)
   }
 
+  /// 続きの質問（TRN-17）の回答を得られなかった理由。届いた分は残っている
+  static func followUpFailure(_ problem: TranslationProblem) -> String {
+    problem == .failed ? "回答を取得できませんでした。もう一度質問すると送り直します。" : text(for: problem)
+  }
+
+  /// 続きの質問の候補の見出しの説明。訳案のトーンの名前を並べる（「別のトーンで訳す」, TRN-17）
+  static func otherTonesNote(_ tones: [TranslationTone]) -> String {
+    tones.map { name(of: $0) }.joined(separator: "・") + "の訳案に切り替えます（Tab）"
+  }
+
   /// 「@」の状況の決まった候補（TRN-06）。直近に使った状況と並べて出す
   static let situationPresets = ["上司あて", "同僚あて（チャット）", "取引先へのメール", "友人あて", "SNS への投稿"]
 
@@ -127,6 +137,10 @@ enum TranslationMessage {
     case .situationTooLong:
       "状況が長すぎるため、送信しませんでした（\(TranslationLimits.maxSituationCharacters)文字まで）。"
     case .sensitiveInput: "パスワード欄など、送信しない入力先になったため、送信しませんでした。"
+    case .questionTooLong:
+      "質問が長すぎるため、送信しませんでした（\(TranslationFollowUpLimits.maxQuestionCharacters)文字まで）。"
+    case .followUpLimitReached:
+      "この翻訳で聞ける質問の上限（\(TranslationFollowUpLimits.maxTurns)往復・合わせて\(TranslationFollowUpLimits.maxConversationCharacters)文字）に達したため、送信しませんでした。"
     case .failed: "訳案を取得できませんでした。"
     }
   }
