@@ -5,7 +5,7 @@ import UtterCore
 /// - 通常のキー組み合わせ（修飾キー＋キー）は RegisterEventHotKey で登録する（権限不要）
 /// - 修飾キー単独（右 Option 等）は入力監視のイベントタップで検出する（#390。
 ///   `ShortcutCapabilities.supportsModifierOnly` が有効で、修飾キー単独を割り当てたときだけ）
-/// - セッション中だけの Esc 捕捉はアクセシビリティのイベントタップで行う（#51 の判定待ち。
+/// - セッション中だけの Esc 捕捉はアクセシビリティのイベントタップで行う（REC-01。
 ///   `ShortcutCapabilities.supportsEscapeCapture` が有効で、ショートカットを登録でき、設定で Esc でのキャンセルを
 ///   オフにしていない（`GlobalShortcutSetting.cancelsWithEscape`）ときだけ）
 ///
@@ -48,7 +48,7 @@ final class GlobalShortcutController {
   var onStatusChange: (() -> Void)?
 
   /// - Parameters:
-  ///   - capabilities: 修飾キー単独・Esc 捕捉を使うか。アプリは `.modifierOnlyKeys`（Esc 捕捉は #51 の判定まで使わない）
+  ///   - capabilities: 修飾キー単独・Esc 捕捉を使うか。アプリは `.modifierOnlyKeysAndEscape`（修飾キー単独とセッション中の Esc 捕捉を使う）
   ///   - systemShortcuts: 競合を検出する相手（有効なシステムのショートカット）。割当のたびに取得する
   ///   - currentPhase: セッションの現在の状態
   ///   - perform: 実行するセッション操作
@@ -313,7 +313,7 @@ final class GlobalShortcutController {
   // MARK: - Esc の捕捉
 
   private func installEscapeCapture() -> EscapeCaptureStatus {
-    // 設定でオフにしていても、capability が無効なら（#51 の判定まで）どちらにしても使わない
+    // 設定でオフにしていても、capability が無効なら、どちらにしても使わない
     guard capabilities.supportsEscapeCapture, case .active(let setting) = status,
       setting.cancelsWithEscape
     else {
@@ -402,7 +402,7 @@ struct GlobalShortcutSetting: Hashable, Sendable {
   /// 認識中・整形中にもう一度押したときの動作（REC-06）。既定は何もしない
   var pressWhileProcessing: ShortcutPressWhileProcessing = .ignore
   /// セッション中の Esc でキャンセルするか（REC-01）。既定はする。Esc の捕捉そのものは capability
-  /// （`ShortcutCapabilities.supportsEscapeCapture`, #51 の判定待ち）が有効なときだけ使い、ここでオンにしても有効にならない
+  /// （`ShortcutCapabilities.supportsEscapeCapture`）が有効なときだけ使い、ここでオンにしても capability がなければ有効にならない
   var cancelsWithEscape = true
 
   /// 保存された組み合わせ。修飾キー単独（Fn・右 Option 等）は `modifierKey` を決める。

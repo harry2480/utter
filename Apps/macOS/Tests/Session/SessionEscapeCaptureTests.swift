@@ -2,7 +2,7 @@ import Testing
 import UtterCore
 import UtterSpeech
 
-/// ショートカットの Esc 捕捉（#51 の判定待ち。capability は既定で無効）を、セッションの調停のキャンセルにつなぐ（REC-01）。
+/// ショートカットの Esc 捕捉（REC-01。アプリの capability は既定で有効）を、セッションの調停のキャンセルにつなぐ（REC-01）。
 /// 録音・認識・挿入・HUD・イベントタップは Stub に置き換える。
 @MainActor
 struct SessionEscapeCaptureTests {

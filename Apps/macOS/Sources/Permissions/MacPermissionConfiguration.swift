@@ -6,7 +6,7 @@ import UtterCore
 /// 判定が出たら `requirements` だけを書き換える。
 struct MacPermissionConfiguration {
   /// 利用者が有効にしている機能。修飾キー単独のショートカット（#390）は割り当てたときだけ使い、要る入力監視は
-  /// 登録の結果（`ShortcutCoordinator`）から求めるため含めない。Esc の捕捉は #51 の判定まで使わないため含めない
+  /// 登録の結果（`ShortcutCoordinator`）から求めるため含めない。Esc の捕捉は挿入と同じアクセシビリティを使うため、別の機能としては含めない
   var features: Set<AppFeature>
   var requirements: PermissionRequirements
 

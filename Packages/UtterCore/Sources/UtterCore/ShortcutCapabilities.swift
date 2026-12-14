@@ -22,4 +22,9 @@ public struct ShortcutCapabilities: Hashable, Sendable {
   /// 修飾キー単独は、割り当てたときだけ入力監視のイベントタップを作る（通常の組み合わせだけの利用者に権限を増やさない, PERM-01）
   public static let modifierOnlyKeys = ShortcutCapabilities(
     supportsModifierOnly: true, supportsEscapeCapture: false)
+
+  /// 通常のキー組み合わせ・修飾キー単独と、セッション中だけの Esc 捕捉を使う範囲（REC-01）。
+  /// Esc の捕捉はショートカットを登録できたときだけアクセシビリティのイベントタップを作り、録音〜整形中だけ有効にする
+  public static let modifierOnlyKeysAndEscape = ShortcutCapabilities(
+    supportsModifierOnly: true, supportsEscapeCapture: true)
 }

@@ -13,7 +13,7 @@ struct SessionMenuItems: View {
       session.toggle()
     }
     .disabled(!Self.canToggle(session.phase))
-    // Esc の捕捉は #51 の判定まで既定で無効のため、キャンセルはメニューからも行える（REC-01）
+    // Esc を捕捉できないとき（アクセシビリティ未許可・設定でオフ）にも、キャンセルはメニューから行える（REC-01）
     Button("キャンセル") {
       closeMenuBarPanel()
       session.cancel()
