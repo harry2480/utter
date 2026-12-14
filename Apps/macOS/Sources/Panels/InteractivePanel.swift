@@ -10,6 +10,8 @@ import SwiftUI
 /// - ライト・ダークはシステムの外観に従う（中身は SwiftUI の意味の色・素材を使う）
 /// - 閉じたら中身を外す（訳案・回答をパネルに残さない）
 /// - 窓の閉じる・最小化・最大化のボタンは出さない（閉じるボタンは中身に置き、Esc でも閉じる）
+/// - 外（ほかのアプリの窓など）を押してキー入力を受けなくなったら、ふつうの窓の高さに下げ、押した窓の後ろへ回す（閉じない）。
+///   パネルを押すか `bringToFront()` で、また最前面に浮かべる
 @MainActor
 final class InteractivePanel: NSPanel {
   /// 閉じたとき（Esc・閉じるボタン・`close()`）に1回呼ぶ
@@ -40,6 +42,35 @@ final class InteractivePanel: NSPanel {
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { false }
 
+  /// 外を押して後ろへ下がっているか
+  var isLowered: Bool { level == Self.loweredLevel }
+
+  /// キー入力を受けている間の高さ（ほかのアプリの窓より上）
+  static let raisedLevel = NSWindow.Level.floating
+  /// 外を押した後の高さ（ふつうの窓と同じ。押した窓の後ろへ回る）
+  static let loweredLevel = NSWindow.Level.normal
+
+  override func becomeKey() {
+    super.becomeKey()
+    level = Self.raisedLevel
+  }
+
+  override func resignKey() {
+    super.resignKey()
+    // 閉じるときは下げない（閉じた後に開き直すと `present` で浮かべる）
+    guard isVisible else { return }
+    level = Self.loweredLevel
+  }
+
+  /// 後ろへ下がっていれば最前面に浮かべ、キー入力を受ける。下がっていなければ何もしない。浮かべたら `true`
+  @discardableResult
+  func bringToFront() -> Bool {
+    guard isVisible, isLowered else { return false }
+    level = Self.raisedLevel
+    makeKeyAndOrderFront(nil)
+    return true
+  }
+
   /// 中身を置き換えて、`anchor`（AppKit の画面座標の選択範囲。分からなければ `nil`）の近くに出し、キー入力を受ける
   func present(_ content: some View, anchor: CGRect?) {
     let hosting = NSHostingView(rootView: AnyView(content.background(.regularMaterial)))
@@ -54,6 +85,7 @@ final class InteractivePanel: NSPanel {
       FloatingPanelPlacement.frame(
         size: size, anchor: anchor, screens: screens, fallbackScreen: fallback),
       display: true)
+    level = Self.raisedLevel
     makeKeyAndOrderFront(nil)
   }
 

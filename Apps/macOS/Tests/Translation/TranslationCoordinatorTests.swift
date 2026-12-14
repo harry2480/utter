@@ -1233,6 +1233,23 @@ struct TranslationControllerTests {
     #expect(gate.resumeCount == 1)
   }
 
+  @Test("TRN-01: 外を押して後ろへ下がっている間にもう一度押すと、閉じずに最前面に戻す。次に押すと閉じる")
+  func toggleBringsLoweredPanelToFront() async {
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    let controller = controller(arbiter: arbiter)
+    controller.toggle()
+
+    presenter.panelLowered = true
+    controller.toggle()
+    #expect(controller.isOpen)
+    #expect(presenter.events.last == .bringToFront)
+    #expect(arbiter.active == .translation)
+
+    controller.toggle()
+    #expect(!controller.isOpen)
+    #expect(arbiter.active == nil)
+  }
+
   @Test("TRN-04: 置き換えて閉じたら調停を終え、メニューの元に戻すを出す。元に戻したら消す")
   func replaceAndUndoRefreshState() async {
     sender.events = { _ in

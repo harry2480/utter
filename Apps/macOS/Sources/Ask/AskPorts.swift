@@ -317,6 +317,8 @@ protocol AskPresenting: AnyObject {
   func showPanel(_ content: AskPanelContent)
   /// パネルを閉じる
   func dismissPanel()
+  /// 外を押して後ろへ下がっているパネルを最前面に戻す。戻したら `true`（下がっていない・開いていなければ `false`）
+  func bringPanelToFront() -> Bool
   /// 結果を通知する。本文は含めない
   func showNotice(_ notice: AskNotice)
   /// クリップボードへコピーする。コピーできたら `true`

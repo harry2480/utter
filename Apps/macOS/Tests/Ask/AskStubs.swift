@@ -186,6 +186,7 @@ final class StubAskPresenter: AskPresenting {
   enum Event: Equatable {
     case panel(AskPanelContent)
     case dismiss
+    case bringToFront
     case notice(AskNotice)
     case copy(String)
   }
@@ -203,6 +204,14 @@ final class StubAskPresenter: AskPresenting {
   var dismissed: Bool { events.contains(.dismiss) }
 
   func showPanel(_ content: AskPanelContent) { events.append(.panel(content)) }
+  /// `true` にすると、パネルが外を押して後ろへ下がっている扱いにする（`bringPanelToFront` で戻して `false` に戻す）
+  var panelLowered = false
+  func bringPanelToFront() -> Bool {
+    guard panelLowered else { return false }
+    panelLowered = false
+    events.append(.bringToFront)
+    return true
+  }
   func dismissPanel() { events.append(.dismiss) }
   func showNotice(_ notice: AskNotice) { events.append(.notice(notice)) }
   func copy(_ text: String) -> Bool {
