@@ -35,6 +35,15 @@ enum FloatingPanelPlacement {
     return clamp(CGRect(origin: origin, size: size), into: screen)
   }
 
+  /// 画面の中央に置くウィンドウの位置と大きさ（翻訳ウィンドウ, TRN-14）。画面より大きければ画面の大きさまで縮める
+  static func centered(size: CGSize, in screen: CGRect) -> CGRect {
+    let fitted = CGSize(
+      width: min(size.width, screen.width), height: min(size.height, screen.height))
+    return CGRect(
+      x: screen.midX - fitted.width / 2, y: screen.midY - fitted.height / 2,
+      width: fitted.width, height: fitted.height)
+  }
+
   /// 選択範囲と重なりのいちばん大きい画面。どの画面とも重ならなければ `nil`
   static func screen(containing anchor: CGRect, in screens: [CGRect]) -> CGRect? {
     // 幅か高さが 0 の範囲（挿入位置）は重なりの面積が 0 になるため、少し広げて比べる

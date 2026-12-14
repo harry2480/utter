@@ -1,10 +1,11 @@
+import Foundation
 import UtterAI
 import UtterCore
 import UtterPersistence
 import UtterText
 
-// 翻訳（2.8節, #441）で使う送信とパネルの境界。本番は `TranslationRequestPipeline` と翻訳パネル、テストは Stub を渡す。
-// 原文・訳案は、どれも記録・ログ出力しない（TRN-11）。
+// 翻訳（2.8節, #441）で使う送信・履歴・使用量・ウィンドウの境界。本番は `TranslationRequestPipeline`・`TranslationHistoryAccessor`・
+// `TranslationUsageReader`・翻訳ウィンドウ、テストは Stub を渡す。原文・訳案は、どれも記録・ログ出力しない（TRN-11）。
 
 /// 訳す先の決定と、翻訳の1回の送信（TRN-03・07・08, AC-06）。
 ///
@@ -26,6 +27,48 @@ protocol TranslationRequestSending: AnyObject {
     _ request: TranslationRequest,
     sensitivity: @escaping @MainActor () -> SensitiveInputDecision
   ) async -> TranslationSendStart
+}
+
+/// 翻訳の履歴の読み書き（TRN-12）。本番は `TranslationHistoryAccessor`（設定を読むたびに読み直し、`TranslationHistoryStore` へ）
+@MainActor
+protocol TranslationHistoryAccess: AnyObject {
+  /// 設定で履歴が有効か
+  var isEnabled: Bool { get }
+  /// 全削除の世代。翻訳を始めたときに読み、保存のときに渡す
+  func currentGeneration() -> InputHistoryRemovalGate.Generation
+  /// 翻訳を保存する（同じ ID は置き換える）。保存できなくても翻訳は続ける
+  func record(
+    _ entry: TranslationHistoryEntry, startDecision: SensitiveInputDecision,
+    generation: InputHistoryRemovalGate.Generation) async
+  /// 最終更新の新しい順の履歴。無効・読めなければ空
+  func entries() async -> [TranslationHistoryEntry]
+}
+
+/// 履歴を残さない（テスト・組み立て前の既定）
+@MainActor
+final class DisabledTranslationHistory: TranslationHistoryAccess {
+  var isEnabled: Bool { false }
+  func currentGeneration() -> InputHistoryRemovalGate.Generation {
+    InputHistoryRemovalGate().current
+  }
+  func record(
+    _ entry: TranslationHistoryEntry, startDecision: SensitiveInputDecision,
+    generation: InputHistoryRemovalGate.Generation
+  ) async {}
+  func entries() async -> [TranslationHistoryEntry] { [] }
+}
+
+/// 翻訳ウィンドウに出す今月の推定費用（AI-05・AI-08）。本番は `TranslationUsageReader`（月次予算・単価表がそろうときだけ）
+@MainActor
+protocol TranslationUsageReading: AnyObject {
+  /// 表示する文（例：「$0.12（約 ¥19）」）。出せなければ `nil`（出さない）
+  func monthlyCostText() async -> String?
+}
+
+/// 使用量を出さない（テスト・組み立て前の既定）
+@MainActor
+final class NoTranslationUsage: TranslationUsageReading {
+  func monthlyCostText() async -> String? { nil }
 }
 
 /// 送ってよい文脈（CTX-03）。前面アプリの名前・ウィンドウタイトル・URL は持たない
@@ -114,6 +157,16 @@ enum TranslationPanelPhase: Hashable, Sendable {
   case problem(TranslationProblem)
 }
 
+/// 原文をどこから得たか（TRN-02・13・14）
+enum TranslationSourceKind: Hashable, Sendable {
+  /// 他のアプリで選んだ文。値と選択範囲を確かめられた場所なら置き換えられる
+  case selection
+  /// 翻訳ウィンドウの下の入力欄に打った文。置き換え先がないため、コピーだけ使える（TRN-13）
+  case typed
+  /// 履歴から開き直した翻訳。置き換え先がないため、コピーだけ使える（TRN-12）
+  case history
+}
+
 /// 翻訳パネルに出す内容。原文・訳案を持つため、記録・ログ出力しない（文字列表現・リフレクションでは本文を伏せる）
 struct TranslationPanelContent: Hashable, Sendable {
   /// 原文（選択テキスト）
@@ -148,6 +201,8 @@ struct TranslationPanelContent: Hashable, Sendable {
   var situation: String?
   /// 状況の候補に出す、直近に使った状況（新しい順）
   var recentSituations: [String] = []
+  /// 原文をどこから得たか。選択以外（打った文・履歴）は `canReplace` を `false` にする
+  var sourceKind: TranslationSourceKind = .selection
 
   /// 何かを送っている途中か。送っている間は、ほかの送信（チップ・戻し訳）を始めない（TRN-07：操作1回につき送信1回）
   var isSending: Bool {
@@ -301,12 +356,59 @@ extension TranslationHandoff: CustomStringConvertible, CustomReflectable {
   }
 }
 
-/// 翻訳パネル・通知・退避を表示する
+extension Notification.Name {
+  /// 設定画面から翻訳の履歴を全部消した（TRN-12）。翻訳ウィンドウの一覧を読み直す。本文は載せない
+  static let translationHistoryRemovedAll = Notification.Name("UtterTranslationHistoryRemovedAll")
+}
+
+/// 翻訳ウィンドウの左に出す履歴の一覧（TRN-12）。原文の書き出しを持つため、記録・ログ出力しない
+struct TranslationHistoryList: Hashable, Sendable {
+  /// 1件。見出しは原文の書き出し
+  struct Item: Hashable, Sendable, Identifiable {
+    let id: UUID
+    let title: String
+  }
+
+  /// 設定で履歴が有効か。無効なら一覧の代わりに案内を出す
+  var isEnabled = false
+  var items: [Item] = []
+  /// いま開いている翻訳の履歴の件。開いていなければ `nil`
+  var selectedID: UUID?
+}
+
+extension TranslationHistoryList: CustomStringConvertible, CustomReflectable {
+  /// 本文は出さない（TRN-11）
+  var description: String {
+    "TranslationHistoryList(isEnabled: \(isEnabled), items: \(items.count))"
+  }
+
+  var customMirror: Mirror {
+    Mirror(
+      self, children: ["isEnabled": isEnabled, "items": items.count], displayStyle: .struct)
+  }
+}
+
+extension TranslationHistoryList.Item: CustomStringConvertible, CustomReflectable {
+  /// 本文は出さない（TRN-11）
+  var description: String { "TranslationHistoryList.Item(titleLength: \(title.count))" }
+
+  var customMirror: Mirror {
+    Mirror(self, children: ["titleLength": title.count], displayStyle: .struct)
+  }
+}
+
+/// 翻訳ウィンドウ・通知・退避を表示する
 @MainActor
 protocol TranslationPresenting: AnyObject {
-  /// パネルを出す（開いていれば中身を置き換える）
+  /// ウィンドウを出し、訳している翻訳を出す（開いていれば中身を置き換える）
   func showPanel(_ content: TranslationPanelContent)
-  /// パネルを閉じる
+  /// ウィンドウを出し、翻訳のない空の状態（下の入力欄に打てる状態）にする（TRN-13・14）。`target` は次に打った文を訳す先
+  func showEmpty(target: TextLanguage)
+  /// 左の履歴の一覧を出す（TRN-12）
+  func showHistory(_ history: TranslationHistoryList)
+  /// 今月の推定費用を出す。`nil` なら出さない（AI-08）
+  func showUsage(_ text: String?)
+  /// ウィンドウを閉じる
   func dismissPanel()
   /// 外を押して後ろへ下がっているパネルを最前面に戻す。戻したら `true`（下がっていない・開いていなければ `false`）
   func bringPanelToFront() -> Bool

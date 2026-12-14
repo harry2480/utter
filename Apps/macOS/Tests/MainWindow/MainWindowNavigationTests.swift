@@ -3,9 +3,10 @@ import Testing
 /// 本体ウィンドウの画面の切り替え（#306）
 @MainActor
 struct MainWindowNavigationTests {
-  @Test("サイドバーはホーム・辞書・スタイル・ペット・設定の順に並ぶ") func sidebarOrder() {
-    #expect(MainWindowRoute.allCases == [.home, .dictionary, .style, .pet, .settings])
-    #expect(MainWindowRoute.allCases.map(\.title) == ["ホーム", "辞書", "スタイル", "ペット", "設定"])
+  @Test("サイドバーはホーム・辞書・スタイル・翻訳・ペット・設定の順に並ぶ（翻訳は TRN-14）") func sidebarOrder() {
+    #expect(
+      MainWindowRoute.allCases == [.home, .dictionary, .style, .translation, .pet, .settings])
+    #expect(MainWindowRoute.allCases.map(\.title) == ["ホーム", "辞書", "スタイル", "翻訳", "ペット", "設定"])
   }
 
   @Test("名前とアイコンは画面ごとに異なる") func titlesAndIconsAreUnique() {

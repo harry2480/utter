@@ -1,10 +1,12 @@
 import Observation
 
-/// 本体ウィンドウ（WIN-01）で切り替える画面（#306）。並び順がサイドバーの並び順
+/// 本体ウィンドウ（WIN-01）で切り替える画面（#306）。並び順がサイドバーの並び順。
+/// 「翻訳」は翻訳ウィンドウ（別のウィンドウ）への入口（TRN-14）で、スタイルの後・ペットの前に置く
 enum MainWindowRoute: String, CaseIterable, Identifiable, Sendable {
   case home
   case dictionary
   case style
+  case translation
   case pet
   case settings
 
@@ -16,6 +18,7 @@ enum MainWindowRoute: String, CaseIterable, Identifiable, Sendable {
     case .home: "ホーム"
     case .dictionary: "辞書"
     case .style: "スタイル"
+    case .translation: "翻訳"
     case .pet: "ペット"
     case .settings: "設定"
     }
@@ -27,6 +30,7 @@ enum MainWindowRoute: String, CaseIterable, Identifiable, Sendable {
     case .home: "house"
     case .dictionary: "character.book.closed"
     case .style: "textformat"
+    case .translation: "character.bubble"
     case .pet: "pawprint"
     case .settings: "gearshape"
     }

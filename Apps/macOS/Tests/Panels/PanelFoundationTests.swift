@@ -76,6 +76,18 @@ struct PanelFoundationTests {
   private let screen = CGRect(x: 0, y: 0, width: 1440, height: 875)
   private let size = CGSize(width: 400, height: 200)
 
+  @Test("TRN-14: 翻訳ウィンドウは画面の中央に置き、画面より大きければ画面に収まるまで縮める")
+  func centersWindow() {
+    let window = CGSize(width: 960, height: 680)
+    #expect(
+      FloatingPanelPlacement.centered(size: window, in: screen)
+        == CGRect(x: 240, y: 97.5, width: 960, height: 680))
+    let small = CGRect(x: 100, y: 50, width: 800, height: 600)
+    #expect(
+      FloatingPanelPlacement.centered(size: window, in: small)
+        == CGRect(x: 100, y: 50, width: 800, height: 600))
+  }
+
   @Test("TRN-01, ASK-01: 選択範囲が分かれば、その下に左端をそろえて置く")
   func placesBelowSelection() {
     let anchor = CGRect(x: 300, y: 500, width: 120, height: 18)

@@ -1,6 +1,6 @@
 import Observation
 
-/// 翻訳をショートカット・メニューから始める・閉じる（TRN-01, #441）。
+/// 翻訳をショートカット・メニュー・本体ウィンドウから始める・閉じる（TRN-01・14, #441）。
 ///
 /// 始める前に `PanelFeatureArbiter` で録音のセッション・Edit Mode・気軽に聞くと調停し、始められなければ通知だけ出す。
 /// パネルを閉じたら（始められなかったときを含む）調停を終える。開いている間にもう一度押すと閉じる。
@@ -51,6 +51,27 @@ final class TranslationController {
     }
     isOpen = true
     coordinator.begin(handoff: handoff)
+    refresh()
+  }
+
+  /// 本体ウィンドウの「翻訳」から、翻訳のない空のウィンドウを開く（TRN-14）。選択は読まない。
+  /// 開いていれば最前面に戻すだけ。録音・Edit Mode・気軽に聞くの間は開かずに通知する
+  func openWindow() {
+    if coordinator.isOpen {
+      _ = presenter.bringPanelToFront()
+      return
+    }
+    switch arbiter.begin(.translation) {
+    case nil:
+      break
+    case .sessionBusy?:
+      presenter.showNotice(.sessionInProgress)
+      return
+    case .featureActive?:
+      presenter.showNotice(.otherPanelOpen)
+      return
+    }
+    coordinator.openWindow()
     refresh()
   }
 

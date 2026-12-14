@@ -69,6 +69,14 @@ struct TranslationPanelPaletteTests {
     }
   }
 
+  @Test("TRN-14: アクセントの面の上の文字（「入力欄に置き換え」「訳す」）も 4.5:1 以上")
+  func onAccentContrast() {
+    for palette in [TranslationPanelPalette.light, .dark] {
+      let ratio = SRGBColor.contrastRatio(palette.onAccent, palette.accent)
+      #expect(ratio >= 4.5, "\(palette.onAccent.hex) on \(palette.accent.hex): \(ratio)")
+    }
+  }
+
   @Test("#443: 選んでいる行は、ほかの行とも面とも違う色にする")
   func selectedRowIsDistinct() {
     for palette in [TranslationPanelPalette.light, .dark] {

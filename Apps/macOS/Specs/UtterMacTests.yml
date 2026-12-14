@@ -16,11 +16,11 @@ targets:
       - path: Sources/SelectionEditing
       # 翻訳・気軽に聞くのパネルの土台（調停・置く位置・キー入力を受けるパネル, #438）
       - path: Sources/Panels
-      # 翻訳の流れと送信（#441）。パネルの画面は含めない
+      # 翻訳の流れと送信・履歴（#441, TRN-12）。ウィンドウの画面は含めない
       - path: Sources/Translation
         excludes:
           - "*View.swift"
-          - TranslationPanel.swift
+          - TranslationWindow.swift
       # 気軽に聞くの流れと送信・履歴（#446）。パネルの画面は含めない
       - path: Sources/Ask
         excludes:
@@ -76,6 +76,8 @@ targets:
       - path: Sources/Design/UtterPalette.swift
       # 本体ウィンドウの画面の切り替え（#306）
       - path: Sources/MainWindow/MainWindowRoute.swift
+      # 本体ウィンドウの「翻訳」の入口に出す内容（TRN-14。画面は含めない）
+      - path: Sources/MainWindow/Translation/TranslationEntryState.swift
       # 本体ウィンドウを開いている間だけ Dock に出す判定（#326）
       - path: Sources/MainWindow/MainWindowActivation.swift
       # ペット画面の状態と保存（#319）

@@ -87,6 +87,25 @@ final class SettingsModel {
     return true
   }
 
+  /// 翻訳の履歴の「履歴を消す」の状態（TRN-12）
+  enum TranslationHistoryRemoval: Equatable {
+    case idle
+    case removing
+    /// 消した
+    case removed
+    /// データベースを開けない・消せない。もう一度消せる
+    case failed
+  }
+
+  private(set) var translationHistoryRemovalState: TranslationHistoryRemoval = .idle
+
+  /// 翻訳の履歴をすべて消す（TRN-12）。設定の値は変えない。消している途中なら何もしない
+  func removeTranslationHistory() async {
+    guard translationHistoryRemovalState != .removing else { return }
+    translationHistoryRemovalState = .removing
+    translationHistoryRemovalState = await removeTranslationHistoryAction() ? .removed : .failed
+  }
+
   /// 質問の履歴をオフにして保存するときに、残っている履歴を消すか（ASK-08）。既定は消す。
   /// 保存済みの設定で履歴がオンのまま、画面でオフにしたときだけ使う
   var removesAskHistoryOnDisable = true
@@ -102,6 +121,8 @@ final class SettingsModel {
   private let removeUsageStatistics: @Sendable () async -> Bool
   /// 質問の履歴をすべて消す（ASK-08）。消せたら `true`。消す前に全削除の世代を進め、それより前に始めた保存を書き込ませない
   private let removeAskHistory: @MainActor () async -> Bool
+  /// 翻訳の履歴をすべて消す（TRN-12）。消せたら `true`。消す前に全削除の世代を進め、それより前に始めた保存を書き込ませない
+  private let removeTranslationHistoryAction: @MainActor () async -> Bool
   /// 履歴を消している途中の処理（テストで待つ）
   private(set) var askHistoryRemoval: Task<Void, Never>?
   /// 一度開いた保存先を使い回す（読み直すたびにデータベースを開き直さない）
@@ -134,6 +155,7 @@ final class SettingsModel {
     openUsageStore: @escaping @Sendable () async throws -> MonthlyUsageStore,
     removeUsageStatistics: @escaping @Sendable () async -> Bool = { false },
     removeAskHistory: @escaping @MainActor () async -> Bool = { true },
+    removeTranslationHistory: @escaping @MainActor () async -> Bool = { true },
     now: @escaping @Sendable () -> Date = { Date() },
     calendar: Calendar = .current
   ) {
@@ -141,6 +163,7 @@ final class SettingsModel {
     self.openUsageStore = openUsageStore
     self.removeUsageStatistics = removeUsageStatistics
     self.removeAskHistory = removeAskHistory
+    self.removeTranslationHistoryAction = removeTranslationHistory
     self.now = now
     self.calendar = calendar
     let settings = store.load()

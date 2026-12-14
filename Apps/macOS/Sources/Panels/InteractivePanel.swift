@@ -2,8 +2,9 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-/// 翻訳・気軽に聞くで使う、操作できる浮動パネルの土台（#438）。
+/// 翻訳ウィンドウ・気軽に聞くで使う、操作できる浮動パネルの土台（#438）。
 ///
+/// 気軽に聞くは選択範囲の近くに、翻訳ウィンドウは画面の中央に決まった大きさで出す（TRN-14）。
 /// 録音の HUD（マウスを無視する）や Edit Mode のパネル（キー入力を受けない）と違い、前面のアプリを切り替えずに
 /// （nonactivating）キー入力を受ける。選択範囲の近くか画面の上中央に出す（`FloatingPanelPlacement`）。
 /// - Esc で閉じる。ただし日本語入力の変換中（未確定の文字がある間）の Esc は入力メソッドに渡し、閉じない
@@ -77,16 +78,32 @@ final class InteractivePanel: NSPanel {
     contentView = hosting
     let size = hosting.fittingSize
     let screens = NSScreen.screens.map(\.visibleFrame)
-    let mouse = NSEvent.mouseLocation
-    let fallback =
-      (NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main)?
-      .visibleFrame ?? screens.first ?? .zero
+    let fallback = mouseScreenFrame
     setFrame(
       FloatingPanelPlacement.frame(
         size: size, anchor: anchor, screens: screens, fallbackScreen: fallback),
       display: true)
     level = Self.raisedLevel
     makeKeyAndOrderFront(nil)
+  }
+
+  /// 中身を置き換えて、`size` の大きさでマウスのある画面の中央に出し、キー入力を受ける（翻訳ウィンドウ, TRN-14）。
+  /// 中身は窓の大きさに合わせて伸び縮みさせる（画面より小さい画面では、画面に収まるまで縮める）
+  func present(_ content: some View, size: CGSize) {
+    let hosting = NSHostingView(rootView: AnyView(content))
+    // 中身の大きさで窓の大きさを決めない（窓の大きさはここで決める）
+    hosting.sizingOptions = []
+    contentView = hosting
+    setFrame(FloatingPanelPlacement.centered(size: size, in: mouseScreenFrame), display: true)
+    level = Self.raisedLevel
+    makeKeyAndOrderFront(nil)
+  }
+
+  /// マウスのある画面の、Dock・メニューバーを除いた範囲
+  private var mouseScreenFrame: CGRect {
+    let mouse = NSEvent.mouseLocation
+    return (NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main)?
+      .visibleFrame ?? NSScreen.screens.first?.visibleFrame ?? .zero
   }
 
   override func sendEvent(_ event: NSEvent) {

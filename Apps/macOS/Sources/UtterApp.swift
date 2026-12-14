@@ -26,6 +26,8 @@ struct UtterApp: App {
   /// 質問の履歴の全削除の世代（ASK-08）。聞くの保存と設定画面の「履歴を消す」で同じものを使い、
   /// 消す前に始めた保存が後から書き込まれないようにする
   private static let askHistoryGate = InputHistoryRemovalGate()
+  /// 翻訳の履歴の全削除の世代（TRN-12）。翻訳の保存と設定画面の「履歴を消す」で同じものを使う
+  private static let translationHistoryGate = InputHistoryRemovalGate()
   /// 使用量と費用の統計の記録の口（AI-08）。送信・音声入力の記録と「統計を消す」で同じ待ち行列を使い、順序を入れ替えない
   private static let usage = UsageEventRecorder.standard(database: database, calendar: calendar)
   /// 統計の日の区切りに使う暦。記録（`usage`）とホームの集計（#313）で同じ値を使う。
@@ -49,7 +51,8 @@ struct UtterApp: App {
   @State private var composition = AppComposition(
     claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
     chatGPTAccount: Self.chatGPTAccount, database: Self.database, usage: Self.usage,
-    settingsStore: Self.settingsStore, askHistoryGate: Self.askHistoryGate)
+    settingsStore: Self.settingsStore, askHistoryGate: Self.askHistoryGate,
+    translationHistoryGate: Self.translationHistoryGate)
   /// メニューの状態と切り替え（#197）。設定画面と同じ保存先（UserDefaults の設定）を使う
   @State private var menuBar = MenuBarModel.standard()
   /// 設定画面の状態一式。本体ウィンドウの「設定」（#324）に出す。
@@ -58,7 +61,8 @@ struct UtterApp: App {
     claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
     chatGPTAccount: Self.chatGPTAccount, database: Self.database, usage: Self.usage,
     sttEngine: AppComposition.selectedEngine(), navigation: Self.settingsNavigation,
-    calendar: Self.calendar, askHistoryGate: Self.askHistoryGate)
+    calendar: Self.calendar, askHistoryGate: Self.askHistoryGate,
+    translationHistoryGate: Self.translationHistoryGate)
   /// 辞書の編集の状態。本体ウィンドウの辞書画面（#314）に出す
   @State private var dictionary = DictionaryEditorModel.standard(database: Self.database)
   /// ホームの文字数の読み込み。本体ウィンドウのホーム（#313）に出す
@@ -96,6 +100,7 @@ struct UtterApp: App {
       navigation: Self.mainWindowNavigation, activation: Self.mainWindowActivation,
       petCorner: composition.petCorner, settings: settings,
       dictionary: dictionary,
+      translation: composition.translation,
       home: HomeScreenModels(
         usage: home, recentInputs: recentInputs,
         shortcutStatus: { [shortcuts = composition.shortcuts] in shortcuts.status }))

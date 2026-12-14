@@ -59,6 +59,9 @@ final class StubTranslationRequestSender: TranslationRequestSending {
 final class StubTranslationPresenter: TranslationPresenting {
   enum Event: Equatable {
     case panel(TranslationPanelContent)
+    case empty(TextLanguage)
+    case history(TranslationHistoryList)
+    case usage(String?)
     case dismiss
     case bringToFront
     case notice(TranslationNotice)
@@ -82,7 +85,20 @@ final class StubTranslationPresenter: TranslationPresenting {
 
   var dismissed: Bool { events.contains(.dismiss) }
 
+  /// 最後に出した履歴の一覧
+  var lastHistory: TranslationHistoryList? {
+    events.compactMap { if case .history(let list) = $0 { list } else { nil } }.last
+  }
+
+  /// 空の状態を出した回数
+  var emptyCount: Int {
+    events.filter { if case .empty = $0 { true } else { false } }.count
+  }
+
   func showPanel(_ content: TranslationPanelContent) { events.append(.panel(content)) }
+  func showEmpty(target: TextLanguage) { events.append(.empty(target)) }
+  func showHistory(_ history: TranslationHistoryList) { events.append(.history(history)) }
+  func showUsage(_ text: String?) { events.append(.usage(text)) }
   /// `true` にすると、パネルが外を押して後ろへ下がっている扱いにする（`bringPanelToFront` で戻して `false` に戻す）
   var panelLowered = false
   func bringPanelToFront() -> Bool {
@@ -125,6 +141,39 @@ final class StubTranslationSpeaker: TranslationSpeaking {
   func stop() {
     stopCount += 1
   }
+}
+
+/// 翻訳の履歴の Stub（TRN-12）。保存した件と入力先の判定を覚え、`TranslationHistoryStore` と同じく機密入力・無効では残さない
+@MainActor
+final class StubTranslationHistory: TranslationHistoryAccess {
+  var isEnabled = true
+  private(set) var stored: [TranslationHistoryEntry] = []
+  private(set) var decisions: [SensitiveInputDecision] = []
+  private let gate = InputHistoryRemovalGate()
+
+  func currentGeneration() -> InputHistoryRemovalGate.Generation { gate.current }
+
+  func record(
+    _ entry: TranslationHistoryEntry, startDecision: SensitiveInputDecision,
+    generation: InputHistoryRemovalGate.Generation
+  ) async {
+    decisions.append(startDecision)
+    guard isEnabled, startDecision.allowsHistory else { return }
+    stored.removeAll { $0.id == entry.id }
+    stored.insert(entry, at: 0)
+  }
+
+  func entries() async -> [TranslationHistoryEntry] { isEnabled ? stored : [] }
+
+  /// 保存済みの件として置く（開き直しのテスト用）
+  func seed(_ entry: TranslationHistoryEntry) { stored.insert(entry, at: 0) }
+}
+
+/// 今月の推定費用の Stub
+@MainActor
+final class StubTranslationUsage: TranslationUsageReading {
+  var text: String?
+  func monthlyCostText() async -> String? { text }
 }
 
 /// 気軽に聞くから渡した選択で、入力欄を比べた回数（ASK-09, #447）

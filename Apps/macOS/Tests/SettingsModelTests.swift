@@ -512,6 +512,31 @@ struct SettingsModelTests {
       removeAskHistory: { await removals.remove() }, now: { now }, calendar: calendar)
   }
 
+  @Test("TRN-12: 「履歴を消す」は設定を変えずに翻訳の履歴を消し、消せなければもう一度押せる")
+  func removesTranslationHistory() async throws {
+    // 既定はオフ（7章）のため、オンにしてから消し、オンのまま残ることを確かめる
+    var settings = AppSettings()
+    settings.translationPreferences.historyEnabled = true
+    try store.save(settings)
+    let usageStore = self.usageStore
+    let now = self.now
+    var results = [false, true]
+    var calls = 0
+    let model = SettingsModel(
+      store: store, openUsageStore: { usageStore },
+      removeTranslationHistory: {
+        calls += 1
+        return results.removeFirst()
+      }, now: { now }, calendar: calendar)
+
+    await model.removeTranslationHistory()
+    #expect(model.translationHistoryRemovalState == .failed)
+    await model.removeTranslationHistory()
+    #expect(model.translationHistoryRemovalState == .removed)
+    #expect(calls == 2)
+    #expect(store.load().translationPreferences.historyEnabled)
+  }
+
   @Test("ASK-08: 履歴を消している途中は、履歴をオンにして保存できない。消し終えたらオンにできる")
   func reenablingWaitsForRemoval() async throws {
     try store.save(AppSettings(askHistoryEnabled: true))
