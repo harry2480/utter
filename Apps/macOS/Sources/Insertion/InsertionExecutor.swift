@@ -18,6 +18,9 @@ enum InsertionPreviewCause: Hashable, Sendable {
   case realtimeDirectStopped(RealtimeDirectStopReason, wroteText: Bool)
   /// アプリの異常終了後の起動時に、一時音声から復旧した（7章, AC-10）。元の入力欄は変わっている可能性が高いため、挿入を試さない
   case recoveredAfterRestart
+  /// Electron 製のアプリへ改行を含む文字列を入れようとした（INS-03, #471）。組み込みのターミナルと入力欄を見分けられないため、
+  /// 改行がコマンドの実行にならないよう自動で入れない
+  case multilineInElectronApp
 }
 
 /// 1回の挿入の結末。
@@ -158,7 +161,7 @@ final class InsertionExecutor {
     if initial?.isApplicationLevel == true || initial?.isElectronApp == true,
       prepared.contains(where: \.isNewline)
     {
-      return showPreview(text, cause: .plan(.multilineInTerminal), attempts: [], clipboard: nil)
+      return showPreview(text, cause: .multilineInElectronApp, attempts: [], clipboard: nil)
     }
 
     var attempts: [InsertionResult] = []

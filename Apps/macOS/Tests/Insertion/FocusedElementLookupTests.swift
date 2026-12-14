@@ -319,6 +319,34 @@ struct FocusedElementLookupTests {
     #expect(requests.pauses == 0)
   }
 
+  @Test("#471: 促し済みで待たないときも、問い合わせの間に入力欄が取れるようになっていれば、待たずに探し直した結果を使う")
+  func reResolvesWithoutWaitingWhenAlreadyRequested() throws {
+    var lookups = 0
+    var requested = 0
+    let lookup = FocusedElementLookup<Element>(
+      systemFocusedElement: {
+        lookups += 1
+        // 1回目（促す前）は取れず、促した後の探し直しで取れる
+        return lookups > 1 ? .found(field) : .failed(code: -25212)
+      },
+      systemFocusedApplication: { .failed(code: -25212) },
+      frontmostApplication: { frontmost },
+      focusedElement: { _ in .failed(code: -25212) },
+      isApplicationLevelAllowed: { $0.name == "frontmost" },
+      isSameApplication: { $0.name == $1.name },
+      requestTree: { _ in
+        requested += 1
+        return false
+      },
+      pause: { Issue.record("待たない") })
+    var codes: [Int32] = []
+    let result = try #require(lookup.resolveRequestingTree(failureCodes: &codes))
+    #expect(result.route == .systemWide)
+    #expect(result.element == field)
+    #expect(requested == 1)
+    #expect(lookups == 2)
+  }
+
   @Test("#471: 入力欄を取れたとき・アプリが応答しないときは促さない")
   func doesNotRequestWhenFoundOrUnresponsive() throws {
     let found = TreeRequests()
