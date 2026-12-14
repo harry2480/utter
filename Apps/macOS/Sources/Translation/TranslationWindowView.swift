@@ -33,6 +33,8 @@ struct TranslationWindowView: View {
   @State private var appeared = false
   /// 下の入力欄の高さ。調整パネルをそのすぐ上に開くのに使う
   @State private var composeBarHeight: CGFloat = 92
+  /// 原文を全部見せているか。訳す文が変わるたびに畳む
+  @State private var sourceExpanded = false
 
   /// 設定画面を開く前に、下の入力欄の打ちかけの文を預ける操作。設定画面へ移るとウィンドウを閉じるため
   private var windowActions: TranslationPanelActions {
@@ -54,6 +56,12 @@ struct TranslationWindowView: View {
         .frame(width: 1)
         .accessibilityHidden(true)
       VStack(spacing: 0) {
+        // 閉じるボタンの段。スクロールしないので、中身が下に潜っても重ならない
+        HStack {
+          Spacer()
+          closeButton
+        }
+        .frame(height: 40)
         ScrollViewReader { proxy in
           ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -88,7 +96,9 @@ struct TranslationWindowView: View {
                 emptyState
               }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .animation(motion(.easeOut(duration: 0.4)), value: model.content?.phase)
             .animation(motion(.easeOut(duration: 0.4)), value: model.content?.candidates.isEmpty)
@@ -98,6 +108,7 @@ struct TranslationWindowView: View {
               motion(.easeOut(duration: 0.4)), value: model.content?.showsFollowUpSuggestions)
           }
           // 質問を足した・回答が届いたら、いちばん新しいやり取りまで送る
+          .onChange(of: model.content?.source) { _, _ in sourceExpanded = false }
           .onChange(of: model.content?.followUps.last) { _, last in
             guard let last else { return }
             withAnimation(motion(.easeOut(duration: 0.25))) {
@@ -137,7 +148,6 @@ struct TranslationWindowView: View {
       }
       .animation(motion(.easeOut(duration: 0.2)), value: model.isAdjustPanelOpen)
       .background(UtterTheme.translationSurface)
-      .overlay(alignment: .topTrailing) { closeButton }
     }
     .foregroundStyle(UtterTheme.translationText)
     .background(UtterTheme.translationSurface)
@@ -224,7 +234,6 @@ struct TranslationWindowView: View {
         .foregroundStyle(UtterTheme.translationSecondaryText)
     }
     .padding(.top, 24)
-    .padding(.trailing, 32)
   }
 
   // MARK: - 原文
@@ -249,15 +258,31 @@ struct TranslationWindowView: View {
         TranslationTargetMenu(
           target: content.target, choose: actions.chooseTarget, style: .chip)
       }
-      Text(content.source)
-        .font(.system(size: 15))
-        .lineSpacing(3)
-        .lineLimit(8)
-        .truncationMode(.tail)
-        .textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityLabel("原文")
-        .accessibilityValue(content.source)
+      // 原文は1行に畳んでおき、右の矢印で開く（訳案を先に見せる）
+      HStack(alignment: .top, spacing: 8) {
+        Text(content.source)
+          .font(.system(size: 15))
+          .lineSpacing(3)
+          .lineLimit(sourceExpanded ? 8 : 1)
+          .truncationMode(.tail)
+          .textSelection(.enabled)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .accessibilityLabel("原文")
+          .accessibilityValue(content.source)
+        Button {
+          sourceExpanded.toggle()
+        } label: {
+          Image(systemName: sourceExpanded ? "chevron.up" : "chevron.up.chevron.down")
+            .frame(width: 24, height: 22)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(UtterTheme.translationSecondaryText)
+        .accessibilityLabel("原文の全体")
+        .accessibilityValue(sourceExpanded ? "開いています" : "畳んでいます")
+        .help(sourceExpanded ? "原文を畳む" : "原文を全部見る")
+      }
+      .animation(motion(.easeOut(duration: 0.2)), value: sourceExpanded)
       HStack(spacing: 4) {
         IconButton(systemName: "doc.on.doc", title: "原文をコピー") { actions.copySource() }
         IconButton(systemName: "square.and.pencil", title: "原文を下の入力欄で直して訳し直す") {
@@ -276,8 +301,6 @@ struct TranslationWindowView: View {
     .padding(.vertical, 14)
     .background(UtterTheme.translationCard, in: RoundedRectangle(cornerRadius: 22))
     .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(UtterTheme.translationStroke))
-    // 右上の閉じるボタンと重ならないよう、カードの右に余白を取る
-    .padding(.trailing, 32)
   }
 
   /// 原文の出どころの案内。置き換えられないときは、コピーして使うことを伝える
@@ -588,7 +611,7 @@ struct TranslationWindowView: View {
     }
     .buttonStyle(.borderless)
     .foregroundStyle(UtterTheme.translationSecondaryText)
-    .padding(12)
+    .padding(.trailing, 12)
     .accessibilityLabel("閉じる")
     .help("閉じる（Esc）")
   }
