@@ -404,9 +404,29 @@ struct InsertionExecutorTests {
 
     let report = await insert("ls\nrm -rf ~", executor: executor())
 
-    #expect(report.outcome == .preview(.plan(.multilineInTerminal)))
+    #expect(report.outcome == .preview(.multilineInElectronApp))
     #expect(log.sentInsertions.isEmpty)
-    #expect(log.previews == [.preview("ls\nrm -rf ~", .plan(.multilineInTerminal))])
+    #expect(log.previews == [.preview("ls\nrm -rf ~", .multilineInElectronApp)])
+  }
+
+  @Test("AC-08, #471: AX ツリーの公開を促して取れた Electron 製のアプリの入力欄へも、改行を含む文字列は自動挿入せずに退避し、改行がなければ入れる")
+  func multilineInElectronField() async {
+    inspector.targets = [
+      FocusedInsertionTarget(
+        id: Self.recorded, app: Self.app, secureField: .off, isElectronApp: true)
+    ]
+
+    let report = await insert("ls\nrm -rf ~", executor: executor())
+
+    #expect(report.outcome == .preview(.multilineInElectronApp))
+    #expect(log.sentInsertions.isEmpty)
+    #expect(log.previews == [.preview("ls\nrm -rf ~", .multilineInElectronApp)])
+    #expect(InsertionPreviewMessage.text(for: .multilineInElectronApp).contains("ターミナルへは") == false)
+
+    let single = await insert("hello", executor: executor())
+    #expect(single.outcome == .finished(.verified(.accessibility)))
+    #expect(log.sentInsertions == [.axInsert("hello")])
+    #expect(!single.isApplicationLevelTarget)
   }
 
   @Test("7章, INS-01: アプリそのものを入力対象にした Electron 製のアプリへは、Pasteboard が送る前に失敗してもキー入力で送らずに退避する")

@@ -229,4 +229,211 @@ struct FocusedElementLookupTests {
       ).resolve(failureCodes: &codes) == nil)
     #expect(codes == [cannotComplete, cannotComplete, -1])
   }
+
+  // MARK: - AX ツリーの公開を促す（#471）
+
+  /// 促した回数・待った回数と、促した後に入力欄を公開するかを持つ
+  private final class TreeRequests {
+    var requested: [String] = []
+    var pauses = 0
+    var allowsRequest = true
+    /// 何回目の待ちの後に公開するか（`nil` なら公開しない）
+    var exposesAfterPauses: Int? = 1
+
+    var isExposed: Bool {
+      guard let exposesAfterPauses else { return false }
+      return !requested.isEmpty && pauses >= exposesAfterPauses
+    }
+  }
+
+  private func treeLookup(
+    _ requests: TreeRequests, frontmostCode: Int32 = -25212, applicationLevelApps: Set<String> = []
+  ) -> FocusedElementLookup<Element> {
+    FocusedElementLookup(
+      systemFocusedElement: { requests.isExposed ? .found(field) : .failed(code: -25212) },
+      systemFocusedApplication: { .failed(code: -25212) },
+      frontmostApplication: { frontmost },
+      focusedElement: { _ in
+        frontmostCode == -25212 ? .failed(code: -25212) : .failed(code: frontmostCode)
+      },
+      isApplicationLevelAllowed: { applicationLevelApps.contains($0.name) },
+      isSameApplication: { $0.name == $1.name },
+      requestTree: { app in
+        guard requests.allowsRequest else { return false }
+        requests.requested.append(app.name)
+        return true
+      },
+      pause: { requests.pauses += 1 })
+  }
+
+  @Test("#471: 入力欄を取れないアプリには AX ツリーの公開を促し、待って探し直す")
+  func requestsTreeAndRetries() throws {
+    let requests = TreeRequests()
+    var codes: [Int32] = []
+    let result = try #require(treeLookup(requests).resolveRequestingTree(failureCodes: &codes))
+
+    #expect(result.element == field)
+    #expect(result.route == .systemWide)
+    #expect(codes.isEmpty)
+    #expect(requests.requested == ["frontmost"])
+    #expect(requests.pauses == 1)
+  }
+
+  @Test("#471: Electron 製でアプリの要素しか取れないときも促し、入力欄が取れればそちらを使う")
+  func requestsTreeInsteadOfApplicationLevel() throws {
+    let requests = TreeRequests()
+    requests.exposesAfterPauses = 2
+    var codes: [Int32] = []
+    let result = try #require(
+      treeLookup(requests, applicationLevelApps: ["frontmost"])
+        .resolveRequestingTree(failureCodes: &codes))
+
+    #expect(result.route == .systemWide)
+    #expect(requests.pauses == 2)
+  }
+
+  @Test("#471: 探し直しても取れなければ、決まった回数だけ待って最初の結果を返す")
+  func retryLimit() {
+    let requests = TreeRequests()
+    requests.exposesAfterPauses = nil
+    var codes: [Int32] = []
+    #expect(treeLookup(requests).resolveRequestingTree(failureCodes: &codes) == nil)
+    #expect(requests.pauses == FocusedElementLookup<Element>.treeRetryLimit)
+    #expect(codes == [-25212, -25212, -25212])
+
+    // Electron 製なら、アプリの要素そのものに戻る
+    let electron = TreeRequests()
+    electron.exposesAfterPauses = nil
+    var electronCodes: [Int32] = []
+    let result = treeLookup(electron, applicationLevelApps: ["frontmost"])
+      .resolveRequestingTree(failureCodes: &electronCodes)
+    #expect(result?.route == .applicationLevel)
+  }
+
+  @Test("#471: 同じアプリで促し済み（requestTree が false）なら待たない")
+  func doesNotWaitTwice() {
+    let requests = TreeRequests()
+    requests.allowsRequest = false
+    var codes: [Int32] = []
+    #expect(treeLookup(requests).resolveRequestingTree(failureCodes: &codes) == nil)
+    #expect(requests.pauses == 0)
+  }
+
+  @Test("#471: 促し済みで待たないときも、問い合わせの間に入力欄が取れるようになっていれば、待たずに探し直した結果を使う")
+  func reResolvesWithoutWaitingWhenAlreadyRequested() throws {
+    var lookups = 0
+    var requested = 0
+    let lookup = FocusedElementLookup<Element>(
+      systemFocusedElement: {
+        lookups += 1
+        // 1回目（促す前）は取れず、促した後の探し直しで取れる
+        return lookups > 1 ? .found(field) : .failed(code: -25212)
+      },
+      systemFocusedApplication: { .failed(code: -25212) },
+      frontmostApplication: { frontmost },
+      focusedElement: { _ in .failed(code: -25212) },
+      isApplicationLevelAllowed: { $0.name == "frontmost" },
+      isSameApplication: { $0.name == $1.name },
+      requestTree: { _ in
+        requested += 1
+        return false
+      },
+      pause: { Issue.record("待たない") })
+    var codes: [Int32] = []
+    let result = try #require(lookup.resolveRequestingTree(failureCodes: &codes))
+    #expect(result.route == .systemWide)
+    #expect(result.element == field)
+    #expect(requested == 1)
+    #expect(lookups == 2)
+  }
+
+  @Test("#471: 入力欄を取れたとき・アプリが応答しないときは促さない")
+  func doesNotRequestWhenFoundOrUnresponsive() throws {
+    let found = TreeRequests()
+    let foundLookup = FocusedElementLookup<Element>(
+      systemFocusedElement: { .found(field) },
+      systemFocusedApplication: { .failed(code: -25212) },
+      frontmostApplication: { frontmost },
+      focusedElement: { _ in .failed(code: -25212) },
+      requestTree: {
+        found.requested.append($0.name)
+        return true
+      },
+      pause: { found.pauses += 1 })
+    var codes: [Int32] = []
+    #expect(foundLookup.resolveRequestingTree(failureCodes: &codes)?.route == .systemWide)
+    #expect(found.requested.isEmpty)
+
+    let unresponsive = TreeRequests()
+    var unresponsiveCodes: [Int32] = []
+    #expect(
+      treeLookup(unresponsive, frontmostCode: cannotComplete)
+        .resolveRequestingTree(failureCodes: &unresponsiveCodes) == nil)
+    #expect(unresponsive.requested.isEmpty)
+    #expect(unresponsive.pauses == 0)
+  }
+
+  @Test("#471: フォーカス中のアプリが最前面のアプリと違うときは、フォーカス中のアプリ（キー入力の向かう先）に促す")
+  func requestsFocusedApplication() throws {
+    let requests = TreeRequests()
+    let lookup = FocusedElementLookup<Element>(
+      systemFocusedElement: { requests.isExposed ? .found(field) : .failed(code: -25212) },
+      systemFocusedApplication: { .found(app) },
+      frontmostApplication: { frontmost },
+      focusedElement: { _ in .failed(code: -25212) },
+      isSameApplication: { $0.name == $1.name },
+      requestTree: {
+        requests.requested.append($0.name)
+        return true
+      },
+      pause: { requests.pauses += 1 })
+    var codes: [Int32] = []
+    #expect(lookup.resolveRequestingTree(failureCodes: &codes)?.route == .systemWide)
+    #expect(requests.requested == ["app"])
+  }
+
+  @Test("#471: 最前面のアプリが取れなくても、フォーカス中のアプリが公開していなければ促す")
+  func requestsWithoutFrontmost() {
+    let requests = TreeRequests()
+    let lookup = FocusedElementLookup<Element>(
+      systemFocusedElement: { requests.isExposed ? .found(field) : .failed(code: -25212) },
+      systemFocusedApplication: { .found(app) },
+      frontmostApplication: { nil },
+      focusedElement: { _ in .failed(code: -25212) },
+      requestTree: {
+        requests.requested.append($0.name)
+        return true
+      },
+      pause: { requests.pauses += 1 })
+    var codes: [Int32] = []
+    #expect(lookup.resolveRequestingTree(failureCodes: &codes)?.route == .systemWide)
+    #expect(requests.requested == ["app"])
+  }
+
+  @Test("#471: 待つ間に入力先のアプリが替わったら、待つ前の結果ではなく最後に探し直した結果を返す")
+  func returnsLatestWhenTargetChanged() {
+    let requests = TreeRequests()
+    requests.exposesAfterPauses = nil
+    let other = Element(name: "other")
+    var current = "frontmost"
+    let lookup = FocusedElementLookup<Element>(
+      systemFocusedElement: { .failed(code: -25212) },
+      systemFocusedApplication: { .failed(code: -25212) },
+      frontmostApplication: { current == "frontmost" ? frontmost : other },
+      focusedElement: { _ in .failed(code: -25212) },
+      isApplicationLevelAllowed: { $0.name == "frontmost" },
+      isSameApplication: { $0.name == $1.name },
+      requestTree: {
+        requests.requested.append($0.name)
+        return true
+      },
+      pause: {
+        requests.pauses += 1
+        current = "other"
+      })
+    var codes: [Int32] = []
+    // 待つ前は frontmost のアプリの要素だったが、替わった先（other）は Electron 製でないため取れない
+    #expect(lookup.resolveRequestingTree(failureCodes: &codes) == nil)
+    #expect(requests.pauses == FocusedElementLookup<Element>.treeRetryLimit)
+  }
 }

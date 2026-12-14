@@ -21,6 +21,8 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
   private enum Attribute {
     static let focusedUIElement = "AXFocusedUIElement"
     static let focusedApplication = "AXFocusedApplication"
+    static let role = "AXRole"
+    static let windows = "AXWindows"
     static let subrole = "AXSubrole"
     static let value = "AXValue"
     static let selectedText = "AXSelectedText"
@@ -47,6 +49,14 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
   /// 最後にログへ残した、どの経路でも取れなかったときのエラーコード（同じ失敗が続く間は1回だけ残す）
   private var loggedFailureCodes: [Int32]?
   private let electronApps = ElectronAppDetector()
+  /// AX ツリーの公開を促して待ったアプリ（#471）。機能ごとのインスタンスで共有し、同じアプリでは待ち直さない。
+  /// pid の再利用で別のアプリを取り違えないよう、起動日時と組にする
+  private static var treeRequestedApps: Set<RequestedApp> = []
+
+  private struct RequestedApp: Hashable {
+    let pid: pid_t
+    let launchDate: Date?
+  }
 
   private var registry = TargetIdentityRegistry<Element>(
     isSame: { $0.pid == $1.pid && CFEqual($0.element, $1.element) },
@@ -68,7 +78,9 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
       id: registry.identify(focused),
       app: NSRunningApplication(processIdentifier: focused.pid)?.bundleIdentifier,
       secureField: secureFieldSignal(focused),
-      isApplicationLevel: focused.isApplicationLevel)
+      isApplicationLevel: focused.isApplicationLevel,
+      isElectronApp: electronApps.isElectron(
+        bundleURL: NSRunningApplication(processIdentifier: focused.pid)?.bundleURL))
   }
 
   func secureEventInput() -> SensitiveSignal {
@@ -200,9 +212,11 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
         var secondPID: pid_t = 0
         return AXUIElementGetPid(first, &firstPID) == .success
           && AXUIElementGetPid(second, &secondPID) == .success && firstPID == secondPID
-      })
+      },
+      requestTree: { [weak self] app in self?.requestTree(app) ?? false },
+      pause: { Thread.sleep(forTimeInterval: Self.treeRetryPause) })
     var failureCodes: [Int32] = []
-    guard let result = lookup.resolve(failureCodes: &failureCodes) else {
+    guard let result = lookup.resolveRequestingTree(failureCodes: &failureCodes) else {
       // どの経路でも取れなかった。同じ失敗が続く間は1回だけ、エラーコードだけを残す（要素や値の中身・アプリ名は出さない）
       if loggedFailureCodes != failureCodes {
         loggedFailureCodes = failureCodes
@@ -226,6 +240,49 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
     AXUIElementSetMessagingTimeout(element, Self.messagingTimeout)
     return Element(
       element: element, pid: pid, isApplicationLevel: result.route == .applicationLevel)
+  }
+
+  /// AX ツリーの公開を促した後の探し直しの間隔（`FocusedElementLookup.treeRetryLimit` 回まで）
+  private static let treeRetryPause: TimeInterval = 0.1
+
+  /// アプリとそのウインドウに役割（`AXRole`）を問い合わせて、AX ツリーの公開を促す（#471）。読むだけで、属性は書き換えない。
+  ///
+  /// Chromium は、VoiceOver が動いていないときに役割の問い合わせを受けると、基本のアクセシビリティ（ネイティブ API と
+  /// Web コンテンツ）を有効にする。公開されるとそのアプリのメモリは増えうるが、公開を求める属性を設定するのと違い、
+  /// ウインドウの動きなどは変えない。問い合わせは毎回送る（公開をやめたアプリにも促し直す）が、待つのは同じアプリで
+  /// 最初の1回だけにし、そのときだけ `true`（待つ価値がある）を返す
+  private func requestTree(_ app: AXUIElement) -> Bool {
+    var pid: pid_t = 0
+    guard AXUIElementGetPid(app, &pid) == .success else { return false }
+    AXUIElementSetMessagingTimeout(app, Self.treeRequestTimeout)
+    _ = Self.role(of: app)
+    var windows: CFTypeRef?
+    if AXUIElementCopyAttributeValue(app, Attribute.windows as CFString, &windows) == .success,
+      let windows = windows as? [AXUIElement]
+    {
+      // ウインドウの多いアプリで止まり続けないよう、先頭の数件だけにする
+      for window in windows.prefix(Self.treeRequestWindowLimit) {
+        AXUIElementSetMessagingTimeout(window, Self.treeRequestTimeout)
+        _ = Self.role(of: window)
+      }
+    }
+    // 終了したアプリは持ち続けない
+    Self.treeRequestedApps = Self.treeRequestedApps.filter {
+      NSRunningApplication(processIdentifier: $0.pid) != nil
+    }
+    let launchDate = NSRunningApplication(processIdentifier: pid)?.launchDate
+    return Self.treeRequestedApps.insert(RequestedApp(pid: pid, launchDate: launchDate)).inserted
+  }
+
+  /// 公開を促すときに役割を問い合わせるウインドウの数の上限
+  private static let treeRequestWindowLimit = 3
+
+  /// 公開を促す問い合わせ1回の待ち時間の上限（応答しないアプリで止まり続けない）
+  private static let treeRequestTimeout: Float = 0.25
+
+  private static func role(of element: AXUIElement) -> AXError {
+    var value: CFTypeRef?
+    return AXUIElementCopyAttributeValue(element, Attribute.role as CFString, &value)
   }
 
   private static func query(
