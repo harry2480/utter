@@ -167,6 +167,10 @@ struct PanelFoundationTests {
     #expect(panel.canBecomeKey)
     #expect(!panel.canBecomeMain)
     #expect(!panel.hidesOnDeactivate)
+    // 窓の閉じる・最小化・最大化のボタンは出さない（閉じるボタンは中身に置く）
+    for kind in NSWindow.standardButtonKinds {
+      #expect(panel.standardWindowButton(kind)?.isHidden ?? true)
+    }
     var closed = 0
     panel.onClose = { closed += 1 }
     panel.contentView = NSView()

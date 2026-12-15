@@ -9,6 +9,7 @@ import SwiftUI
 /// - Esc で閉じる。ただし日本語入力の変換中（未確定の文字がある間）の Esc は入力メソッドに渡し、閉じない
 /// - ライト・ダークはシステムの外観に従う（中身は SwiftUI の意味の色・素材を使う）
 /// - 閉じたら中身を外す（訳案・回答をパネルに残さない）
+/// - 窓の閉じる・最小化・最大化のボタンは出さない（閉じるボタンは中身に置き、Esc でも閉じる）
 @MainActor
 final class InteractivePanel: NSPanel {
   /// 閉じたとき（Esc・閉じるボタン・`close()`）に1回呼ぶ
@@ -24,6 +25,7 @@ final class InteractivePanel: NSPanel {
     self.title = title
     titleVisibility = .hidden
     titlebarAppearsTransparent = true
+    hideStandardWindowButtons()
     isFloatingPanel = true
     level = .floating
     hidesOnDeactivate = false
@@ -85,4 +87,17 @@ final class InteractivePanel: NSPanel {
     let relevant = modifiers.intersection([.command, .option, .control, .shift])
     return keyCode == UInt16(kVK_Escape) && relevant.isEmpty && !hasMarkedText
   }
+}
+
+extension NSWindow {
+  /// 窓の左上の閉じる・最小化・最大化のボタンを隠す（翻訳・気軽に聞くのパネルと通知）。`close()` と Esc では閉じられる
+  func hideStandardWindowButtons() {
+    for kind in Self.standardButtonKinds {
+      standardWindowButton(kind)?.isHidden = true
+    }
+  }
+
+  static let standardButtonKinds: [NSWindow.ButtonType] = [
+    .closeButton, .miniaturizeButton, .zoomButton,
+  ]
 }
