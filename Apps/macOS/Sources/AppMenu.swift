@@ -29,6 +29,8 @@ struct AppMenu: View {
         }
     }
     .scrollBounceBehavior(.basedOnSize)
+    // 項目を押した後に閉じるため、パネルのウインドウを覚える（`closeMenuBarPanel()`）
+    .background(MenuBarPanelReader())
     .frame(width: 340)
     .frame(
       height: AppMenuLayout.panelHeight(
@@ -111,9 +113,10 @@ private struct MenuRowButtonStyle: ButtonStyle {
   }
 }
 
-/// 機能の画面を開いた後に呼ぶ。Dock に出ないアプリのため、開いた画面を前面に出す
+/// 機能の画面を開いた後に呼ぶ。メニューから開いたときはメニューを閉じ、Dock に出ないアプリのため、開いた画面を前面に出す
 @MainActor
 func bringToFront() {
+  closeMenuBarPanel()
   NSApplication.shared.activate()
 }
 

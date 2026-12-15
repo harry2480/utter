@@ -15,6 +15,7 @@ struct AskMenuItems: View {
     }
     if ask.isOpen {
       Button("聞くパネルを閉じる") {
+        closeMenuBarPanel()
         ask.coordinator.close()
       }
     }

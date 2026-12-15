@@ -75,7 +75,11 @@ struct MenuBarSwitchItems: View {
       // 同意の画面へ案内する。同意はその画面で利用者が行う
       openWindow(id: ConsentSettingsScene.windowID)
       bringToFront()
-    case .saved, .saveFailed:
+    case .saved:
+      // 整形の実行先は1回選べば足りるため、選んだらメニューを閉じる（文体は続けて選び直せるよう開いたままにする）
+      closeMenuBarPanel()
+    case .saveFailed:
+      // 保存できなかったことをメニューの中で伝えるため、閉じない
       break
     }
   }

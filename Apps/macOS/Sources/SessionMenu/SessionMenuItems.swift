@@ -9,16 +9,19 @@ struct SessionMenuItems: View {
   var body: some View {
     let session = composition.session
     Button(Self.toggleTitle(session.phase)) {
+      closeMenuBarPanel()
       session.toggle()
     }
     .disabled(!Self.canToggle(session.phase))
     // Esc の捕捉は #51 の判定まで既定で無効のため、キャンセルはメニューからも行える（REC-01）
     Button("キャンセル") {
+      closeMenuBarPanel()
       session.cancel()
     }
     .disabled(!session.canCancel)
     if session.canUndoRealtimeDirect {
       Button("Realtime Direct の入力を取り消す") {
+        closeMenuBarPanel()
         session.undoRealtimeDirect()
       }
     }
