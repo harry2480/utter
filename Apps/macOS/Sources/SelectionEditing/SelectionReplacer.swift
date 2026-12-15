@@ -203,6 +203,22 @@ final class SelectionReplacer {
     return .success(CapturedSelection(target: id, app: focused.app, range: range, text: selected))
   }
 
+  /// 選択中のテキストだけを読む（気軽に聞くで質問に添える, ASK-03）。置き換え・復元に使わないため、値・選択範囲との一致は求めない。
+  ///
+  /// Web ページや読み取り専用の文書など、値や選択範囲を読めない場所で選んだ文も添えられるようにする。
+  /// 読む前に機密入力かを判定し、該当すれば読まない（7章）。空白だけなら選択がないとみなす
+  func readSelectedText() -> Result<String, SelectionCaptureFailure> {
+    guard permissions.isAccessibilityTrusted() else { return .failure(.accessibilityNotTrusted) }
+    guard let id = inspector.recordTarget(), let focused = inspector.focusedTarget(),
+      focused.id == id
+    else { return .failure(.targetMissing) }
+    let reasons = decision(secureField: focused.secureField, app: focused.app).reasons
+    guard reasons.isEmpty else { return .failure(.sensitiveInput(reasons)) }
+    guard let text = field.selectedText(of: id) else { return .failure(.selectionUnreadable) }
+    guard !text.allSatisfy(\.isWhitespace) else { return .failure(.noSelection) }
+    return .success(text)
+  }
+
   // MARK: - 判定
 
   /// 読んだ入力欄と、読んだときの前面アプリで、いまの入力先を判定する（送る直前の確認, AC-12）

@@ -249,6 +249,50 @@ struct AskCoordinatorTests {
     #expect(coordinator.content?.attachmentProblem == nil)
   }
 
+  @Test("ASK-11: 値を読めない場所（Web ページなど）で選んだ文も、選択中のテキストだけを読んで添える。翻訳へは渡さない")
+  func attachesSelectedTextWhenValueUnreadable() {
+    field.readable = false
+    let coordinator = coordinator()
+    var handoffs = 0
+    coordinator.onTranslate = { _ in handoffs += 1 }
+    coordinator.begin(attachingSelection: true)
+
+    #expect(coordinator.content?.attachments == [AskAttachment(kind: .selection, text: "Thanks.")])
+    #expect(coordinator.content?.attachmentProblem == nil)
+    #expect(coordinator.content?.showsQuickQuestions == true)
+    #expect(coordinator.content?.translation == nil)
+    coordinator.translateSelection()
+    #expect(handoffs == 0)
+  }
+
+  @Test("ASK-11: 値を読めない場所で選択中のテキストも読めない・空白だけなら、理由を出さずに開く")
+  func openingQuietlyWhenSelectedTextMissing() {
+    field.readable = false
+    selectionField.selectedTextOverride = "  "
+    let coordinator = coordinator()
+    coordinator.begin(attachingSelection: true)
+    #expect(coordinator.content?.attachments.isEmpty == true)
+    #expect(coordinator.content?.attachmentProblem == nil)
+    coordinator.close()
+
+    selectionField.selectedTextReadable = false
+    coordinator.begin(attachingSelection: true)
+    #expect(coordinator.content?.attachments.isEmpty == true)
+    #expect(coordinator.content?.attachmentProblem == nil)
+  }
+
+  @Test("ASK-04: 値を読めない場所でも、パスワード欄なら選択中のテキストを読まない")
+  func selectedTextNotReadFromSecureField() {
+    field.readable = false
+    let coordinator = coordinator()
+    coordinator.begin()
+    makeFrontSecure()
+    coordinator.attachSelection()
+
+    #expect(coordinator.content?.attachments.isEmpty == true)
+    #expect(selectionField.selectedTextReads == 0)
+  }
+
   @Test("ASK-11: 選択テキストを読めない（入力欄を記録できない）ときも、理由を出さずに開く")
   func openingWithUnreadableSelectionIsQuiet() {
     inspector.recorded = nil
