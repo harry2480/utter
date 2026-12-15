@@ -26,7 +26,7 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
   /// パネルの「@」で直近に使った状況（相手・場面など, TRN-06）。新しい順に `maxRecentSituations` 件まで。
   /// 機密・除外アプリで始めた翻訳では足さない（呼び出し側が判定する）。設定から消せる
   public var recentSituations: [String]
-  /// 訳した原文・訳案を、この Mac の中だけに履歴として残すか（TRN-12）。既定は残す。機密・除外アプリで始めた翻訳は残さない
+  /// 訳した原文・訳案を、この Mac の中だけに履歴として残すか（TRN-12）。既定は残さない（オプトイン）。機密・除外アプリで始めた翻訳は残さない
   public var historyEnabled: Bool
   /// 翻訳の履歴を残す期間（TRN-12）。既定は7日。選択肢は質問の履歴と同じ
   public var historyRetention: AskHistoryRetention
@@ -35,7 +35,7 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
     defaultTarget: String = "ja", targetForJapanese: String = "en",
     tones: [String] = TranslationPreferences.allTones, usesAppStyle: Bool = true,
     closesAfterReplace: Bool = true, lastTarget: String? = nil, recentSituations: [String] = [],
-    historyEnabled: Bool = true, historyRetention: AskHistoryRetention = .default
+    historyEnabled: Bool = false, historyRetention: AskHistoryRetention = .default
   ) {
     self.defaultTarget = defaultTarget
     self.targetForJapanese = targetForJapanese

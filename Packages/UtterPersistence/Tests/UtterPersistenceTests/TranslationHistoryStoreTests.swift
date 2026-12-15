@@ -169,23 +169,23 @@ struct TranslationHistoryStoreTests {
     }
   }
 
-  @Test("TRN-12: 履歴の設定は既定で残す・7日。保存していない値は既定に戻す")
+  @Test("TRN-12: 履歴の設定は既定で残さない（オプトイン）・7日。保存していない値は既定に戻す")
   func preferencesDefaults() throws {
     let defaults = TranslationPreferences()
-    #expect(defaults.historyEnabled)
+    #expect(!defaults.historyEnabled)
     #expect(defaults.historyRetention == .sevenDays)
 
     let old = try JSONDecoder().decode(
       TranslationPreferences.self, from: Data(#"{"defaultTarget":"ja"}"#.utf8))
-    #expect(old.historyEnabled)
+    #expect(!old.historyEnabled)
     #expect(old.historyRetention == .sevenDays)
 
     var changed = TranslationPreferences()
-    changed.historyEnabled = false
+    changed.historyEnabled = true
     changed.historyRetention = .thirtyDays
     let decoded = try JSONDecoder().decode(
       TranslationPreferences.self, from: try JSONEncoder().encode(changed))
-    #expect(!decoded.historyEnabled)
+    #expect(decoded.historyEnabled)
     #expect(decoded.historyRetention == .thirtyDays)
   }
 }
