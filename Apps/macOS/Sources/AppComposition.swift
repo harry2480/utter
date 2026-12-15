@@ -535,6 +535,7 @@ final class AppComposition {
   ) {
     let tracker = ChangeTracker(current: initial)
     let sensitivityTracker = ChangeTracker(current: initialSensitivity)
+    let sensitivityRevision = RevisionCounter()
     // アプリの終了まで登録したままにするため、戻り値（登録の解除に使う）は持たない
     _ = NotificationCenter.default.addObserver(
       forName: UserDefaults.didChangeNotification, object: nil, queue: .main
@@ -548,7 +549,10 @@ final class AppComposition {
         }
         let sensitivity = settings.inputSensitivity
         if sensitivityTracker.replace(with: sensitivity) {
-          Task { await recorder.useInputSensitivity(sensitivity) }
+          // タスクの実行順は決まらないため、変更の順の番号を付けて送り、録音器が古い値を捨てる
+          sensitivityRevision.value += 1
+          let revision = sensitivityRevision.value
+          Task { await recorder.useInputSensitivity(sensitivity, revision: revision) }
         }
         assignments.update(from: settings)
       }
@@ -617,6 +621,12 @@ final class AppComposition {
       UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)[key] as? String
     }
   #endif
+}
+
+/// 録音器へ送った入力感度の変更の番号（変更の順に増やす）
+@MainActor
+private final class RevisionCounter {
+  var value: UInt64 = 0
 }
 
 /// 直前に送った設定の値（STT Worker へ送った保持の方針、セッションへ送った録音の設定）。

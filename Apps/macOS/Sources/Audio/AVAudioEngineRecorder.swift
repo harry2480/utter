@@ -20,7 +20,7 @@ actor AVAudioEngineRecorder: AudioRecorder {
   private var phase: Phase = .idle
   private var lastAttempt: UInt64 = 0
   /// 次に始める録音で使う入力感度（REC-07）。録音中に変えても、その録音には効かない
-  private var inputSensitivity: InputSensitivity
+  private var inputSensitivity: LatestRevisionValue<InputSensitivity>
 
   private enum Phase {
     case idle
@@ -46,12 +46,14 @@ actor AVAudioEngineRecorder: AudioRecorder {
     inputSensitivity: InputSensitivity = .standard
   ) {
     self.microphone = microphone
-    self.inputSensitivity = inputSensitivity
+    self.inputSensitivity = LatestRevisionValue(inputSensitivity)
   }
 
-  /// 次に始める録音から使う入力感度を変える（REC-07）。進行中の録音は変えない
-  func useInputSensitivity(_ sensitivity: InputSensitivity) {
-    inputSensitivity = sensitivity
+  /// 次に始める録音から使う入力感度を変える（REC-07）。進行中の録音は変えない。
+  /// 設定の変更ごとに別のタスクから呼ばれ、届く順が変更の順と食い違うことがあるため、
+  /// `revision`（変更の順に増える番号）が最後に受け取ったもの以下なら、古い値として捨てる
+  func useInputSensitivity(_ sensitivity: InputSensitivity, revision: UInt64) {
+    inputSensitivity.apply(sensitivity, revision: revision)
   }
 
   func start(buffer: AudioStreamBuffer) async throws(AudioRecorderError) -> AudioRecording {
@@ -140,7 +142,7 @@ actor AVAudioEngineRecorder: AudioRecorder {
     input.installTap(
       onBus: 0, bufferSize: Self.tapBufferSize, format: format,
       block: Self.tapBlock(
-        gain: inputSensitivity.gain, resampler: resampler, pipeline: pipeline))
+        gain: inputSensitivity.value.gain, resampler: resampler, pipeline: pipeline))
     engine.prepare()
     do {
       try engine.start()
