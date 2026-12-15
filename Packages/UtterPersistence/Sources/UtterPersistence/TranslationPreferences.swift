@@ -26,11 +26,16 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
   /// パネルの「@」で直近に使った状況（相手・場面など, TRN-06）。新しい順に `maxRecentSituations` 件まで。
   /// 機密・除外アプリで始めた翻訳では足さない（呼び出し側が判定する）。設定から消せる
   public var recentSituations: [String]
+  /// 訳した原文・訳案を、この Mac の中だけに履歴として残すか（TRN-12）。既定は残さない（オプトイン）。機密・除外アプリで始めた翻訳は残さない
+  public var historyEnabled: Bool
+  /// 翻訳の履歴を残す期間（TRN-12）。既定は7日。選択肢は質問の履歴と同じ
+  public var historyRetention: AskHistoryRetention
 
   public init(
     defaultTarget: String = "ja", targetForJapanese: String = "en",
     tones: [String] = TranslationPreferences.allTones, usesAppStyle: Bool = true,
-    closesAfterReplace: Bool = true, lastTarget: String? = nil, recentSituations: [String] = []
+    closesAfterReplace: Bool = true, lastTarget: String? = nil, recentSituations: [String] = [],
+    historyEnabled: Bool = false, historyRetention: AskHistoryRetention = .default
   ) {
     self.defaultTarget = defaultTarget
     self.targetForJapanese = targetForJapanese
@@ -39,6 +44,8 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
     self.closesAfterReplace = closesAfterReplace
     self.lastTarget = lastTarget
     self.recentSituations = Self.normalizedSituations(recentSituations)
+    self.historyEnabled = historyEnabled
+    self.historyRetention = historyRetention
   }
 
   /// 状況を直近の先頭に足す。前後の空白を除き、空・上限を超える文は足さない。同じ文は先頭へ移す。足したら `true`
@@ -81,6 +88,8 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
     case closesAfterReplace
     case lastTarget
     case recentSituations
+    case historyEnabled
+    case historyRetention
   }
 
   /// 失敗しない。読めない項目は既定値にする
@@ -101,7 +110,10 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
       usesAppStyle: value(Bool.self, .usesAppStyle) ?? defaults.usesAppStyle,
       closesAfterReplace: value(Bool.self, .closesAfterReplace) ?? defaults.closesAfterReplace,
       lastTarget: Self.language(value(String.self, .lastTarget)),
-      recentSituations: value([String].self, .recentSituations) ?? [])
+      recentSituations: value([String].self, .recentSituations) ?? [],
+      historyEnabled: value(Bool.self, .historyEnabled) ?? defaults.historyEnabled,
+      historyRetention: value(AskHistoryRetention.self, .historyRetention)
+        ?? defaults.historyRetention)
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -113,6 +125,8 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
     try container.encode(closesAfterReplace, forKey: .closesAfterReplace)
     try container.encodeIfPresent(lastTarget, forKey: .lastTarget)
     try container.encode(recentSituations, forKey: .recentSituations)
+    try container.encode(historyEnabled, forKey: .historyEnabled)
+    try container.encode(historyRetention, forKey: .historyRetention)
   }
 
   /// 空白だけ・空の言語タグは読めない値として扱う
@@ -127,7 +141,8 @@ extension TranslationPreferences: CustomStringConvertible, CustomReflectable {
   public var description: String {
     "TranslationPreferences(defaultTarget: \(defaultTarget), targetForJapanese: \(targetForJapanese), "
       + "tones: \(tones), usesAppStyle: \(usesAppStyle), closesAfterReplace: \(closesAfterReplace), "
-      + "lastTarget: \(lastTarget ?? "nil"), recentSituations: \(recentSituations.count))"
+      + "lastTarget: \(lastTarget ?? "nil"), recentSituations: \(recentSituations.count), "
+      + "historyEnabled: \(historyEnabled), historyRetention: \(historyRetention.rawValue))"
   }
 
   public var customMirror: Mirror {
@@ -137,6 +152,7 @@ extension TranslationPreferences: CustomStringConvertible, CustomReflectable {
         "defaultTarget": defaultTarget, "targetForJapanese": targetForJapanese, "tones": tones,
         "usesAppStyle": usesAppStyle, "closesAfterReplace": closesAfterReplace,
         "lastTarget": lastTarget as Any, "recentSituations": recentSituations.count,
+        "historyEnabled": historyEnabled, "historyRetention": historyRetention,
       ],
       displayStyle: .struct)
   }

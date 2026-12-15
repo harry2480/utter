@@ -1,0 +1,191 @@
+import Foundation
+import GRDB
+import Testing
+import UtterCore
+
+@testable import UtterPersistence
+
+/// 翻訳の履歴（TRN-12）。一時ディレクトリのデータベースで確かめる（終わると消す）
+struct TranslationHistoryStoreTests {
+  private let temporary = TemporaryDirectory()
+  private let databaseURL: URL
+  private let store: TranslationHistoryStore
+  private let createdAt = Date(timeIntervalSince1970: 1_800_000_000)
+  private static let day: TimeInterval = 24 * 60 * 60
+
+  private static let editor = "com.example.editor"
+  private static let allowed = SensitiveInputPolicy().decide(
+    SensitiveInputContext(secureField: .off, secureEventInput: .off, app: editor))
+
+  init() throws {
+    databaseURL = temporary.url.appendingPathComponent("translation.sqlite")
+    store = TranslationHistoryStore(database: try UtterDatabase.open(at: databaseURL))
+  }
+
+  private func entry(
+    id: UUID = UUID(), source: String = "Thanks.",
+    candidates: [TranslationHistoryEntry.Candidate] = [
+      .init(tone: "natural", text: "ありがとう。"), .init(tone: "polite", text: "ありがとうございます。"),
+    ]
+  ) -> TranslationHistoryEntry {
+    TranslationHistoryEntry(
+      id: id, createdAt: createdAt, source: source, sourceLanguage: "en", target: "ja",
+      candidates: candidates, note: "解説")
+  }
+
+  @discardableResult
+  private func record(
+    _ entry: TranslationHistoryEntry, after seconds: TimeInterval = 0, enabled: Bool = true,
+    retention: AskHistoryRetention = .sevenDays, decision: SensitiveInputDecision = allowed,
+    generation: InputHistoryRemovalGate.Generation? = nil
+  ) throws -> TranslationHistorySkipReason? {
+    try store.record(
+      entry, startDecision: decision, generation: generation ?? store.removalGate.current,
+      now: createdAt.addingTimeInterval(seconds), historyEnabled: { enabled },
+      retention: { retention })
+  }
+
+  @Test("TRN-12: 訳した原文・訳案・解説・言語をこの Mac に保存し、新しい順に読める")
+  func recordsAndReadsNewestFirst() throws {
+    let first = entry(source: "Hello.")
+    let second = entry(source: "Thanks.")
+    #expect(try record(first) == nil)
+    #expect(try record(second, after: 60) == nil)
+
+    let entries = try store.entries()
+    #expect(entries.map(\.source) == ["Thanks.", "Hello."])
+    #expect(entries[0].id == second.id)
+    #expect(entries[0].candidates == second.candidates)
+    #expect(entries[0].note == "解説")
+    #expect(entries[0].sourceLanguage == "en")
+    #expect(entries[0].target == "ja")
+    #expect(entries[0].updatedAt == createdAt.addingTimeInterval(60))
+  }
+
+  @Test("TRN-12: 同じ翻訳（言い直し・訳す先の切り替え）は置き換え、件数を増やさない")
+  func sameEntryIsReplaced() throws {
+    let id = UUID()
+    try record(entry(id: id))
+    try record(
+      entry(id: id, candidates: [.init(tone: "casual", text: "ありがと")]), after: 30)
+
+    let entries = try store.entries()
+    #expect(entries.count == 1)
+    #expect(entries[0].candidates.map(\.tone) == ["casual"])
+    #expect(entries[0].createdAt == createdAt)
+  }
+
+  @Test("TRN-12: 履歴をオフにしていれば残さない")
+  func doesNotRecordWhenDisabled() throws {
+    #expect(try record(entry(), enabled: false) == .disabled)
+    #expect(try store.entries().isEmpty)
+  }
+
+  @Test(
+    "TRN-12, 7章: 機密・除外アプリ・パスワード欄・判定できない入力先で始めた翻訳は、設定を読まずに残さない",
+    arguments: [
+      SensitiveInputContext(secureField: .on, secureEventInput: .off, app: editor),
+      SensitiveInputContext(secureField: .off, secureEventInput: .on, app: editor),
+      SensitiveInputContext(secureField: .unknown, secureEventInput: .off, app: editor),
+      SensitiveInputContext(secureField: .off, secureEventInput: .off, app: nil),
+      SensitiveInputContext(secureField: .off, secureEventInput: .off, app: "com.example.vault"),
+      SensitiveInputContext(secureField: .off, secureEventInput: .off, app: "com.example.excluded"),
+    ])
+  func doesNotRecordSensitiveStart(_ context: SensitiveInputContext) throws {
+    let decision = SensitiveInputPolicy(
+      sensitiveApps: ["com.example.vault"], excludedApps: ["com.example.excluded"]
+    ).decide(context)
+    let reason = try store.record(
+      entry(), startDecision: decision, generation: store.removalGate.current, now: createdAt,
+      historyEnabled: {
+        Issue.record("機密入力では設定を読まない")
+        return true
+      }, retention: { .sevenDays })
+
+    #expect(reason == .sensitiveInput)
+    #expect(try store.entries().isEmpty)
+  }
+
+  @Test("TRN-12: 原文が空・訳案がない翻訳は残さない")
+  func doesNotRecordEmpty() throws {
+    #expect(try record(entry(source: "  ")) == .empty)
+    #expect(try record(entry(candidates: [.init(tone: "natural", text: " ")])) == .empty)
+    #expect(try store.entries().isEmpty)
+  }
+
+  @Test("TRN-12: 保存の前に、保持期間（既定7日）を過ぎた履歴を消す")
+  func removesExpiredBeforeRecording() throws {
+    try record(entry(source: "old"))
+    try record(entry(source: "new"), after: 8 * Self.day)
+
+    #expect(try store.entries().map(\.source) == ["new"])
+  }
+
+  @Test("TRN-12: 起動時の整理で、保持期間を過ぎた履歴だけを消す")
+  func removeExpiredKeepsRecent() throws {
+    try record(entry(source: "old"))
+    try record(entry(source: "recent"), after: 6 * Self.day)
+
+    let removed = try store.removeExpired(
+      retention: .sevenDays, now: createdAt.addingTimeInterval(7 * Self.day + 1))
+    #expect(removed == 1)
+    #expect(try store.entries().map(\.source) == ["recent"])
+    #expect(AskHistoryRetention.default == .sevenDays)
+  }
+
+  @Test("TRN-12: 全部消すと、消す前に始めた翻訳の保存も書き込まない")
+  func removeAllDropsEarlierSaves() throws {
+    let generation = store.removalGate.current
+    try record(entry())
+    try store.removeAll()
+
+    #expect(try store.entries().isEmpty)
+    #expect(try record(entry(), generation: generation) == .removedAll)
+    #expect(try store.entries().isEmpty)
+    #expect(try record(entry()) == nil)
+  }
+
+  @Test("TRN-12: 1件だけ消せる")
+  func removesOne() throws {
+    let kept = entry(source: "kept")
+    let removed = entry(source: "removed")
+    try record(kept)
+    try record(removed, after: 1)
+    try store.remove(entry: removed.id)
+
+    #expect(try store.entries().map(\.id) == [kept.id])
+  }
+
+  @Test("TRN-11: 文字列表現・リフレクションに原文・訳案を出さない")
+  func descriptionHidesText() {
+    let value = entry(source: "Secret source", candidates: [.init(tone: "natural", text: "秘密の訳")])
+    let texts = [
+      String(describing: value), String(reflecting: value), String(describing: value.candidates),
+      String(describing: Mirror(reflecting: value).children.map(\.value)),
+    ]
+    for text in texts {
+      #expect(!text.contains("Secret"))
+      #expect(!text.contains("秘密"))
+    }
+  }
+
+  @Test("TRN-12: 履歴の設定は既定で残さない（オプトイン）・7日。保存していない値は既定に戻す")
+  func preferencesDefaults() throws {
+    let defaults = TranslationPreferences()
+    #expect(!defaults.historyEnabled)
+    #expect(defaults.historyRetention == .sevenDays)
+
+    let old = try JSONDecoder().decode(
+      TranslationPreferences.self, from: Data(#"{"defaultTarget":"ja"}"#.utf8))
+    #expect(!old.historyEnabled)
+    #expect(old.historyRetention == .sevenDays)
+
+    var changed = TranslationPreferences()
+    changed.historyEnabled = true
+    changed.historyRetention = .thirtyDays
+    let decoded = try JSONDecoder().decode(
+      TranslationPreferences.self, from: try JSONEncoder().encode(changed))
+    #expect(decoded.historyEnabled)
+    #expect(decoded.historyRetention == .thirtyDays)
+  }
+}
