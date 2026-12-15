@@ -93,8 +93,6 @@ targets:
       - path: Sources/MainWindow/Home/HomeShortcutGuide.swift
       # 録音の割り込みの値（録音エンジンのアダプターは含めない）
       - path: Sources/Audio/MacRecordingInterruptions.swift
-      # 入力感度の変更を順に保つ値（REC-07）
-      - path: Sources/Audio/LatestRevisionValue.swift
     dependencies:
       - package: UtterCore
       - package: UtterSpeech
