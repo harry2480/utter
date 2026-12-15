@@ -101,6 +101,8 @@ struct SettingsForm: Hashable, Sendable {
   var hudSize: HUDSize
   /// 録音の開始・停止・キャンセルで効果音を鳴らすか（REC-03）
   var sessionSoundsEnabled: Bool
+  /// 録音の入力感度（REC-07）
+  var inputSensitivity: InputSensitivity
   /// 最大録音時間（分, REC-05）。保存は秒（`AppSettings.maxRecordingDuration`）
   var maxRecordingMinutes: String
   var modelRetentionMode: ModelRetentionModeSetting
@@ -188,6 +190,7 @@ struct SettingsForm: Hashable, Sendable {
     hudPlacement = settings.hudPlacement
     hudSize = settings.hudSize
     sessionSoundsEnabled = settings.sessionSoundsEnabled
+    inputSensitivity = settings.inputSensitivity
     let minutes = Self.text(minutesOf: settings.maxRecordingDuration)
     maxRecordingMinutes = minutes
     loadedMaxRecordingSeconds = settings.maxRecordingDuration
@@ -417,6 +420,7 @@ struct SettingsForm: Hashable, Sendable {
     settings.hudPlacement = hudPlacement
     settings.hudSize = hudSize
     settings.sessionSoundsEnabled = sessionSoundsEnabled
+    settings.inputSensitivity = inputSensitivity
     settings.modelRetentionMode = modelRetentionMode
     settings.performanceRetentionAllowed = performanceRetentionAllowed
     // 選んでも、送るかは同意・API キー・予算で送る直前に決める（AC-06）。ここでは同意を変えない

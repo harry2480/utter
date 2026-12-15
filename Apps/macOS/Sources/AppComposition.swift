@@ -131,8 +131,10 @@ final class AppComposition {
       retentionHours: initialSettings.temporaryAudioRetentionHours)
     let audioQueue = audioStore.map(TemporaryAudioStoreQueue.init)
     let sessionSettings = Self.sessionSettings(from: initialSettings)
-    // 録音は同時に1つだけのため、録音のセッションと Edit Mode で同じものを使う
-    let recorder = AVAudioEngineRecorder()
+    // 録音は同時に1つだけのため、録音のセッションと Edit Mode で同じものを使う。
+    // 入力感度（REC-07）は録音を始めるたびに保存済みの設定から読む（保存の直後に始めた録音にも効かせるため）
+    let recorder = AVAudioEngineRecorder(
+      inputSensitivity: { AppSettingsStore(defaults: .standard).load().inputSensitivity })
     // 6章の区間を名前だけの Signpost で出す（#52）。記録していなければほぼ無コストのため、ビルド構成によらず常に出す
     let measurer = SignpostPerfIntervals()
     let session = SessionCoordinator(

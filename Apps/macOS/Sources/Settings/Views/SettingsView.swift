@@ -264,6 +264,17 @@ private struct RecordingSettingsTab: View {
           }
         }
         IssueText(issues: model.issues(in: [.maxRecordingDuration]))
+        UtterCardDivider()
+        UtterSettingRow(
+          title: "入力感度",
+          detail: "小さい声でも入力しやすくします。上げると周りの雑音も大きくなります。次の録音から変わります。"
+        ) {
+          Picker("入力感度", selection: $model.form.inputSensitivity) {
+            ForEach(InputSensitivity.allCases, id: \.self) { Text($0.label).tag($0) }
+          }
+          .labelsHidden()
+          .fixedSize()
+        }
       }
       SettingsCardSection(title: "録音中・処理中の操作") {
         UtterSettingRow(

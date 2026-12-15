@@ -6,8 +6,9 @@ import UtterSpeech
 /// `AVAudioEngine` でマイクから録音する macOS の `AudioRecorder`（REC-04, REC-05）。
 ///
 /// - 録音を始めるたびに使用許可を確かめ、未確認なら要求する。許可がなければ録音しない（PERM-01）
-/// - 入力機器の音声をモノラルにまとめ（`AudioDownmix`）、16kHz に変換して（`MonoResampler`）、
-///   `AudioRecordingPipeline` で 100ms ごとのチャンクにして上限つきで流す（REC-05）
+/// - 入力機器の音声をモノラルにまとめ（`AudioDownmix`）、入力感度の倍率をかけ（`AudioGain`, REC-07）、
+///   16kHz に変換して（`MonoResampler`）、`AudioRecordingPipeline` で 100ms ごとのチャンクにして上限つきで流す（REC-05）。
+///   倍率は録音を始める時点の入力感度で決め、録音の途中では変えない（HUD の音量にも倍率をかけた後の値が出る）
 /// - 次の通知で録音を止め（変換器に残った音声も流してから）、`AudioRecordingEnd.reason` の `.interrupted(_:)` で知らせる。
 ///   自動で再開しない。
 ///   値は `MacRecordingInterruptions`。対応は docs/アーキテクチャ.md の「macOS の録音（AVAudioEngine）」を参照
@@ -18,6 +19,8 @@ actor AVAudioEngineRecorder: AudioRecorder {
   private let microphone: any MicrophoneAccess
   private var phase: Phase = .idle
   private var lastAttempt: UInt64 = 0
+  /// 録音を始める時点の入力感度を返す（REC-07）。録音中に変えても、その録音には効かない
+  private let inputSensitivity: @Sendable () -> InputSensitivity
 
   private enum Phase {
     case idle
@@ -38,8 +41,12 @@ actor AVAudioEngineRecorder: AudioRecorder {
   /// 1回のコールバックで受け取るフレーム数の目安（OS が変えることがある）
   private static let tapBufferSize: AVAudioFrameCount = 4_096
 
-  init(microphone: any MicrophoneAccess = AVMicrophoneAccess()) {
+  init(
+    microphone: any MicrophoneAccess = AVMicrophoneAccess(),
+    inputSensitivity: @escaping @Sendable () -> InputSensitivity = { .standard }
+  ) {
     self.microphone = microphone
+    self.inputSensitivity = inputSensitivity
   }
 
   func start(buffer: AudioStreamBuffer) async throws(AudioRecorderError) -> AudioRecording {
@@ -124,9 +131,11 @@ actor AVAudioEngineRecorder: AudioRecorder {
       attempt: attempt, engine: engine, resampler: resampler, pipeline: pipeline,
       configurationObserver: configurationObserver, sleepObserver: sleepObserver)
 
+    // 倍率は録音を始める時点の値で決め、値としてコールバックに渡す（オーディオのスレッドからアクターを読まない）
     input.installTap(
       onBus: 0, bufferSize: Self.tapBufferSize, format: format,
-      block: Self.tapBlock(resampler: resampler, pipeline: pipeline))
+      block: Self.tapBlock(
+        gain: inputSensitivity().gain, resampler: resampler, pipeline: pipeline))
     engine.prepare()
     do {
       try engine.start()
@@ -157,15 +166,17 @@ actor AVAudioEngineRecorder: AudioRecorder {
     active.engine.stop()
   }
 
-  /// 録音のコールバック。オーディオのスレッドで呼ばれるため、アクターに隔離しない
+  /// 録音のコールバック。オーディオのスレッドで呼ばれるため、アクターに隔離しない。
+  /// モノラルにした後・16kHz に変換する前に入力感度の倍率をかける（倍率 1 ならサンプルを変えない, REC-07）
   private nonisolated static func tapBlock(
-    resampler: MonoResampler, pipeline: AudioRecordingPipeline
+    gain: Float, resampler: MonoResampler, pipeline: AudioRecordingPipeline
   ) -> AVAudioNodeTapBlock {
     { @Sendable buffer, _ in
       guard !pipeline.isEnded else { return }
       let channels = channelSamples(of: buffer)
       guard !channels.isEmpty else { return }
-      pipeline.append(resampler.resample(AudioDownmix.mono(channels)))
+      let mono = AudioGain.apply(gain, to: AudioDownmix.mono(channels))
+      pipeline.append(resampler.resample(mono))
     }
   }
 

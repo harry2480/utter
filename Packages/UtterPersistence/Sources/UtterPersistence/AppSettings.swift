@@ -31,7 +31,8 @@ public struct AppSettings: Hashable, Sendable {
   ///   HUD の見た目（#311）も同じ理由で版 2 に足した。ない・知らない保存値はコンパクトで読む。
   ///   無効にしたアプリ別スタイルの区分（#315）も同じ理由で版 2 に足した。ない保存値は空（すべて有効）で読む。
   ///   使用量と費用の統計を記録するか（AI-08, #296）も同じ理由で版 2 に足した。ない保存値はオン（記録する）で読む。
-  ///   入力履歴の保存期間（iOS-HIST-03, #293）も同じ理由で版 2 に足した。ない・知らない保存値は30日で読む
+  ///   入力履歴の保存期間（iOS-HIST-03, #293）も同じ理由で版 2 に足した。ない・知らない保存値は30日で読む。
+  ///   録音の入力感度（REC-07）も同じ理由で版 2 に足した。ない・知らない保存値は標準（1倍）で読む
   public static let currentVersion = 2
 
   /// 最大録音時間の既定値（秒）。REC-05（暫定5分）
@@ -109,6 +110,9 @@ public struct AppSettings: Hashable, Sendable {
 
   /// 入力モード（2.2節）。既定は Instant（MVP 標準）
   public var inputMode: InputMode
+
+  /// 録音の入力感度（REC-07）。既定は標準（1倍。サンプルを変えない）。macOS だけが使い、録音を始める時点の値を使う
+  public var inputSensitivity: InputSensitivity
 
   /// 録音のセッションの音声認識にクラウド STT を使うか（4章, #188, MVP 外）。既定は無効（ローカルのエンジン）。
   ///
@@ -303,6 +307,7 @@ public struct AppSettings: Hashable, Sendable {
     askEnabled: Bool = false,
     askShortcut: KeyCombination? = nil,
     inputMode: InputMode = .instant,
+    inputSensitivity: InputSensitivity = .standard,
     cloudSpeechRecognitionEnabled: Bool = false,
     refinementMode: RefinementModeSetting = .natural,
     refinementEngine: RefinementEngine = .localBasic,
@@ -356,6 +361,7 @@ public struct AppSettings: Hashable, Sendable {
     self.askEnabled = askEnabled
     self.askShortcut = askShortcut
     self.inputMode = inputMode
+    self.inputSensitivity = inputSensitivity
     self.cloudSpeechRecognitionEnabled = cloudSpeechRecognitionEnabled
     self.refinementMode = refinementMode
     self.refinementEngine = refinementEngine
@@ -505,6 +511,7 @@ extension AppSettings: CustomStringConvertible, CustomReflectable {
       ("askShortcut", settings.askShortcut as Any),
       ("askPreferences", settings.askPreferences),
       ("inputMode", settings.inputMode),
+      ("inputSensitivity", settings.inputSensitivity),
       ("cloudSpeechRecognitionEnabled", settings.cloudSpeechRecognitionEnabled),
       ("refinementMode", settings.refinementMode),
       ("refinementEngine", settings.refinementEngine),
@@ -568,6 +575,7 @@ extension AppSettings: Codable {
     case askShortcut
     case askPreferences
     case inputMode
+    case inputSensitivity
     case cloudSpeechRecognitionEnabled
     case refinementMode
     case refinementEngine
@@ -688,6 +696,8 @@ extension AppSettings: Codable {
     // 読めない・ない値は既定（#446）で読む。項目ごとに読めない値は既定値に戻す
     askPreferences = value(AskPreferences.self, .askPreferences) ?? askPreferences
     inputMode = value(InputMode.self, .inputMode) ?? inputMode
+    // 読めない・ない・知らない値は標準（1倍, 既定）で読む（REC-07）
+    inputSensitivity = value(InputSensitivity.self, .inputSensitivity) ?? inputSensitivity
     // 読めない・ない値は無効に倒す（#188。明示的に選んだときだけクラウド STT を使う）
     cloudSpeechRecognitionEnabled =
       value(Bool.self, .cloudSpeechRecognitionEnabled) ?? cloudSpeechRecognitionEnabled
@@ -810,6 +820,7 @@ extension AppSettings: Codable {
     try container.encodeIfPresent(askShortcut, forKey: .askShortcut)
     try container.encode(askPreferences, forKey: .askPreferences)
     try container.encode(inputMode, forKey: .inputMode)
+    try container.encode(inputSensitivity, forKey: .inputSensitivity)
     try container.encode(cloudSpeechRecognitionEnabled, forKey: .cloudSpeechRecognitionEnabled)
     try container.encode(refinementMode, forKey: .refinementMode)
     try container.encode(refinementEngine, forKey: .refinementEngine)

@@ -125,6 +125,18 @@ struct SettingsFormTests {
     #expect(SessionSettings.fromSettings(base).playsSounds)
   }
 
+  @Test("REC-07: 入力感度を読み込み（既定は標準）、選んだ値を保存する")
+  func inputSensitivityIsSaved() throws {
+    let base = AppSettings()
+    var form = SettingsForm(settings: base)
+    #expect(form.inputSensitivity == .standard)
+
+    form.inputSensitivity = .maximum
+    let saved = try form.applied(to: base)
+    #expect(saved.inputSensitivity == .maximum)
+    #expect(SettingsForm(settings: AppSettings(inputSensitivity: .high)).inputSensitivity == .high)
+  }
+
   // MARK: - 録音ショートカット（REC-01）
 
   @Test("REC-02, #404: 修飾キー単独を Push-to-talk にして、その修飾キーを含むシステムのショートカットと重なるときだけ理由を出す")

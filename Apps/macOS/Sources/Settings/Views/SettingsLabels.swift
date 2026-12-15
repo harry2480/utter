@@ -42,6 +42,16 @@ extension HUDSize {
   }
 }
 
+extension InputSensitivity {
+  var label: String {
+    switch self {
+    case .standard: "標準"
+    case .high: "高め（2倍）"
+    case .maximum: "最大（4倍）"
+    }
+  }
+}
+
 extension RefinementModeSetting {
   var label: String {
     switch self {
