@@ -11,7 +11,7 @@ import UtterCore
 /// 割当は設定（版2設定）の録音ショートカットと録音の操作方式で、設定画面で変わったら `updateSetting(_:)` で受け取り、
 /// 進行中のセッションが終わってから登録し直す。
 /// 修飾キー単独（右 Option 等）は使い（#390。割り当てたときだけ入力監視のイベントタップを作る）、
-/// Esc 捕捉（#51 の判定待ち）は既定で無効（`ShortcutCapabilities.modifierOnlyKeys`）。
+/// セッション中の Esc 捕捉も使う（`ShortcutCapabilities.modifierOnlyKeysAndEscape`, REC-01）。
 @MainActor
 @Observable
 final class ShortcutCoordinator {
@@ -171,19 +171,17 @@ final class ShortcutCoordinator {
     permissionTimer = timer
   }
 
-  /// 修飾キー単独・Esc 捕捉を使うか。修飾キー単独は使い（#390）、Esc 捕捉は #51 の判定までは使わない。
-  /// 設定画面の Esc の説明にも使う。
+  /// 修飾キー単独・Esc 捕捉を使うか。どちらも使う（修飾キー単独は #390、Esc でのキャンセルは REC-01）。
+  /// 誤ってショートカットを押して始めた録音を、文字を入れずに捨てられるようにする。設定画面の Esc の説明にも使う。
   ///
-  /// Debug ビルドに限り、実機確認のため起動引数で Esc 捕捉を有効にできる: `-UtterDebugEscapeCapture YES`
+  /// Debug ビルドに限り、実機確認のため起動引数で Esc 捕捉を無効にできる: `-UtterDebugEscapeCapture NO`
   static func capabilities() -> ShortcutCapabilities {
     #if DEBUG
       let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
       let value = (arguments["UtterDebugEscapeCapture"] as? String)?.lowercased() ?? ""
-      let escapeCapture = ["yes", "true", "1"].contains(value)
-      return ShortcutCapabilities(supportsModifierOnly: true, supportsEscapeCapture: escapeCapture)
-    #else
-      return .modifierOnlyKeys
+      if ["no", "false", "0"].contains(value) { return .modifierOnlyKeys }
     #endif
+    return .modifierOnlyKeysAndEscape
   }
 
   /// 起動引数の割当。保存された設定より優先する。Release ビルドと、起動引数がないときは `nil`。

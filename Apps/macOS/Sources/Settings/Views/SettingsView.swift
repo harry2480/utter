@@ -223,14 +223,15 @@ private struct RecordingSettingsTab: View {
     ].joined()
   }
 
-  /// Esc でのキャンセルの説明（REC-01）。Esc の捕捉は #51 の判定まで既定で使わない（`ShortcutCoordinator.capabilities()`）
+  /// Esc でのキャンセルの説明（REC-01）。Esc の捕捉を使わないときは、その旨を足す（`ShortcutCoordinator.capabilities()`）
   static var escapeCaption: String {
     var lines = [
       "録音中・処理中に Esc を押すと、入力をキャンセルします。",
       "Esc はセッションの間だけ受け取り、ほかのアプリの Esc は妨げません。",
+      "アクセシビリティの許可が必要です。許可がないときや Esc を受け取れないときは、メニューに理由を出し、Esc では止まりません。",
     ]
     if !ShortcutCoordinator.capabilities().supportsEscapeCapture {
-      lines.append("Esc でのキャンセルは検証中のため、今はオンにしても使えません（メニューの「キャンセル」は使えます）。")
+      lines.append("Esc でのキャンセルは今は使えません（メニューの「キャンセル」は使えます）。")
     }
     return lines.joined()
   }

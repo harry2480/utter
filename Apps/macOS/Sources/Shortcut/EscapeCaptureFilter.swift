@@ -1,7 +1,7 @@
 import Carbon.HIToolbox
 import UtterCore
 
-/// セッション中だけ Esc を捕捉して他アプリへ渡さないかの判定（REC-01。#51 の判定待ち）。
+/// セッション中だけ Esc を捕捉して他アプリへ渡さないかの判定（REC-01）。
 ///
 /// - 捕捉するのは、セッション中（`ShortcutInterpreter.capturesEscape(in:)`）の修飾キーなしの Esc の押下だけ
 /// - 修飾キー付きの Esc（⌘Esc、⌥⌘Esc 等）は通す。ただし Push-to-talk ではトリガーを押したまま Esc を押すため、

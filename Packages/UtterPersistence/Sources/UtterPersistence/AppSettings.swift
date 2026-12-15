@@ -80,7 +80,7 @@ public struct AppSettings: Hashable, Sendable {
   public var recordingPressWhileProcessing: ShortcutPressWhileProcessing
 
   /// セッション中の Esc でキャンセルするか（REC-01）。既定はする。
-  /// Esc の捕捉そのものは #51 の判定まで既定で使わず（`ShortcutCapabilities`）、この設定でオンにしても使わない
+  /// Esc の捕捉そのものは capability（`ShortcutCapabilities`）でも決め、無効ならこの設定でオンにしても使わない
   public var escapeCancelEnabled: Bool
 
   /// Edit Mode（AC-14）を始めるショートカット。録音ショートカットとは別のキーにする。既定は未割り当て（`nil`）で、

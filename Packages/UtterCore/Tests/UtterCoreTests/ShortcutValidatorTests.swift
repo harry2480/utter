@@ -10,16 +10,22 @@ struct ShortcutValidatorTests {
   let unsupported = ShortcutValidator(
     capabilities: .keyCombinationsOnly)
 
-  @Test("REC-02: 通常のキー組み合わせだけの範囲は、修飾キー単独・Esc 捕捉とも使わない（#51 の判定待ち）")
+  @Test("REC-02: 通常のキー組み合わせだけの範囲は、修飾キー単独・Esc 捕捉とも使わない")
   func keyCombinationsOnly() {
     #expect(!ShortcutCapabilities.keyCombinationsOnly.supportsModifierOnly)
     #expect(!ShortcutCapabilities.keyCombinationsOnly.supportsEscapeCapture)
   }
 
-  @Test("REC-02, #390: 修飾キー単独を使う範囲は、修飾キー単独を使い、Esc 捕捉は使わない（#51 の判定待ち）")
+  @Test("REC-02, #390: 修飾キー単独を使う範囲は、修飾キー単独を使い、Esc 捕捉は使わない")
   func modifierOnlyKeys() {
     #expect(ShortcutCapabilities.modifierOnlyKeys.supportsModifierOnly)
     #expect(!ShortcutCapabilities.modifierOnlyKeys.supportsEscapeCapture)
+  }
+
+  @Test("REC-01, REC-02: アプリが使う範囲は、修飾キー単独とセッション中の Esc 捕捉の両方を使う")
+  func modifierOnlyKeysAndEscape() {
+    #expect(ShortcutCapabilities.modifierOnlyKeysAndEscape.supportsModifierOnly)
+    #expect(ShortcutCapabilities.modifierOnlyKeysAndEscape.supportsEscapeCapture)
   }
 
   @Test("REC-02: キー名は前後の空白を除いて小文字にそろえ、空の名前は作れない")

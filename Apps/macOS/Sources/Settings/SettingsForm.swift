@@ -58,7 +58,7 @@ struct SettingsForm: Hashable, Sendable {
   var recordingTrigger: ShortcutTriggerMode
   /// 認識中・整形中にもう一度ショートカットを押したときの動作（REC-06）
   var pressWhileProcessing: ShortcutPressWhileProcessing
-  /// セッション中の Esc でキャンセルするか（REC-01）。Esc の捕捉は #51 の判定まで使わず、オンにしても有効にならない
+  /// セッション中の Esc でキャンセルするか（REC-01）。Esc の捕捉の capability（`ShortcutCapabilities`）が無効なら、オンにしても有効にならない
   var escapeCancelEnabled: Bool
 
   // MARK: 翻訳（2.8節, #441）
