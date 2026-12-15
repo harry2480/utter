@@ -5,6 +5,7 @@ import UtterPersistence
 /// 聞くパネルの中身（2.9節, ASK-01・03〜08, #446）。
 ///
 /// 上に前面のアプリの名前（表示だけで送らない, CTX-03）と履歴・閉じるボタン、真ん中にやり取り、下に添える文と質問の入力欄を出す。
+/// 添えた文があるときは、その下によく使う質問のボタン（ASK-12）と「翻訳する →」（選択テキストのときだけ, ASK-09）を並べる。
 /// Enter で送り、⌘Enter で改行、⌘↑ で履歴を開く。Esc はパネルが受け、履歴を閉じる・回答を止める・閉じるを順に選ぶ。
 /// 回答は届いた順に出し、届き終わった（止めて届いた分がある）回答はコピー・入力欄へ挿入できる。挿入は開いたときの入力欄が残っているときだけ出す。
 /// 色は翻訳パネルと同じ `UtterTheme` の面と文字の色（外観に合わせてライト・ダークを切り替え、文字は 4.5:1 以上）を使う
@@ -102,9 +103,6 @@ struct AskPanelView: View {
   private func composer(_ content: AskPanelContent) -> some View {
     VStack(alignment: .leading, spacing: 8) {
       attachments(content)
-      if content.turns.isEmpty {
-        quickQuestions
-      }
       AskQuestionFieldView(
         text: $question,
         placeholder: content.canAsk || content.isAnswering
@@ -142,17 +140,29 @@ struct AskPanelView: View {
 
   /// 添えた選択テキストで翻訳を始める（ASK-09, #447）。渡せなければ理由を出す。
   /// パネルを開いたまま設定で翻訳をオンにした・同意したときに押せるよう、ボタンは押せるままにし、押したときに読み直す
-  @ViewBuilder
-  private func translateButton(_ availability: AskTranslationAvailability) -> some View {
+  private var translateButton: some View {
     Button("翻訳する →") { actions.translateSelection() }
-      .controlSize(.small)
       .help("聞くパネルを閉じ、添えた選択テキストで翻訳を始めます（選択が変わっていれば始めません）")
-    if let reason = AskMessage.text(for: availability) {
-      Text(reason)
-        .font(.callout)
-        .foregroundStyle(UtterTheme.translationSecondaryText)
-        .fixedSize(horizontal: false, vertical: true)
+  }
+
+  /// よく使う質問のボタン（ASK-12）と「翻訳する →」（ASK-09）を1列に並べる。添えた文があるときだけ出す。
+  /// 押すとその質問を添えた文と一緒にすぐ送り、入力欄に打った文はそのまま残す。送れない間（送信中・往復数の上限）は押せない
+  @ViewBuilder
+  private func quickQuestions(_ content: AskPanelContent) -> some View {
+    HStack(spacing: 6) {
+      ForEach(AskQuickQuestion.allCases, id: \.self) { quick in
+        Button(quick.question) { actions.askQuick(quick) }
+          .disabled(!content.canAsk)
+          .help("「\(quick.question)」と添えた文を送ります")
+      }
+      if content.translation != nil {
+        translateButton
+      }
     }
+    .buttonStyle(.bordered)
+    .controlSize(.small)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("よく使う質問")
   }
 
   @ViewBuilder
@@ -160,6 +170,15 @@ struct AskPanelView: View {
     VStack(alignment: .leading, spacing: 6) {
       ForEach(content.attachments, id: \.kind) { attachment in
         AttachmentChip(attachment: attachment) { actions.removeAttachment(attachment.kind) }
+      }
+      if content.showsQuickQuestions {
+        quickQuestions(content)
+      }
+      if let translation = content.translation, let reason = AskMessage.text(for: translation) {
+        Text(reason)
+          .font(.callout)
+          .foregroundStyle(UtterTheme.translationSecondaryText)
+          .fixedSize(horizontal: false, vertical: true)
       }
       HStack(spacing: 8) {
         Button {
@@ -180,24 +199,11 @@ struct AskPanelView: View {
       }
       .controlSize(.small)
       .disabled(content.isAnswering || !content.canAsk)
-      if let translation = content.translation {
-        translateButton(translation)
-      }
       if let problem = content.attachmentProblem {
         Text(AskMessage.text(for: problem))
           .font(.callout)
           .foregroundStyle(UtterTheme.translationSecondaryText)
           .fixedSize(horizontal: false, vertical: true)
-      }
-    }
-  }
-
-  private var quickQuestions: some View {
-    HStack(spacing: 6) {
-      ForEach(AskMessage.quickQuestions, id: \.self) { text in
-        Button(text) { question = text }
-          .buttonStyle(.bordered)
-          .controlSize(.small)
       }
     }
   }

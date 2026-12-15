@@ -425,6 +425,7 @@ final class AppComposition {
     panel.onEscape = { [weak coordinator] in coordinator?.escape() }
     panel.actions = AskPanelActions(
       ask: { [weak coordinator] in coordinator?.ask($0) ?? false },
+      askQuick: { [weak coordinator] in _ = coordinator?.ask($0) },
       attachSelection: { [weak coordinator] in coordinator?.attachSelection() },
       attachClipboard: { [weak coordinator] in coordinator?.attachClipboard() },
       removeAttachment: { [weak coordinator] in coordinator?.removeAttachment($0) },

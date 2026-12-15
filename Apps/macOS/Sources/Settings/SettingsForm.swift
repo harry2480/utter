@@ -88,8 +88,6 @@ struct SettingsForm: Hashable, Sendable {
   var askModel: String
   /// 前面のアプリのスタイル区分を添えるか（送るのは区分だけ, CTX-03）
   var askUsesAppStyle: Bool
-  /// パネルを開いたときに選択テキストを自動で添えるか（ASK-03）
-  var askAttachesSelectionAutomatically: Bool
   /// 質問の履歴を端末に残すか（ASK-08）
   var askHistoryEnabled: Bool
   /// 履歴の保持期間
@@ -182,7 +180,6 @@ struct SettingsForm: Hashable, Sendable {
     askShortcut = settings.askShortcut
     askModel = settings.askPreferences.model ?? ""
     askUsesAppStyle = settings.askPreferences.usesAppStyle
-    askAttachesSelectionAutomatically = settings.askPreferences.attachesSelectionAutomatically
     askHistoryEnabled = settings.askHistoryEnabled
     askHistoryRetention = settings.askHistoryRetention
     inputMode = settings.inputMode
@@ -547,9 +544,7 @@ struct SettingsForm: Hashable, Sendable {
     } else {
       settings.askShortcut = nil
     }
-    settings.askPreferences = AskPreferences(
-      model: askModel, usesAppStyle: askUsesAppStyle,
-      attachesSelectionAutomatically: askAttachesSelectionAutomatically)
+    settings.askPreferences = AskPreferences(model: askModel, usesAppStyle: askUsesAppStyle)
     settings.askHistoryEnabled = askHistoryEnabled
     settings.askHistoryRetention = askHistoryRetention
   }
