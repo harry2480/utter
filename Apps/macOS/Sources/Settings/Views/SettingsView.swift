@@ -228,6 +228,7 @@ private struct RecordingSettingsTab: View {
     var lines = [
       "録音中・処理中に Esc を押すと、入力をキャンセルします。",
       "Esc はセッションの間だけ受け取り、ほかのアプリの Esc は妨げません。",
+      "アクセシビリティの許可が必要です。許可がないときや Esc を受け取れないときは、メニューに理由を出し、Esc では止まりません。",
     ]
     if !ShortcutCoordinator.capabilities().supportsEscapeCapture {
       lines.append("Esc でのキャンセルは今は使えません（メニューの「キャンセル」は使えます）。")
