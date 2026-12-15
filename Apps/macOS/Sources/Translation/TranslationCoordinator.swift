@@ -114,19 +114,17 @@ final class TranslationCoordinator {
 
     let captured: CapturedSelection
     var canReplace = true
-    switch selection.capture() {
+    // 引き継ぎのときは、値と選択範囲を確かめられる入力欄だけを使う（選択中の文だけを読む経路は使わない）
+    let reading =
+      handoff == nil
+      ? selection.captureAllowingTextOnly()
+      : selection.capture().map { SelectionReading(selection: $0, canReplace: true) }
+    switch reading {
     case .success(let value):
-      captured = value
-    case .failure(.selectionUnreadable) where handoff == nil:
       // 値と選択範囲を確かめられない場所（Electron 製アプリの本文・Web ページなど）では、選択中の文だけを読み、
-      // 置き換えずにコピーだけ使える翻訳にする。選択中の文も読めなければ、始められない理由を出す
-      guard case .success(let value) = selection.readSelectedText() else {
-        presenter.showNotice(Self.notice(for: .selectionUnreadable, handoff: nil))
-        onFinish?()
-        return .selectionUnreadable
-      }
-      captured = value
-      canReplace = false
+      // 置き換えずにコピーだけ使える翻訳にする
+      captured = value.selection
+      canReplace = value.canReplace
     case .failure(let failure):
       presenter.showNotice(Self.notice(for: failure, handoff: handoff))
       onFinish?()

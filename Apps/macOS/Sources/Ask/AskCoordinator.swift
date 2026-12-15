@@ -163,26 +163,11 @@ final class AskCoordinator {
   private func attachSelection(quietly: Bool) {
     guard var conversation = active, !conversation.content.isAnswering else { return }
     conversation.content.attachmentProblem = nil
-    switch selection.capture() {
-    case .failure(.selectionUnreadable), .failure(.targetMissing):
-      // 値や選択範囲を読めない場所（Web ページ・読み取り専用の文書など）では、選択中のテキストだけを読んで添える。
-      // 置き換えに使う範囲が分からないため、翻訳へは渡さない（ASK-09）
-      conversation.attachedSelection = nil
-      switch selection.readSelectedText() {
-      case .success(let captured):
-        let others = conversation.content.attachments.filter { $0.kind != .selection }
-        let attachment = AskAttachment(kind: .selection, text: captured.text)
-        if Self.attachmentLength(others + [attachment]) > AskLimits.maxAttachmentCharacters {
-          conversation.content.attachmentProblem = .tooLong
-        } else {
-          conversation.content.attachments = others + [attachment]
-        }
-      case .failure(let failure):
-        let problem = AskAttachmentProblem(failure)
-        let silent = quietly && (problem == .noSelection || problem == .selectionUnreadable)
-        if !silent { conversation.content.attachmentProblem = problem }
-      }
-    case .success(let captured):
+    switch selection.captureAllowingTextOnly() {
+    case .success(let reading):
+      // 値や選択範囲を読めない場所（Web ページ・読み取り専用の文書など）でも、選択中のテキストだけを読んで添える。
+      // その場合は置き換えに使う範囲が分からないため、翻訳へは渡さない（ASK-09）
+      let captured = reading.selection
       let others = conversation.content.attachments.filter { $0.kind != .selection }
       let attachment = AskAttachment(kind: .selection, text: captured.text)
       if Self.attachmentLength(others + [attachment]) > AskLimits.maxAttachmentCharacters {
@@ -190,7 +175,7 @@ final class AskCoordinator {
         conversation.attachedSelection = nil
       } else {
         conversation.content.attachments = others + [attachment]
-        conversation.attachedSelection = captured
+        conversation.attachedSelection = reading.canReplace ? captured : nil
       }
     case .failure(let failure):
       // 読み直すと入力欄の記録が入れ替わり、前に添えた入力欄と同じかを確かめられないため、翻訳へは渡さない

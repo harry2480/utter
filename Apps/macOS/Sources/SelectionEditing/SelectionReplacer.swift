@@ -150,6 +150,18 @@ enum SelectionRestorationCheck: Hashable, Sendable {
   case changed
 }
 
+/// 読む入力欄（記録した識別子と、読んだときの前面アプリ）
+private struct ReadingFocus {
+  let id: InsertionTargetID
+  let app: String?
+}
+
+/// 選択を読んだ結果。`canReplace` が `false` なら、値と選択範囲を確かめられず、置き換え・復元には使えない（コピーだけ使える）
+struct SelectionReading {
+  let selection: CapturedSelection
+  let canReplace: Bool
+}
+
 /// 選択範囲を読み、確かめてから置き換え、元に戻す（#437）。
 ///
 /// - 選択テキストは、フォーカス中の入力欄の `kAXSelectedTextAttribute` と、値・選択範囲から切り出した文字列が一致する場合だけ使う。
@@ -187,40 +199,63 @@ final class SelectionReplacer {
 
   /// フォーカス中の入力欄の選択範囲を読む。読む前に機密入力かを判定し、該当すれば読まない（7章）
   func capture() -> Result<CapturedSelection, SelectionCaptureFailure> {
-    guard permissions.isAccessibilityTrusted() else { return .failure(.accessibilityNotTrusted) }
-    guard let id = inspector.recordTarget(), let focused = inspector.focusedTarget(),
-      focused.id == id
-    else { return .failure(.targetMissing) }
-    let reasons = decision(secureField: focused.secureField, app: focused.app).reasons
-    guard reasons.isEmpty else { return .failure(.sensitiveInput(reasons)) }
-
-    let snapshot = field.snapshot(of: id)
-    guard let range = snapshot.selection else { return .failure(.selectionUnreadable) }
-    guard range.length > 0 else { return .failure(.noSelection) }
-    guard let value = snapshot.value, let selected = field.selectedText(of: id),
-      Self.text(in: value, at: range) == selected
-    else { return .failure(.selectionUnreadable) }
-    return .success(CapturedSelection(target: id, app: focused.app, range: range, text: selected))
+    focusedForReading().flatMap(readRange)
   }
 
-  /// 選択中のテキストだけを読む（気軽に聞くで質問に添える ASK-03、翻訳のコピーだけの始め方 TRN-02）。置き換え・復元に使わないため、値・選択範囲との一致は求めない。
-  ///
-  /// Web ページや読み取り専用の文書など、値や選択範囲を読めない場所で選んだ文も添えられるようにする。
-  /// 読む前に機密入力かを判定し、該当すれば読まない（7章）。空白だけなら選択がないとみなす。
-  /// 範囲は読めればそれを、読めなければ文の長さを入れる（置き換えには使わない。送る直前の機密の判定に入力欄と前面アプリを使う）
-  func readSelectedText() -> Result<CapturedSelection, SelectionCaptureFailure> {
+  /// `capture()` で読み、値や選択範囲を確かめられない入力欄（Web ページ・読み取り専用の文書など）なら、選択中のテキストだけを読む
+  /// （気軽に聞くで質問に添える ASK-03、翻訳のコピーだけの始め方 TRN-02）。
+  /// 入力欄は最初の1回で記録して決め、読み直しでフォーカスが移っても別の入力欄は読まない。
+  /// 選択中のテキストだけを読んだ結果は置き換え・復元に使えない（`canReplace` が `false`）。範囲は読めればそれを、
+  /// 読めなければ文の長さを入れる（送る直前の機密の判定には入力欄と前面アプリを使う）。空白だけなら選択がないとみなす
+  func captureAllowingTextOnly() -> Result<SelectionReading, SelectionCaptureFailure> {
+    switch focusedForReading() {
+    case .failure(let failure):
+      return .failure(failure)
+    case .success(let focus):
+      switch readRange(of: focus) {
+      case .success(let captured):
+        return .success(SelectionReading(selection: captured, canReplace: true))
+      case .failure(.selectionUnreadable):
+        return readTextOnly(of: focus).map { SelectionReading(selection: $0, canReplace: false) }
+      case .failure(let failure):
+        return .failure(failure)
+      }
+    }
+  }
+
+  /// 権限を確かめ、フォーカス中の入力欄を記録して、機密入力でないことを確かめる
+  private func focusedForReading() -> Result<ReadingFocus, SelectionCaptureFailure> {
     guard permissions.isAccessibilityTrusted() else { return .failure(.accessibilityNotTrusted) }
     guard let id = inspector.recordTarget(), let focused = inspector.focusedTarget(),
       focused.id == id
     else { return .failure(.targetMissing) }
     let reasons = decision(secureField: focused.secureField, app: focused.app).reasons
     guard reasons.isEmpty else { return .failure(.sensitiveInput(reasons)) }
-    guard let text = field.selectedText(of: id) else { return .failure(.selectionUnreadable) }
+    return .success(ReadingFocus(id: id, app: focused.app))
+  }
+
+  private func readRange(of focus: ReadingFocus) -> Result<
+    CapturedSelection, SelectionCaptureFailure
+  > {
+    let snapshot = field.snapshot(of: focus.id)
+    guard let range = snapshot.selection else { return .failure(.selectionUnreadable) }
+    guard range.length > 0 else { return .failure(.noSelection) }
+    guard let value = snapshot.value, let selected = field.selectedText(of: focus.id),
+      Self.text(in: value, at: range) == selected
+    else { return .failure(.selectionUnreadable) }
+    return .success(
+      CapturedSelection(target: focus.id, app: focus.app, range: range, text: selected))
+  }
+
+  private func readTextOnly(of focus: ReadingFocus) -> Result<
+    CapturedSelection, SelectionCaptureFailure
+  > {
+    guard let text = field.selectedText(of: focus.id) else { return .failure(.selectionUnreadable) }
     guard !text.allSatisfy(\.isWhitespace) else { return .failure(.noSelection) }
     let range =
-      field.snapshot(of: id).selection
+      field.snapshot(of: focus.id).selection
       ?? FieldSnapshot.Selection(location: 0, length: text.utf16.count)
-    return .success(CapturedSelection(target: id, app: focused.app, range: range, text: text))
+    return .success(CapturedSelection(target: focus.id, app: focus.app, range: range, text: text))
   }
 
   // MARK: - 判定
