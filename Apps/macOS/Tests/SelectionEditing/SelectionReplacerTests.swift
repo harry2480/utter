@@ -74,6 +74,57 @@ struct SelectionReplacerTests {
     #expect(replacer().capture() == .failure(.selectionUnreadable))
   }
 
+  @Test("TRN-02, ASK-03: 値と選択範囲を確かめられない入力欄では、選択中の文だけを読み、置き換えには使わない")
+  func capturesTextOnlyWhenValueUnreadable() throws {
+    let normal = try replacer().captureAllowingTextOnly().get()
+    #expect(normal.canReplace)
+    #expect(normal.selection.text == "会議")
+
+    field.readable = false
+    let textOnly = try replacer().captureAllowingTextOnly().get()
+    #expect(!textOnly.canReplace)
+    #expect(textOnly.selection.target == Self.target)
+    #expect(textOnly.selection.app == Self.app)
+    #expect(textOnly.selection.text == "会議")
+
+    selectionField.selectedTextOverride = "  "
+    #expect(replacer().captureAllowingTextOnly().failure == .noSelection)
+    selectionField.selectedTextOverride = nil
+    selectionField.selectedTextReadable = false
+    #expect(replacer().captureAllowingTextOnly().failure == .selectionUnreadable)
+  }
+
+  @Test("7章: 選択中の文だけを読むときも、入力欄を記録するのは1回で、読み直しでフォーカスが移った入力欄は読まない")
+  func textOnlyRecordsFocusOnce() throws {
+    field.readable = false
+    var records = 0
+    inspector.onRecord = { records += 1 }
+
+    _ = try replacer().captureAllowingTextOnly().get()
+
+    #expect(records == 1)
+    #expect(inspector.focusQueries == 1)
+  }
+
+  @Test("7章: パスワード欄・除外アプリでは、選択中の文だけの読み取りも読まない")
+  func textOnlyIsNotReadFromSensitiveInput() {
+    field.readable = false
+    inspector.targets = [FocusedInsertionTarget(id: Self.target, app: Self.app, secureField: .on)]
+    guard case .failure(.sensitiveInput) = replacer().captureAllowingTextOnly() else {
+      Issue.record("パスワード欄で読んだ")
+      return
+    }
+    #expect(selectionField.selectedTextReads == 0)
+
+    inspector.targets = [FocusedInsertionTarget(id: Self.target, app: Self.app, secureField: .off)]
+    guard case .failure(.sensitiveInput) = replacer(excluded: [Self.app]).captureAllowingTextOnly()
+    else {
+      Issue.record("除外アプリで読んだ")
+      return
+    }
+    #expect(selectionField.selectedTextReads == 0)
+  }
+
   @Test("7章: パスワード欄・除外アプリでは読まない")
   func sensitiveInputIsNotRead() {
     inspector.targets = [FocusedInsertionTarget(id: Self.target, app: Self.app, secureField: .on)]
@@ -281,5 +332,12 @@ struct SelectionReplacerTests {
       }
     }
     #expect(String(describing: selection).contains("characters: 5"))
+  }
+}
+
+extension Result {
+  /// 失敗したときの値（成功なら `nil`）
+  fileprivate var failure: Failure? {
+    if case .failure(let failure) = self { failure } else { nil }
   }
 }
