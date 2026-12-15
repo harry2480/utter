@@ -82,6 +82,10 @@ final class TranslationPanel: TranslationPresenting {
       anchor: selectionAnchor())
   }
 
+  func bringPanelToFront() -> Bool {
+    panel?.bringToFront() ?? false
+  }
+
   func dismissPanel() {
     guard let panel else { return }
     // 閉じる操作から呼ばれたときに、もう一度 `onClose` を呼ばない

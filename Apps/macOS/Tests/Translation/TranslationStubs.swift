@@ -60,6 +60,7 @@ final class StubTranslationPresenter: TranslationPresenting {
   enum Event: Equatable {
     case panel(TranslationPanelContent)
     case dismiss
+    case bringToFront
     case notice(TranslationNotice)
     case fallback(String, SelectionReplacementFailure)
     case copy(String)
@@ -82,6 +83,14 @@ final class StubTranslationPresenter: TranslationPresenting {
   var dismissed: Bool { events.contains(.dismiss) }
 
   func showPanel(_ content: TranslationPanelContent) { events.append(.panel(content)) }
+  /// `true` にすると、パネルが外を押して後ろへ下がっている扱いにする（`bringPanelToFront` で戻して `false` に戻す）
+  var panelLowered = false
+  func bringPanelToFront() -> Bool {
+    guard panelLowered else { return false }
+    panelLowered = false
+    events.append(.bringToFront)
+    return true
+  }
   func dismissPanel() { events.append(.dismiss) }
   func showNotice(_ notice: TranslationNotice) { events.append(.notice(notice)) }
   func showFallback(text: String, cause: SelectionReplacementFailure) {

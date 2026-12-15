@@ -21,9 +21,10 @@ final class AskController {
     coordinator.onFinish = { [weak self] in self?.finish() }
   }
 
-  /// ショートカットを押したとき。開いていれば閉じ、閉じていれば開く
+  /// ショートカットを押したとき。開いていれば閉じ（外を押して後ろへ下がっていれば最前面に戻すだけ）、閉じていれば開く
   func toggle() {
     if coordinator.isOpen {
+      if presenter.bringPanelToFront() { return }
       coordinator.close()
     } else {
       begin()

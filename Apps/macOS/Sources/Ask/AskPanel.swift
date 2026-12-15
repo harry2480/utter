@@ -78,6 +78,10 @@ final class AskPanel: AskPresenting {
     panel.present(AskPanelView(model: model, actions: actions ?? Self.inactiveActions), anchor: nil)
   }
 
+  func bringPanelToFront() -> Bool {
+    panel?.bringToFront() ?? false
+  }
+
   func dismissPanel() {
     guard let panel else { return }
     // 閉じる操作から呼ばれたときに、もう一度 `onClose` を呼ばない

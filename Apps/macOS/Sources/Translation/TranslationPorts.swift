@@ -306,6 +306,8 @@ protocol TranslationPresenting: AnyObject {
   func showPanel(_ content: TranslationPanelContent)
   /// パネルを閉じる
   func dismissPanel()
+  /// 外を押して後ろへ下がっているパネルを最前面に戻す。戻したら `true`（下がっていない・開いていなければ `false`）
+  func bringPanelToFront() -> Bool
   /// 結果を通知する。本文は含めない
   func showNotice(_ notice: TranslationNotice)
   /// 自動で置き換え・復元できなかった文字列を、コピーできるパネルで表示する（例外6, AC-09 と同じ退避）

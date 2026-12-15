@@ -171,6 +171,9 @@ struct PanelFoundationTests {
     for kind in NSWindow.standardButtonKinds {
       #expect(panel.standardWindowButton(kind)?.isHidden ?? true)
     }
+    // 外を押して後ろへ下がっていなければ、最前面に戻す操作は何もしない
+    #expect(!panel.isLowered)
+    #expect(!panel.bringToFront())
     var closed = 0
     panel.onClose = { closed += 1 }
     panel.contentView = NSView()

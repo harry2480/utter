@@ -139,6 +139,23 @@ struct AskControllerTests {
     #expect(gate.resumeCount == 1)
   }
 
+  @Test("ASK-01: 外を押して後ろへ下がっている間にもう一度押すと、閉じずに最前面に戻す。次に押すと閉じる")
+  func toggleBringsLoweredPanelToFront() {
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    let controller = controller(arbiter: arbiter)
+    controller.toggle()
+
+    presenter.panelLowered = true
+    controller.toggle()
+    #expect(controller.isOpen)
+    #expect(presenter.events.last == .bringToFront)
+    #expect(arbiter.active == .ask)
+
+    controller.toggle()
+    #expect(!controller.isOpen)
+    #expect(arbiter.active == nil)
+  }
+
   @Test("ASK-04: 前面がパスワード欄で開かなかったら、調停も終える")
   func releasesWhenSensitive() {
     inspector.targets = [
