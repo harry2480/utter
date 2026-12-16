@@ -73,12 +73,15 @@ public struct TranslationRequest: Hashable, Sendable {
   public let kind: Kind
   /// 送信先。今は Claude だけ
   public let destination: CloudAIProviderKind
+  /// 訳案と同じ1回の応答で、キーフレーズ（TRN-15）も求めるか。最初の翻訳（言語の切り替えを含む）でだけ使い、
+  /// 追い調整・戻し訳では求めない（原文が変わらないため、前のキーフレーズをそのまま使う）
+  public let includesKeyPhrases: Bool
 
   public init(
     source: String, sourceLanguage: TextLanguage?, targetLanguage: TextLanguage,
     tones: [TranslationTone] = TranslationTone.allCases, style: RefinementStyle? = nil,
     dictionaryTerms: [String] = [], situation: String? = nil, kind: Kind = .translate,
-    destination: CloudAIProviderKind = .claude
+    destination: CloudAIProviderKind = .claude, includesKeyPhrases: Bool = false
   ) {
     self.source = source
     self.sourceLanguage = sourceLanguage
@@ -89,6 +92,11 @@ public struct TranslationRequest: Hashable, Sendable {
     self.situation = situation
     self.kind = kind
     self.destination = destination
+    if case .translate = kind {
+      self.includesKeyPhrases = includesKeyPhrases
+    } else {
+      self.includesKeyPhrases = false
+    }
   }
 
   /// 送信に要る同意（翻訳の同意。整形・Edit・質問の同意では送らない, AC-06）
@@ -126,7 +134,8 @@ public struct TranslationRequest: Hashable, Sendable {
   /// 応答で求める区切りの一覧（表示する順）
   var expectedSections: [TranslationSection] {
     switch kind {
-    case .translate, .adjust: tones.map(TranslationSection.tone) + [.note]
+    case .translate, .adjust:
+      tones.map(TranslationSection.tone) + [.note] + (includesKeyPhrases ? [.keyPhrases] : [])
     case .backTranslate: [.backTranslation]
     }
   }
@@ -155,12 +164,15 @@ enum TranslationSection: Hashable, Sendable {
   case note
   /// 戻し訳
   case backTranslation
+  /// キーフレーズ（TRN-15）。1行に1つの JSON
+  case keyPhrases
 
   var identifier: String {
     switch self {
     case .tone(let tone): tone.rawValue
     case .note: "note"
     case .backTranslation: "back"
+    case .keyPhrases: "phrases"
     }
   }
 
@@ -168,6 +180,7 @@ enum TranslationSection: Hashable, Sendable {
     switch identifier {
     case "note": self = .note
     case "back": self = .backTranslation
+    case "phrases": self = .keyPhrases
     default:
       guard let tone = TranslationTone(rawValue: identifier) else { return nil }
       self = .tone(tone)
@@ -178,7 +191,7 @@ enum TranslationSection: Hashable, Sendable {
 // 原文・状況・訳案をログに出さないよう、文字列表現とリフレクションには文字数・件数だけを出す（TRN-11）
 extension TranslationRequest: CustomStringConvertible, CustomReflectable {
   public var description: String {
-    "TranslationRequest(sourceLength: \(source.count), target: \(targetLanguage), tones: \(tones.map(\.rawValue)), kind: \(kindName))"
+    "TranslationRequest(sourceLength: \(source.count), target: \(targetLanguage), tones: \(tones.map(\.rawValue)), kind: \(kindName), keyPhrases: \(includesKeyPhrases))"
   }
 
   public var customMirror: Mirror {

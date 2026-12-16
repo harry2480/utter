@@ -30,15 +30,18 @@ public struct TranslationResult: Hashable, Sendable {
   public let note: String?
   /// 戻し訳。翻訳・追い調整では `nil`
   public let backTranslation: String?
+  /// キーフレーズ（TRN-15）。求めなかった・届かなかった・使えなかったときは空
+  public let keyPhrases: [TranslationKeyPhrase]
   public let usage: TokenUsage?
 
   public init(
     candidates: [TranslationCandidate], note: String?, backTranslation: String?,
-    usage: TokenUsage?
+    keyPhrases: [TranslationKeyPhrase] = [], usage: TokenUsage?
   ) {
     self.candidates = candidates
     self.note = note
     self.backTranslation = backTranslation
+    self.keyPhrases = keyPhrases
     self.usage = usage
   }
 }
@@ -49,15 +52,19 @@ struct ParsedTranslation: Hashable, Sendable {
   var sections: [(section: TranslationSection, text: String)] = []
   /// 最初の区切りより前の本文
   var leading = ""
-  /// 同じ区切りが2回以上あった
+  /// 同じ区切りが2回以上あった（キーフレーズの区切りは除く）
   var hasDuplicate = false
+  /// キーフレーズの区切りが2回以上あった。訳案は捨てず、キーフレーズだけを使わない（TRN-15）
+  var hasDuplicateKeyPhrases = false
   /// 届き終えていない区切り
   var inProgress: TranslationSection?
 
   static func == (lhs: ParsedTranslation, rhs: ParsedTranslation) -> Bool {
     lhs.sections.map(\.section) == rhs.sections.map(\.section)
       && lhs.sections.map(\.text) == rhs.sections.map(\.text) && lhs.leading == rhs.leading
-      && lhs.hasDuplicate == rhs.hasDuplicate && lhs.inProgress == rhs.inProgress
+      && lhs.hasDuplicate == rhs.hasDuplicate
+      && lhs.hasDuplicateKeyPhrases == rhs.hasDuplicateKeyPhrases
+      && lhs.inProgress == rhs.inProgress
   }
 
   func hash(into hasher: inout Hasher) {
@@ -100,11 +107,20 @@ struct TranslationStreamParser: Sendable {
 
   /// 今までに届いた分を分ける。`final` なら最後の行も届き終えたものとして扱う
   func parse(final: Bool) -> ParsedTranslation {
+    parse(final: final, dropsPartialMarker: !final)
+  }
+
+  /// 打ち切られた応答を、届いた分で読み切る。最後の行が区切りの行の書き始めなら、本文に入れずに捨てる（TRN-15）
+  func parseTruncated() -> ParsedTranslation {
+    parse(final: true, dropsPartialMarker: true)
+  }
+
+  private func parse(final: Bool, dropsPartialMarker: Bool) -> ParsedTranslation {
     // CRLF（Swift では1文字）・CR も行の区切りとして扱う。断片の境目で分かれた CR と LF も、
     // ためた全体を読み直すため1つの区切りになる
     var lines = buffer.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
       .map(String.init)
-    if !final, let last = lines.last, couldBeMarker(last) {
+    if dropsPartialMarker, let last = lines.last, couldBeMarker(last) {
       lines.removeLast()
     }
     var result = ParsedTranslation()
@@ -123,7 +139,13 @@ struct TranslationStreamParser: Sendable {
     for line in lines {
       if let section = marker(line) {
         flush()
-        if !seen.insert(section).inserted { result.hasDuplicate = true }
+        if !seen.insert(section).inserted {
+          if section == .keyPhrases {
+            result.hasDuplicateKeyPhrases = true
+          } else {
+            result.hasDuplicate = true
+          }
+        }
         current = section
         currentLines = []
       } else {
@@ -141,6 +163,18 @@ struct TranslationStreamParser: Sendable {
     let prefix = "@@\(nonce):"
     guard trimmed.hasPrefix(prefix) else { return nil }
     return TranslationSection(identifier: String(trimmed.dropFirst(prefix.count)))
+  }
+
+  /// 最後に届いた書きかけの行が、`section` の区切りの行（またはその書き始め）か。
+  /// 区切りの行の途中で打ち切られたときに、その前の区切りが届き終えているかを判定するのに使う（TRN-15）
+  func endsInMarker(of section: TranslationSection) -> Bool {
+    guard
+      let last = buffer.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last
+    else { return false }
+    let trimmed = last.drop(while: { $0 == " " || $0 == "\t" }).trimmingCharacters(
+      in: .whitespaces)
+    guard !trimmed.isEmpty else { return false }
+    return "@@\(nonce):\(section.identifier)".hasPrefix(trimmed)
   }
 
   /// 書きかけの行が、区切りの行の書き始めかもしれないか
@@ -210,6 +244,19 @@ public struct TranslationValidator: Sendable {
     return nil
   }
 
+  /// 使えるキーフレーズ（TRN-15）。求めていない・区切りがない・区切りが重複したときは空。
+  ///
+  /// 表示するだけのため、訳案の検証（`validate`）とは分け、壊れていても訳案は捨てない。
+  /// 読めない行・上限を超える行は `TranslationKeyPhraseParser` が1つずつ捨てる
+  func keyPhrases(_ parsed: ParsedTranslation, for request: TranslationRequest)
+    -> [TranslationKeyPhrase]
+  {
+    guard request.includesKeyPhrases, !parsed.hasDuplicateKeyPhrases,
+      let text = parsed.text(of: .keyPhrases)
+    else { return [] }
+    return TranslationKeyPhraseParser.parse(text)
+  }
+
   /// CRLF・CR を LF にそろえる
   static func lineFeedNormalized(_ text: String) -> String {
     text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(
@@ -261,7 +308,7 @@ extension TranslationDraft: CustomStringConvertible, CustomReflectable {
 
 extension TranslationResult: CustomStringConvertible, CustomReflectable {
   public var description: String {
-    "TranslationResult(candidates: \(candidates.map(\.tone.rawValue)), noteLength: \(note?.count ?? 0), backTranslationLength: \(backTranslation?.count ?? 0))"
+    "TranslationResult(candidates: \(candidates.map(\.tone.rawValue)), noteLength: \(note?.count ?? 0), backTranslationLength: \(backTranslation?.count ?? 0), keyPhrases: \(keyPhrases.count))"
   }
 
   public var customMirror: Mirror {
@@ -269,7 +316,7 @@ extension TranslationResult: CustomStringConvertible, CustomReflectable {
       self,
       children: [
         "candidates": candidates.count, "noteLength": note?.count ?? 0,
-        "backTranslationLength": backTranslation?.count ?? 0,
+        "backTranslationLength": backTranslation?.count ?? 0, "keyPhrases": keyPhrases.count,
       ])
   }
 }

@@ -86,6 +86,7 @@ public struct TranslationRouter: TranslationSending {
           let (messages, nonce) = builder.messages(request)
           var parser = TranslationStreamParser(nonce: nonce)
           var lastDraft: TranslationDraft?
+          var lastUsage: TokenUsage?
           let events = sender.send(
             messages, as: request.transmission, consent: consent, budget: budget,
             sensitivity: sensitivity, didSend: didSend, didFinish: didFinish)
@@ -98,14 +99,29 @@ public struct TranslationRouter: TranslationSending {
                 lastDraft = draft
                 continuation.yield(.partial(draft))
               }
-            case .usage:
-              break
+            case .usage(let usage):
+              lastUsage = usage
             case .finished(let usage):
               let parsed = parser.parse(final: true)
               if let failure = validator.validate(parsed, for: request) {
                 continuation.yield(.failed(.validation(failure)))
               } else {
-                continuation.yield(.finished(Self.result(parsed, for: request, usage: usage)))
+                continuation.yield(
+                  .finished(Self.result(parsed, for: request, usage: usage, validator: validator)))
+              }
+              return
+            case .failed(.truncated)
+            where request.includesKeyPhrases && Self.reachedKeyPhrases(parser, for: request):
+              // 訳案・解説は届き終え、最後のキーフレーズ（その区切りの行を含む）の途中で打ち切られた。
+              // 訳案は捨てずに、読めたキーフレーズだけ（0個もある）を使う。書きかけの区切りの行は
+              // 解説に入れない（TRN-15）
+              let parsed = parser.parseTruncated()
+              if let failure = validator.validate(parsed, for: request) {
+                continuation.yield(.failed(.validation(failure)))
+              } else {
+                continuation.yield(
+                  .finished(
+                    Self.result(parsed, for: request, usage: lastUsage, validator: validator)))
               }
               return
             case .failed(let failure):
@@ -119,7 +135,8 @@ public struct TranslationRouter: TranslationSending {
   }
 
   static func result(
-    _ parsed: ParsedTranslation, for request: TranslationRequest, usage: TokenUsage?
+    _ parsed: ParsedTranslation, for request: TranslationRequest, usage: TokenUsage?,
+    validator: TranslationValidator
   ) -> TranslationResult {
     switch request.kind {
     case .translate, .adjust:
@@ -128,7 +145,7 @@ public struct TranslationRouter: TranslationSending {
           parsed.text(of: .tone(tone)).map { TranslationCandidate(tone: tone, text: $0) }
         },
         note: parsed.text(of: .note).flatMap { $0.isEmpty ? nil : $0 }, backTranslation: nil,
-        usage: usage)
+        keyPhrases: validator.keyPhrases(parsed, for: request), usage: usage)
     case .backTranslate:
       TranslationResult(
         candidates: [], note: nil, backTranslation: parsed.text(of: .backTranslation),
@@ -178,5 +195,20 @@ public final class StubTranslationSender: TranslationSending {
         continuation.finish()
         didFinish()
       })
+  }
+}
+
+extension TranslationRouter {
+  /// 打ち切られた時点で、訳案・解説の区切りが届き終え、キーフレーズに入っていたか（TRN-15）。
+  /// キーフレーズの中に入っていたとき、またはキーフレーズの区切りの行（その書き始め）で打ち切られ、
+  /// それより前の区切りがすべてそろっているとき。訳案の途中なら `false`（打ち切りの失敗のままにする）
+  static func reachedKeyPhrases(_ parser: TranslationStreamParser, for request: TranslationRequest)
+    -> Bool
+  {
+    let parsed = parser.parse(final: false)
+    if parsed.inProgress == .keyPhrases { return true }
+    guard parser.endsInMarker(of: .keyPhrases) else { return false }
+    let received = Set(parsed.sections.map(\.section))
+    return request.expectedSections.filter { $0 != .keyPhrases }.allSatisfy(received.contains)
   }
 }

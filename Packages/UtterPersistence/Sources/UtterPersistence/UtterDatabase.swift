@@ -134,6 +134,12 @@ public struct UtterDatabase: Sendable {
         table.column("note", .text)
       }
     }
+    // 翻訳の履歴にキーフレーズ（TRN-15）を足す。JSON で持ち、NULL 可（v7 の行とキーフレーズのない翻訳は NULL のまま読める）
+    migrator.registerMigration("v8") { db in
+      try db.alter(table: "translationHistory") { table in
+        table.add(column: "keyPhrases", .text)
+      }
+    }
     return migrator
   }
 }
