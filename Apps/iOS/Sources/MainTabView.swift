@@ -4,13 +4,13 @@ import UtterCore
 import UtterPersistence
 import UtteriOSKit
 
-/// iOS 本体アプリの画面の根（#298）。下のタブバーで、ホーム・辞書・スタイル・設定を行き来する（使用量は設定の中, iOS-12）。
+/// iOS 本体アプリの画面の根（#298）。下のタブバーで、ホーム・辞書・スタイル・翻訳・設定を行き来する（使用量は設定の中, iOS-12）。
 ///
 /// 録音はキーボードからだけ行い、本体アプリに録音のタブ・ボタンは置かない。準備（セットアップ）は、残っているときだけホームのカードから開き、
 /// やり直しは設定の「準備をやり直す」から開く。起動・前面に戻ったときの読み直しと本体アプリの状態の書き出しはここで行う
 struct MainTabView: View {
   enum Destination: Hashable {
-    case home, dictionary, style, settings
+    case home, dictionary, style, translation, settings
   }
 
   let model: RecordingSessionModel
@@ -41,6 +41,8 @@ struct MainTabView: View {
   let keyboardInput: KeyboardInputSettingsModel
   /// キーボードのカスタムタブと着せ替え（iOS-IME-06, #284）
   let keyboardCustomization: KeyboardCustomizationModel
+  /// 翻訳のタブ（iTRN-01〜07）
+  let translation: TranslationScreenModel
   @Environment(\.scenePhase) private var scenePhase
   @State private var selection = Destination.home
   @State private var isShowingSetup = false
@@ -60,6 +62,9 @@ struct MainTabView: View {
       }
       Tab("スタイル", systemImage: "textformat", value: Destination.style) {
         StyleTab(home: home, onStyleChanged: { model.refinementMode = home.style })
+      }
+      Tab("翻訳", systemImage: "translate", value: Destination.translation) {
+        TranslationTab(model: translation)
       }
       Tab("設定", systemImage: "gearshape", value: Destination.settings) {
         SettingsView(

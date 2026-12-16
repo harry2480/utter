@@ -53,6 +53,8 @@ struct UtterApp: App {
   /// キーボードの文字入力の設定（iOS-IME-04・07, #283）。キーボードと結果を共有しているときだけ App Group に書く
   private let keyboardInput: KeyboardInputSettingsModel
   private let keyboardCustomization: KeyboardCustomizationModel
+  /// 翻訳のタブ（iTRN-01〜07）
+  private let translation: TranslationScreenModel
 
   init() {
     let speechEngine = Self.speechEngine()
@@ -103,6 +105,18 @@ struct UtterApp: App {
     let cloudCompose = CloudCompose(
       settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, budgetSource: budgetSource,
       usage: usage)
+    // 翻訳のタブ（iTRN-02）。整形・Compose とは別の同意で送り、同じ API キー・予算の記録先・統計の記録の口を使う
+    let cloudTranslation = CloudTranslation(
+      settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, budgetSource: budgetSource,
+      usage: usage)
+    translation = TranslationScreenModel(
+      sender: cloudTranslation, detector: NaturalLanguageDetector(),
+      // 送る文脈は辞書語だけ（iTRN-03 / CTX-03）。送るたびにメインスレッドの外で読む
+      dictionaryTerms: {
+        await Task.detached { (try? DictionaryStore(database: database.database()).terms()) ?? [] }
+          .value
+      },
+      copy: { text in Task { await PasteboardCopier().copy(text) } })
     // 入力履歴。履歴のデータベースは推定費用・統計とは別のファイルで、記録と画面で同じ接続を使う（iOS-HIST-05）。
     // 控え（入れた結果のセッションID）は、キーボードと結果を共有しているときだけ読む
     let historyDatabase = InputHistoryDatabaseOpener(directory: Self.historyDirectory())
@@ -224,7 +238,8 @@ struct UtterApp: App {
         speechModel: speechModel, hostAppStatus: hostAppStatus, standby: standby, setup: setup,
         signingExpiry: signingExpiry, history: history, usageStatistics: usageStatistics,
         dailyCharacterCounts: dailyCharacterCounts, dictionary: dictionary,
-        keyboardInput: keyboardInput, keyboardCustomization: keyboardCustomization
+        keyboardInput: keyboardInput, keyboardCustomization: keyboardCustomization,
+        translation: translation
       )
       .onOpenURL { url in openedByURL(url) }
       .sheet(item: $editingResult) { editing in
