@@ -44,7 +44,7 @@ struct TranslationAdjustOptionsTests {
     return events
   }
 
-  private func result(_ events: [TranslationEvent]) -> TranslationResult? {
+  private func finished(_ events: [TranslationEvent]) -> TranslationResult? {
     if case .finished(let result)? = events.last { result } else { nil }
   }
 
@@ -119,7 +119,7 @@ struct TranslationAdjustOptionsTests {
     let events = await translate(
       request(),
       steps: [.event(.text(text)), .event(.finished(TokenUsage(inputTokens: 1, outputTokens: 1)))])
-    let result = result(events)
+    let result = finished(events)
     #expect(
       result?.candidates == [
         TranslationCandidate(tone: .natural, text: "明日の会議で会いましょう。"),
@@ -140,7 +140,7 @@ struct TranslationAdjustOptionsTests {
     let kanji =
       candidatesText + "\(marker("reading-natural"))\n明日（あした）のかいぎ\n"
       + "\(marker("reading-polite"))\n\n"
-    let first = result(
+    let first = finished(
       await translate(
         request(),
         steps: [
@@ -152,7 +152,7 @@ struct TranslationAdjustOptionsTests {
     let long =
       candidatesText + "\(marker("reading-natural"))\n"
       + String(repeating: "あ", count: 200) + "\n"
-    let second = result(
+    let second = finished(
       await translate(
         request(),
         steps: [
@@ -162,7 +162,7 @@ struct TranslationAdjustOptionsTests {
 
     let duplicated =
       candidatesText + "\(marker("reading-natural"))\nあした\n\(marker("reading-natural"))\nあす\n"
-    let third = result(
+    let third = finished(
       await translate(
         request(),
         steps: [
@@ -175,7 +175,7 @@ struct TranslationAdjustOptionsTests {
   @Test("TRN-16: ヨミガナを求めていなければ、届いたヨミガナは使わない")
   func readingsIgnoredWhenNotRequested() async {
     let text = candidatesText + "\(marker("reading-natural"))\nあしたのかいぎであいましょう。\n"
-    let result = result(
+    let result = finished(
       await translate(
         request(readings: false),
         steps: [
@@ -193,7 +193,7 @@ struct TranslationAdjustOptionsTests {
     let usage = TokenUsage(inputTokens: 1, outputTokens: 1)
     let events = await translate(
       request(), steps: [.event(.text(text)), .event(.usage(usage)), .event(.failed(.truncated))])
-    let result = result(events)
+    let result = finished(events)
     #expect(result?.candidates.count == 2)
     #expect(result?.readings == [.natural: "あしたのかいぎであいましょう。"])
 
@@ -202,6 +202,16 @@ struct TranslationAdjustOptionsTests {
       request(readings: false),
       steps: [.event(.text(text)), .event(.failed(.truncated))])
     #expect(unrequested.last == .failed(.stream(.truncated)))
+  }
+
+  @Test(
+    "TRN-16: ヨミガナの区切りの行（その書き始め）で打ち切られても、訳案・解説がそろっていれば訳案を使う",
+    arguments: ["@@N1:reading-natural", "@@N1:rea", "@@"])
+  func truncatedAtReadingMarker(tail: String) async {
+    let events = await translate(
+      request(), steps: [.event(.text(candidatesText + tail)), .event(.failed(.truncated))])
+    #expect(finished(events)?.candidates.count == 2)
+    #expect(finished(events)?.readings == [:])
   }
 
   @Test("TRN-11: 結果の文字列表現にヨミガナの本文を出さない")
