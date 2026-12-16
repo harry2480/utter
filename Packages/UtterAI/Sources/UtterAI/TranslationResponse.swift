@@ -128,13 +128,27 @@ struct TranslationStreamParser: Sendable {
     // ためた全体を読み直すため1つの区切りになる
     var lines = buffer.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
       .map(String.init)
+    // 打ち切られた応答（`final`）の最後の行が区切りの行そのものなら、本文には入れないが重複の検査には数える
+    var droppedMarker: TranslationSection?
     if dropsPartialMarker, let last = lines.last, couldBeMarker(last) {
       lines.removeLast()
+      if final { droppedMarker = marker(last) }
     }
     var result = ParsedTranslation()
     var current: TranslationSection?
     var currentLines: [String] = []
     var seen: Set<TranslationSection> = []
+
+    func see(_ section: TranslationSection) {
+      guard !seen.insert(section).inserted else { return }
+      if section == .keyPhrases {
+        result.hasDuplicateKeyPhrases = true
+      } else if case .reading = section {
+        result.hasDuplicateReadings = true
+      } else {
+        result.hasDuplicate = true
+      }
+    }
 
     func flush() {
       guard let section = current else {
@@ -147,15 +161,7 @@ struct TranslationStreamParser: Sendable {
     for line in lines {
       if let section = marker(line) {
         flush()
-        if !seen.insert(section).inserted {
-          if section == .keyPhrases {
-            result.hasDuplicateKeyPhrases = true
-          } else if case .reading = section {
-            result.hasDuplicateReadings = true
-          } else {
-            result.hasDuplicate = true
-          }
-        }
+        see(section)
         current = section
         currentLines = []
       } else {
@@ -163,6 +169,7 @@ struct TranslationStreamParser: Sendable {
       }
     }
     flush()
+    if let droppedMarker { see(droppedMarker) }
     result.inProgress = final ? nil : current
     return result
   }

@@ -214,6 +214,14 @@ struct TranslationAdjustOptionsTests {
       #expect(salvaged?.readings == [.natural: "あしたのかいぎであいましょう。"])
     }
 
+    // 同じヨミガナの区切りの行で打ち切られたら、改行の前でも重複として扱い、ヨミガナを使わない
+    let duplicated =
+      candidatesText + "\(marker("reading-natural"))\nあした\n\(marker("reading-natural"))"
+    let dropped = finished(
+      await translate(request(), steps: [.event(.text(duplicated)), .event(.failed(.truncated))]))
+    #expect(dropped?.candidates.count == 2)
+    #expect(dropped?.readings.isEmpty == true)
+
     // ヨミガナを求めていないのに区切りの途中で打ち切られたら、これまでどおり打ち切りとして扱う
     let unrequested = await translate(
       request(readings: false),
