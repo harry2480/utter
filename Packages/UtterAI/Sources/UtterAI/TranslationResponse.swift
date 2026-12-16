@@ -32,16 +32,21 @@ public struct TranslationResult: Hashable, Sendable {
   public let backTranslation: String?
   /// キーフレーズ（TRN-15）。求めなかった・届かなかった・使えなかったときは空
   public let keyPhrases: [TranslationKeyPhrase]
+  /// 訳案ごとのヨミガナ（ひらがなの読み, TRN-16）。表示するだけで、置き換え・コピーには使わない。
+  /// 求めなかった・届かなかった・使えなかったトーンは持たない
+  public let readings: [TranslationTone: String]
   public let usage: TokenUsage?
 
   public init(
     candidates: [TranslationCandidate], note: String?, backTranslation: String?,
-    keyPhrases: [TranslationKeyPhrase] = [], usage: TokenUsage?
+    keyPhrases: [TranslationKeyPhrase] = [], readings: [TranslationTone: String] = [:],
+    usage: TokenUsage?
   ) {
     self.candidates = candidates
     self.note = note
     self.backTranslation = backTranslation
     self.keyPhrases = keyPhrases
+    self.readings = readings
     self.usage = usage
   }
 }
@@ -56,6 +61,8 @@ struct ParsedTranslation: Hashable, Sendable {
   var hasDuplicate = false
   /// キーフレーズの区切りが2回以上あった。訳案は捨てず、キーフレーズだけを使わない（TRN-15）
   var hasDuplicateKeyPhrases = false
+  /// ヨミガナの区切りが2回以上あった。訳案は捨てず、ヨミガナだけを使わない（TRN-16）
+  var hasDuplicateReadings = false
   /// 届き終えていない区切り
   var inProgress: TranslationSection?
 
@@ -64,6 +71,7 @@ struct ParsedTranslation: Hashable, Sendable {
       && lhs.sections.map(\.text) == rhs.sections.map(\.text) && lhs.leading == rhs.leading
       && lhs.hasDuplicate == rhs.hasDuplicate
       && lhs.hasDuplicateKeyPhrases == rhs.hasDuplicateKeyPhrases
+      && lhs.hasDuplicateReadings == rhs.hasDuplicateReadings
       && lhs.inProgress == rhs.inProgress
   }
 
@@ -142,6 +150,8 @@ struct TranslationStreamParser: Sendable {
         if !seen.insert(section).inserted {
           if section == .keyPhrases {
             result.hasDuplicateKeyPhrases = true
+          } else if case .reading = section {
+            result.hasDuplicateReadings = true
           } else {
             result.hasDuplicate = true
           }
@@ -165,16 +175,13 @@ struct TranslationStreamParser: Sendable {
     return TranslationSection(identifier: String(trimmed.dropFirst(prefix.count)))
   }
 
-  /// 最後に届いた書きかけの行が、`section` の区切りの行（またはその書き始め）か。
-  /// 区切りの行の途中で打ち切られたときに、その前の区切りが届き終えているかを判定するのに使う（TRN-15）
-  func endsInMarker(of section: TranslationSection) -> Bool {
+  /// 最後に届いた書きかけの行が、区切りの行（またはその書き始め）か。
+  /// 区切りの行の途中で打ち切られたときに、その前の区切りが届き終えているかを判定するのに使う（TRN-15・16）
+  func endsInMarkerStart() -> Bool {
     guard
       let last = buffer.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last
     else { return false }
-    let trimmed = last.drop(while: { $0 == " " || $0 == "\t" }).trimmingCharacters(
-      in: .whitespaces)
-    guard !trimmed.isEmpty else { return false }
-    return "@@\(nonce):\(section.identifier)".hasPrefix(trimmed)
+    return couldBeMarker(String(last))
   }
 
   /// 書きかけの行が、区切りの行の書き始めかもしれないか
@@ -257,6 +264,33 @@ public struct TranslationValidator: Sendable {
     return TranslationKeyPhraseParser.parse(text)
   }
 
+  /// 使えるヨミガナ（TRN-16）。求めていない・区切りが重複したときは空。
+  ///
+  /// 表示するだけのため、訳案の検証（`validate`）とは分け、使えないヨミガナはそのトーンの分だけを捨てる（訳案は捨てない）。
+  /// 空・漢字を含む・訳案に比べて長すぎる読みは使わない。`unfinished` は打ち切られて書きかけの区切りで、使わない
+  func readings(
+    _ parsed: ParsedTranslation, for request: TranslationRequest,
+    unfinished: TranslationSection? = nil
+  ) -> [TranslationTone: String] {
+    guard request.includesReadings, !parsed.hasDuplicateReadings else { return [:] }
+    var readings: [TranslationTone: String] = [:]
+    for tone in request.tones where unfinished != .reading(tone) {
+      guard let candidate = parsed.text(of: .tone(tone)),
+        let reading = parsed.text(of: .reading(tone)),
+        Self.isUsableReading(reading, for: candidate)
+      else { continue }
+      readings[tone] = reading
+    }
+    return readings
+  }
+
+  /// ヨミガナとして使えるか。空でなく、漢字（々などの踊り字を含む）を含まず、訳案の文字数に比べて長すぎない
+  static func isUsableReading(_ reading: String, for candidate: String) -> Bool {
+    !reading.allSatisfy(\.isWhitespace)
+      && !reading.unicodeScalars.contains { $0.properties.isIdeographic }
+      && reading.count <= TranslationReadingLimits.maxCharacters(forCandidate: candidate)
+  }
+
   /// CRLF・CR を LF にそろえる
   static func lineFeedNormalized(_ text: String) -> String {
     text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).joined(
@@ -308,7 +342,7 @@ extension TranslationDraft: CustomStringConvertible, CustomReflectable {
 
 extension TranslationResult: CustomStringConvertible, CustomReflectable {
   public var description: String {
-    "TranslationResult(candidates: \(candidates.map(\.tone.rawValue)), noteLength: \(note?.count ?? 0), backTranslationLength: \(backTranslation?.count ?? 0), keyPhrases: \(keyPhrases.count))"
+    "TranslationResult(candidates: \(candidates.map(\.tone.rawValue)), noteLength: \(note?.count ?? 0), backTranslationLength: \(backTranslation?.count ?? 0), keyPhrases: \(keyPhrases.count), readings: \(readings.count))"
   }
 
   public var customMirror: Mirror {
@@ -317,6 +351,20 @@ extension TranslationResult: CustomStringConvertible, CustomReflectable {
       children: [
         "candidates": candidates.count, "noteLength": note?.count ?? 0,
         "backTranslationLength": backTranslation?.count ?? 0, "keyPhrases": keyPhrases.count,
+        "readings": readings.count,
       ])
+  }
+}
+
+/// ヨミガナ（TRN-16）の上限
+public enum TranslationReadingLimits {
+  /// 1つの訳案のヨミガナの文字数の上限。訳案の文字数の4倍に余裕を足す（漢字1字の読みは長くても4字程度）
+  public static func maxCharacters(forCandidate candidate: String) -> Int {
+    candidate.count * 4 + 32
+  }
+
+  /// ヨミガナを求めるときに、応答の上限に足すトークン数。原文の長さとトーンの数から見込み、8,192 までにする
+  static func outputTokenAllowance(for request: TranslationRequest) -> Int {
+    min(8_192, request.source.count * request.tones.count * 2 + 256)
   }
 }

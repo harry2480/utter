@@ -111,17 +111,20 @@ public struct TranslationRouter: TranslationSending {
               }
               return
             case .failed(.truncated)
-            where request.includesKeyPhrases && Self.reachedKeyPhrases(parser, for: request):
-              // 訳案・解説は届き終え、最後のキーフレーズ（その区切りの行を含む）の途中で打ち切られた。
-              // 訳案は捨てずに、読めたキーフレーズだけ（0個もある）を使う。書きかけの区切りの行は
-              // 解説に入れない（TRN-15）
+            where Self.salvagesTruncation(parser, for: request):
+              // 訳案・解説は届き終え、最後のヨミガナ・キーフレーズ（その区切りの行を含む）の途中で打ち切られた。
+              // 訳案は捨てずに、読めたキーフレーズと届き終えたヨミガナだけを使う（TRN-15・16）。書きかけのヨミガナと
+              // 書きかけの区切りの行は使わない
+              let unfinished = parser.parse(final: false).inProgress
               let parsed = parser.parseTruncated()
               if let failure = validator.validate(parsed, for: request) {
                 continuation.yield(.failed(.validation(failure)))
               } else {
                 continuation.yield(
                   .finished(
-                    Self.result(parsed, for: request, usage: lastUsage, validator: validator)))
+                    Self.result(
+                      parsed, for: request, usage: lastUsage, validator: validator,
+                      unfinished: unfinished)))
               }
               return
             case .failed(let failure):
@@ -136,7 +139,7 @@ public struct TranslationRouter: TranslationSending {
 
   static func result(
     _ parsed: ParsedTranslation, for request: TranslationRequest, usage: TokenUsage?,
-    validator: TranslationValidator
+    validator: TranslationValidator, unfinished: TranslationSection? = nil
   ) -> TranslationResult {
     switch request.kind {
     case .translate, .adjust:
@@ -145,11 +148,23 @@ public struct TranslationRouter: TranslationSending {
           parsed.text(of: .tone(tone)).map { TranslationCandidate(tone: tone, text: $0) }
         },
         note: parsed.text(of: .note).flatMap { $0.isEmpty ? nil : $0 }, backTranslation: nil,
-        keyPhrases: validator.keyPhrases(parsed, for: request), usage: usage)
+        keyPhrases: validator.keyPhrases(parsed, for: request),
+        readings: validator.readings(parsed, for: request, unfinished: unfinished), usage: usage)
     case .backTranslate:
       TranslationResult(
         candidates: [], note: nil, backTranslation: parsed.text(of: .backTranslation),
         usage: usage)
+    }
+  }
+}
+
+extension TranslationRequest {
+  /// この区切りの途中で打ち切られても、訳案を使えるか。求めたヨミガナ・キーフレーズの途中だけ（TRN-15・16）
+  func allowsTruncation(in section: TranslationSection?) -> Bool {
+    switch section {
+    case .keyPhrases?: includesKeyPhrases
+    case .reading?: includesReadings
+    case .tone?, .note?, .backTranslation?, nil: false
     }
   }
 }
@@ -199,16 +214,18 @@ public final class StubTranslationSender: TranslationSending {
 }
 
 extension TranslationRouter {
-  /// 打ち切られた時点で、訳案・解説の区切りが届き終え、キーフレーズに入っていたか（TRN-15）。
-  /// キーフレーズの中に入っていたとき、またはキーフレーズの区切りの行（その書き始め）で打ち切られ、
-  /// それより前の区切りがすべてそろっているとき。訳案の途中なら `false`（打ち切りの失敗のままにする）
-  static func reachedKeyPhrases(_ parser: TranslationStreamParser, for request: TranslationRequest)
+  /// 打ち切られても訳案を使えるか（TRN-15・16）。求めたヨミガナ・キーフレーズの中に入っていたとき、
+  /// またはそれらの区切りの行（その書き始め）で打ち切られ、訳案・解説の区切りがすべてそろっているとき。
+  /// 訳案の途中なら `false`（打ち切りの失敗のままにする）
+  static func salvagesTruncation(_ parser: TranslationStreamParser, for request: TranslationRequest)
     -> Bool
   {
     let parsed = parser.parse(final: false)
-    if parsed.inProgress == .keyPhrases { return true }
-    guard parser.endsInMarker(of: .keyPhrases) else { return false }
+    if request.allowsTruncation(in: parsed.inProgress) { return true }
+    guard request.includesKeyPhrases || request.includesReadings, parser.endsInMarkerStart()
+    else { return false }
     let received = Set(parsed.sections.map(\.section))
-    return request.expectedSections.filter { $0 != .keyPhrases }.allSatisfy(received.contains)
+    return request.expectedSections.filter { !request.allowsTruncation(in: $0) }
+      .allSatisfy(received.contains)
   }
 }
