@@ -284,10 +284,15 @@ public struct TranslationValidator: Sendable {
     return readings
   }
 
+  /// 漢字の踊り字（々・〻）。Unicode の Ideographic 属性に含まれないため、別に除く
+  static let kanjiIterationMarks: Set<Unicode.Scalar> = ["\u{3005}", "\u{303B}"]
+
   /// ヨミガナとして使えるか。空でなく、漢字（々などの踊り字を含む）を含まず、訳案の文字数に比べて長すぎない
   static func isUsableReading(_ reading: String, for candidate: String) -> Bool {
     !reading.allSatisfy(\.isWhitespace)
-      && !reading.unicodeScalars.contains { $0.properties.isIdeographic }
+      && !reading.unicodeScalars.contains {
+        $0.properties.isIdeographic || Self.kanjiIterationMarks.contains($0)
+      }
       && reading.count <= TranslationReadingLimits.maxCharacters(forCandidate: candidate)
   }
 

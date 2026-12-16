@@ -172,6 +172,13 @@ struct TranslationAdjustOptionsTests {
     #expect(third?.readings.isEmpty == true)
   }
 
+  @Test("TRN-16: 漢字の踊り字（々）を含むヨミガナは使わず、かなだけの読みは使う")
+  func readingsWithIterationMarkAreDropped() {
+    #expect(!TranslationValidator.isUsableReading("とき々。", for: "時々。"))
+    #expect(!TranslationValidator.isUsableReading("ひと〻", for: "人々"))
+    #expect(TranslationValidator.isUsableReading("ときどき。", for: "時々。"))
+  }
+
   @Test("TRN-16: ヨミガナを求めていなければ、届いたヨミガナは使わない")
   func readingsIgnoredWhenNotRequested() async {
     let text = candidatesText + "\(marker("reading-natural"))\nあしたのかいぎであいましょう。\n"
@@ -196,6 +203,16 @@ struct TranslationAdjustOptionsTests {
     let result = finished(events)
     #expect(result?.candidates.count == 2)
     #expect(result?.readings == [.natural: "あしたのかいぎであいましょう。"])
+
+    // 次のヨミガナの区切りの行の途中で打ち切られたら、その前の届き終えたヨミガナは使う
+    for tail in ["@@N1:reading-polite", "@@N1:rea", "@@"] {
+      let atMarker =
+        candidatesText + "\(marker("reading-natural"))\nあしたのかいぎであいましょう。\n" + tail
+      let salvaged = finished(
+        await translate(
+          request(), steps: [.event(.text(atMarker)), .event(.failed(.truncated))]))
+      #expect(salvaged?.readings == [.natural: "あしたのかいぎであいましょう。"])
+    }
 
     // ヨミガナを求めていないのに区切りの途中で打ち切られたら、これまでどおり打ち切りとして扱う
     let unrequested = await translate(

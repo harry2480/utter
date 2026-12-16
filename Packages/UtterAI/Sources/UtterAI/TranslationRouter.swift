@@ -115,7 +115,9 @@ public struct TranslationRouter: TranslationSending {
               // 訳案・解説は届き終え、最後のヨミガナ・キーフレーズ（その区切りの行を含む）の途中で打ち切られた。
               // 訳案は捨てずに、読めたキーフレーズと届き終えたヨミガナだけを使う（TRN-15・16）。書きかけのヨミガナと
               // 書きかけの区切りの行は使わない
-              let unfinished = parser.parse(final: false).inProgress
+              // 次の区切りの行の書き始めで打ち切られたときは、その前の区切りの本文は届き終えている
+              let unfinished =
+                parser.endsInMarkerStart() ? nil : parser.parse(final: false).inProgress
               let parsed = parser.parseTruncated()
               if let failure = validator.validate(parsed, for: request) {
                 continuation.yield(.failed(.validation(failure)))
