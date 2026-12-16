@@ -39,6 +39,7 @@ public struct TranslationPromptBuilder: Sendable {
     case .translate, .adjust:
       system.append("原文（\(source)）を\(target)に訳す。")
       system.append(Self.toneRules(request.tones))
+      system.append(Self.styleRules(request.translationStyle))
       if case .adjust(let previous, let adjustment) = request.kind {
         system.append(Self.adjustRules(nonce: nonce, adjustment: adjustment))
         user +=
@@ -52,6 +53,9 @@ public struct TranslationPromptBuilder: Sendable {
       }
       system.append(
         Self.outputRules(nonce: nonce, sections: request.expectedSections, target: target))
+      if request.includesReadings {
+        system.append(Self.readingRules(nonce: nonce, tones: request.tones))
+      }
       if request.includesKeyPhrases {
         system.append(Self.keyPhraseRules(nonce: nonce, target: request.targetLanguage))
       }
@@ -97,8 +101,9 @@ public struct TranslationPromptBuilder: Sendable {
   }
 
   /// 応答の上限のトークン数。原文の長さとトーンの数から見込む。
-  /// キーフレーズを求めるときは、その分（`TranslationKeyPhraseLimits.outputTokenAllowance`）を上限の後に足す
-  /// （長い原文で訳案の分が上限に達していても、キーフレーズのために訳案が打ち切られないようにする）
+  /// キーフレーズ・ヨミガナを求めるときは、その分（`TranslationKeyPhraseLimits.outputTokenAllowance`・
+  /// `TranslationReadingLimits.outputTokenAllowance`）を上限の後に足す
+  /// （長い原文で訳案の分が上限に達していても、キーフレーズ・ヨミガナのために訳案が打ち切られないようにする）
   static func maxTokens(for request: TranslationRequest) -> Int {
     let length: Int
     switch request.kind {
@@ -107,6 +112,7 @@ public struct TranslationPromptBuilder: Sendable {
     }
     let candidates = min(8_192, max(1_024, length * 2 + 512))
     return candidates
+      + (request.includesReadings ? TranslationReadingLimits.outputTokenAllowance(for: request) : 0)
       + (request.includesKeyPhrases ? TranslationKeyPhraseLimits.outputTokenAllowance : 0)
   }
 
@@ -157,6 +163,26 @@ extension TranslationPromptBuilder {
       }
     }
     return "次のトーンごとに訳案を1つずつ書く。\n" + lines.joined(separator: "\n")
+  }
+
+  /// 翻訳スタイル（TRN-16）。トーンの違いは保ったまま、すべての訳案に共通する訳し方の方針として書く
+  static func styleRules(_ style: TranslationStyle) -> String {
+    switch style {
+    case .literal:
+      "訳し方の方針: 直訳。どのトーンの訳案も、原文の構造・語順・語彙にできるだけ沿って訳す。トーンごとの言葉づかいの違いは保つ。"
+    case .natural:
+      "訳し方の方針: 自然。どのトーンの訳案も、意味を変えずに、訳す先の言語として自然な言い回しを優先する。トーンごとの言葉づかいの違いは保つ。"
+    }
+  }
+
+  /// ヨミガナ（TRN-16）の書き方。訳案ごとに、その訳案の読みをひらがなで書かせる
+  static func readingRules(nonce: String, tones: [TranslationTone]) -> String {
+    let markers = tones.map { "\(marker(nonce, .reading($0))) は \($0.rawValue) の訳案" }
+    return """
+      ヨミガナの区切りの行（\(markers.joined(separator: "、"))）の後には、その訳案の読みを1つだけ書く。
+      - 読みは、訳案の漢字をすべてひらがなに開いたもの。漢字を使わない。かな・句読点・記号・英数字・改行は訳案のまま残す
+      - 読みのほかに説明・括弧書き・ふりがなの形（漢字（かんじ））を書かない
+      """
   }
 
   static func adjustRules(nonce: String, adjustment: TranslationAdjustment?) -> String {

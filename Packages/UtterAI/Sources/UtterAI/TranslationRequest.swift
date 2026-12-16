@@ -13,6 +13,14 @@ public enum TranslationTone: String, Hashable, Sendable, CaseIterable, Codable {
   case literal
 }
 
+/// 翻訳スタイル（TRN-16）。トーン（訳案ごとの言葉づかい）とは別に、すべての訳案に共通する訳し方の方針
+public enum TranslationStyle: String, Hashable, Sendable, CaseIterable {
+  /// 直訳。原文の構造・語順・語彙に沿う
+  case literal
+  /// 自然。訳す先の言語として自然な言い回しを優先する
+  case natural
+}
+
 /// 追い調整のチップ（TRN-06）。前の訳案を材料に言い直す
 public enum TranslationAdjustment: String, Hashable, Sendable, CaseIterable {
   case moreCasual
@@ -76,12 +84,18 @@ public struct TranslationRequest: Hashable, Sendable {
   /// 訳案と同じ1回の応答で、キーフレーズ（TRN-15）も求めるか。最初の翻訳（言語の切り替えを含む）でだけ使い、
   /// 追い調整・戻し訳では求めない（原文が変わらないため、前のキーフレーズをそのまま使う）
   public let includesKeyPhrases: Bool
+  /// 翻訳スタイル（TRN-16）。訳す・言い直すときに使い、戻し訳では使わない（戻し訳は直訳寄りに戻すだけ）
+  public let translationStyle: TranslationStyle
+  /// 訳案ごとのヨミガナ（ひらがなの読み, TRN-16）も同じ1回の応答で求めるか。
+  /// 訳す先が日本語で、訳す・言い直すときだけ使う（そのほかは `false` にする）
+  public let includesReadings: Bool
 
   public init(
     source: String, sourceLanguage: TextLanguage?, targetLanguage: TextLanguage,
     tones: [TranslationTone] = TranslationTone.allCases, style: RefinementStyle? = nil,
     dictionaryTerms: [String] = [], situation: String? = nil, kind: Kind = .translate,
-    destination: CloudAIProviderKind = .claude, includesKeyPhrases: Bool = false
+    destination: CloudAIProviderKind = .claude, includesKeyPhrases: Bool = false,
+    translationStyle: TranslationStyle = .natural, includesReadings: Bool = false
   ) {
     self.source = source
     self.sourceLanguage = sourceLanguage
@@ -96,6 +110,15 @@ public struct TranslationRequest: Hashable, Sendable {
       self.includesKeyPhrases = includesKeyPhrases
     } else {
       self.includesKeyPhrases = false
+    }
+    self.translationStyle = translationStyle
+    switch kind {
+    case .translate, .adjust:
+      self.includesReadings =
+        includesReadings
+        && TranslationLanguageCheck.isAlreadyInTarget(.language(.japanese), target: targetLanguage)
+    case .backTranslate:
+      self.includesReadings = false
     }
   }
 
@@ -135,7 +158,9 @@ public struct TranslationRequest: Hashable, Sendable {
   var expectedSections: [TranslationSection] {
     switch kind {
     case .translate, .adjust:
-      tones.map(TranslationSection.tone) + [.note] + (includesKeyPhrases ? [.keyPhrases] : [])
+      tones.map(TranslationSection.tone) + [.note]
+        + (includesReadings ? tones.map(TranslationSection.reading) : [])
+        + (includesKeyPhrases ? [.keyPhrases] : [])
     case .backTranslate: [.backTranslation]
     }
   }
@@ -166,6 +191,8 @@ enum TranslationSection: Hashable, Sendable {
   case backTranslation
   /// キーフレーズ（TRN-15）。1行に1つの JSON
   case keyPhrases
+  /// トーンごとの訳案のヨミガナ（TRN-16）。表示するだけ
+  case reading(TranslationTone)
 
   var identifier: String {
     switch self {
@@ -173,6 +200,7 @@ enum TranslationSection: Hashable, Sendable {
     case .note: "note"
     case .backTranslation: "back"
     case .keyPhrases: "phrases"
+    case .reading(let tone): "reading-\(tone.rawValue)"
     }
   }
 
@@ -182,6 +210,12 @@ enum TranslationSection: Hashable, Sendable {
     case "back": self = .backTranslation
     case "phrases": self = .keyPhrases
     default:
+      if identifier.hasPrefix("reading-") {
+        guard let tone = TranslationTone(rawValue: String(identifier.dropFirst("reading-".count)))
+        else { return nil }
+        self = .reading(tone)
+        return
+      }
       guard let tone = TranslationTone(rawValue: identifier) else { return nil }
       self = .tone(tone)
     }
@@ -191,7 +225,7 @@ enum TranslationSection: Hashable, Sendable {
 // 原文・状況・訳案をログに出さないよう、文字列表現とリフレクションには文字数・件数だけを出す（TRN-11）
 extension TranslationRequest: CustomStringConvertible, CustomReflectable {
   public var description: String {
-    "TranslationRequest(sourceLength: \(source.count), target: \(targetLanguage), tones: \(tones.map(\.rawValue)), kind: \(kindName), keyPhrases: \(includesKeyPhrases))"
+    "TranslationRequest(sourceLength: \(source.count), target: \(targetLanguage), tones: \(tones.map(\.rawValue)), kind: \(kindName), keyPhrases: \(includesKeyPhrases), style: \(translationStyle.rawValue), readings: \(includesReadings))"
   }
 
   public var customMirror: Mirror {

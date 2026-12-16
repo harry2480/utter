@@ -174,6 +174,62 @@ struct AppSettingsTests {
     #expect(notObject.translationPreferences == TranslationPreferences())
   }
 
+  @Test("TRN-16: 調整パネルの設定は既定で高速・自然・表示しない・Enter で送信で、保存・復元できる")
+  func translationAdjustPreferencesRoundTrip() throws {
+    let defaults = AppSettings().translationPreferences
+    #expect(defaults.modelTier == .fast)
+    #expect(defaults.accurateModel == TranslationPreferences.defaultAccurateModel)
+    #expect(defaults.style == .natural)
+    #expect(defaults.reading == .hidden)
+    #expect(defaults.sendsOnEnter)
+
+    var settings = AppSettings()
+    settings.translationPreferences = TranslationPreferences(
+      tones: ["natural"], modelTier: .accurate, accurateModel: "  claude-opus-5-5 ",
+      style: .literal, reading: .katakana, sendsOnEnter: false)
+    let decoded = try roundTrip(settings).translationPreferences
+    #expect(decoded.modelTier == .accurate)
+    #expect(decoded.accurateModel == "claude-opus-5-5")
+    #expect(decoded.style == .literal)
+    #expect(decoded.reading == .katakana)
+    #expect(!decoded.sendsOnEnter)
+    // ほかの項目は残す
+    #expect(decoded.tones == ["natural"])
+  }
+
+  @Test("TRN-16: 調整パネルの設定のない・読めない項目は、項目ごとに既定値で読む。高精度のモデル名は空なら既定に戻す")
+  func translationAdjustPreferencesFallback() throws {
+    let old = try decode(
+      #"{"version": 2, "translationPreferences": {"defaultTarget": "ko"}}"#
+    ).translationPreferences
+    #expect(old.defaultTarget == "ko")
+    #expect(old.modelTier == .fast)
+    #expect(old.style == .natural)
+    #expect(old.reading == .hidden)
+    #expect(old.sendsOnEnter)
+
+    let broken = try decode(
+      #"{"version": 2, "translationPreferences": {"modelTier": "turbo", "accurateModel": "  ", "style": 1, "reading": "romaji", "sendsOnEnter": false}}"#
+    ).translationPreferences
+    #expect(broken.modelTier == .fast)
+    #expect(broken.accurateModel == TranslationPreferences.defaultAccurateModel)
+    #expect(broken.style == .natural)
+    #expect(broken.reading == .hidden)
+    #expect(!broken.sendsOnEnter)
+
+    var preferences = TranslationPreferences()
+    preferences.accurateModel = "   "
+    #expect(preferences.accurateModel == TranslationPreferences.defaultAccurateModel)
+  }
+
+  @Test("TRN-16: 高速は整形用モデル名、高精度は高精度のモデル名を使う")
+  func translationResolvedModel() {
+    var preferences = TranslationPreferences(accurateModel: "claude-opus-5-5")
+    #expect(preferences.resolvedModel(refinementModel: "claude-haiku-5-5") == "claude-haiku-5-5")
+    preferences.modelTier = .accurate
+    #expect(preferences.resolvedModel(refinementModel: "claude-haiku-5-5") == "claude-opus-5-5")
+  }
+
   @Test("TRN-06, TRN-09, #442: 直近の状況は新しい順に5件まで覚え、同じ文は先頭へ移し、空・200文字を超える文は足さない")
   func translationRecentSituations() throws {
     var preferences = TranslationPreferences()
