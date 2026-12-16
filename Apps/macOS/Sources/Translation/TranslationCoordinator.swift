@@ -17,7 +17,11 @@ import UtterText
 ///   置き換えは読み戻して確かめ、成功不明でも再試行しない（INS-05、例外4・5）
 /// - 置き換えた後に別の訳案へ替えるときは、置き換えた範囲に前の訳案が残っているかを確かめて置き換える。元に戻す先は最初の原文のまま
 /// - 元に戻すときは、置き換えた範囲が訳案のままなら原文へ書き戻し、書き換えられていれば上書きせず原文を退避する（TRN-05）
-/// - 原文・訳案はログに出さず、履歴にも残さない（TRN-11）
+/// - 原文・訳案はログに出さない（TRN-11）。履歴は設定でオンのときだけ、この Mac の中に残す（TRN-12）。
+///   機密・除外アプリ・パスワード欄で始めた翻訳（打った文では、打ったときの前面）は残さない
+/// - 翻訳ウィンドウは翻訳がない空の状態でも開いておける（TRN-14）。下の入力欄に打った文も訳せるが、置き換え先がないため
+///   コピーだけ使える（TRN-13）。履歴から開き直した翻訳も同じくコピーだけ（TRN-12）。打った文・履歴の翻訳を送るときは、
+///   選択の代わりに、送る直前の前面（フォーカス中の要素と前面アプリ）で判定する（気軽に聞くと同じ）
 /// - 訳案は端末の中の音声合成で読み上げる（#443）。その言語の声がなければ出さない。閉じる・別の訳案を選ぶ・訳し直すと止める。
 ///   パネルを開いている間は録音を始めない（`PanelFeatureArbiter`）ため、閉じるときに止めれば録音中に読み上げない
 /// - チップで言い直す・戻し訳を出す（TRN-06, #442）。どちらも操作1回につき1回だけ送り、送るたびに同意・予算・機密を確かめる（TRN-07）。
@@ -27,11 +31,34 @@ import UtterText
 ///   戻し訳には添えない。決めた状況は、開始時の入力欄・前面アプリで送ってよいときだけ直近の状況に保存する
 @MainActor
 final class TranslationCoordinator {
+  /// 原文をどこから得たか
+  private enum Origin {
+    /// 他のアプリで選んだ文。置き換え・元に戻す先の入力欄と範囲を持つ
+    case selection(CapturedSelection)
+    /// 下の入力欄に打った文
+    case typed
+    /// 履歴から開き直した翻訳
+    case history
+  }
+
   /// 開いている翻訳
   private struct ActiveTranslation {
-    let selection: CapturedSelection
+    let origin: Origin
     var content: TranslationPanelContent
     let generation: Int
+    /// 履歴に保存するときの ID（同じ翻訳は置き換える）
+    let historyID: UUID
+    /// 翻訳を始めた時刻（履歴の作成時刻）
+    let startedAt: Date
+    /// 翻訳を始めたときの入力先の判定。機密入力なら履歴に残さない（TRN-12）
+    let startDecision: SensitiveInputDecision
+    /// 翻訳を始めた時点の履歴の全削除の世代
+    let historyGeneration: InputHistoryRemovalGate.Generation
+
+    /// 選んだ文の翻訳なら、その入力欄と範囲
+    var selection: CapturedSelection? {
+      if case .selection(let captured) = origin { captured } else { nil }
+    }
   }
 
   private let selection: SelectionReplacer
@@ -39,8 +66,26 @@ final class TranslationCoordinator {
   private let presenter: any TranslationPresenting
   private let sender: any TranslationRequestSending
   private let speaker: any TranslationSpeaking
+  private let history: any TranslationHistoryAccess
+  private let usage: any TranslationUsageReading
+  private let now: () -> Date
 
+  /// ウィンドウを開いているか。翻訳がない空の状態でも開いている（TRN-14）
+  private var isWindowOpen = false
   private var active: ActiveTranslation?
+  /// 左の一覧に出している履歴（新しい順）
+  private var historyEntries: [TranslationHistoryEntry] = []
+  /// 一覧（`historyEntries`）を読み始めた時点の履歴の全削除の世代。開き直す前に今の世代と比べる
+  private var historyEntriesGeneration: InputHistoryRemovalGate.Generation?
+  /// 空のウィンドウで利用者が選んだ訳す先。次に打った文はこの言語へ訳す（表示と送る先を食い違わせない）
+  private var chosenEmptyTarget: TextLanguage?
+  /// 履歴の保存・読み込み。テストで終わりを待つ
+  private var historyWrite: Task<Void, Never>?
+  private var historyLoad: Task<Void, Never>?
+  private var historyLoadNumber = 0
+  /// 一覧に出している「履歴が有効か」。設定が変わったときに読み直すかの判定に使う
+  private var shownHistoryEnabled: Bool?
+  private var usageLoad: Task<Void, Never>?
   /// 置き換えて、元に戻せる範囲
   private var committed: ReplacedSelection?
   private var generation = 0
@@ -69,8 +114,11 @@ final class TranslationCoordinator {
     presenter: any TranslationPresenting,
     sender: any TranslationRequestSending,
     speaker: any TranslationSpeaking,
+    history: any TranslationHistoryAccess = DisabledTranslationHistory(),
+    usage: any TranslationUsageReading = NoTranslationUsage(),
     sensitivePolicy: @escaping @MainActor () -> SensitiveInputPolicy = { SensitiveInputPolicy() },
-    timing: InsertionTiming = InsertionTiming()
+    timing: InsertionTiming = InsertionTiming(),
+    now: @escaping () -> Date = { Date() }
   ) {
     selection = SelectionReplacer(
       inspector: inspector, field: field, permissions: permissions, clock: clock,
@@ -79,12 +127,15 @@ final class TranslationCoordinator {
     self.presenter = presenter
     self.sender = sender
     self.speaker = speaker
+    self.history = history
+    self.usage = usage
+    self.now = now
   }
 
-  /// パネルを開いているか
-  var isOpen: Bool { active != nil }
+  /// ウィンドウを開いているか（翻訳がない空の状態を含む）
+  var isOpen: Bool { isWindowOpen }
 
-  /// パネルの今の内容。開いていなければ `nil`
+  /// 出している翻訳の内容。開いていない・空の状態なら `nil`
   var content: TranslationPanelContent? { active?.content }
 
   /// 元に戻せる置き換えがあるか
@@ -105,8 +156,9 @@ final class TranslationCoordinator {
   func begin(handoff: TranslationHandoff? = nil) -> SelectionCaptureFailure? {
     stopTranslation()
     stopSpeaking()
-    if active != nil {
+    if isWindowOpen {
       active = nil
+      isWindowOpen = false
       presenter.dismissPanel()
     }
     committed = nil
@@ -145,9 +197,217 @@ final class TranslationCoordinator {
       source: captured.text, sourceLanguage: sourceLanguage, target: target,
       canSpeak: speaker.canSpeak(target), recentSituations: preferences.recentSituations)
     content.canReplace = canReplace
-    active = ActiveTranslation(selection: captured, content: content, generation: generation)
+    active = makeActive(
+      .selection(captured), content: content,
+      startDecision: selection.sensitivity(of: captured.target, app: captured.app))
+    openWindowIfNeeded()
     startTranslation()
     return nil
+  }
+
+  private func makeActive(
+    _ origin: Origin, content: TranslationPanelContent, startDecision: SensitiveInputDecision,
+    historyID: UUID = UUID(), startedAt: Date? = nil,
+    historyGeneration: InputHistoryRemovalGate.Generation? = nil
+  ) -> ActiveTranslation {
+    ActiveTranslation(
+      origin: origin, content: content, generation: generation, historyID: historyID,
+      startedAt: startedAt ?? now(), startDecision: startDecision,
+      historyGeneration: historyGeneration ?? history.currentGeneration())
+  }
+
+  /// ウィンドウを開いたときに一度だけ、履歴の一覧と今月の推定費用を読む
+  private func openWindowIfNeeded() {
+    guard !isWindowOpen else { return }
+    isWindowOpen = true
+    reloadHistory()
+    reloadUsage()
+  }
+
+  // MARK: - 空のウィンドウ・打った文・履歴
+
+  /// 翻訳のない空のウィンドウを開く（本体ウィンドウの入口, TRN-14）。選択は読まない。開いていれば何もしない
+  func openWindow() {
+    guard !isWindowOpen else { return }
+    stopTranslation()
+    stopSpeaking()
+    generation += 1
+    active = nil
+    chosenEmptyTarget = nil
+    presenter.showEmpty(target: emptyTarget)
+    openWindowIfNeeded()
+  }
+
+  /// 「あたらしく翻訳」。訳している翻訳を止めて、空の状態（下の入力欄に打てる状態）にする。元に戻せる置き換えは残す
+  func startNew() {
+    guard isWindowOpen else { return }
+    stopTranslation()
+    stopSpeaking()
+    generation += 1
+    active = nil
+    chosenEmptyTarget = nil
+    presenter.showEmpty(target: emptyTarget)
+    showHistoryList()
+  }
+
+  /// 空の状態で出す訳す先。パネルで直前に選んだ言語、なければ訳す先の既定
+  private var emptyTarget: TextLanguage {
+    let preferences = sender.preferences()
+    return TextLanguage(rawValue: preferences.lastTarget ?? preferences.defaultTarget)
+  }
+
+  /// 下の入力欄に打った文を訳す（TRN-13）。置き換え先がないため、コピーだけ使える。
+  /// 送るたびに、選択の代わりに送る直前の前面で機密を判定する。空白だけなら何もせず `false`
+  @discardableResult
+  func translateTyped(_ text: String) -> Bool {
+    guard isWindowOpen else { return false }
+    let source = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !source.isEmpty else { return false }
+    stopTranslation()
+    stopSpeaking()
+    generation += 1
+    let detected = detector.detect(source)
+    let sourceLanguage: TextLanguage? =
+      if case .language(let language) = detected { language } else { nil }
+    let preferences = sender.preferences()
+    // 空のウィンドウで訳す先を選んでいれば、それを優先する。選んでいなければ原文の言語から決める
+    let target =
+      (active == nil ? chosenEmptyTarget : nil)
+      ?? Self.initialTarget(for: detected, preferences: preferences)
+    chosenEmptyTarget = nil
+    var content = TranslationPanelContent(
+      source: source, sourceLanguage: sourceLanguage, target: target,
+      canSpeak: speaker.canSpeak(target), recentSituations: preferences.recentSituations)
+    content.canReplace = false
+    content.sourceKind = .typed
+    active = makeActive(.typed, content: content, startDecision: selection.currentFocus().decision)
+    startTranslation()
+    return true
+  }
+
+  /// 左の一覧の履歴を開き直す（TRN-12）。送らずに保存した訳案を出す。置き換え先がないため、コピーだけ使える
+  func openHistory(_ id: UUID) {
+    guard isWindowOpen, let entry = historyEntries.first(where: { $0.id == id }) else { return }
+    // 一覧を読んだ後に履歴を全部消していれば、消した行を開き直して保存し直さないよう、開かずに読み直す
+    guard let listGeneration = historyEntriesGeneration,
+      listGeneration == history.currentGeneration()
+    else {
+      reloadHistory()
+      return
+    }
+    stopTranslation()
+    stopSpeaking()
+    generation += 1
+    let target = TextLanguage(rawValue: entry.target)
+    let candidates = entry.candidates.compactMap { candidate in
+      TranslationTone(rawValue: candidate.tone).map {
+        TranslationCandidate(tone: $0, text: candidate.text)
+      }
+    }
+    var content = TranslationPanelContent(
+      source: entry.source, sourceLanguage: entry.sourceLanguage.map(TextLanguage.init(rawValue:)),
+      target: target, candidates: candidates, note: entry.note,
+      selectedTone: candidates.first?.tone,
+      phase: candidates.isEmpty ? .problem(.failed) : .finished,
+      canSpeak: speaker.canSpeak(target),
+      recentSituations: sender.preferences().recentSituations)
+    content.canReplace = false
+    content.sourceKind = .history
+    // 開き直した後に言い直す・訳す先を変えたときは、送る直前の前面で判定し、同じ件を保存し直す
+    active = makeActive(
+      .history, content: content, startDecision: selection.currentFocus().decision,
+      historyID: entry.id, startedAt: entry.createdAt,
+      // 照合した一覧の世代を保存まで引き継ぐ（照合の後に全部消していれば、保存層が書き込みを断る）
+      historyGeneration: listGeneration)
+    presenter.showPanel(content)
+    showHistoryList()
+  }
+
+  /// 設定画面で履歴を全部消した・設定が変わったときに、一覧を読み直す
+  func reloadHistory() {
+    guard isWindowOpen else { return }
+    historyLoad?.cancel()
+    historyLoadNumber += 1
+    let number = historyLoadNumber
+    let history = history
+    let loadGeneration = history.currentGeneration()
+    historyLoad = Task { [weak self] in
+      let entries = history.isEnabled ? await history.entries() : []
+      guard let self, number == historyLoadNumber, isWindowOpen, !Task.isCancelled else { return }
+      historyEntries = entries
+      historyEntriesGeneration = loadGeneration
+      showHistoryList()
+    }
+  }
+
+  /// 設定が変わったとき。履歴のオン・オフが変わっていれば一覧を読み直す
+  func historySettingsChanged() {
+    guard isWindowOpen, history.isEnabled != shownHistoryEnabled else { return }
+    reloadHistory()
+  }
+
+  private func showHistoryList() {
+    guard isWindowOpen else { return }
+    let isEnabled = history.isEnabled
+    shownHistoryEnabled = isEnabled
+    presenter.showHistory(
+      TranslationHistoryList(
+        isEnabled: isEnabled,
+        items: historyEntries.map {
+          TranslationHistoryList.Item(id: $0.id, title: Self.historyTitle(of: $0.source))
+        },
+        selectedID: active.flatMap { active in
+          historyEntries.contains { $0.id == active.historyID } ? active.historyID : nil
+        }))
+  }
+
+  /// 一覧の見出し。原文の最初の行を、長ければ切る
+  static func historyTitle(of source: String) -> String {
+    let line =
+      source.split(whereSeparator: \.isNewline).first.map(String.init)?
+      .trimmingCharacters(in: .whitespaces) ?? ""
+    let limit = 40
+    return line.count > limit ? String(line.prefix(limit)) + "…" : line
+  }
+
+  private func reloadUsage() {
+    usageLoad?.cancel()
+    let usage = usage
+    usageLoad = Task { [weak self] in
+      let text = await usage.monthlyCostText()
+      guard let self, isWindowOpen, !Task.isCancelled else { return }
+      presenter.showUsage(text)
+    }
+  }
+
+  /// 訳案が届き終わった翻訳を履歴に保存する（TRN-12）。機密・無効・全削除の判定は保存層が書き込みの中で行う
+  private func recordHistory() {
+    guard let translation = active, translation.content.phase == .finished else { return }
+    let candidates = translation.content.completedCandidates
+    guard !candidates.isEmpty else { return }
+    let entry = TranslationHistoryEntry(
+      id: translation.historyID, createdAt: translation.startedAt, updatedAt: now(),
+      source: translation.content.source,
+      sourceLanguage: translation.content.sourceLanguage?.rawValue,
+      target: translation.content.target.rawValue,
+      candidates: candidates.map { .init(tone: $0.tone.rawValue, text: $0.text) },
+      note: translation.content.note)
+    let previous = historyWrite
+    let history = history
+    let decision = translation.startDecision
+    let generation = translation.historyGeneration
+    historyWrite = Task { [weak self] in
+      await previous?.value
+      await history.record(entry, startDecision: decision, generation: generation)
+      self?.reloadHistory()
+    }
+  }
+
+  /// 履歴の保存・読み込み・使用量の読み込みが終わるまで待つ（テスト用）
+  func waitForHistory() async {
+    await historyWrite?.value
+    await historyLoad?.value
+    await usageLoad?.value
   }
 
   /// 選択を読めなかったときの通知。気軽に聞くから渡されたときは、選択が変わった・読めなかったことを、添えたときと違うとして出す
@@ -178,9 +438,16 @@ final class TranslationCoordinator {
 
   // MARK: - 送信
 
-  /// 訳す先を選び直して訳し直す（例外7 の「別の言語を選ぶ」）。選んだ言語は次回の初期値にする
+  /// 訳す先を選び直して訳し直す（例外7 の「別の言語を選ぶ」）。選んだ言語は次回の初期値にする。
+  /// 空の状態では送らず、次に打った文を訳す先にする
   func chooseTarget(_ language: TextLanguage) {
-    guard var translation = active else { return }
+    guard var translation = active else {
+      guard isWindowOpen else { return }
+      sender.rememberTarget(language)
+      chosenEmptyTarget = language
+      presenter.showEmpty(target: language)
+      return
+    }
     sender.rememberTarget(language)
     translation.content.target = language
     translation.content.canSpeak = speaker.canSpeak(language)
@@ -242,7 +509,8 @@ final class TranslationCoordinator {
     guard let translation = active else { return }
     let captured = translation.selection
     let preferences = sender.preferences()
-    let context = await sender.context(forApp: captured.app)
+    // 打った文・履歴の翻訳では前面のアプリの文体を添えない（選んだ文のアプリがないため）
+    let context = await sender.context(forApp: captured?.app)
     guard isCurrent(number) else { return }
     // 言い直しは前の訳案と同じトーンで求める
     let tones: [TranslationTone] =
@@ -256,7 +524,7 @@ final class TranslationCoordinator {
     let situation: String? =
       if case .backTranslate = kind { nil } else { translation.content.situation }
     let request = TranslationRequest(
-      source: captured.text, sourceLanguage: translation.content.sourceLanguage,
+      source: translation.content.source, sourceLanguage: translation.content.sourceLanguage,
       targetLanguage: translation.content.target, tones: tones,
       style: preferences.usesAppStyle ? context.style : nil,
       dictionaryTerms: context.dictionaryTerms, situation: situation, kind: kind)
@@ -264,12 +532,14 @@ final class TranslationCoordinator {
       fail(number, kind, TranslationProblem(.request(issue)))
       return
     }
-    // 送る前と送る直前に、選択を読んだ入力欄と開始時の前面アプリで判定し直す（7章）
+    // 送る前と送る直前に、選択を読んだ入力欄と開始時の前面アプリで判定し直す（7章）。
+    // 打った文・履歴の翻訳は、その時点の前面（フォーカス中の要素と前面アプリ）で判定する
     let start = await sender.send(
       request,
       sensitivity: { [weak self] in
         // 判定できなければ送らない（7章）
         guard let self else { return SelectionReplacer.undeterminedDecision }
+        guard let captured else { return selection.currentFocus().decision }
         return selection.sensitivity(of: captured.target, app: captured.app)
       })
     guard isCurrent(number) else { return }
@@ -281,6 +551,7 @@ final class TranslationCoordinator {
     case .started(let stream):
       events = stream
     }
+    var ended = false
     for await event in events {
       guard isCurrent(number) else { return }
       switch event {
@@ -288,14 +559,17 @@ final class TranslationCoordinator {
         receive(draft, kind, number)
       case .finished(let result):
         complete(result, kind, number)
-        return
+        ended = true
       case .failed(let failure):
         fail(number, kind, TranslationProblem(failure))
-        return
+        ended = true
       }
     }
-    // 終わりの知らせがないまま閉じた（止めたときは `fail` が今の送信でないとして何もしない）
-    fail(number, kind, .failed)
+    guard isCurrent(number) else { return }
+    // 並びは費用の記録（予算の確定と統計）を終えてから閉じるため、ここで今月の推定費用を読み直す
+    reloadUsage()
+    // 終わりの知らせがないまま閉じた
+    if !ended { fail(number, kind, .failed) }
   }
 
   /// 届いている途中の訳案・戻し訳を出す
@@ -332,6 +606,7 @@ final class TranslationCoordinator {
         }
         content.phase = .finished
       }
+      recordHistory()
     case .adjust:
       guard isCurrent(number) else { return }
       // 読み上げている前の訳案は言い直しで消えるので止める
@@ -349,6 +624,7 @@ final class TranslationCoordinator {
           content.selectedTone = result.candidates.first?.tone
         }
       }
+      recordHistory()
     case .backTranslate:
       guard let text = result.backTranslation, !text.allSatisfy(\.isWhitespace) else {
         fail(number, kind, .failed)
@@ -450,8 +726,11 @@ final class TranslationCoordinator {
       return true
     }
     guard situation.count <= TranslationLimits.maxSituationCharacters else { return false }
-    let captured = translation.selection
-    if selection.sensitivity(of: captured.target, app: captured.app).allowsCloudTransmission {
+    // 選択のない翻訳（打った文・開き直した履歴）は、今の前面ではなく翻訳を始めたときの判定で決める
+    let decision =
+      translation.selection.map { selection.sensitivity(of: $0.target, app: $0.app) }
+      ?? translation.startDecision
+    if decision.allowsCloudTransmission {
       sender.rememberSituation(situation)
       translation.content.recentSituations = sender.preferences().recentSituations
     }
@@ -565,6 +844,13 @@ final class TranslationCoordinator {
     return presenter.copy(candidate.text)
   }
 
+  /// 原文をコピーする。コピーできたら `true`
+  @discardableResult
+  func copySource() -> Bool {
+    guard let source = active?.content.source else { return false }
+    return presenter.copy(source)
+  }
+
   // MARK: - 置き換え
 
   /// 選んでいる訳案で選択範囲を置き換える（Enter）。
@@ -574,6 +860,7 @@ final class TranslationCoordinator {
   @discardableResult
   func replace() async -> TranslationReplaceResult {
     guard !isWriting, let translation = active, translation.content.canReplace,
+      let captured = translation.selection,
       let candidate = translation.content.applicableCandidate
     else { return .noCandidate }
     guard candidate.tone != translation.content.replacedTone else { return .noCandidate }
@@ -582,7 +869,7 @@ final class TranslationCoordinator {
     // 読み戻しを待つ間に訳し直した・言い直しが届き終わったら、新しい訳案を置き換え済みにしない
     let candidates = candidateGeneration
     let previous = committed
-    let base = previous?.currentSelection ?? translation.selection
+    let base = previous?.currentSelection ?? captured
 
     let outcome = await selection.replace(
       in: base.target, app: base.app, range: base.range, expected: base.text,
@@ -595,7 +882,7 @@ final class TranslationCoordinator {
         committed =
           previous.map { ReplacedSelection($0, replacedWith: candidate.text) }
           ?? ReplacedSelection(
-            translation.selection, replacedWith: candidate.text,
+            captured, replacedWith: candidate.text,
             valueLengthBefore: replacement.valueLengthBefore)
       }
       presenter.showNotice(.replaced(verified: replacement.result == .verified(.accessibility)))
@@ -666,12 +953,19 @@ final class TranslationCoordinator {
 
   // MARK: - 閉じる
 
-  /// パネルを閉じる（Esc・閉じるボタン）。送信中なら止める。元に戻せる置き換えは残す
+  /// ウィンドウを閉じる（Esc・閉じるボタン）。送信中なら止める。元に戻せる置き換えは残す
   func close() {
     stopTranslation()
     stopSpeaking()
-    guard active != nil else { return }
+    guard isWindowOpen else { return }
+    isWindowOpen = false
     active = nil
+    historyLoad?.cancel()
+    usageLoad?.cancel()
+    historyEntries = []
+    historyEntriesGeneration = nil
+    chosenEmptyTarget = nil
+    shownHistoryEnabled = nil
     presenter.dismissPanel()
     onFinish?()
   }

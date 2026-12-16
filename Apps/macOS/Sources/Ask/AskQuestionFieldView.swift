@@ -6,17 +6,26 @@ import SwiftUI
 ///
 /// Enter で送り、⌘Enter で改行する。⌘↑ で履歴を開く。日本語入力の変換中（未確定の文字がある間）の Enter は入力メソッドの確定に使い、送らない。
 /// SwiftUI の `TextField` では変換の確定の Enter と送る Enter を区別できないため、`NSTextView` で受ける。
-/// 翻訳パネルの「@」の状況の入力（#442）にも使う（改行は入れず、履歴も開かない）
+/// 翻訳ウィンドウの「@」の状況の入力（#442。改行は入れず、履歴も開かない）と、
+/// 下の「別のテキストを翻訳」の入力欄（TRN-13。Shift+Enter で改行し、フォーカスの有無を知らせる）にも使う
 struct AskQuestionFieldView: NSViewRepresentable {
   @Binding var text: String
   var placeholder: String
   var isEnabled: Bool
   /// 読み上げで伝える入力欄の名前
   var accessibilityLabel = "質問"
-  /// ⌘Enter で改行を入れるか
+  /// `newlineModifier`＋Enter で改行を入れるか
   var allowsNewline = true
+  /// 改行を入れる修飾キー。聞くパネルは ⌘、翻訳ウィンドウの下の入力欄は Shift
+  var newlineModifier: NSEvent.ModifierFlags = .command
+  /// 表示されたらすぐフォーカスを移すか
+  var focusesOnAppear = true
+  /// 値が変わるたびにフォーカスを移す（翻訳ウィンドウの「あたらしく翻訳」）。`nil` なら使わない
+  var focusRequest: Int?
   var onSubmit: () -> Void
   var onHistory: () -> Void = {}
+  /// フォーカスを得た・失ったとき
+  var onFocusChange: (Bool) -> Void = { _ in }
 
   func makeNSView(context: Context) -> NSScrollView {
     let textView = AskQuestionTextView()
@@ -40,7 +49,10 @@ struct AskQuestionFieldView: NSViewRepresentable {
     scrollView.drawsBackground = false
     scrollView.borderType = .noBorder
     // 開いたらすぐ打てるよう、表示されたらフォーカスを移す
-    DispatchQueue.main.async { textView.window?.makeFirstResponder(textView) }
+    if focusesOnAppear {
+      DispatchQueue.main.async { textView.window?.makeFirstResponder(textView) }
+    }
+    context.coordinator.focusRequest = focusRequest
     return scrollView
   }
 
@@ -54,8 +66,14 @@ struct AskQuestionFieldView: NSViewRepresentable {
     textView.isEditable = isEnabled
     textView.placeholder = placeholder
     textView.allowsNewline = allowsNewline
+    textView.newlineModifier = newlineModifier
     textView.onSubmit = { context.coordinator.parent.onSubmit() }
     textView.onHistory = { context.coordinator.parent.onHistory() }
+    textView.onFocusChange = { context.coordinator.parent.onFocusChange($0) }
+    if let focusRequest, focusRequest != context.coordinator.focusRequest {
+      context.coordinator.focusRequest = focusRequest
+      DispatchQueue.main.async { textView.window?.makeFirstResponder(textView) }
+    }
     textView.needsDisplay = true
   }
 
@@ -66,6 +84,8 @@ struct AskQuestionFieldView: NSViewRepresentable {
   @MainActor
   final class Coordinator: NSObject, NSTextViewDelegate {
     var parent: AskQuestionFieldView
+    /// 最後に受けたフォーカスの依頼
+    var focusRequest: Int?
 
     init(parent: AskQuestionFieldView) {
       self.parent = parent
@@ -78,12 +98,26 @@ struct AskQuestionFieldView: NSViewRepresentable {
   }
 }
 
-/// Enter・⌘Enter・⌘↑ を受ける入力欄
+/// Enter・⌘Enter（または Shift+Enter）・⌘↑ を受ける入力欄
 final class AskQuestionTextView: NSTextView {
   var onSubmit: (() -> Void)?
   var onHistory: (() -> Void)?
+  var onFocusChange: ((Bool) -> Void)?
   var placeholder = ""
   var allowsNewline = true
+  var newlineModifier: NSEvent.ModifierFlags = .command
+
+  override func becomeFirstResponder() -> Bool {
+    let became = super.becomeFirstResponder()
+    if became { onFocusChange?(true) }
+    return became
+  }
+
+  override func resignFirstResponder() -> Bool {
+    let resigned = super.resignFirstResponder()
+    if resigned { onFocusChange?(false) }
+    return resigned
+  }
 
   override func keyDown(with event: NSEvent) {
     let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
@@ -92,7 +126,7 @@ final class AskQuestionTextView: NSTextView {
     if hasMarkedText() {
       super.keyDown(with: event)
     } else if keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter {
-      if modifiers == .command {
+      if modifiers == newlineModifier {
         if allowsNewline { insertNewlineIgnoringFieldEditor(nil) }
       } else if modifiers.isEmpty {
         onSubmit?()

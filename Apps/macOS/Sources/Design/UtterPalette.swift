@@ -101,31 +101,47 @@ enum UtterCornerRadius {
   static let control: Double = 6
 }
 
-/// 翻訳パネル（#441, #443）の色。システムの外観（ライト・ダーク）に合わせて切り替える。
+/// 翻訳ウィンドウ（#441, #443, TRN-14）の色。システムの外観（ライト・ダーク）に合わせて切り替える。
 ///
-/// パネルの背景は半透明（`InteractivePanel` の material）で後ろが透けるため、パネルの中に不透明な面を敷き、
-/// 文字（`text`・`secondaryText`）がどの面（`surface`・`row`・`selectedRow`）の上でも 4.5:1 以上になるよう選ぶ。テストで確かめる
+/// ダークは画面の案（翻訳ウィンドウのモック）の暗い配色、ライトはそれに対応する明るい配色にする。
+/// 窓の背景は半透明（`InteractivePanel` の material）で後ろが透けるため、中に不透明な面を敷き、
+/// 文字（`text`・`secondaryText`・`accent`）がどの面（`surface`・`sidebar`・`card`・`row`・`selectedRow`）の上でも
+/// 4.5:1 以上になるよう選ぶ。アクセントの面の上の文字（`onAccent`）も 4.5:1 以上にする。テストで確かめる
 struct TranslationPanelPalette: Hashable, Sendable {
-  /// パネルの面
+  /// 窓の面（右側の背景）
   let surface: SRGBColor
-  /// 訳案の行
+  /// 左の列（履歴の一覧）
+  let sidebar: SRGBColor
+  /// 原文のカード・入力欄
+  let card: SRGBColor
+  /// 訳案のカード
   let row: SRGBColor
-  /// 選んでいる訳案の行（色だけでなく、選んでいることを読み上げにも伝える）
+  /// 選んでいる項目（トーン・履歴）。色だけでなく、選んでいることを読み上げにも伝える
   let selectedRow: SRGBColor
+  /// 罫線・枠（飾り。区切りは面の明るさの差と余白でも分かるようにする）
+  let stroke: SRGBColor
   /// 主文字（訳案）
   let text: SRGBColor
-  /// 補助文字（原文・トーン名・解説）
+  /// 補助文字（原文の言語・トーン名・解説）
   let secondaryText: SRGBColor
+  /// アクセント（選んでいるトーン・主な操作のボタン・読み込み中の点）
+  let accent: SRGBColor
+  /// アクセントの面の上の文字
+  let onAccent: SRGBColor
 
   /// 文字の色
-  var textColors: [SRGBColor] { [text, secondaryText] }
+  var textColors: [SRGBColor] { [text, secondaryText, accent] }
   /// 文字を置く面
-  var backgrounds: [SRGBColor] { [surface, row, selectedRow] }
+  var backgrounds: [SRGBColor] { [surface, sidebar, card, row, selectedRow] }
 
   static let light = TranslationPanelPalette(
-    surface: SRGBColor(0xF7F7F8), row: SRGBColor(0xE9EAEE), selectedRow: SRGBColor(0xD6E4F7),
-    text: SRGBColor(0x1C1E22), secondaryText: SRGBColor(0x5A5F6A))
+    surface: SRGBColor(0xF4F5F7), sidebar: SRGBColor(0xEBEDF1), card: SRGBColor(0xFFFFFF),
+    row: SRGBColor(0xE6E9EF), selectedRow: SRGBColor(0xD6E4F7), stroke: SRGBColor(0xC9CDD6),
+    text: SRGBColor(0x1C1E22), secondaryText: SRGBColor(0x545966),
+    accent: SRGBColor(0x1F4FD8), onAccent: SRGBColor(0xFFFFFF))
   static let dark = TranslationPanelPalette(
-    surface: SRGBColor(0x1E2026), row: SRGBColor(0x2A2D35), selectedRow: SRGBColor(0x1F3A52),
-    text: SRGBColor(0xECEEF2), secondaryText: SRGBColor(0xA6ACB8))
+    surface: SRGBColor(0x12151A), sidebar: SRGBColor(0x161920), card: SRGBColor(0x1C1F26),
+    row: SRGBColor(0x232730), selectedRow: SRGBColor(0x2B2F39), stroke: SRGBColor(0x383D49),
+    text: SRGBColor(0xECEEF2), secondaryText: SRGBColor(0xA6ACB8),
+    accent: SRGBColor(0x7DD3FC), onAccent: SRGBColor(0x0B2530))
 }

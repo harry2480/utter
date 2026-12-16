@@ -5,7 +5,7 @@ import UtterText
 
 /// 設定画面の「翻訳」タブ（2.8節, TRN-01〜05, #441）。
 ///
-/// 使うか・ショートカット・訳す先・表示するトーン・前面のアプリの文体を使うか・置き換えた後に閉じるかを選ぶ。
+/// 使うか・ショートカット・訳す先・表示するトーン・前面のアプリの文体を使うか・置き換えた後に閉じるか・履歴（TRN-12）を選ぶ。
 /// 送るには同意の画面での「翻訳」への同意と Claude API キーが要るため、同意の画面への導線と案内を出す。
 /// 変更は下の「保存」で反映する。
 struct TranslationSettingsTab: View {
@@ -16,14 +16,21 @@ struct TranslationSettingsTab: View {
   static let shortcutCaption = [
     "録音・Edit Mode とは別のキーを割り当てます。未割り当ての間は翻訳を始めません。",
     "Fn（地球儀キー）＋英字・数字（Fn＋J など）も割り当てられます（アクセシビリティの許可が要ります）。",
-    "テキストを選んで押すと、選択範囲の近くに訳案のパネルを出します。開いている間にもう一度押すと閉じます。",
+    "テキストを選んで押すと、翻訳ウィンドウを開いて訳します。開いている間にもう一度押すと閉じます。本体ウィンドウの「翻訳」からも開けます。",
   ].joined()
 
   /// 送るものと必要なものの説明（AC-06, CTX-03）
   static let sendingCaption = [
-    "選択したテキストと、訳す先・トーン・前面のアプリの文体・辞書の語を Claude へ送ります。",
+    "選択したテキスト（翻訳ウィンドウの下の入力欄に打った文を含む）と、訳す先・トーン・前面のアプリの文体・辞書の語を Claude へ送ります。",
     "ウインドウ名・入力欄のほかの文・URL は送りません。",
     "送るには、同意の画面で「翻訳」への同意と、「整形の実行先と費用」タブで Claude API キーの保存が要ります。月次予算を設定しているときは、上限に収まるときだけ送ります。",
+  ].joined()
+
+  /// 履歴の説明（TRN-12）
+  static let historyCaption = [
+    "訳した原文と訳案を、この Mac の中だけに保存し、翻訳ウィンドウの左の一覧から開き直せます（開き直した訳はコピーだけ使えます）。",
+    "同期・送信はしません。残す期間を過ぎた履歴は自動で消します。",
+    "パスワード欄・機密アプリ・除外アプリで始めた翻訳は残しません。オフにしても残っている履歴は消えないため、消すときは「履歴を消す」を押してください。",
   ].joined()
 
   /// 「@」の状況の説明（TRN-06, CTX-03）
@@ -73,6 +80,34 @@ struct TranslationSettingsTab: View {
           title: "置き換えた後にパネルを閉じる",
           detail: "オフにすると、置き換えた後もパネルを開いたままにし、別の訳案で置き換え直したり元に戻したりできます。",
           isOn: $model.form.translationClosesAfterReplace)
+      }
+      SettingsCardSection(title: "履歴", footer: Self.historyCaption) {
+        UtterToggleRow(title: "翻訳の履歴を残す", isOn: $model.form.translationHistoryEnabled)
+        if model.form.translationHistoryEnabled {
+          UtterCardDivider()
+          UtterSettingRow(title: "残す期間") {
+            Picker("残す期間", selection: $model.form.translationHistoryRetention) {
+              ForEach(AskHistoryRetention.allCases, id: \.self) { retention in
+                Text("\(retention.days) 日").tag(retention)
+              }
+            }
+            .labelsHidden()
+            .fixedSize()
+          }
+        }
+        UtterCardDivider()
+        UtterSettingRow(title: "残っている履歴") {
+          Button("履歴を消す", role: .destructive) {
+            Task { await model.removeTranslationHistory() }
+          }
+          .disabled(model.translationHistoryRemovalState == .removing)
+        }
+        switch model.translationHistoryRemovalState {
+        case .removing: SettingsCaption("履歴を消しています…")
+        case .removed: SettingsCaption("履歴を消しました。")
+        case .failed: SettingsErrorText("履歴を消せませんでした。もう一度「履歴を消す」を押してください。")
+        case .idle: EmptyView()
+        }
       }
       SettingsCardSection(title: "状況（@）", footer: Self.situationCaption) {
         UtterSettingRow(

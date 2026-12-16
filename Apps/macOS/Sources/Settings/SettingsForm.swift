@@ -77,6 +77,10 @@ struct SettingsForm: Hashable, Sendable {
   var translationUsesAppStyle: Bool
   /// 置き換えた後にパネルを閉じるか
   var translationClosesAfterReplace: Bool
+  /// 訳した原文・訳案を端末に残すか（TRN-12）
+  var translationHistoryEnabled: Bool
+  /// 翻訳の履歴の保持期間
+  var translationHistoryRetention: AskHistoryRetention
 
   // MARK: 気軽に聞く（2.9節, #446）
 
@@ -176,6 +180,8 @@ struct SettingsForm: Hashable, Sendable {
     translationTones = Set(translation.tones)
     translationUsesAppStyle = translation.usesAppStyle
     translationClosesAfterReplace = translation.closesAfterReplace
+    translationHistoryEnabled = translation.historyEnabled
+    translationHistoryRetention = translation.historyRetention
     askEnabled = settings.askEnabled
     askShortcut = settings.askShortcut
     askModel = settings.askPreferences.model ?? ""
@@ -522,6 +528,8 @@ struct SettingsForm: Hashable, Sendable {
     if !tones.isEmpty { preferences.tones = tones }
     preferences.usesAppStyle = translationUsesAppStyle
     preferences.closesAfterReplace = translationClosesAfterReplace
+    preferences.historyEnabled = translationHistoryEnabled
+    preferences.historyRetention = translationHistoryRetention
     settings.translationPreferences = preferences
   }
 

@@ -78,11 +78,13 @@ final class AppComposition {
   ///   - settingsStore: 設定の保存先（同意の画面と同じもの, AC-06）。同意の画面での撤回が同意の写し
   ///     （`AppSettingsStore.consentMirror`）に届き、整形・Edit Mode の送る直前の確認に反映される（#347）
   ///   - askHistoryGate: 質問の履歴の全削除の世代（設定画面で履歴をオフにして消すときと同じもの, ASK-08）
+  ///   - translationHistoryGate: 翻訳の履歴の全削除の世代（設定画面の「履歴を消す」と同じもの, TRN-12）
   init(
     claudeAPIKeyStore: any APIKeyStore, openAIAPIKeyStore: any APIKeyStore,
     chatGPTAccount: ChatGPTAccountSession, database: AppDatabaseProvider,
     usage: UsageEventRecorder, settingsStore: AppSettingsStore,
-    askHistoryGate: InputHistoryRemovalGate
+    askHistoryGate: InputHistoryRemovalGate,
+    translationHistoryGate: InputHistoryRemovalGate
   ) {
     // HUD と画面の隅のペット（#321）に同じ表示内容を伝える
     let petCorner = PetCornerPresenter(
@@ -237,6 +239,7 @@ final class AppComposition {
     let translation = Self.makeTranslation(
       arbiter: panelArbiter, settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore,
       database: openDatabase, usage: usage, preview: preview,
+      historyGate: translationHistoryGate,
       openSettings: { [weak settingsOpener] in settingsOpener?.open($0) })
     self.translation = translation
     let translationShortcut = FeatureShortcut(
@@ -268,6 +271,7 @@ final class AppComposition {
     exchangeRates.start()
     self.exchangeRates = exchangeRates
     Self.removeExpiredAskHistory(database: openDatabase, gate: askHistoryGate)
+    Self.removeExpiredTranslationHistory(database: openDatabase, gate: translationHistoryGate)
     #if DEBUG
       InteractivePanelProbe.showIfRequested()
     #endif
@@ -307,35 +311,47 @@ final class AppComposition {
     return controller
   }
 
-  /// 翻訳の組み立て（2.8節, #441）。選択範囲の読み取り・置き換えは Edit Mode と同じ AX のアダプター、
+  /// 翻訳の組み立て（2.8節, #441, TRN-12〜14）。選択範囲の読み取り・置き換えは Edit Mode と同じ AX のアダプター、
   /// 退避は挿入と同じパネルを使う。録音・Edit Mode・気軽に聞くとは `PanelFeatureArbiter` で調停する。
   ///
   /// 送信は `TranslationRequestPipeline` が、送るたびに設定・同意の写し・API キー・データベースを読み直して行う。
+  /// 履歴は保存のたびに保存済みの設定を読み直し、オンのときだけ残す（TRN-12）。
   /// 機密入力の判定は、判定のたびに保存済みの除外アプリを読む（7章, AC-12）
   private static func makeTranslation(
     arbiter: PanelFeatureArbiter, settingsStore: AppSettingsStore, apiKeyStore: any APIKeyStore,
     database: @escaping @MainActor () async throws -> UtterDatabase,
     usage: any UsageEventRecording, preview: InsertionPreviewPanel,
+    historyGate: InputHistoryRemovalGate,
     openSettings: @escaping @MainActor (PanelSettingsDestination) -> Void
   ) -> TranslationController {
     let target = AccessibilityInsertionTarget()
-    let panel = TranslationPanel(fallback: preview)
+    let window = TranslationWindow(fallback: preview)
     let coordinator = TranslationCoordinator(
       inspector: target, field: target, permissions: SystemInsertionPermissions(),
       clock: ContinuousInsertionClock(), detector: NaturalLanguageDetector(),
-      presenter: panel,
+      presenter: window,
       sender: TranslationRequestPipeline(
         settingsStore: settingsStore, apiKeyStore: apiKeyStore, database: database, usage: usage),
       speaker: SystemTranslationSpeaker(),
+      history: TranslationHistoryAccessor(
+        settings: { AppSettingsStore(defaults: .standard).load() }, database: database,
+        removalGate: historyGate),
+      usage: TranslationUsageReader(settings: { settingsStore.load() }, database: database),
       sensitivePolicy: savedSensitivePolicy)
     let controller = TranslationController(
-      coordinator: coordinator, arbiter: arbiter, presenter: panel)
-    panel.onClose = { [weak coordinator] in coordinator?.close() }
-    panel.actions = TranslationPanelActions(
+      coordinator: coordinator, arbiter: arbiter, presenter: window)
+    window.onClose = { [weak coordinator] in coordinator?.close() }
+    window.actions = TranslationPanelActions(
+      translateText: { [weak coordinator] in coordinator?.translateTyped($0) ?? false },
+      startNew: { [weak coordinator] in coordinator?.startNew() },
+      openHistory: { [weak coordinator] in coordinator?.openHistory($0) },
       select: { [weak coordinator] in coordinator?.select($0) },
       selectNext: { [weak coordinator] in coordinator?.selectNext() },
       copy: { [weak coordinator] in
         if coordinator?.copySelected() == false { NSSound.beep() }
+      },
+      copySource: { [weak coordinator] in
+        if coordinator?.copySource() == false { NSSound.beep() }
       },
       replace: { [weak controller] in
         guard let controller else { return }
@@ -360,7 +376,28 @@ final class AppComposition {
       },
       close: { [weak coordinator] in coordinator?.close() })
     followRecentSituations(coordinator)
+    // 設定画面から履歴を全部消したら、開いているウィンドウの一覧を読み直す。アプリの終了まで同じものを使うため、登録は解除しない
+    _ = NotificationCenter.default.addObserver(
+      forName: .translationHistoryRemovedAll, object: nil, queue: .main
+    ) { [weak coordinator] _ in
+      MainActor.assumeIsolated { coordinator?.reloadHistory() }
+    }
     return controller
+  }
+
+  /// 保持期間を過ぎた翻訳の履歴を消す（起動時, TRN-12）。消せなくても起動は続ける（次の保存のときにも消す）
+  private static func removeExpiredTranslationHistory(
+    database: @escaping @MainActor () async throws -> UtterDatabase,
+    gate: InputHistoryRemovalGate
+  ) {
+    Task {
+      guard let opened = try? await database() else { return }
+      let retention = AppSettingsStore(defaults: .standard).load().translationPreferences
+        .historyRetention
+      let store = TranslationHistoryStore(database: opened, removalGate: gate)
+      _ = try? await Task.detached { try store.removeExpired(retention: retention, now: Date()) }
+        .value
+    }
   }
 
   /// 設定画面で直近の状況（TRN-06・09, #442）を消したら、開いているパネルの候補にも映す。
@@ -371,7 +408,11 @@ final class AppComposition {
     _ = NotificationCenter.default.addObserver(
       forName: UserDefaults.didChangeNotification, object: nil, queue: .main
     ) { [weak coordinator] _ in
-      MainActor.assumeIsolated { coordinator?.refreshRecentSituations() }
+      MainActor.assumeIsolated {
+        coordinator?.refreshRecentSituations()
+        // 設定で履歴をオン・オフしたら、開いているウィンドウの一覧に映す（TRN-12）
+        coordinator?.historySettingsChanged()
+      }
     }
   }
 

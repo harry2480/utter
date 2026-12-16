@@ -924,6 +924,23 @@ struct SettingsFormTests {
     #expect(Set(issues(form)) == [.translationShortcut, .translationTonesEmpty])
   }
 
+  @Test("TRN-12, 7章: 翻訳の履歴を残すか・残す期間を保存し、読み戻せる（既定は残さない・7日）")
+  func translationHistoryRoundTrip() throws {
+    var form = SettingsForm(settings: AppSettings())
+    #expect(!form.translationHistoryEnabled)
+    #expect(form.translationHistoryRetention == .sevenDays)
+    form.translationHistoryEnabled = true
+    form.translationHistoryRetention = .oneDay
+
+    let saved = try form.applied(to: AppSettings())
+
+    #expect(saved.translationPreferences.historyEnabled)
+    #expect(saved.translationPreferences.historyRetention == .oneDay)
+    let reloaded = SettingsForm(settings: saved)
+    #expect(reloaded.translationHistoryEnabled)
+    #expect(reloaded.translationHistoryRetention == .oneDay)
+  }
+
   @Test("#446: 気軽に聞くの項目を保存し、空のモデル名は整形用モデル名を使う（nil）にする")
   func askRoundTrip() throws {
     var form = SettingsForm(settings: AppSettings())

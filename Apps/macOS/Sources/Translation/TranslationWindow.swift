@@ -4,12 +4,20 @@ import SwiftUI
 import UtterAI
 import UtterText
 
-/// 翻訳パネルの操作。押したボタン・キーから `TranslationController` を呼ぶ
+/// 翻訳ウィンドウの操作。押したボタン・キーから `TranslationController` を呼ぶ
 @MainActor
 struct TranslationPanelActions {
+  /// 下の入力欄に打った文を訳す（TRN-13）。空白だけなら訳さずに `false`
+  var translateText: (String) -> Bool
+  /// 「あたらしく翻訳」。空の状態にする（TRN-14）
+  var startNew: () -> Void
+  /// 履歴を開き直す（TRN-12）
+  var openHistory: (UUID) -> Void
   var select: (TranslationTone) -> Void
   var selectNext: () -> Void
   var copy: () -> Void
+  /// 原文をコピーする
+  var copySource: () -> Void
   var replace: () -> Void
   var undo: () -> Void
   var retry: () -> Void
@@ -30,22 +38,24 @@ struct TranslationPanelActions {
   var close: () -> Void
 }
 
-/// 翻訳パネル・通知・退避の表示（`TranslationPresenting`, #441）。
+/// 翻訳ウィンドウ・通知・退避の表示（`TranslationPresenting`, #441, TRN-14）。
 ///
-/// パネルは前面のアプリを切り替えずにキー入力を受ける `InteractivePanel` で、選択範囲の近く（読めなければ画面の上中央）に出す。
+/// ウィンドウは前面のアプリを切り替えずにキー入力を受ける `InteractivePanel` で、マウスのある画面の中央に
+/// 決まった大きさ（`windowSize`）で出す。左に履歴の一覧、右に原文と訳案、下に別の文を打つ入力欄を置く（`TranslationWindowView`）。
+/// 置き換えの先は、翻訳を始めたときのアプリの入力欄のまま（ウィンドウはアプリを前面にしないため）。
 /// 通知はフォーカスを奪わない小さなパネルに数秒出す。置き換え・元に戻すをしなかった文字列は、挿入と同じ退避のパネルに出す。
-/// 閉じたら中身を外す（訳案をパネルに残さない）。原文・訳案はログに出さない（TRN-11）。
+/// 閉じたら中身を外す（訳案・履歴の見出しをウィンドウに残さない）。原文・訳案はログに出さない（TRN-11）。
 @MainActor
-final class TranslationPanel: TranslationPresenting {
-  /// パネルの操作。組み立てで `TranslationController` につなぐ
+final class TranslationWindow: TranslationPresenting {
+  /// ウィンドウの操作。組み立てで `TranslationController` につなぐ
   var actions: TranslationPanelActions?
-  /// パネルを Esc・閉じるボタンで閉じたときに呼ぶ
+  /// ウィンドウを Esc・閉じるボタンで閉じたときに呼ぶ
   var onClose: (() -> Void)?
 
+  /// ウィンドウの大きさ（画面の案の 960×680）。画面が小さければ収まるまで縮める
+  static let windowSize = CGSize(width: 960, height: 680)
+
   private let fallback: InsertionPreviewPanel
-  /// 選択範囲の位置を読む専用のアダプター。位置を取るために入力欄を記録すると記録済みの ID が入れ替わるため、
-  /// 送信・置き換えに使うアダプター（`TranslationCoordinator` の `inspector`）とは分ける
-  private let target = AccessibilityInsertionTarget()
   private let pasteboard: NSPasteboard
   private let model = TranslationPanelModel()
   private var panel: InteractivePanel?
@@ -63,23 +73,42 @@ final class TranslationPanel: TranslationPresenting {
 
   func showPanel(_ content: TranslationPanelContent) {
     model.content = content
+    presentIfNeeded()
+  }
+
+  func showEmpty(target: TextLanguage) {
+    model.content = nil
+    model.isEditingSituation = false
+    model.emptyTarget = target
+    model.composeFocusRequest += 1
+    presentIfNeeded()
+  }
+
+  func showHistory(_ history: TranslationHistoryList) {
+    model.history = history
+  }
+
+  func showUsage(_ text: String?) {
+    model.usageText = text
+  }
+
+  private func presentIfNeeded() {
     if let panel, panel.isVisible { return }
     let panel = InteractivePanel(title: "utter — 翻訳")
     panel.onClose = { [weak self] in
-      self?.model.content = nil
-      self?.model.isEditingSituation = false
+      self?.model.reset()
       self?.panel = nil
       self?.onClose?()
     }
-    // パネルは Esc を SwiftUI より先に受けるため、状況を打っている間は入力をやめるだけにする（日本語入力の変換中の Esc はパネルが渡す）
+    // ウィンドウは Esc を SwiftUI より先に受けるため、状況を打っている間は入力をやめるだけにする（日本語入力の変換中の Esc はパネルが渡す）
     panel.onEscape = { [weak self, weak panel] in
       if self?.model.cancelSituationEditing() != true { panel?.close() }
     }
     model.isEditingSituation = false
     self.panel = panel
     panel.present(
-      TranslationPanelView(model: model, actions: actions ?? Self.inactiveActions),
-      anchor: selectionAnchor())
+      TranslationWindowView(model: model, actions: actions ?? Self.inactiveActions),
+      size: Self.windowSize)
   }
 
   func bringPanelToFront() -> Bool {
@@ -92,8 +121,7 @@ final class TranslationPanel: TranslationPresenting {
     panel.onClose = nil
     self.panel = nil
     panel.close()
-    model.content = nil
-    model.isEditingSituation = false
+    model.reset()
   }
 
   func showNotice(_ notice: TranslationNotice) {
@@ -131,18 +159,9 @@ final class TranslationPanel: TranslationPresenting {
     return pasteboard.writeObjects([item])
   }
 
-  /// 選択範囲の画面上の位置（AppKit の座標）。読めなければ `nil`（画面の上中央に出す）
-  private func selectionAnchor() -> CGRect? {
-    let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-    return target.recordTarget()
-      .flatMap { target.selectionBounds(of: $0) }
-      .map {
-        FloatingPanelPlacement.appKitRect(fromAccessibility: $0, primaryScreenHeight: primaryHeight)
-      }
-  }
-
   private static let inactiveActions = TranslationPanelActions(
-    select: { _ in }, selectNext: {}, copy: {}, replace: {}, undo: {}, retry: {},
+    translateText: { _ in false }, startNew: {}, openHistory: { _ in },
+    select: { _ in }, selectNext: {}, copy: {}, copySource: {}, replace: {}, undo: {}, retry: {},
     chooseTarget: { _ in }, speak: { _ in }, adjust: { _ in }, backTranslate: { _ in },
     applySituation: { _ in false }, clearSituation: {}, refreshSituations: {},
     openSettings: { _ in }, close: {})

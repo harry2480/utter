@@ -64,17 +64,27 @@ enum UtterTheme {
   /// 警告の面
   static let windowWarningFill = Color(WindowPalette.warningFill)
 
-  // 翻訳パネル（#441, #443）。システムの外観に合わせる。値は `TranslationPanelPalette`
-  /// 翻訳パネルの面
+  // 翻訳ウィンドウ（#441, #443, TRN-14）。システムの外観に合わせる。値は `TranslationPanelPalette`
+  /// 翻訳ウィンドウの面
   static let translationSurface = Color(translation: \.surface)
-  /// 訳案の行
+  /// 左の列
+  static let translationSidebar = Color(translation: \.sidebar)
+  /// 原文のカード・入力欄
+  static let translationCard = Color(translation: \.card)
+  /// 訳案のカード
   static let translationRow = Color(translation: \.row)
-  /// 選んでいる訳案の行
+  /// 選んでいる項目
   static let translationSelectedRow = Color(translation: \.selectedRow)
-  /// 翻訳パネルの主文字
+  /// 罫線・枠
+  static let translationStroke = Color(translation: \.stroke)
+  /// 主文字
   static let translationText = Color(translation: \.text)
-  /// 翻訳パネルの補助文字
+  /// 補助文字
   static let translationSecondaryText = Color(translation: \.secondaryText)
+  /// アクセント
+  static let translationAccent = Color(translation: \.accent)
+  /// アクセントの面の上の文字
+  static let translationOnAccent = Color(translation: \.onAccent)
 
   /// ペットの線と目（#318）。明暗どちらの背景でも同じ色で描く
   static let petInk = Color(hex: 0x3B2A20)

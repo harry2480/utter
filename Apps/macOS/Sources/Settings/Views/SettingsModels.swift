@@ -35,12 +35,14 @@ final class SettingsModels {
   ///   - navigation: 選んでいるタブ
   ///   - calendar: 統計の日の区切りに使う暦。記録の口（`usage`）に渡したのと同じもの
   ///   - askHistoryGate: 質問の履歴の全削除の世代。聞くの保存（`AskHistoryAccessor`）と同じものを渡す（ASK-08）
+  ///   - translationHistoryGate: 翻訳の履歴の全削除の世代。翻訳の保存（`TranslationHistoryAccessor`）と同じものを渡す（TRN-12）
   init(
     claudeAPIKeyStore: any APIKeyStore, openAIAPIKeyStore: any APIKeyStore,
     chatGPTAccount: ChatGPTAccountSession, database: AppDatabaseProvider,
     usage: UsageEventRecorder,
     sttEngine: STTEngineKind?, navigation: SettingsNavigation, calendar: Calendar,
-    askHistoryGate: InputHistoryRemovalGate
+    askHistoryGate: InputHistoryRemovalGate,
+    translationHistoryGate: InputHistoryRemovalGate = InputHistoryRemovalGate()
   ) {
     model = SettingsModel(
       store: AppSettingsStore(defaults: .standard),
@@ -54,6 +56,14 @@ final class SettingsModels {
         let removed = (try? await Task.detached { try store.removeAll() }.value) != nil
         // 消せなくても世代は進んでいる。聞くパネルが出している一覧を消させる
         NotificationCenter.default.post(name: .askHistoryRemovedAll, object: nil)
+        return removed
+      },
+      removeTranslationHistory: {
+        guard let opened = try? await database.database() else { return false }
+        let store = TranslationHistoryStore(database: opened, removalGate: translationHistoryGate)
+        let removed = (try? await Task.detached { try store.removeAll() }.value) != nil
+        // 開いている翻訳ウィンドウの一覧を読み直させる
+        NotificationCenter.default.post(name: .translationHistoryRemovedAll, object: nil)
         return removed
       })
     apiKeyModel = APIKeySettingsModel(store: claudeAPIKeyStore)
