@@ -36,7 +36,7 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
   /// 訳案と同じ1回の応答で、キーフレーズ（語ごとの意味・例文・類語, TRN-15）も求めて出すか。既定は出す。
   /// オフなら求めない（応答が短くなり、費用が減る）
   public var showsKeyPhrases: Bool
-  /// 翻訳ウィンドウのキーフレーズのカードを開いているか（TRN-15）。最後に開閉した状態を覚える。既定は開く
+  /// 翻訳ウィンドウのキーフレーズのカードを開いているか（TRN-15）。最後に開閉した状態を覚える。既定は閉じる（訳案を先に見せる）
   public var keyPhrasesExpanded: Bool
   /// 翻訳に使う AI モデル（TRN-16）。既定は高速（整形用モデル名と同じモデル）
   public var modelTier: TranslationModelTier
@@ -56,7 +56,7 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
     tones: [String] = TranslationPreferences.allTones, usesAppStyle: Bool = true,
     closesAfterReplace: Bool = true, lastTarget: String? = nil, recentSituations: [String] = [],
     historyEnabled: Bool = false, historyRetention: AskHistoryRetention = .default,
-    showsKeyPhrases: Bool = true, keyPhrasesExpanded: Bool = true,
+    showsKeyPhrases: Bool = true, keyPhrasesExpanded: Bool = false,
     modelTier: TranslationModelTier = .fast,
     accurateModel: String = TranslationPreferences.defaultAccurateModel,
     style: TranslationStyleChoice = .natural, reading: TranslationReadingChoice = .hidden,

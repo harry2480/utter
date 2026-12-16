@@ -340,24 +340,24 @@ struct TranslationHistoryStoreTests {
     }
   }
 
-  @Test("TRN-15: キーフレーズを出す設定と開閉の状態は既定でオン。保存していない値は既定に戻し、保存した値は読み戻せる")
+  @Test("TRN-15: キーフレーズを出す設定は既定でオン、カードは既定で閉じる。保存していない値は既定に戻し、保存した値は読み戻せる")
   func keyPhrasePreferences() throws {
     let defaults = TranslationPreferences()
     #expect(defaults.showsKeyPhrases)
-    #expect(defaults.keyPhrasesExpanded)
+    #expect(!defaults.keyPhrasesExpanded)
 
     let old = try JSONDecoder().decode(
       TranslationPreferences.self, from: Data(#"{"defaultTarget":"ja","showsKeyPhrases":"x"}"#.utf8)
     )
     #expect(old.showsKeyPhrases)
-    #expect(old.keyPhrasesExpanded)
+    #expect(!old.keyPhrasesExpanded)
 
     var changed = TranslationPreferences()
     changed.showsKeyPhrases = false
-    changed.keyPhrasesExpanded = false
+    changed.keyPhrasesExpanded = true
     let decoded = try JSONDecoder().decode(
       TranslationPreferences.self, from: try JSONEncoder().encode(changed))
     #expect(!decoded.showsKeyPhrases)
-    #expect(!decoded.keyPhrasesExpanded)
+    #expect(decoded.keyPhrasesExpanded)
   }
 }
