@@ -229,15 +229,19 @@ echo "==> プロジェクトを生成"
 xcodegen generate --spec Apps/macOS/project.yml --quiet
 
 echo "==> $configuration 構成を開発用署名でビルド（Team ID: ${team_id}）"
-# 自動署名。Xcode に Apple ID を追加してあれば、開発用証明書とプロファイルを必要に応じて作る
+# 自動署名。Xcode に Apple ID を追加してあれば、開発用証明書とプロファイルを必要に応じて作る。
+# プロファイルを新しく作るには、この Mac がチームの端末として登録されている必要がある。
+# 「どの Mac でも」（generic/platform=macOS）では登録できず「Your team has no devices」で失敗するため、
+# この Mac を指定し、必要なら登録させる（Release は ONLY_ACTIVE_ARCH が NO のため、対応するアーキテクチャは変わらない）
 xcodebuild \
   -project Apps/macOS/Utter.xcodeproj \
   -scheme UtterMac \
   -configuration "$configuration" \
-  -destination 'generic/platform=macOS' \
+  -destination "platform=macOS,arch=$(uname -m)" \
   -derivedDataPath "$derived_data" \
   -disableAutomaticPackageResolution \
   -allowProvisioningUpdates \
+  -allowProvisioningDeviceRegistration \
   -quiet build
 
 app="$derived_data/Build/Products/$configuration/utter.app"

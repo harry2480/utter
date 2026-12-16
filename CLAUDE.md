@@ -18,6 +18,7 @@ scripts/verify.sh        # swift format lint → Swift Package build/test → �
 scripts/verify.sh macos  # macOS 側だけ（lint・Package build/test・macOS アプリ）。macos-packages / macos-app でその片方、ios で iOS Simulator 側だけ（CI は macos-packages・macos-app・ios を並列に実行。文書だけの変更では飛ばす）
 scripts/format.sh        # swift format で自動整形
 scripts/install-ios-device.sh  # iOS アプリを開発用署名でビルドして iPhone に入れる（最新の main を含まないブランチでは止める）
+scripts/resign-all.sh --renew  # 開発用署名の全 OS のアプリ（macOS・iOS）をまとめて署名し直して入れ直す（失効日を延ばす。手順は resign-all スキル）
 python3 scripts/make-app-icon.py  # アプリアイコン（iOS・macOS）を描き出す（Pillow が要る）
 scripts/coverage.sh      # カバレッジ計測（coverage/*.lcov、CI で Codecov へ送信）
 scripts/merge-pr.sh [PR] # PR をマージコミットでマージしてブランチ削除（squash 禁止）
