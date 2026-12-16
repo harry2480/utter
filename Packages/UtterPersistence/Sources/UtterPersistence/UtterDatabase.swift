@@ -140,6 +140,12 @@ public struct UtterDatabase: Sendable {
         table.add(column: "keyPhrases", .text)
       }
     }
+    // 翻訳の履歴に続きの質問と回答（TRN-17）を足す。JSON で持ち、NULL 可（v8 までの行と質問のない翻訳は NULL のまま読める）
+    migrator.registerMigration("v9") { db in
+      try db.alter(table: "translationHistory") { table in
+        table.add(column: "followUps", .text)
+      }
+    }
     return migrator
   }
 }

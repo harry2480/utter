@@ -95,7 +95,7 @@ struct UsageEventStoreTests {
     #expect(
       UsageEvent.Purpose.allCases.map(\.rawValue) == [
         "dictation", "refinement", "cloudSpeechRecognition", "edit", "compose", "translation",
-        "ask",
+        "ask", "translationFollowUp",
       ])
   }
 

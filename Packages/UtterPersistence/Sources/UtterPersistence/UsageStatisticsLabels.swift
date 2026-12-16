@@ -22,6 +22,7 @@ extension UsageEvent.Purpose {
     case .compose: "Compose"
     case .translation: "翻訳"
     case .ask: "質問"
+    case .translationFollowUp: "翻訳の質問"
     }
   }
 }

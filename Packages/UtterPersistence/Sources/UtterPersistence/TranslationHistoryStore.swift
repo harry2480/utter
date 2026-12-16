@@ -49,6 +49,11 @@ public struct TranslationHistoryStore: Sendable {
     let keyPhrases: String? =
       entry.keyPhrases.isEmpty
       ? nil : String(decoding: try Self.encoder.encode(entry.keyPhrases), as: UTF8.self)
+    // 回答が空のやり取り（届く前に止めたなど）は残さない
+    let followUps = entry.followUps.filter { !$0.answer.allSatisfy(\.isWhitespace) }
+    let encodedFollowUps: String? =
+      followUps.isEmpty
+      ? nil : String(decoding: try Self.encoder.encode(followUps), as: UTF8.self)
     let removalGate = removalGate
     return try database.writer.write { db in
       guard historyEnabled() else { return .disabled }
@@ -58,12 +63,13 @@ public struct TranslationHistoryStore: Sendable {
         sql: """
           INSERT OR REPLACE INTO translationHistory
             (entryID, createdAt, updatedAt, source, sourceLanguage, target, candidates, note,
-             keyPhrases)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             keyPhrases, followUps)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           """,
         arguments: [
           entry.id.uuidString, entry.createdAt.timeIntervalSince1970, now.timeIntervalSince1970,
           entry.source, entry.sourceLanguage, entry.target, encoded, entry.note, keyPhrases,
+          encodedFollowUps,
         ])
       return nil
     }
@@ -77,7 +83,7 @@ public struct TranslationHistoryStore: Sendable {
         db,
         sql: """
           SELECT entryID, createdAt, updatedAt, source, sourceLanguage, target, candidates, note,
-            keyPhrases
+            keyPhrases, followUps
           FROM translationHistory ORDER BY updatedAt DESC, id DESC LIMIT ?
           """,
         arguments: [limit]
@@ -134,11 +140,16 @@ public struct TranslationHistoryStore: Sendable {
       (row["keyPhrases"] as String?).flatMap {
         try? JSONDecoder().decode([TranslationHistoryEntry.KeyPhrase].self, from: Data($0.utf8))
       } ?? []
+    // 続きの質問も表示を足すだけのため、読めなくても訳案は開き直せるよう空にする
+    let followUps =
+      (row["followUps"] as String?).flatMap {
+        try? JSONDecoder().decode([TranslationHistoryEntry.FollowUp].self, from: Data($0.utf8))
+      } ?? []
     return TranslationHistoryEntry(
       id: id, createdAt: Date(timeIntervalSince1970: row["createdAt"]),
       updatedAt: Date(timeIntervalSince1970: row["updatedAt"]), source: row["source"],
       sourceLanguage: row["sourceLanguage"], target: row["target"], candidates: candidates,
-      note: row["note"], keyPhrases: keyPhrases)
+      note: row["note"], keyPhrases: keyPhrases, followUps: followUps)
   }
 }
 
@@ -197,6 +208,17 @@ public struct TranslationHistoryEntry: Hashable, Sendable, Identifiable {
     }
   }
 
+  /// 続きの質問（TRN-17）1往復。質問と、届いた回答（止めたときは届いた分）
+  public struct FollowUp: Hashable, Sendable, Codable {
+    public let question: String
+    public let answer: String
+
+    public init(question: String, answer: String) {
+      self.question = question
+      self.answer = answer
+    }
+  }
+
   public let id: UUID
   /// 翻訳を始めた時刻
   public let createdAt: Date
@@ -214,11 +236,13 @@ public struct TranslationHistoryEntry: Hashable, Sendable, Identifiable {
   public let note: String?
   /// キーフレーズ（TRN-15）。なければ空
   public let keyPhrases: [KeyPhrase]
+  /// 続きの質問と回答（TRN-17）。聞いた順。なければ空
+  public let followUps: [FollowUp]
 
   public init(
     id: UUID = UUID(), createdAt: Date, updatedAt: Date? = nil, source: String,
     sourceLanguage: String?, target: String, candidates: [Candidate], note: String?,
-    keyPhrases: [KeyPhrase] = []
+    keyPhrases: [KeyPhrase] = [], followUps: [FollowUp] = []
   ) {
     self.id = id
     self.createdAt = createdAt
@@ -229,6 +253,7 @@ public struct TranslationHistoryEntry: Hashable, Sendable, Identifiable {
     self.candidates = candidates
     self.note = note
     self.keyPhrases = keyPhrases
+    self.followUps = followUps
   }
 }
 
@@ -237,7 +262,8 @@ extension TranslationHistoryEntry: CustomStringConvertible, CustomReflectable {
   public var description: String {
     "TranslationHistoryEntry(createdAt: \(createdAt.timeIntervalSince1970), "
       + "updatedAt: \(updatedAt.timeIntervalSince1970), sourceLength: \(source.count), "
-      + "target: \(target), candidates: \(candidates.count), keyPhrases: \(keyPhrases.count))"
+      + "target: \(target), candidates: \(candidates.count), keyPhrases: \(keyPhrases.count), "
+      + "followUps: \(followUps.count))"
   }
 
   public var customMirror: Mirror {
@@ -246,6 +272,7 @@ extension TranslationHistoryEntry: CustomStringConvertible, CustomReflectable {
       children: [
         "createdAt": createdAt, "updatedAt": updatedAt, "sourceLength": source.count,
         "target": target, "candidates": candidates.count, "keyPhrases": keyPhrases.count,
+        "followUps": followUps.count,
       ])
   }
 }
@@ -286,6 +313,16 @@ extension TranslationHistoryEntry.KeyPhrase.Example: CustomStringConvertible, Cu
   public var customMirror: Mirror {
     Mirror(
       self, children: ["sentenceLength": sentence.count, "translationLength": translation.count])
+  }
+}
+
+extension TranslationHistoryEntry.FollowUp: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "FollowUp(questionLength: \(question.count), answerLength: \(answer.count))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(self, children: ["questionLength": question.count, "answerLength": answer.count])
   }
 }
 

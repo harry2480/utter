@@ -21,6 +21,8 @@ public struct UsageEvent: Hashable, Sendable {
     case translation
     /// 気軽に聞く（ASK-*）の質問の送信
     case ask
+    /// 翻訳ウィンドウの続きの質問（TRN-17）の送信。同意は翻訳と同じだが、翻訳そのものとは分けて数える
+    case translationFollowUp
   }
 
   /// 送信先。同じ OpenAI でも、課金方式が違うため Sign in with ChatGPT と API キー方式を分ける

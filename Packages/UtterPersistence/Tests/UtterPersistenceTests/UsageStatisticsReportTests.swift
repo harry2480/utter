@@ -279,6 +279,7 @@ struct UsageStatisticsTextTests {
     #expect(UsageEvent.Destination.chatGPTSignIn.displayName == "Sign in with ChatGPT")
     #expect(UsageEvent.Purpose.translation.displayName == "翻訳")
     #expect(UsageEvent.Purpose.ask.displayName == "質問")
+    #expect(UsageEvent.Purpose.translationFollowUp.displayName == "翻訳の質問")
     #expect(
       Set(UsageEvent.Purpose.allCases.map(\.displayName)).count == UsageEvent.Purpose.allCases.count
     )
