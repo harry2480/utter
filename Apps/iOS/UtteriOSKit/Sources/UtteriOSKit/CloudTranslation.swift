@@ -136,6 +136,8 @@ public final class CloudTranslation {
     send: Send<Event>, outcome: @escaping @Sendable (Event?, Bool) -> UsageEvent.Outcome?
   ) async -> CloudTranslationStart<Event> {
     await previousSend?.value
+    // 前の送信の後始末を待つ間に止められたら、送らない
+    guard !Task.isCancelled else { return .unavailable(.cancelled) }
     let settings = settingsStore.load()
     let model = settings.translationPreferences.resolvedModel(
       refinementModel: settings.refinementModel)
@@ -168,6 +170,11 @@ public final class CloudTranslation {
         })
       {
       case .ready(let ready, let reloaded):
+        // 予算の確認を待つ間に止められたら、予約を返して送らない（ルーターは取り消しを見ずに送り始めるため）
+        guard !Task.isCancelled else {
+          await ready?.finish()
+          return .unavailable(.cancelled)
+        }
         budget = ready
         latest = reloaded
       case .unavailable(let reason):

@@ -215,6 +215,24 @@ struct CloudTranslationTests {
     #expect(provider.stoppedCount == 1)
     #expect(recorder.events.map(\.outcome) == [.cancelled])
   }
+
+  @Test("TRN-07: 送り始める前に止められたら、送らない")
+  func cancelledBeforeSendingDoesNotSend() async throws {
+    try readyToSend()
+    let provider = StubAIStreamingProvider(steps: [.event(.text("x"))])
+    let translation = translation(
+      provider: provider, budgetSource: StubBudgetSource(budget: nil, unlimited: true))
+
+    let starting = Task { await translation.translate(Self.request) }
+    starting.cancel()
+    guard case .unavailable(.cancelled) = await starting.value else {
+      Issue.record("止めたのに送った")
+      return
+    }
+
+    #expect(provider.callCount == 0)
+    #expect(recorder.events.isEmpty)
+  }
 }
 
 /// 送信先を作ったときのモデル名
