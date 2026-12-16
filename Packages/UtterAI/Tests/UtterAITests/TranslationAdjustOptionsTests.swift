@@ -211,6 +211,7 @@ struct TranslationAdjustOptionsTests {
     let events = await translate(
       request(), steps: [.event(.text(candidatesText + tail)), .event(.failed(.truncated))])
     #expect(finished(events)?.candidates.count == 2)
+    #expect(finished(events)?.note == "違いの説明。")
     #expect(finished(events)?.readings == [:])
   }
 
