@@ -152,6 +152,46 @@ struct TranslationWindowFlowTests {
     #expect(presenter.events.contains(.copy("ありがとう。")))
   }
 
+  @Test("TRN-14: 訳し終えたら、費用の記録の後に今月の推定費用を読み直す")
+  func reloadsUsageAfterTranslation() async {
+    usage.text = "¥120"
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    await coordinator.waitForHistory()
+    #expect(usage.reads == 1)
+
+    usage.text = "¥135"
+    #expect(coordinator.translateTyped("Good morning."))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    #expect(usage.reads == 2)
+    #expect(
+      presenter.events.last(where: { if case .usage = $0 { true } else { false } })
+        == .usage("¥135"))
+  }
+
+  @Test("TRN-13: 空のウィンドウで選んだ訳す先へ訳す。原文がその言語でも、ほかの言語に変えない")
+  func typedTextUsesChosenEmptyTarget() async {
+    let coordinator = coordinator()
+    coordinator.openWindow()
+
+    // 原文は英語と判定される。訳す先に英語を選んだら、日本語に変えずに英語のまま送る
+    coordinator.chooseTarget(.english)
+    #expect(coordinator.translateTyped("Good morning."))
+    await coordinator.waitForTranslation()
+
+    #expect(coordinator.content?.target == .english)
+    #expect(sender.requests.isEmpty)
+    #expect(coordinator.content?.phase == .alreadyInTarget)
+
+    // 選んだ訳す先は1回の翻訳で使い終える。次は原文の言語から決める
+    coordinator.startNew()
+    #expect(coordinator.translateTyped("Good night."))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.targetLanguage == .japanese)
+  }
+
   @Test("TRN-13: 空白だけ・ウィンドウを開いていないときは訳さない")
   func typedTextIgnoresBlank() {
     let coordinator = coordinator()
@@ -249,6 +289,29 @@ struct TranslationWindowFlowTests {
     #expect(history.stored.isEmpty)
   }
 
+  @Test("TRN-06 / 7章: 除外アプリで打ち始めた翻訳は、後で前面が変わっても状況を直近の状況に保存しない")
+  func situationOfExcludedStartIsNotRemembered() async {
+    let coordinator = TranslationCoordinator(
+      inspector: inspector, field: StubEditField(field: field, target: Self.target, log: log),
+      permissions: StubPermissions(), clock: StubClock(log: log),
+      detector: StubLanguageDetector(.language(.english)), presenter: presenter, sender: sender,
+      speaker: StubTranslationSpeaker(), history: history, usage: usage,
+      sensitivePolicy: { SensitiveInputPolicy(excludedApps: [Self.app]) })
+    coordinator.openWindow()
+    #expect(coordinator.translateTyped("Good morning."))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.isEmpty)
+
+    // 除外していないアプリに移ってから状況を決める
+    inspector.targets = [
+      FocusedInsertionTarget(id: Self.target, app: "com.example.notes", secureField: .off)
+    ]
+    #expect(coordinator.applySituation("上司あて"))
+    await coordinator.waitForTranslation()
+
+    #expect(sender.rememberedSituations.isEmpty)
+  }
+
   @Test("TRN-12: 履歴を開き直すと送らずに保存した訳案を出し、コピーだけ使える（置き換えない）")
   func reopenedHistoryIsCopyOnly() async {
     let saved = entry()
@@ -272,6 +335,23 @@ struct TranslationWindowFlowTests {
     #expect(field.value == Self.value)
     #expect(coordinator.copySelected())
     #expect(presenter.events.contains(.copy("また明日。")))
+  }
+
+  @Test("TRN-12: 一覧を読んだ後に履歴を全部消していれば、残っている行を開かずに一覧を読み直す")
+  func staleHistoryRowIsNotReopened() async throws {
+    let saved = entry()
+    history.seed(saved)
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    await coordinator.waitForHistory()
+    #expect(presenter.lastHistory?.items.count == 1)
+
+    try history.removeAll()
+    coordinator.openHistory(saved.id)
+    await coordinator.waitForHistory()
+
+    #expect(coordinator.content == nil)
+    #expect(presenter.lastHistory?.items.isEmpty == true)
   }
 
   @Test("TRN-12: 「あたらしく翻訳」で空の状態に戻し、一覧の選択を外す")

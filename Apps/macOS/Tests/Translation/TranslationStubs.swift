@@ -167,13 +167,23 @@ final class StubTranslationHistory: TranslationHistoryAccess {
 
   /// 保存済みの件として置く（開き直しのテスト用）
   func seed(_ entry: TranslationHistoryEntry) { stored.insert(entry, at: 0) }
+
+  /// 設定の「履歴を消す」と同じく、全削除の世代を進めてから全部消す（世代はパッケージの外から進められないため、保存層の全削除を使う）
+  func removeAll() throws {
+    try TranslationHistoryStore(database: UtterDatabase.inMemory(), removalGate: gate).removeAll()
+    stored.removeAll()
+  }
 }
 
 /// 今月の推定費用の Stub
 @MainActor
 final class StubTranslationUsage: TranslationUsageReading {
   var text: String?
-  func monthlyCostText() async -> String? { text }
+  private(set) var reads = 0
+  func monthlyCostText() async -> String? {
+    reads += 1
+    return text
+  }
 }
 
 /// 気軽に聞くから渡した選択で、入力欄を比べた回数（ASK-09, #447）

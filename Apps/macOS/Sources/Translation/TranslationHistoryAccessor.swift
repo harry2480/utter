@@ -84,7 +84,8 @@ final class TranslationUsageReader: TranslationUsageReading {
 
   func monthlyCostText() async -> String? {
     let settings = settings()
-    guard
+    // 今月の推定費用は、月次予算を設定したときだけ出す（TRN-14）
+    guard settings.monthlyBudget != nil,
       let configuration = try? CloudCostBridge.configuration(
         for: settings, at: now(), in: calendar),
       let opened = try? await database()
