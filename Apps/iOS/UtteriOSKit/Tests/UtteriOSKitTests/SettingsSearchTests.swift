@@ -91,6 +91,7 @@ struct SettingsSearchTests {
     ("モデルを取得", .speech),
     ("ドル", .yen),
     ("文章作成", .consent),
+    ("による翻訳", .consent),
     ("compose", .consent),
     ("文章整形", .consent),
     ("タブの名前", .customTab),

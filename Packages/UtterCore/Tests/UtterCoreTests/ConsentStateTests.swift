@@ -244,15 +244,16 @@ struct TranslationAndAskConsentTests {
     #expect(!state.allows(.ask(.claude)))
   }
 
-  @Test("AC-06, TRN-07, ASK-06: macOS の同意の画面には翻訳と質問の行が出て、iOS の画面には出ない")
+  @Test("AC-06, TRN-07, ASK-06, iTRN-02: macOS の同意の画面には翻訳と質問の行が出る。iOS の画面には翻訳だけが出る")
   func rows() {
     let macOS = ConsentScreenState(additionalScopes: ConsentScreenState.macOSScopes).rows.map(
       \.scope)
     #expect(macOS.contains(.transmission(.translation(.claude))))
     #expect(macOS.contains(.transmission(.ask(.claude))))
-    let ios = ConsentScreenState(additionalScopes: ConsentScreenState.composeScopes).rows.map(
+    let ios = ConsentScreenState(additionalScopes: ConsentScreenState.iOSScopes).rows.map(
       \.scope)
-    #expect(!ios.contains(.transmission(.translation(.claude))))
+    #expect(ios.contains(.transmission(.compose(.claude))))
+    #expect(ios.contains(.transmission(.translation(.claude))))
     #expect(!ios.contains(.transmission(.ask(.claude))))
   }
 
@@ -260,7 +261,8 @@ struct TranslationAndAskConsentTests {
   func disclosures() {
     let translation = ConsentDisclosure(scope: .transmission(.translation(.claude)))
     #expect(translation.title.contains("翻訳"))
-    #expect(translation.content.contains("選んだテキスト"))
+    #expect(translation.content.contains("選んだ・打ったテキスト"))
+    #expect(translation.content.contains("続きの質問"))
     #expect(translation.destination == "Anthropic（Claude API）")
     let ask = ConsentDisclosure(scope: .transmission(.ask(.claude)))
     #expect(ask.title.contains("質問"))

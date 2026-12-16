@@ -169,7 +169,7 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
     case .consent:
       // 同意の画面の行の見出し（整形・文章作成）は同意の画面と同じ文言から作る
       ["クラウド送信の同意", "クラウド", "送る内容", "送信先", "送らないもの"]
-        + ConsentScreenState(additionalScopes: ConsentScreenState.composeScopes).rows.map(
+        + ConsentScreenState(additionalScopes: ConsentScreenState.iOSScopes).rows.map(
           \.disclosure.title)
     case .refinement:
       [

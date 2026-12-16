@@ -188,7 +188,7 @@ struct UtterApp: App {
     _consentSettings = State(
       initialValue: ConsentSettingsModel(
         controller: ConsentSettingsController(
-          store: settingsStore, additionalScopes: ConsentScreenState.composeScopes)))
+          store: settingsStore, additionalScopes: ConsentScreenState.iOSScopes)))
     _claudeAPIKeySettings = State(initialValue: APIKeySettingsModel(store: claudeAPIKeyStore))
     hostAppStatus = HostAppStatusPublisher.resolve(
       appGroupIdentifier: appGroupIdentifier, permissions: SystemHostAppPermissionReader(),

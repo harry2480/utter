@@ -18,6 +18,13 @@ public struct ConsentScreenState: Hashable, Sendable {
   /// 文章作成のための指示の送信は、整形の送信とは別に同意・撤回する（AC-06）。Compose のない macOS では表示しない
   public static let composeScopes: [ConsentScope] = [.transmission(.compose(.claude))]
 
+  /// 本体アプリの翻訳タブ（iTRN-02）がある画面（iOS）で、`presentedScopes` の後ろに常に表示する同意対象。
+  /// 翻訳の送信は、整形・Compose の送信とは別に同意・撤回する（AC-06）。質問（気軽に聞く）は iOS にないため出さない
+  public static let iOSTranslationScopes: [ConsentScope] = [.transmission(.translation(.claude))]
+
+  /// iOS の同意の画面で `presentedScopes` の後ろに常に表示する同意対象（Compose・翻訳）
+  public static let iOSScopes: [ConsentScope] = composeScopes + iOSTranslationScopes
+
   /// ChatGPT への整形（Sign in with ChatGPT・OpenAI API キー, #50 / #58）がある画面（macOS）で、`presentedScopes` の後ろに
   /// 常に表示する同意対象。どちらの方式も OpenAI へ送るため、同じ1行で同意・撤回する。この行がないと、ChatGPT を選んでも
   /// 同意できず、送らずにローカル整形になる。ChatGPT への整形のない iOS では表示しない
@@ -33,7 +40,7 @@ public struct ConsentScreenState: Hashable, Sendable {
 
   /// 翻訳（TRN-*, #439）と気軽に聞く（ASK-*, #444）がある画面（macOS）で、`presentedScopes` の後ろに常に表示する同意対象。
   /// 翻訳の選択テキストの送信と、質問の送信は、整形・Edit Mode の送信とも互いとも別に同意・撤回する（7章, AC-26, AC-27）。
-  /// どちらも送信先は Claude だけ。翻訳・質問のない iOS では表示しない
+  /// どちらも送信先は Claude だけ。iOS は翻訳だけを `iOSTranslationScopes` で表示する
   public static let translationAndAskScopes: [ConsentScope] = [
     .transmission(.translation(.claude)), .transmission(.ask(.claude)),
   ]
