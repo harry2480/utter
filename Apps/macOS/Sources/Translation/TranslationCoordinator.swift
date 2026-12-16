@@ -207,12 +207,13 @@ final class TranslationCoordinator {
 
   private func makeActive(
     _ origin: Origin, content: TranslationPanelContent, startDecision: SensitiveInputDecision,
-    historyID: UUID = UUID(), startedAt: Date? = nil
+    historyID: UUID = UUID(), startedAt: Date? = nil,
+    historyGeneration: InputHistoryRemovalGate.Generation? = nil
   ) -> ActiveTranslation {
     ActiveTranslation(
       origin: origin, content: content, generation: generation, historyID: historyID,
       startedAt: startedAt ?? now(), startDecision: startDecision,
-      historyGeneration: history.currentGeneration())
+      historyGeneration: historyGeneration ?? history.currentGeneration())
   }
 
   /// ウィンドウを開いたときに一度だけ、履歴の一覧と今月の推定費用を読む
@@ -288,7 +289,9 @@ final class TranslationCoordinator {
   func openHistory(_ id: UUID) {
     guard isWindowOpen, let entry = historyEntries.first(where: { $0.id == id }) else { return }
     // 一覧を読んだ後に履歴を全部消していれば、消した行を開き直して保存し直さないよう、開かずに読み直す
-    guard historyEntriesGeneration == history.currentGeneration() else {
+    guard let listGeneration = historyEntriesGeneration,
+      listGeneration == history.currentGeneration()
+    else {
       reloadHistory()
       return
     }
@@ -313,7 +316,9 @@ final class TranslationCoordinator {
     // 開き直した後に言い直す・訳す先を変えたときは、送る直前の前面で判定し、同じ件を保存し直す
     active = makeActive(
       .history, content: content, startDecision: selection.currentFocus().decision,
-      historyID: entry.id, startedAt: entry.createdAt)
+      historyID: entry.id, startedAt: entry.createdAt,
+      // 照合した一覧の世代を保存まで引き継ぐ（照合の後に全部消していれば、保存層が書き込みを断る）
+      historyGeneration: listGeneration)
     presenter.showPanel(content)
     showHistoryList()
   }

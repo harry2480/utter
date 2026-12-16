@@ -354,6 +354,24 @@ struct TranslationWindowFlowTests {
     #expect(presenter.lastHistory?.items.isEmpty == true)
   }
 
+  @Test("TRN-12: 開き直した直後に履歴を全部消したら、訳し直しても消した履歴を保存し直さない")
+  func reopenedHistoryIsNotRecordedAfterRemoval() async throws {
+    let saved = entry()
+    history.seed(saved)
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    await coordinator.waitForHistory()
+    coordinator.openHistory(saved.id)
+
+    try history.removeAll()
+    coordinator.chooseTarget(TextLanguage(rawValue: "fr"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    #expect(sender.requests.count == 1)
+    #expect(history.stored.isEmpty)
+  }
+
   @Test("TRN-12: 「あたらしく翻訳」で空の状態に戻し、一覧の選択を外す")
   func startNewClearsContent() async {
     let saved = entry()

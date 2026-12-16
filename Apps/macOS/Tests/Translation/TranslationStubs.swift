@@ -158,7 +158,8 @@ final class StubTranslationHistory: TranslationHistoryAccess {
     generation: InputHistoryRemovalGate.Generation
   ) async {
     decisions.append(startDecision)
-    guard isEnabled, startDecision.allowsHistory else { return }
+    // 保存層と同じく、翻訳を始めた後に全部消していれば書き込まない
+    guard isEnabled, startDecision.allowsHistory, generation == gate.current else { return }
     stored.removeAll { $0.id == entry.id }
     stored.insert(entry, at: 0)
   }
