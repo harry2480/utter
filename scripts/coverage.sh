@@ -1,7 +1,19 @@
 #!/usr/bin/env bash
 # Swift Package のテストをカバレッジ付きで実行し、Codecov 用の lcov を coverage/ に出力する。
 # 出力: coverage/<Package>.lcov（Packages/ 配下のパッケージごと）
+# --no-test: テストを流さず、直前に `swift test --enable-code-coverage` で取った計測データから書き出す
+#            （scripts/verify.sh が UTTER_VERIFY_COVERAGE=1 のときに使う。CI の検証（macos-packages）で1回だけテストを流すため）
 set -euo pipefail
+
+run_tests=true
+case "${1:-}" in
+  "") ;;
+  --no-test) run_tests=false ;;
+  *)
+    echo "使い方: scripts/coverage.sh [--no-test]" >&2
+    exit 2
+    ;;
+esac
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
@@ -24,7 +36,9 @@ for manifest in "${packages[@]}"; do
   package_name="$(basename -- "$package_dir")"
   echo "--> $package_dir"
 
-  swift test --package-path "$package_dir" --enable-code-coverage
+  if [[ "$run_tests" == true ]]; then
+    swift test --package-path "$package_dir" --enable-code-coverage
+  fi
 
   bin_path="$(swift build --package-path "$package_dir" --show-bin-path)"
   profdata="$(dirname -- "$(swift test --package-path "$package_dir" --show-codecov-path)")/default.profdata"

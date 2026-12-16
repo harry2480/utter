@@ -10,12 +10,17 @@ on:
   # azooKey の取り込み（azookey-update.yml）が作った PR のブランチで起動する。GITHUB_TOKEN で作った PR・push では
   # pull_request の契機で動かないため。結果は同じコミットのチェックとして PR に出る。差分の基準がないので常に検証する
   workflow_dispatch:
+  # 何も変えていなくても、ランナーのイメージ（macos-26 の Xcode など）の更新で壊れることがあるため、
+  # PR が少ない週でも気づけるように main を週1回検証する（毎週月曜 10:00 JST）。差分の基準がないので常に検証する
+  schedule:
+    - cron: '0 1 * * 1'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # 週1回の検証が、同じ main への push の検証を取り消さないように、契機ごとに分ける
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -27,7 +32,7 @@ jobs:
     outputs:
       code: ${{ steps.detect.outputs.code }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -49,27 +54,68 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 30
     # macOS の Package の build/test・macOS アプリ・iOS Simulator 向けのビルドを並列に動かす（#234）
+    # tools はその部分で使う道具だけ（macos-packages は Xcode に入っている swift format だけで足りる）
     strategy:
       fail-fast: false
       matrix:
-        part: [macos-packages, macos-app, ios]
+        include:
+          - part: macos-packages
+            tools: ''
+          - part: macos-app
+            tools: shellcheck xcodegen actionlint
+          - part: ios
+            tools: xcodegen
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: ツールのバージョンを表示
+        id: toolchain
         run: |
           xcodebuild -version
           swift --version
+          echo "xcode=$(xcodebuild -version | head -n 1 | tr -cd 'A-Za-z0-9.')" >>"$GITHUB_OUTPUT"
 
-      - name: shellcheck・xcodegen・actionlint をインストール
-        run: brew install shellcheck xcodegen actionlint
+      - name: 道具をインストール（${{ matrix.tools }}）
+        if: matrix.tools != ''
+        env:
+          TOOLS: ${{ matrix.tools }}
+        run: |
+          # shellcheck disable=SC2086 # 空白区切りの道具の並びをそのまま渡す
+          brew install $TOOLS
 
+      # Swift Package のビルド結果（依存パッケージを含む）を再利用する。キーは Xcode の版とマニフェスト・解決結果で、
+      # どちらかが変わったら作り直す。自分のソースは毎回のチェックアウトで新しくなるので、その分だけビルドし直す
+      - name: Swift Package のビルド結果を復元
+        if: matrix.part == 'macos-packages'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            Packages/*/.build
+            Apps/iOS/UtteriOSKit/.build
+          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.xcode }}-${{ hashFiles('Packages/*/Package.swift', 'Packages/*/Package.resolved', 'Apps/iOS/UtteriOSKit/Package.swift', 'Apps/iOS/UtteriOSKit/Package.resolved') }}
+          restore-keys: |
+            swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.xcode }}-
+
+      # macos-packages ではテストをカバレッジ付きで1回だけ流し、その計測を Codecov へ送る（別のワークフローで
+      # 同じテストを流し直さない）
       - run: scripts/verify.sh ${{ matrix.part }}
+        env:
+          UTTER_VERIFY_COVERAGE: ${{ matrix.part == 'macos-packages' && '1' || '' }}
+
+      - name: カバレッジを Codecov へ送る
+        # アップロードに失敗しても検証は落とさない（fail_ci_if_error: false）
+        if: matrix.part == 'macos-packages' && hashFiles('coverage/*.lcov') != ''
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          directory: coverage
+          flags: unit
+          fail_ci_if_error: false
 
       # macOS アプリのテストが落ちたとき、失敗した期待値を xcresult で確かめられるようにする（#193）
       - name: テスト結果を保存
         if: failure() && matrix.part == 'macos-app'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: UtterMac-xcresult
           path: build/TestResults/UtterMac.xcresult
