@@ -7,6 +7,7 @@
 # 引数で一部だけを実行できる（CI は macos-packages・macos-app・ios を別のジョブで並列に動かす。省略時は all）
 #   macos:          macos-packages と macos-app の両方
 #   macos-packages: format lint・ログ出力の検査・入力欄の ID の読み方の検査・Package の build/test
+#                   （UTTER_VERIFY_COVERAGE=1 なら、テストをカバレッジ付きで流し、coverage/*.lcov も出す。CI はこれを Codecov へ送る）
 #   macos-app:      macOS アプリ・Release の署名設定・shellcheck・actionlint
 #   ios:            iOS の最低バージョンの一致・Vendor の送る API の検査・iOS Simulator 向けのビルド（Package と Apps/iOS・キーボード拡張）
 #
@@ -41,7 +42,8 @@ shopt -s nullglob
 # Apps/*/*/Package.swift はアプリのうち OS の API を使わずにテストできる部分（Apps/iOS/UtteriOSKit）
 packages=(Packages/*/Package.swift Apps/*/*/Package.swift)
 
-if ! command -v xcodegen >/dev/null 2>&1; then
+# xcodegen はアプリをビルドする部分（macos-app・ios）でだけ使う
+if (runs macos-app || runs ios) && ! command -v xcodegen >/dev/null 2>&1; then
   echo "xcodegen が見つかりません。brew install xcodegen で導入してください。" >&2
   exit 1
 fi
@@ -73,8 +75,16 @@ if runs macos-packages; then
       package_dir="$(dirname -- "$manifest")"
       echo "--> $package_dir"
       swift build --package-path "$package_dir"
-      swift test --package-path "$package_dir"
+      if [[ "${UTTER_VERIFY_COVERAGE:-}" == 1 ]]; then
+        swift test --package-path "$package_dir" --enable-code-coverage
+      else
+        swift test --package-path "$package_dir"
+      fi
     done
+    if [[ "${UTTER_VERIFY_COVERAGE:-}" == 1 ]]; then
+      echo "==> カバレッジの書き出し（coverage/*.lcov）"
+      scripts/coverage.sh --no-test
+    fi
   fi
 fi
 
@@ -178,6 +188,9 @@ if runs macos-app; then
     # Verification/ の計測スクリプトも対象にする（Swift のビルドは verify に含めない。各 README を参照）
     shell_scripts=(scripts/*.sh Verification/*/scripts/*.sh)
     shellcheck "${shell_scripts[@]}"
+  elif [[ "${CI:-}" == true ]]; then
+    echo "CI では shellcheck が必要です（brew install shellcheck）。" >&2
+    exit 1
   else
     echo "shellcheck が見つからないためスキップします（brew install shellcheck）。"
   fi
@@ -186,6 +199,9 @@ if runs macos-app; then
   if command -v actionlint >/dev/null 2>&1; then
     # .github/workflows/*.yml の構文・式・run のシェル（shellcheck があれば併用）を検査する
     actionlint
+  elif [[ "${CI:-}" == true ]]; then
+    echo "CI では actionlint が必要です（brew install actionlint）。" >&2
+    exit 1
   else
     echo "actionlint が見つからないためスキップします（brew install actionlint）。"
   fi
