@@ -60,7 +60,7 @@ struct TranslationKeyPhraseTests {
     return (events, stub)
   }
 
-  private func result(_ events: [TranslationEvent]) -> TranslationResult? {
+  private func finished(_ events: [TranslationEvent]) -> TranslationResult? {
     if case .finished(let result) = events.last { result } else { nil }
   }
 
@@ -75,7 +75,7 @@ struct TranslationKeyPhraseTests {
         .event(.finished(nil)),
       ])
     #expect(stub.callCount == 1)
-    let result = try #require(result(events))
+    let result = try #require(finished(events))
     #expect(result.candidates.count == 2)
     #expect(
       result.keyPhrases == [
@@ -102,7 +102,7 @@ struct TranslationKeyPhraseTests {
     for phrases in [[String]?.none, .some([])] {
       let (events, _) = await translate(
         request(), steps: [.event(.text(response(phrases: phrases))), .event(.finished(nil))])
-      let result = try #require(result(events))
+      let result = try #require(finished(events))
       #expect(result.candidates.count == 2)
       #expect(result.keyPhrases.isEmpty)
     }
@@ -124,7 +124,7 @@ struct TranslationKeyPhraseTests {
     let (events, _) = await translate(
       request(),
       steps: [.event(.text(response(phrases: [line, Self.rush]))), .event(.finished(nil))])
-    let result = try #require(result(events))
+    let result = try #require(finished(events))
     #expect(result.candidates.count == 2)
     #expect(result.keyPhrases.map(\.phrase) == ["rush"])
   }
@@ -162,7 +162,7 @@ struct TranslationKeyPhraseTests {
     let text = response(phrases: [Self.rush]) + "\(marker("phrases"))\n\(Self.takeALook)\n"
     let (events, _) = await translate(
       request(), steps: [.event(.text(text)), .event(.finished(nil))])
-    let result = try #require(result(events))
+    let result = try #require(finished(events))
     #expect(result.candidates.count == 2)
     #expect(result.keyPhrases.isEmpty)
   }
@@ -177,7 +177,7 @@ struct TranslationKeyPhraseTests {
       steps: [
         .event(.text(truncatedInPhrases)), .event(.usage(usage)), .event(.failed(.truncated)),
       ])
-    let result = try #require(result(events))
+    let result = try #require(finished(events))
     #expect(result.candidates.count == 2)
     #expect(result.keyPhrases.map(\.phrase) == ["rush"])
     #expect(result.usage == usage)
@@ -186,6 +186,25 @@ struct TranslationKeyPhraseTests {
     let (failed, _) = await translate(
       request(), steps: [.event(.text(truncatedInCandidates)), .event(.failed(.truncated))])
     #expect(failed.last == .failed(.stream(.truncated)))
+  }
+
+  @Test(
+    "TRN-15: キーフレーズの区切りの行（その書き始め）で打ち切られても、訳案はそろっているので使う",
+    arguments: ["@@N1:phrases", "@@N1:ph", "@@", "  @@N1:phrases  "])
+  func salvagesTruncationAtKeyPhraseMarker(tail: String) async throws {
+    let (events, _) = await translate(
+      request(), steps: [.event(.text(response(phrases: nil) + tail)), .event(.failed(.truncated))])
+    let result = try #require(finished(events))
+    #expect(result.candidates.count == 2)
+    #expect(result.keyPhrases.isEmpty)
+  }
+
+  @Test("TRN-15: 訳案・解説がそろう前に区切りの行の書き始めで打ち切られたら、失敗のまま")
+  func truncationAtMarkerBeforeCandidatesFails() async {
+    let text = "\(marker("natural"))\n下書きを見てみますね。\n@@N1:"
+    let (events, _) = await translate(
+      request(), steps: [.event(.text(text)), .event(.failed(.truncated))])
+    #expect(events.last == .failed(.stream(.truncated)))
   }
 
   @Test("TRN-15: 途中経過（partial）にはキーフレーズの本文を訳案・解説として出さない")
@@ -206,7 +225,7 @@ struct TranslationKeyPhraseTests {
       #expect(!(draft.note ?? "").contains("phrase"))
       #expect(draft.candidates.allSatisfy { !$0.text.contains("phrase") })
     }
-    #expect(result(events)?.keyPhrases.count == 2)
+    #expect(finished(events)?.keyPhrases.count == 2)
   }
 
   @Test("TRN-15: 求めていないときは、応答にキーフレーズの区切りがあっても使わない")
@@ -214,7 +233,7 @@ struct TranslationKeyPhraseTests {
     let (events, _) = await translate(
       request(includesKeyPhrases: false),
       steps: [.event(.text(response(phrases: [Self.rush]))), .event(.finished(nil))])
-    let result = try #require(result(events))
+    let result = try #require(finished(events))
     #expect(result.candidates.count == 2)
     #expect(result.keyPhrases.isEmpty)
   }

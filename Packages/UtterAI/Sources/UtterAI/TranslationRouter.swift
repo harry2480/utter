@@ -111,9 +111,9 @@ public struct TranslationRouter: TranslationSending {
               }
               return
             case .failed(.truncated)
-            where request.includesKeyPhrases
-              && parser.parse(final: false).inProgress == .keyPhrases:
-              // 訳案・解説は届き終え、最後のキーフレーズの途中で打ち切られた。訳案は捨てずに、読めたキーフレーズだけを使う（TRN-15）
+            where request.includesKeyPhrases && Self.reachedKeyPhrases(parser, for: request):
+              // 訳案・解説は届き終え、最後のキーフレーズ（その区切りの行を含む）の途中で打ち切られた。
+              // 訳案は捨てずに、読めたキーフレーズだけ（0個もある）を使う（TRN-15）
               let parsed = parser.parse(final: true)
               if let failure = validator.validate(parsed, for: request) {
                 continuation.yield(.failed(.validation(failure)))
@@ -194,5 +194,20 @@ public final class StubTranslationSender: TranslationSending {
         continuation.finish()
         didFinish()
       })
+  }
+}
+
+extension TranslationRouter {
+  /// 打ち切られた時点で、訳案・解説の区切りが届き終え、キーフレーズに入っていたか（TRN-15）。
+  /// キーフレーズの中に入っていたとき、またはキーフレーズの区切りの行（その書き始め）で打ち切られ、
+  /// それより前の区切りがすべてそろっているとき。訳案の途中なら `false`（打ち切りの失敗のままにする）
+  static func reachedKeyPhrases(_ parser: TranslationStreamParser, for request: TranslationRequest)
+    -> Bool
+  {
+    let parsed = parser.parse(final: false)
+    if parsed.inProgress == .keyPhrases { return true }
+    guard parser.endsInMarker(of: .keyPhrases) else { return false }
+    let received = Set(parsed.sections.map(\.section))
+    return request.expectedSections.filter { $0 != .keyPhrases }.allSatisfy(received.contains)
   }
 }

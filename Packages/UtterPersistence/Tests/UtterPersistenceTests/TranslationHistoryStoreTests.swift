@@ -253,15 +253,21 @@ struct TranslationHistoryStoreTests {
     #expect(try migrated.entries().first?.keyPhrases == [])
   }
 
-  @Test("TRN-11: キーフレーズの文字列表現に本文を出さない")
-  func keyPhraseDescriptionHidesText() {
-    let texts = [
-      String(describing: Self.keyPhrase), String(reflecting: Self.keyPhrase),
-      String(describing: Mirror(reflecting: Self.keyPhrase).children.map(\.value)),
-    ]
+  @Test("TRN-11: キーフレーズとその意味・例文の文字列表現に本文を出さない")
+  func keyPhraseDescriptionHidesText() throws {
+    let meaning = try #require(Self.keyPhrase.meanings.first)
+    let example = try #require(Self.keyPhrase.example)
+    let values: [Any] = [Self.keyPhrase, meaning, example]
+    let texts = values.flatMap { value in
+      [
+        String(describing: value), String(reflecting: value),
+        String(describing: Mirror(reflecting: value).children.map(\.value)),
+      ]
+    }
     for text in texts {
       #expect(!text.contains("take a look"))
       #expect(!text.contains("見る"))
+      #expect(!text.contains("見てみます"))
     }
   }
 

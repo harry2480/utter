@@ -156,6 +156,18 @@ struct TranslationStreamParser: Sendable {
     return TranslationSection(identifier: String(trimmed.dropFirst(prefix.count)))
   }
 
+  /// 最後に届いた書きかけの行が、`section` の区切りの行（またはその書き始め）か。
+  /// 区切りの行の途中で打ち切られたときに、その前の区切りが届き終えているかを判定するのに使う（TRN-15）
+  func endsInMarker(of section: TranslationSection) -> Bool {
+    guard
+      let last = buffer.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last
+    else { return false }
+    let trimmed = last.drop(while: { $0 == " " || $0 == "\t" }).trimmingCharacters(
+      in: .whitespaces)
+    guard !trimmed.isEmpty else { return false }
+    return "@@\(nonce):\(section.identifier)".hasPrefix(trimmed)
+  }
+
   /// 書きかけの行が、区切りの行の書き始めかもしれないか
   private func couldBeMarker(_ line: String) -> Bool {
     let trimmed = line.drop(while: { $0 == " " || $0 == "\t" })

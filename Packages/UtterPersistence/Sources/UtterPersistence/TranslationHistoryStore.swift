@@ -268,6 +268,27 @@ extension TranslationHistoryEntry.KeyPhrase: CustomStringConvertible, CustomRefl
   }
 }
 
+extension TranslationHistoryEntry.KeyPhrase.Meaning: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "Meaning(partOfSpeech: \(partOfSpeech), length: \(text.count))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(self, children: ["partOfSpeech": partOfSpeech, "length": text.count])
+  }
+}
+
+extension TranslationHistoryEntry.KeyPhrase.Example: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "Example(sentenceLength: \(sentence.count), translationLength: \(translation.count))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(
+      self, children: ["sentenceLength": sentence.count, "translationLength": translation.count])
+  }
+}
+
 /// 翻訳の履歴に保存しなかった理由
 public enum TranslationHistorySkipReason: Hashable, Sendable {
   /// 設定で履歴が無効
