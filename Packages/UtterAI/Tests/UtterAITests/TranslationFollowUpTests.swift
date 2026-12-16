@@ -64,7 +64,17 @@ struct TranslationFollowUpTests {
     let events = await collect(
       router(stub), Self.request(), consent: consent(.translation(.claude)))
     #expect(events.last == .finished(TranslationFollowUpAnswer(text: "見てみる", usage: nil)))
-    #expect(events.dropLast() == [.partial("見て"), .partial("見てみる")])
+    // 途中の回答は最新の1つだけを残すため、受け取れた分が順に伸び、最終の回答の頭になっていることだけを確かめる
+    var received: [String] = []
+    for event in events.dropLast() {
+      guard case .partial(let text) = event else {
+        Issue.record("途中の回答以外の出来事: \(event)")
+        continue
+      }
+      received.append(text)
+    }
+    #expect(received.allSatisfy { "見てみる".hasPrefix($0) })
+    #expect(zip(received, received.dropFirst()).allSatisfy { $1.hasPrefix($0) })
     #expect(stub.callCount == 1)
   }
 
