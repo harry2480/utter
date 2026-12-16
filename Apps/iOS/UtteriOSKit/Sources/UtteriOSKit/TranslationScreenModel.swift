@@ -154,9 +154,25 @@ public final class TranslationScreenModel {
     phase == .finished && !candidates.isEmpty && !isSending
   }
 
+  /// 届き終わった訳案（届いている途中の訳案と空の訳案を除く）。コピー・言い直し・質問にはこれだけを使う
+  public var completedCandidates: [TranslationCandidate] {
+    Self.completed(candidates, inProgress: inProgressTone)
+  }
+
   /// 選んでいる訳案。選んでいなければ最初の訳案
   public var selectedCandidate: TranslationCandidate? {
-    candidates.first { $0.tone == selectedTone } ?? candidates.first
+    candidates.first { $0.tone == selectedTone } ?? completedCandidates.first ?? candidates.first
+  }
+
+  /// 「もう一度送る」を出すか（送り直すと結果が変わりうる理由のときだけ）
+  public var canRetry: Bool {
+    guard source != nil, case .problem(let problem) = phase else { return false }
+    return [.failed, .budgetExceeded, .stopped].contains(problem)
+  }
+
+  /// 「入力に戻る」を出すか（原文が長すぎて送らなかったとき。文を残して直せるようにする）
+  public var canEditInput: Bool {
+    phase == .problem(.sourceTooLong)
   }
 
   /// 続きの質問を送れるか
@@ -179,6 +195,8 @@ public final class TranslationScreenModel {
 
   /// 訳す先を選び直す。選んだ言語は次の初期値にし、原文があれば同じ原文で訳し直す
   public func chooseTarget(_ language: TextLanguage) {
+    // 今と同じ言語を選び直しても、届いた訳案があれば送り直さない
+    if language == target, phase == .finished || phase == .translating { return }
     sender.updatePreferences { $0.lastTarget = language.rawValue }
     target = language
     guard source != nil else { return }
@@ -187,10 +205,18 @@ public final class TranslationScreenModel {
 
   /// 失敗した・止めた翻訳を、同じ原文・同じ訳す先でもう一度送る（利用者の操作だけで送り直す）
   public func retry() {
-    guard source != nil, case .problem(let problem) = phase, problem != .alreadyInTarget else {
-      return
-    }
+    guard canRetry else { return }
     send()
+  }
+
+  /// 原文を入力欄に残したまま、入力に戻る（長すぎた文を直す）
+  public func editInput() {
+    guard canEditInput, let source else { return }
+    input = source
+    self.source = nil
+    sourceLanguage = nil
+    clearResult()
+    phase = .input
   }
 
   /// 送っているものを止める。届いた訳案は残す
@@ -200,7 +226,12 @@ public final class TranslationScreenModel {
     task = nil
     generation += 1
     if phase == .translating {
+      // 書きかけの訳案は届き終わった訳案として残さない
+      candidates = completedCandidates
       inProgressTone = nil
+      if !candidates.contains(where: { $0.tone == selectedTone }) {
+        selectedTone = candidates.first?.tone
+      }
       phase = candidates.isEmpty ? .problem(.stopped) : .finished
     }
     if isAdjusting { adjustment = nil }
@@ -290,7 +321,7 @@ public final class TranslationScreenModel {
       candidates = draft.candidates
       inProgressTone = draft.inProgress
       note = draft.note
-      if selectedTone == nil { selectedTone = candidates.first?.tone }
+      if selectedTone == nil { selectedTone = completedCandidates.first?.tone }
     case .finished(let result):
       candidates = result.candidates
       inProgressTone = nil
@@ -383,7 +414,8 @@ public final class TranslationScreenModel {
       guard let self else { return }
       let request = TranslationRequest(
         source: source, sourceLanguage: sourceLanguage, targetLanguage: target,
-        kind: .backTranslate(candidate))
+        dictionaryTerms: await dictionaryTerms(), kind: .backTranslate(candidate))
+      guard number == generation else { return }
       var problem: TranslationScreenProblem = .failed
       switch await sender.translate(request) {
       case .unavailable(let reason):
@@ -395,7 +427,13 @@ public final class TranslationScreenModel {
           case .partial(let draft):
             backTranslation?.text = draft.backTranslation ?? ""
           case .finished(let result):
-            backTranslation?.text = result.backTranslation ?? ""
+            let text = result.backTranslation ?? ""
+            // 空の戻し訳は届かなかったものとして扱う（macOS と同じ）
+            guard !text.allSatisfy(\.isWhitespace) else {
+              problem = .failed
+              break
+            }
+            backTranslation?.text = text
             backTranslation?.isRunning = false
             return
           case .failed(let failure):
@@ -413,8 +451,15 @@ public final class TranslationScreenModel {
 
   /// 入力欄の質問を送る。回答は届いた順に出す
   public func ask() {
+    guard ask(question) else { return }
+    question = ""
+  }
+
+  /// 決まった文（質問の候補）を質問として送る。入力欄の打ちかけの文は残す。送ったら `true`
+  @discardableResult
+  public func ask(_ question: String) -> Bool {
     let text = question.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard canFollowUp, !text.isEmpty, let source else { return }
+    guard canFollowUp, !text.isEmpty, let source else { return false }
     generation += 1
     let number = generation
     let history = followUps.filter { !$0.isRunning && $0.problem == nil && !$0.answer.isEmpty }
@@ -425,7 +470,6 @@ public final class TranslationScreenModel {
     nextFollowUpID += 1
     let id = nextFollowUpID
     followUps.append(FollowUp(id: id, question: text, answer: "", isRunning: true))
-    question = ""
     task = Task { [weak self] in
       guard let self else { return }
       var problem: TranslationScreenProblem = .failed
@@ -455,6 +499,7 @@ public final class TranslationScreenModel {
         $0.problem = problem
       }
     }
+    return true
   }
 
   private func updateFollowUp(_ id: Int, _ change: (inout FollowUp) -> Void) {
@@ -502,6 +547,12 @@ public final class TranslationScreenModel {
     return TranslationLanguageCheck.isAlreadyInTarget(source, target: .japanese)
       ? TextLanguage(rawValue: preferences.targetForJapanese)
       : TextLanguage(rawValue: preferences.defaultTarget)
+  }
+
+  static func completed(
+    _ candidates: [TranslationCandidate], inProgress: TranslationTone?
+  ) -> [TranslationCandidate] {
+    candidates.filter { $0.tone != inProgress && !$0.text.allSatisfy(\.isWhitespace) }
   }
 
   private static func tones(_ preferences: TranslationPreferences) -> [TranslationTone] {

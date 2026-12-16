@@ -72,16 +72,30 @@ struct TranslationScreenModelTests {
     #expect(model.phase == .input)
   }
 
-  @Test("iTRN-02: 送れなかった理由を出し、送り直しは押したときだけ")
-  func showsProblemAndRetriesOnlyOnRequest() async {
+  @Test("iTRN-02: 送れなかった理由を出す。同意がないときは送り直しを出さない")
+  func showsProblemWithoutRetryForConsent() async {
     sender.unavailable = .consentNotGranted
     let model = model()
 
     await translated(model)
     #expect(model.phase == .problem(.consentNotGranted))
+    #expect(!model.canRetry)
+    model.retry()
+    await model.waitForSending()
+    #expect(sender.translateCount == 1)
+  }
+
+  @Test("iTRN-02: 訳案を得られなかったときは、押したときだけ送り直す")
+  func retriesFailureOnlyOnRequest() async {
+    sender.events = { _ in [.failed(.stream(.truncated))] }
+    let model = model()
+
+    await translated(model)
+    #expect(model.phase == .problem(.failed))
+    #expect(model.canRetry)
     #expect(sender.translateCount == 1)
 
-    sender.unavailable = nil
+    sender.events = { _ in [.finished(Self.result)] }
     model.retry()
     await model.waitForSending()
     #expect(sender.translateCount == 2)
@@ -109,6 +123,59 @@ struct TranslationScreenModelTests {
     #expect(sender.requests.last?.targetLanguage == .japanese)
     #expect(sender.storedPreferences.lastTarget == "ja")
     #expect(model.phase == .finished)
+  }
+
+  @Test("iTRN-01: 中断すると、書きかけの訳案は捨てて届き終わった訳案だけを残す")
+  func stopDropsCandidateInProgress() async {
+    sender.hangs = true
+    sender.pending = [
+      .partial(
+        TranslationDraft(
+          candidates: [Self.natural, TranslationCandidate(tone: .polite, text: "ありがと")],
+          inProgress: .polite, note: nil, backTranslation: nil))
+    ]
+    let model = model()
+    model.input = "Thanks."
+    model.translate()
+    await sender.waitUntilSending()
+    while model.candidates.count < 2 { await Task.yield() }
+    model.selectedTone = .polite
+
+    model.stop()
+
+    #expect(model.phase == .finished)
+    #expect(model.candidates == [Self.natural])
+    #expect(model.selectedTone == .natural)
+    model.copySelected()
+    #expect(copied.texts == ["ありがとう。"])
+  }
+
+  @Test("iTRN-01: 長すぎる文は送らず、文を残したまま入力に戻って直せる")
+  func editsTooLongSource() async {
+    let model = model()
+    let long = String(repeating: "a", count: TranslationLimits.maxSourceCharacters + 1)
+    model.input = long
+    model.translate()
+    await model.waitForSending()
+    #expect(model.phase == .problem(.sourceTooLong))
+    #expect(sender.translateCount == 0)
+    #expect(!model.canRetry)
+
+    model.editInput()
+
+    #expect(model.phase == .input)
+    #expect(model.input == long)
+  }
+
+  @Test("iTRN-01: 届き終わった後に同じ言語を選び直しても、送り直さない")
+  func sameTargetDoesNotResend() async {
+    let model = model()
+    await translated(model)
+
+    model.chooseTarget(model.target)
+    await model.waitForSending()
+
+    #expect(sender.translateCount == 1)
   }
 
   @Test("iTRN-01: 中断すると届いた訳案を残し、あたらしく翻訳で入力に戻る")
@@ -207,8 +274,38 @@ struct TranslationScreenModelTests {
       return
     }
     #expect(candidate == Self.polite)
+    #expect(sender.requests.last?.dictionaryTerms == ["utter"])
     #expect(model.backTranslation?.text == "Thank you.")
     #expect(model.backTranslation?.isRunning == false)
+  }
+
+  @Test("TRN-06: 戻し訳が空なら、届かなかったと出す")
+  func emptyBackTranslationFails() async {
+    let model = model()
+    await translated(model)
+    sender.events = { _ in
+      [.finished(TranslationResult(candidates: [], note: nil, backTranslation: " ", usage: nil))]
+    }
+
+    model.backTranslate()
+    await model.waitForSending()
+
+    #expect(model.backTranslation?.problem == .failed)
+    #expect(model.backTranslation?.isRunning == false)
+  }
+
+  @Test("iTRN-06: 質問の候補を送っても、打ちかけの質問は残す")
+  func suggestionKeepsTypedQuestion() async {
+    let model = model()
+    await translated(model)
+    sender.answers = ["答え"]
+    model.question = "打ちかけ"
+
+    #expect(model.ask("もう少し詳しく解説して"))
+    await model.waitForSending()
+
+    #expect(sender.followUpRequests.last?.question == "もう少し詳しく解説して")
+    #expect(model.question == "打ちかけ")
   }
 
   // MARK: 続きの質問
@@ -284,8 +381,10 @@ final class StubTranslationScreenSender: TranslationScreenSending {
   }
   /// 送らずに返す理由
   var unavailable: CloudTranslationUnavailable?
-  /// 何も返さず、止めるまで待つ
+  /// 止めるまで閉じない（`pending` だけを返す）
   var hangs = false
+  /// `hangs` のときに返す出来事
+  var pending: [TranslationEvent] = []
   /// 続きの質問の回答（順に返す）
   var answers: [String] = []
   private(set) var requests: [TranslationRequest] = []
@@ -303,10 +402,15 @@ final class StubTranslationScreenSender: TranslationScreenSending {
     translateCount += 1
     if let unavailable { return .unavailable(unavailable) }
     requests.append(request)
-    sending.forEach { $0.resume() }
+    for waiting in sending { waiting.resume() }
     sending = []
     if hangs {
-      return .started(StoppableAsyncStream(AsyncStream { _ in }))
+      let pending = pending
+      return .started(
+        StoppableAsyncStream(
+          AsyncStream { continuation in
+            for event in pending { continuation.yield(event) }
+          }))
     }
     let (stream, continuation) = AsyncStream.makeStream(of: TranslationEvent.self)
     for event in events(request) { continuation.yield(event) }

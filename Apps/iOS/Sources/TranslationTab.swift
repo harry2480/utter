@@ -44,7 +44,12 @@ struct TranslationTab: View {
       .toolbar { toolbar }
       .safeAreaInset(edge: .bottom) {
         if model.source != nil, model.phase != .input {
-          questionBar
+          VStack(spacing: 0) {
+            if model.isSending {
+              stopBar
+            }
+            questionBar
+          }
         }
       }
       .sheet(isPresented: $isShowingAdjust) {
@@ -152,7 +157,6 @@ struct TranslationTab: View {
         ProgressView()
         Text("訳案を作っています…").foregroundStyle(Color.utterSecondary)
         Spacer()
-        Button("中断") { model.stop() }
       }
       .utterCard()
     }
@@ -181,9 +185,16 @@ struct TranslationTab: View {
     VStack(alignment: .leading, spacing: 10) {
       Label(TranslationScreenText.text(for: problem), systemImage: "exclamationmark.circle")
         .font(.system(size: 15))
-      if problem != .alreadyInTarget {
+      if model.canRetry {
         Button("もう一度送る") { model.retry() }
           .buttonStyle(UtterOutlineButtonStyle())
+      }
+      if model.canEditInput {
+        Button("入力に戻って直す") {
+          model.editInput()
+          focus = .input
+        }
+        .buttonStyle(UtterOutlineButtonStyle())
       }
     }
     .utterCard()
@@ -216,8 +227,6 @@ struct TranslationTab: View {
           ProgressView().controlSize(.small)
           Text("「\(TranslationScreenText.name(of: tone))」を作っています…")
             .font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
-          Spacer()
-          Button("中断") { model.stop() }.font(.system(size: 13))
         }
       }
       if model.phase == .finished {
@@ -270,8 +279,6 @@ struct TranslationTab: View {
           ProgressView().controlSize(.small)
           Text("「\(TranslationScreenText.name(of: adjustment.adjustment))」で言い直しています…")
             .font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
-          Spacer()
-          Button("中断") { model.stop() }.font(.system(size: 13))
         }
       }
     }
@@ -359,8 +366,7 @@ struct TranslationTab: View {
     VStack(alignment: .leading, spacing: 8) {
       ForEach(Self.suggestions, id: \.label) { suggestion in
         Button {
-          model.question = suggestion.question
-          model.ask()
+          model.ask(suggestion.question)
         } label: {
           Label(suggestion.label, systemImage: "sparkles")
             .font(.system(size: 14))
@@ -381,11 +387,7 @@ struct TranslationTab: View {
       if let problem = followUp.problem {
         Text(TranslationScreenText.text(for: problem)).font(.system(size: 14))
       } else if followUp.isRunning, followUp.answer.isEmpty {
-        HStack {
-          ProgressView().controlSize(.small)
-          Spacer()
-          Button("中断") { model.stop() }.font(.system(size: 13))
-        }
+        ProgressView().controlSize(.small)
       } else {
         Text(followUp.answer).font(.system(size: 15)).textSelection(.enabled)
       }
@@ -394,6 +396,21 @@ struct TranslationTab: View {
   }
 
   // MARK: - 下の欄
+
+  /// 送っている間は、何を送っていても同じ場所に「中断」を出す（iTRN-01）
+  private var stopBar: some View {
+    HStack(spacing: 10) {
+      ProgressView().controlSize(.small)
+      Text("受け取っています…").font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
+      Spacer()
+      Button("中断") { model.stop() }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 6)
+    .background(.bar)
+  }
 
   private var questionBar: some View {
     HStack(spacing: 8) {
