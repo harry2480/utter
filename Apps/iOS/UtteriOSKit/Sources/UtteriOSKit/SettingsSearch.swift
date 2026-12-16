@@ -47,11 +47,12 @@ extension Array {
 
 /// 設定画面のグループ（iOS-10）。並びは画面の並び
 public enum SettingsGroup: CaseIterable, Sendable, Hashable {
-  case keyboard, refinement, speech, other
+  case usage, keyboard, refinement, speech, other
 
   /// 見出し
   public var title: String {
     switch self {
+    case .usage: "使用量"
     case .keyboard: "キーボード"
     case .refinement: "整形（Claude）"
     case .speech: "音声認識"
@@ -63,7 +64,7 @@ public enum SettingsGroup: CaseIterable, Sendable, Hashable {
   var keywords: [String] {
     switch self {
     case .refinement: ["整形", "Claude"]
-    case .keyboard, .speech, .other: []
+    case .usage, .keyboard, .speech, .other: []
     }
   }
 
@@ -88,6 +89,7 @@ public struct SettingsSearchAvailability: Sendable, Hashable {
 
 /// 設定画面の項目（iOS-10）。並びは画面の並び。検索の結果にも同じ行を出す
 public enum SettingsItem: CaseIterable, Sendable, Hashable {
+  case usage
   case standby, keyboardInput, customTab, theme, history
   case apiKey, consent, refinement, yen
   case speech
@@ -95,6 +97,7 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
 
   public var group: SettingsGroup {
     switch self {
+    case .usage: .usage
     case .standby, .keyboardInput, .customTab, .theme, .history: .keyboard
     case .apiKey, .consent, .refinement, .yen: .refinement
     case .speech: .speech
@@ -105,6 +108,7 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
   /// 一覧に出す名前
   public var title: String {
     switch self {
+    case .usage: "使用量と費用"
     case .standby: "キーボードの録音"
     case .keyboardInput: "文字入力（入力方式・ライブ変換・学習）"
     case .customTab: "カスタムタブ"
@@ -136,6 +140,8 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
   /// 出せる設定がすべてそろっているときの語
   private var allKeywords: [String] {
     switch self {
+    case .usage:
+      ["推定費用", "統計", "期間", "音声入力の文字数", "文字数", "過去30日", "グラフ", "トークン", "円"]
     case .standby:
       [
         "待機", "止めたら", "停止後の挿入", "自動で入れる", "確かめて入れる", "待機を終えるまで", "無操作で終える",
