@@ -113,8 +113,9 @@ public struct TranslationRouter: TranslationSending {
             case .failed(.truncated)
             where request.includesKeyPhrases && Self.reachedKeyPhrases(parser, for: request):
               // 訳案・解説は届き終え、最後のキーフレーズ（その区切りの行を含む）の途中で打ち切られた。
-              // 訳案は捨てずに、読めたキーフレーズだけ（0個もある）を使う（TRN-15）
-              let parsed = parser.parse(final: true)
+              // 訳案は捨てずに、読めたキーフレーズだけ（0個もある）を使う。書きかけの区切りの行は
+              // 解説に入れない（TRN-15）
+              let parsed = parser.parseTruncated()
               if let failure = validator.validate(parsed, for: request) {
                 continuation.yield(.failed(.validation(failure)))
               } else {

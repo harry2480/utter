@@ -196,6 +196,7 @@ struct TranslationKeyPhraseTests {
       request(), steps: [.event(.text(response(phrases: nil) + tail)), .event(.failed(.truncated))])
     let result = try #require(finished(events))
     #expect(result.candidates.count == 2)
+    #expect(result.note == "ていねいは目上向けです。")
     #expect(result.keyPhrases.isEmpty)
   }
 

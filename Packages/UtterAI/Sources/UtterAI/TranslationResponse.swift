@@ -107,11 +107,20 @@ struct TranslationStreamParser: Sendable {
 
   /// 今までに届いた分を分ける。`final` なら最後の行も届き終えたものとして扱う
   func parse(final: Bool) -> ParsedTranslation {
+    parse(final: final, dropsPartialMarker: !final)
+  }
+
+  /// 打ち切られた応答を、届いた分で読み切る。最後の行が区切りの行の書き始めなら、本文に入れずに捨てる（TRN-15）
+  func parseTruncated() -> ParsedTranslation {
+    parse(final: true, dropsPartialMarker: true)
+  }
+
+  private func parse(final: Bool, dropsPartialMarker: Bool) -> ParsedTranslation {
     // CRLF（Swift では1文字）・CR も行の区切りとして扱う。断片の境目で分かれた CR と LF も、
     // ためた全体を読み直すため1つの区切りになる
     var lines = buffer.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
       .map(String.init)
-    if !final, let last = lines.last, couldBeMarker(last) {
+    if dropsPartialMarker, let last = lines.last, couldBeMarker(last) {
       lines.removeLast()
     }
     var result = ParsedTranslation()
