@@ -86,6 +86,7 @@ public struct TranslationRouter: TranslationSending {
           let (messages, nonce) = builder.messages(request)
           var parser = TranslationStreamParser(nonce: nonce)
           var lastDraft: TranslationDraft?
+          var lastUsage: TokenUsage?
           let events = sender.send(
             messages, as: request.transmission, consent: consent, budget: budget,
             sensitivity: sensitivity, didSend: didSend, didFinish: didFinish)
@@ -98,14 +99,28 @@ public struct TranslationRouter: TranslationSending {
                 lastDraft = draft
                 continuation.yield(.partial(draft))
               }
-            case .usage:
-              break
+            case .usage(let usage):
+              lastUsage = usage
             case .finished(let usage):
               let parsed = parser.parse(final: true)
               if let failure = validator.validate(parsed, for: request) {
                 continuation.yield(.failed(.validation(failure)))
               } else {
-                continuation.yield(.finished(Self.result(parsed, for: request, usage: usage)))
+                continuation.yield(
+                  .finished(Self.result(parsed, for: request, usage: usage, validator: validator)))
+              }
+              return
+            case .failed(.truncated)
+            where request.includesKeyPhrases
+              && parser.parse(final: false).inProgress == .keyPhrases:
+              // 訳案・解説は届き終え、最後のキーフレーズの途中で打ち切られた。訳案は捨てずに、読めたキーフレーズだけを使う（TRN-15）
+              let parsed = parser.parse(final: true)
+              if let failure = validator.validate(parsed, for: request) {
+                continuation.yield(.failed(.validation(failure)))
+              } else {
+                continuation.yield(
+                  .finished(
+                    Self.result(parsed, for: request, usage: lastUsage, validator: validator)))
               }
               return
             case .failed(let failure):
@@ -119,7 +134,8 @@ public struct TranslationRouter: TranslationSending {
   }
 
   static func result(
-    _ parsed: ParsedTranslation, for request: TranslationRequest, usage: TokenUsage?
+    _ parsed: ParsedTranslation, for request: TranslationRequest, usage: TokenUsage?,
+    validator: TranslationValidator
   ) -> TranslationResult {
     switch request.kind {
     case .translate, .adjust:
@@ -128,7 +144,7 @@ public struct TranslationRouter: TranslationSending {
           parsed.text(of: .tone(tone)).map { TranslationCandidate(tone: tone, text: $0) }
         },
         note: parsed.text(of: .note).flatMap { $0.isEmpty ? nil : $0 }, backTranslation: nil,
-        usage: usage)
+        keyPhrases: validator.keyPhrases(parsed, for: request), usage: usage)
     case .backTranslate:
       TranslationResult(
         candidates: [], note: nil, backTranslation: parsed.text(of: .backTranslation),

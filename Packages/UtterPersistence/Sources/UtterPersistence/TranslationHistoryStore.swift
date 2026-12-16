@@ -46,6 +46,9 @@ public struct TranslationHistoryStore: Sendable {
     let candidates = entry.candidates.filter { !$0.text.allSatisfy(\.isWhitespace) }
     guard !entry.source.allSatisfy(\.isWhitespace), !candidates.isEmpty else { return .empty }
     let encoded = String(decoding: try Self.encoder.encode(candidates), as: UTF8.self)
+    let keyPhrases: String? =
+      entry.keyPhrases.isEmpty
+      ? nil : String(decoding: try Self.encoder.encode(entry.keyPhrases), as: UTF8.self)
     let removalGate = removalGate
     return try database.writer.write { db in
       guard historyEnabled() else { return .disabled }
@@ -54,12 +57,13 @@ public struct TranslationHistoryStore: Sendable {
       try db.execute(
         sql: """
           INSERT OR REPLACE INTO translationHistory
-            (entryID, createdAt, updatedAt, source, sourceLanguage, target, candidates, note)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            (entryID, createdAt, updatedAt, source, sourceLanguage, target, candidates, note,
+             keyPhrases)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
           """,
         arguments: [
           entry.id.uuidString, entry.createdAt.timeIntervalSince1970, now.timeIntervalSince1970,
-          entry.source, entry.sourceLanguage, entry.target, encoded, entry.note,
+          entry.source, entry.sourceLanguage, entry.target, encoded, entry.note, keyPhrases,
         ])
       return nil
     }
@@ -72,7 +76,8 @@ public struct TranslationHistoryStore: Sendable {
       try Row.fetchAll(
         db,
         sql: """
-          SELECT entryID, createdAt, updatedAt, source, sourceLanguage, target, candidates, note
+          SELECT entryID, createdAt, updatedAt, source, sourceLanguage, target, candidates, note,
+            keyPhrases
           FROM translationHistory ORDER BY updatedAt DESC, id DESC LIMIT ?
           """,
         arguments: [limit]
@@ -124,11 +129,16 @@ public struct TranslationHistoryStore: Sendable {
       let candidates = try? JSONDecoder().decode(
         [TranslationHistoryEntry.Candidate].self, from: Data(json.utf8))
     else { return nil }
+    // キーフレーズは表示を足すだけのため、読めなくても訳案は開き直せるよう空にする
+    let keyPhrases =
+      (row["keyPhrases"] as String?).flatMap {
+        try? JSONDecoder().decode([TranslationHistoryEntry.KeyPhrase].self, from: Data($0.utf8))
+      } ?? []
     return TranslationHistoryEntry(
       id: id, createdAt: Date(timeIntervalSince1970: row["createdAt"]),
       updatedAt: Date(timeIntervalSince1970: row["updatedAt"]), source: row["source"],
       sourceLanguage: row["sourceLanguage"], target: row["target"], candidates: candidates,
-      note: row["note"])
+      note: row["note"], keyPhrases: keyPhrases)
   }
 }
 
@@ -142,6 +152,48 @@ public struct TranslationHistoryEntry: Hashable, Sendable, Identifiable {
     public init(tone: String, text: String) {
       self.tone = tone
       self.text = text
+    }
+  }
+
+  /// キーフレーズ（TRN-15）1つ。品詞は翻訳の識別子（`idiom`・`noun`・`verb` など）
+  public struct KeyPhrase: Hashable, Sendable, Codable {
+    public struct Meaning: Hashable, Sendable, Codable {
+      public let partOfSpeech: String
+      public let text: String
+
+      public init(partOfSpeech: String, text: String) {
+        self.partOfSpeech = partOfSpeech
+        self.text = text
+      }
+    }
+
+    public struct Example: Hashable, Sendable, Codable {
+      public let sentence: String
+      public let translation: String
+
+      public init(sentence: String, translation: String) {
+        self.sentence = sentence
+        self.translation = translation
+      }
+    }
+
+    public let phrase: String
+    public let isFrequent: Bool
+    public let pronunciation: String?
+    public let meanings: [Meaning]
+    public let example: Example?
+    public let synonyms: [String]
+
+    public init(
+      phrase: String, isFrequent: Bool, pronunciation: String?, meanings: [Meaning],
+      example: Example?, synonyms: [String]
+    ) {
+      self.phrase = phrase
+      self.isFrequent = isFrequent
+      self.pronunciation = pronunciation
+      self.meanings = meanings
+      self.example = example
+      self.synonyms = synonyms
     }
   }
 
@@ -160,10 +212,13 @@ public struct TranslationHistoryEntry: Hashable, Sendable, Identifiable {
   public let candidates: [Candidate]
   /// 短い解説
   public let note: String?
+  /// キーフレーズ（TRN-15）。なければ空
+  public let keyPhrases: [KeyPhrase]
 
   public init(
     id: UUID = UUID(), createdAt: Date, updatedAt: Date? = nil, source: String,
-    sourceLanguage: String?, target: String, candidates: [Candidate], note: String?
+    sourceLanguage: String?, target: String, candidates: [Candidate], note: String?,
+    keyPhrases: [KeyPhrase] = []
   ) {
     self.id = id
     self.createdAt = createdAt
@@ -173,6 +228,7 @@ public struct TranslationHistoryEntry: Hashable, Sendable, Identifiable {
     self.target = target
     self.candidates = candidates
     self.note = note
+    self.keyPhrases = keyPhrases
   }
 }
 
@@ -181,7 +237,7 @@ extension TranslationHistoryEntry: CustomStringConvertible, CustomReflectable {
   public var description: String {
     "TranslationHistoryEntry(createdAt: \(createdAt.timeIntervalSince1970), "
       + "updatedAt: \(updatedAt.timeIntervalSince1970), sourceLength: \(source.count), "
-      + "target: \(target), candidates: \(candidates.count))"
+      + "target: \(target), candidates: \(candidates.count), keyPhrases: \(keyPhrases.count))"
   }
 
   public var customMirror: Mirror {
@@ -189,7 +245,7 @@ extension TranslationHistoryEntry: CustomStringConvertible, CustomReflectable {
       self,
       children: [
         "createdAt": createdAt, "updatedAt": updatedAt, "sourceLength": source.count,
-        "target": target, "candidates": candidates.count,
+        "target": target, "candidates": candidates.count, "keyPhrases": keyPhrases.count,
       ])
   }
 }
@@ -199,6 +255,16 @@ extension TranslationHistoryEntry.Candidate: CustomStringConvertible, CustomRefl
 
   public var customMirror: Mirror {
     Mirror(self, children: ["tone": tone, "length": text.count])
+  }
+}
+
+extension TranslationHistoryEntry.KeyPhrase: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "KeyPhrase(phraseLength: \(phrase.count), meanings: \(meanings.count))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(self, children: ["phraseLength": phrase.count, "meanings": meanings.count])
   }
 }
 

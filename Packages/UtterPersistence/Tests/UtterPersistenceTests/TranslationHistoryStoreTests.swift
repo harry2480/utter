@@ -188,4 +188,101 @@ struct TranslationHistoryStoreTests {
     #expect(decoded.historyEnabled)
     #expect(decoded.historyRetention == .thirtyDays)
   }
+
+  // MARK: キーフレーズ（TRN-15）
+
+  private static let keyPhrase = TranslationHistoryEntry.KeyPhrase(
+    phrase: "take a look at", isFrequent: true, pronunciation: "/teɪk ə lʊk æt/",
+    meanings: [.init(partOfSpeech: "idiom", text: "〜を見る")],
+    example: .init(sentence: "Let me take a look at it.", translation: "見てみます。"),
+    synonyms: ["check", "review"])
+
+  @Test("TRN-15: キーフレーズも保存し、開き直すと同じ形で読める。キーフレーズのない翻訳は空で読める")
+  func recordsKeyPhrases() throws {
+    let base = entry(source: "Let me take a look at it.")
+    let withPhrases = TranslationHistoryEntry(
+      id: base.id, createdAt: base.createdAt, source: base.source,
+      sourceLanguage: base.sourceLanguage, target: base.target, candidates: base.candidates,
+      note: base.note, keyPhrases: [Self.keyPhrase])
+    let without = entry(source: "Thanks.")
+    try record(withPhrases)
+    try record(without, after: 60)
+
+    let entries = try store.entries()
+    #expect(entries.first { $0.id == withPhrases.id }?.keyPhrases == [Self.keyPhrase])
+    #expect(entries.first { $0.id == without.id }?.keyPhrases == [])
+    let stored = try UtterDatabase.open(at: databaseURL).writer.read { db in
+      try String?.fetchOne(
+        db, sql: "SELECT keyPhrases FROM translationHistory WHERE entryID = ?",
+        arguments: [without.id.uuidString]) ?? nil
+    }
+    #expect(stored == nil)
+  }
+
+  @Test("TRN-15: v7 で保存した翻訳の履歴は、v8 に移したあともキーフレーズなしで読める。読めないキーフレーズは空にして訳案は読む")
+  func migratesFromV7() throws {
+    let url = temporary.url.appendingPathComponent("v7.sqlite")
+    let queue = try DatabaseQueue(path: url.path)
+    try UtterDatabase.migrator.migrate(queue, upTo: "v7")
+    let id = UUID()
+    try queue.write { db in
+      try db.execute(
+        sql: """
+          INSERT INTO translationHistory
+            (entryID, createdAt, updatedAt, source, sourceLanguage, target, candidates, note)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          """,
+        arguments: [
+          id.uuidString, createdAt.timeIntervalSince1970, createdAt.timeIntervalSince1970,
+          "Hello.", "en", "ja", #"[{"tone":"natural","text":"こんにちは。"}]"#, nil,
+        ])
+    }
+    try queue.close()
+
+    let migrated = TranslationHistoryStore(database: try UtterDatabase.open(at: url))
+    let entries = try migrated.entries()
+    #expect(entries.map(\.id) == [id])
+    #expect(entries.first?.keyPhrases == [])
+    #expect(entries.first?.candidates == [.init(tone: "natural", text: "こんにちは。")])
+
+    // 壊れたキーフレーズの JSON でも、訳案は読める
+    try UtterDatabase.open(at: url).writer.write { db in
+      try db.execute(sql: "UPDATE translationHistory SET keyPhrases = '{broken'")
+    }
+    #expect(try migrated.entries().first?.candidates.count == 1)
+    #expect(try migrated.entries().first?.keyPhrases == [])
+  }
+
+  @Test("TRN-11: キーフレーズの文字列表現に本文を出さない")
+  func keyPhraseDescriptionHidesText() {
+    let texts = [
+      String(describing: Self.keyPhrase), String(reflecting: Self.keyPhrase),
+      String(describing: Mirror(reflecting: Self.keyPhrase).children.map(\.value)),
+    ]
+    for text in texts {
+      #expect(!text.contains("take a look"))
+      #expect(!text.contains("見る"))
+    }
+  }
+
+  @Test("TRN-15: キーフレーズを出す設定と開閉の状態は既定でオン。保存していない値は既定に戻し、保存した値は読み戻せる")
+  func keyPhrasePreferences() throws {
+    let defaults = TranslationPreferences()
+    #expect(defaults.showsKeyPhrases)
+    #expect(defaults.keyPhrasesExpanded)
+
+    let old = try JSONDecoder().decode(
+      TranslationPreferences.self, from: Data(#"{"defaultTarget":"ja","showsKeyPhrases":"x"}"#.utf8)
+    )
+    #expect(old.showsKeyPhrases)
+    #expect(old.keyPhrasesExpanded)
+
+    var changed = TranslationPreferences()
+    changed.showsKeyPhrases = false
+    changed.keyPhrasesExpanded = false
+    let decoded = try JSONDecoder().decode(
+      TranslationPreferences.self, from: try JSONEncoder().encode(changed))
+    #expect(!decoded.showsKeyPhrases)
+    #expect(!decoded.keyPhrasesExpanded)
+  }
 }
