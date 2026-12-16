@@ -253,6 +253,75 @@ struct TranslationHistoryStoreTests {
     #expect(try migrated.entries().first?.keyPhrases == [])
   }
 
+  @Test("TRN-17: 続きの質問と回答も保存し、開き直すと聞いた順に読める。回答が空のやり取りは残さない")
+  func recordsFollowUps() throws {
+    let base = entry(source: "Let me take a look at it.")
+    let withFollowUps = TranslationHistoryEntry(
+      id: base.id, createdAt: base.createdAt, source: base.source,
+      sourceLanguage: base.sourceLanguage, target: base.target, candidates: base.candidates,
+      note: base.note,
+      followUps: [
+        .init(question: "もう少し詳しく解説して", answer: "「見てみる」の意味です。"),
+        .init(question: "止めた質問", answer: " "),
+        .init(question: "例文は？", answer: "Take a look at this."),
+      ])
+    let without = entry(source: "Thanks.")
+    try record(withFollowUps)
+    try record(without, after: 60)
+
+    let entries = try store.entries()
+    #expect(
+      entries.first { $0.id == withFollowUps.id }?.followUps == [
+        .init(question: "もう少し詳しく解説して", answer: "「見てみる」の意味です。"),
+        .init(question: "例文は？", answer: "Take a look at this."),
+      ])
+    #expect(entries.first { $0.id == without.id }?.followUps == [])
+    let stored = try UtterDatabase.open(at: databaseURL).writer.read { db in
+      try String?.fetchOne(
+        db, sql: "SELECT followUps FROM translationHistory WHERE entryID = ?",
+        arguments: [without.id.uuidString]) ?? nil
+    }
+    #expect(stored == nil)
+    // 本文は文字列表現に出さない（TRN-11）
+    let description = String(describing: entries[1])
+    #expect(!description.contains("見てみる"))
+    #expect(!String(describing: withFollowUps.followUps[0]).contains("詳しく"))
+  }
+
+  @Test("TRN-17: v8 で保存した翻訳の履歴は、v9 に移したあとも続きの質問なしで読める。読めない続きの質問は空にして訳案は読む")
+  func migratesFromV8() throws {
+    let url = temporary.url.appendingPathComponent("v8.sqlite")
+    let queue = try DatabaseQueue(path: url.path)
+    try UtterDatabase.migrator.migrate(queue, upTo: "v8")
+    let id = UUID()
+    try queue.write { db in
+      try db.execute(
+        sql: """
+          INSERT INTO translationHistory
+            (entryID, createdAt, updatedAt, source, sourceLanguage, target, candidates, note,
+             keyPhrases)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          """,
+        arguments: [
+          id.uuidString, createdAt.timeIntervalSince1970, createdAt.timeIntervalSince1970,
+          "Hello.", "en", "ja", #"[{"tone":"natural","text":"こんにちは。"}]"#, nil, nil,
+        ])
+    }
+    try queue.close()
+
+    let migrated = TranslationHistoryStore(database: try UtterDatabase.open(at: url))
+    let entries = try migrated.entries()
+    #expect(entries.map(\.id) == [id])
+    #expect(entries.first?.followUps == [])
+    #expect(entries.first?.candidates == [.init(tone: "natural", text: "こんにちは。")])
+
+    try UtterDatabase.open(at: url).writer.write { db in
+      try db.execute(sql: "UPDATE translationHistory SET followUps = '{broken'")
+    }
+    #expect(try migrated.entries().first?.candidates.count == 1)
+    #expect(try migrated.entries().first?.followUps == [])
+  }
+
   @Test("TRN-11: キーフレーズとその意味・例文の文字列表現に本文を出さない")
   func keyPhraseDescriptionHidesText() throws {
     let meaning = try #require(Self.keyPhrase.meanings.first)
