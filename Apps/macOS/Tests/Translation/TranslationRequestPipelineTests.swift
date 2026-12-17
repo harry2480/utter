@@ -302,7 +302,10 @@ struct TranslationRequestPipelineTests {
   func remembersKeyPhrasesExpanded() throws {
     var settings = Self.ready()
     settings.translationPreferences.lastTarget = "es"
+    // 既定（閉じる）と違う値から始め、保存しないと通らないようにする
+    settings.translationPreferences.keyPhrasesExpanded = true
     let pipeline = try pipeline(settings)
+    #expect(pipeline.preferences().keyPhrasesExpanded)
     pipeline.rememberKeyPhrasesExpanded(false)
 
     let saved = store.load()

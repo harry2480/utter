@@ -122,6 +122,8 @@ private struct TranslationKeyPhraseRow: View {
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(UtterTheme.translationStroke))
         .accessibilityElement(children: .combine)
         .accessibilityLabel("例文")
+        // 結合した子の読み上げは label で上書きされるため、例文と訳は値として渡す
+        .accessibilityValue("\(example.sentence)\n\(example.translation)")
       }
       if !phrase.synonyms.isEmpty {
         // 丸い札で並べ、1行に収まらなければ「・」でつないで折り返す
