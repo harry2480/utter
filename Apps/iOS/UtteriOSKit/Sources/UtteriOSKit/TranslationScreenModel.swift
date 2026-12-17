@@ -108,6 +108,8 @@ public final class TranslationScreenModel {
   /// 送るたびに進める。止めた・次を送った後に届いた古い出来事を捨てる
   @ObservationIgnored private var generation = 0
   @ObservationIgnored private var nextFollowUpID = 0
+  /// 入力の画面で訳す先を選んだか。選んだら、訳すときに原文から決め直さない
+  @ObservationIgnored private var targetChosenForInput = false
 
   /// - Parameters:
   ///   - sender: 送信の口
@@ -189,7 +191,10 @@ public final class TranslationScreenModel {
     let detected = detector.detect(text)
     source = text
     sourceLanguage = if case .language(let language) = detected { language } else { nil }
-    target = Self.initialTarget(for: detected, preferences: sender.preferences())
+    // 入力の画面で選んだ訳す先はそのまま使う（原文がその言語なら、送らずに別の言語を選ぶよう案内する）
+    if !targetChosenForInput {
+      target = Self.initialTarget(for: detected, preferences: sender.preferences())
+    }
     send()
   }
 
@@ -199,7 +204,10 @@ public final class TranslationScreenModel {
     if language == target, phase == .finished || phase == .translating { return }
     sender.updatePreferences { $0.lastTarget = language.rawValue }
     target = language
-    guard source != nil else { return }
+    guard source != nil else {
+      targetChosenForInput = true
+      return
+    }
     send()
   }
 
@@ -219,7 +227,8 @@ public final class TranslationScreenModel {
     phase = .input
   }
 
-  /// 送っているものを止める。届いた訳案は残す
+  /// 送っているものを止める。翻訳を止めたときは、届き終わった訳案を見せるだけにして「中断しました」にする
+  /// （検証を通っていない訳案をコピー・言い直し・質問に使わない。「もう一度送る」で送り直せる）
   public func stop() {
     guard isSending else { return }
     task?.cancel()
@@ -232,7 +241,7 @@ public final class TranslationScreenModel {
       if !candidates.contains(where: { $0.tone == selectedTone }) {
         selectedTone = candidates.first?.tone
       }
-      phase = candidates.isEmpty ? .problem(.stopped) : .finished
+      phase = .problem(.stopped)
     }
     if isAdjusting { adjustment = nil }
     if backTranslation?.isRunning == true { backTranslation = nil }
@@ -253,6 +262,7 @@ public final class TranslationScreenModel {
     generation += 1
     input = ""
     question = ""
+    targetChosenForInput = false
     phase = .input
     source = nil
     sourceLanguage = nil
@@ -467,8 +477,17 @@ public final class TranslationScreenModel {
     let request = TranslationFollowUpRequest(
       source: source, sourceLanguage: sourceLanguage, targetLanguage: target,
       candidates: candidates, note: note, history: history, question: text)
+    // 文字数・往復数の上限は、予算の確認より前に画面で確かめる（送らずに理由を出す）
+    let issue = request.issue
     nextFollowUpID += 1
     let id = nextFollowUpID
+    if let issue {
+      followUps.append(
+        FollowUp(
+          id: id, question: text, answer: "", isRunning: false,
+          problem: TranslationScreenProblem(.request(issue))))
+      return true
+    }
     followUps.append(FollowUp(id: id, question: text, answer: "", isRunning: true))
     task = Task { [weak self] in
       guard let self else { return }
@@ -577,6 +596,39 @@ public final class TranslationScreenModel {
     case .katakana:
       readings.mapValues { $0.applyingTransform(.hiraganaToKatakana, reverse: false) ?? $0 }
     }
+  }
+}
+
+// 戻し訳・やり取りも本文を持つため、文字数だけを出す（TRN-11）
+extension TranslationScreenModel.BackTranslation: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "BackTranslation(tone: \(tone), textLength: \(text.count), isRunning: \(isRunning))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "tone": tone, "textLength": text.count, "isRunning": isRunning,
+        "problem": problem as Any,
+      ],
+      displayStyle: .struct)
+  }
+}
+
+extension TranslationScreenModel.FollowUp: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "FollowUp(id: \(id), questionLength: \(question.count), answerLength: \(answer.count), isRunning: \(isRunning))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "id": id, "questionLength": question.count, "answerLength": answer.count,
+        "isRunning": isRunning, "problem": problem as Any,
+      ],
+      displayStyle: .struct)
   }
 }
 

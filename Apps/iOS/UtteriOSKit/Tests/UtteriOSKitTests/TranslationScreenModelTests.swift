@@ -125,7 +125,7 @@ struct TranslationScreenModelTests {
     #expect(model.phase == .finished)
   }
 
-  @Test("iTRN-01: 中断すると、書きかけの訳案は捨てて届き終わった訳案だけを残す")
+  @Test("iTRN-01: 中断すると、書きかけの訳案は捨てて届き終わった訳案を見せるだけにし、もう一度送れる")
   func stopDropsCandidateInProgress() async {
     sender.hangs = true
     sender.pending = [
@@ -143,11 +143,39 @@ struct TranslationScreenModelTests {
 
     model.stop()
 
-    #expect(model.phase == .finished)
+    // 検証を通っていない訳案は、コピー・言い直し・質問に使わない
+    #expect(model.phase == .problem(.stopped))
     #expect(model.candidates == [Self.natural])
     #expect(model.selectedTone == .natural)
+    #expect(!model.canFollowUp)
+    #expect(model.canRetry)
     model.copySelected()
-    #expect(copied.texts == ["ありがとう。"])
+    #expect(copied.texts.isEmpty)
+  }
+
+  @Test("iTRN-01・TRN-03: 入力の画面で選んだ訳す先で訳す。原文がその言語なら送らない")
+  func usesTargetChosenOnInput() async {
+    var preferences = TranslationPreferences()
+    preferences.defaultTarget = "ko"
+    sender.storedPreferences = preferences
+    let model = model(detected: .language(.english))
+    model.chooseTarget(.english)
+    #expect(sender.translateCount == 0)
+    model.input = "Thanks."
+
+    model.translate()
+    await model.waitForSending()
+
+    #expect(model.target == .english)
+    #expect(model.phase == .problem(.alreadyInTarget))
+    #expect(sender.translateCount == 0)
+
+    // あたらしく翻訳したら、原文から決め直す
+    model.startNew()
+    model.input = "Thanks."
+    model.translate()
+    await model.waitForSending()
+    #expect(sender.requests.last?.targetLanguage == .korean)
   }
 
   @Test("iTRN-01: 長すぎる文は送らず、文を残したまま入力に戻って直せる")
@@ -329,6 +357,35 @@ struct TranslationScreenModelTests {
 
     model.chooseTarget(.english)
     #expect(model.followUps.isEmpty)
+  }
+
+  @Test("iTRN-06: 文字数の上限を超える質問は送らず、理由を出す")
+  func tooLongQuestionIsNotSent() async {
+    let model = model()
+    await translated(model)
+
+    #expect(
+      model.ask(String(repeating: "あ", count: TranslationFollowUpLimits.maxQuestionCharacters + 1)))
+    await model.waitForSending()
+
+    #expect(sender.followUpRequests.isEmpty)
+    #expect(model.followUps.last?.problem == .questionTooLong)
+    #expect(model.followUps.last?.isRunning == false)
+  }
+
+  @Test("TRN-11: 戻し訳・やり取りの文字列表現とリフレクションに本文を出さない")
+  func redactsBackTranslationAndFollowUp() {
+    let back = TranslationScreenModel.BackTranslation(
+      tone: .natural, text: "秘密の戻し訳", isRunning: false, problem: nil)
+    let followUp = TranslationScreenModel.FollowUp(
+      id: 1, question: "秘密の質問", answer: "秘密の回答", isRunning: false, problem: nil)
+    for value in [back as Any, followUp as Any] {
+      #expect(!String(describing: value).contains("秘密"))
+      #expect(!String(reflecting: value).contains("秘密"))
+      #expect(
+        !Mirror(reflecting: value).children.contains { String(describing: $0.value).contains("秘密") }
+      )
+    }
   }
 
   // MARK: 調整（TRN-16）

@@ -165,7 +165,7 @@ struct TranslationTab: View {
       if let note = model.note, !note.isEmpty {
         VStack(alignment: .leading, spacing: 6) {
           UtterSectionLabel("解説")
-          Text(note).font(.system(size: 15)).textSelection(.enabled)
+          Text(note).font(.system(size: 15)).selectable(model.phase == .finished)
         }
         .utterCard()
       }
@@ -217,7 +217,8 @@ struct TranslationTab: View {
       if let candidate = model.selectedCandidate {
         Text(candidate.text)
           .font(.system(size: 19, weight: .semibold))
-          .textSelection(.enabled)
+          // 届き終わるまで（止めた訳案も）OS の選択でコピーさせない。コピーは検証を通った訳案だけ
+          .selectable(model.phase == .finished)
         if let reading = model.readings[candidate.tone], !reading.isEmpty {
           Text(reading).font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
         }
@@ -296,7 +297,7 @@ struct TranslationTab: View {
         } else if back.isRunning, back.text.isEmpty {
           ProgressView().controlSize(.small)
         } else {
-          Text(back.text).font(.system(size: 15)).textSelection(.enabled)
+          Text(back.text).font(.system(size: 15)).selectable(!back.isRunning)
         }
       }
       .padding(12)
@@ -389,7 +390,7 @@ struct TranslationTab: View {
       } else if followUp.isRunning, followUp.answer.isEmpty {
         ProgressView().controlSize(.small)
       } else {
-        Text(followUp.answer).font(.system(size: 15)).textSelection(.enabled)
+        Text(followUp.answer).font(.system(size: 15)).selectable(!followUp.isRunning)
       }
     }
     .utterCard()
@@ -492,6 +493,18 @@ struct TranslationAdjustSheet: View {
           Button("閉じる") { dismiss() }
         }
       }
+    }
+  }
+}
+
+extension View {
+  /// 届いている途中の文は OS の選択（長押しのコピー）を切る。届き終わったら選べるようにする
+  @ViewBuilder
+  fileprivate func selectable(_ enabled: Bool) -> some View {
+    if enabled {
+      textSelection(.enabled)
+    } else {
+      textSelection(.disabled)
     }
   }
 }

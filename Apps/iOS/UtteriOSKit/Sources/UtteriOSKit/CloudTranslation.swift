@@ -135,7 +135,18 @@ public final class CloudTranslation {
     purpose: UsageEvent.Purpose, messages: AIMessagesRequest,
     send: Send<Event>, outcome: @escaping @Sendable (Event?, Bool) -> UsageEvent.Outcome?
   ) async -> CloudTranslationStart<Event> {
-    await previousSend?.value
+    // 予算を確かめる前に、この送信を処理中として登録する。次の送信は、この送信の予約が返る（後始末が終わる）まで待つ。
+    // 止めた直後の送り直しが、返る前の予約のために予算の確認で断られないようにする
+    let previous = previousSend
+    let (done, doneSignal) = AsyncStream<Void>.makeStream()
+    previousSend = Task {
+      await previous?.value
+      for await _ in done {}
+    }
+    // 送り始めずに戻るときは、ここで処理中を終える。送り始めたら後始末の最後で終える
+    var handedOff = false
+    defer { if !handedOff { doneSignal.finish() } }
+    await previous?.value
     // 前の送信の後始末を待つ間に止められたら、送らない
     guard !Task.isCancelled else { return .unavailable(.cancelled) }
     let settings = settingsStore.load()
@@ -216,7 +227,9 @@ public final class CloudTranslation {
     let date = date
     let modelName = configuration.model
     // 後始末は読む側が止めても続ける（止めた後も課金されている可能性があるため、推定費用を記録する）
-    previousSend = Task {
+    handedOff = true
+    Task {
+      defer { doneSignal.finish() }
       let last = await reader.value
       // 止めたときは並びが先に終わるため、送信の結果（`didSend` の費用）が確定するまで待つ
       await settled.value

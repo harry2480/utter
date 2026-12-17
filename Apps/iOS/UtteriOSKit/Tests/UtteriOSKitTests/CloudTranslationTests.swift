@@ -233,6 +233,84 @@ struct CloudTranslationTests {
     #expect(provider.callCount == 0)
     #expect(recorder.events.isEmpty)
   }
+
+  @Test("TRN-07: 予算の確認の途中で止めた送信が終わるまで、次の送信は予算を確かめない（止めた直後の送り直しを断らない）")
+  func nextSendWaitsForStoppedSend() async throws {
+    try readyToSend()
+    let provider = StubAIStreamingProvider.chunks(
+      [Self.response], usage: TokenUsage(inputTokens: 10, outputTokens: 20))
+    let budget = GatedBudgetSource()
+    let translation = translation(provider: provider, budgetSource: budget)
+
+    let stopped = Task { await translation.translate(Self.request) }
+    var began = budget.began.makeAsyncIterator()
+    await began.next()
+    stopped.cancel()
+    let retried = Task { await translation.translate(Self.request) }
+    for _ in 0..<100 { await Task.yield() }
+    // 止めた送信が予算の確認から戻るまで、送り直しは予算を確かめない
+    #expect(budget.beginCount == 1)
+
+    budget.release()
+    guard case .unavailable(.cancelled) = await stopped.value else {
+      Issue.record("止めたのに送った")
+      return
+    }
+    let events = await Self.events(await retried.value)
+    await translation.waitForPreviousSend()
+    #expect(budget.beginCount == 2)
+    #expect(provider.callCount == 1)
+    guard case .finished? = events.last else {
+      Issue.record("送り直しの訳案が届かなかった: \(events)")
+      return
+    }
+  }
+}
+
+/// 最初の予算の確認を、テストが放すまで止めておく予算の口（月次予算は未設定として扱う）。
+/// 止めた送信の取り消しでは戻らない（予約が返る前の状態を作るため）
+final class GatedBudgetSource: CloudRefinementBudgetSource {
+  let began: AsyncStream<Void>
+  private let beganSignal: AsyncStream<Void>.Continuation
+  private let count = Mutex(0)
+  private let gate = Mutex<(released: Bool, waiting: CheckedContinuation<Void, Never>?)>(
+    (false, nil))
+
+  init() {
+    (began, beganSignal) = AsyncStream.makeStream()
+  }
+
+  var beginCount: Int { count.withLock { $0 } }
+
+  func release() {
+    let waiting = gate.withLock { state in
+      state.released = true
+      defer { state.waiting = nil }
+      return state.waiting
+    }
+    waiting?.resume()
+  }
+
+  func begin(
+    model: String, maxOutputTokens: Int, request: RefinementRequest, settings: AppSettings,
+    at date: Date
+  ) async -> CloudRefinementBudgetResult {
+    let number = count.withLock { value in
+      value += 1
+      return value
+    }
+    if number == 1 {
+      await withCheckedContinuation { continuation in
+        let released = gate.withLock { state in
+          if !state.released { state.waiting = continuation }
+          return state.released
+        }
+        if released { continuation.resume() }
+        beganSignal.yield()
+      }
+    }
+    return .unlimited
+  }
 }
 
 /// 送信先を作ったときのモデル名

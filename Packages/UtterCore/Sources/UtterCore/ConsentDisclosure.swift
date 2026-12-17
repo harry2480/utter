@@ -47,7 +47,7 @@ public struct ConsentDisclosure: Hashable, Sendable {
     case .transmission(.translation(let provider)):
       title = "\(Self.name(of: provider)) による翻訳"
       content =
-        "翻訳するために選んだ・打ったテキスト（戻し訳では訳案）と、訳す先の言語・追い調整の指示（選んだチップ・パネルに打った状況（@））・訳案についての続きの質問とこれまでのやり取り・スタイル区分・辞書語"
+        "翻訳するために選んだ・打ったテキストと、訳す先の言語・追い調整の指示（選んだチップ。macOS ではパネルに打った状況（@）も）・辞書語。macOS ではスタイル区分も送ります。戻し訳では訳案を、続きの質問では原文・訳案・解説とこれまでのやり取り・質問を送ります"
       destination = Self.destination(of: provider)
       notSent = ["音声", "前面のアプリの名前"] + Self.contextNotSent
       note =
