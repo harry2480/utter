@@ -313,9 +313,9 @@ final class TranslationCoordinator {
     }
     settleFollowUp(showsPanel: false)
     // 回答の途中で同じ履歴を開き直したら、一覧の行（止める前に読んだもの）ではなく、止めて届いた分を残したやり取りを使う。
-    // 画面の訳案が一覧の行と同じ版のときだけ引き継ぐ（訳し直しに失敗した・一覧がまだ旧版のときは、行の訳案と会話を組で出す）
+    // 画面の訳案が一覧の行と同じ版のときだけ引き継ぐ（訳し終えた画面だけ。訳し直しの途中・失敗した・一覧がまだ旧版のときは、行の訳案と会話を組で出す）
     let settledFollowUps = active.flatMap { active -> [TranslationFollowUpTurn]? in
-      guard active.historyID == entry.id,
+      guard active.historyID == entry.id, active.content.phase == .finished,
         active.content.target.rawValue == entry.target,
         active.content.candidates.map(\.text) == entry.candidates.map(\.text)
       else { return nil }

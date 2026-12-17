@@ -388,6 +388,37 @@ struct TranslationFollowUpFlowTests {
     #expect(coordinator.content?.followUps.first?.answer == "回答：最初")
   }
 
+  @Test("TRN-17: 同じ訳す先で訳し直し、保存と同じ訳案を受けた後に失敗しても、開き直すと保存した会話を出す")
+  func reopeningAfterPartiallyFailedRetranslationKeepsSavedConversation() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("最初"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    let id = history.stored.first?.id ?? UUID()
+
+    sender.events = { _ in
+      [
+        .partial(
+          TranslationDraft(
+            candidates: [Self.natural, Self.polite], inProgress: nil, note: nil,
+            backTranslation: nil)),
+        .failed(.stream(.provider(.timeout))),
+      ]
+    }
+    #expect(coordinator.applySituation("上司に"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.candidates == [Self.natural, Self.polite])
+    #expect(coordinator.content?.followUps.isEmpty == true)
+
+    coordinator.openHistory(id)
+    await coordinator.waitForHistory()
+
+    #expect(coordinator.content?.followUps.map(\.question) == ["最初"])
+    #expect(coordinator.content?.followUps.first?.answer == "回答：最初")
+  }
+
   @Test("TRN-17: 往復数の上限に達したら送らず、やり取りに理由を出す。同じ質問を重ねて出さない")
   func showsReasonWhenTurnLimitReached() async {
     let coordinator = coordinator()
