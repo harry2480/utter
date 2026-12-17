@@ -452,7 +452,7 @@ struct TranslationAdjustSheet: View {
       Form {
         Section {
           Picker(
-            "AIモデル", selection: Binding(get: { model.modelTier }, set: model.setModelTier)
+            "AIモデル", selection: Binding(get: { model.modelTier }, set: { model.setModelTier($0) })
           ) {
             ForEach(TranslationModelTier.allCases, id: \.self) { tier in
               Text(TranslationScreenText.name(of: tier)).tag(tier)
@@ -465,7 +465,7 @@ struct TranslationAdjustSheet: View {
           Text("センシティブ用モデル：機密を含む文のための別のモデルは、呼ぶモデルが決まっていないため、まだ選べません。")
         }
         Section("翻訳スタイル") {
-          Picker("翻訳スタイル", selection: Binding(get: { model.style }, set: model.setStyle)) {
+          Picker("翻訳スタイル", selection: Binding(get: { model.style }, set: { model.setStyle($0) })) {
             ForEach(TranslationStyleChoice.allCases, id: \.self) { style in
               Text(TranslationScreenText.name(of: style)).tag(style)
             }
@@ -473,7 +473,8 @@ struct TranslationAdjustSheet: View {
           .pickerStyle(.segmented)
         }
         Section {
-          Picker("ヨミガナ", selection: Binding(get: { model.reading }, set: model.setReading)) {
+          Picker("ヨミガナ", selection: Binding(get: { model.reading }, set: { model.setReading($0) }))
+          {
             ForEach(TranslationReadingChoice.allCases, id: \.self) { reading in
               Text(TranslationScreenText.name(of: reading)).tag(reading)
             }

@@ -203,6 +203,11 @@ public final class CloudTranslation {
     } else {
       priceTable = UsageStoreBudgetSource.priceTable(from: latest.priceTable)
     }
+    // 単価表を待つ間に止められたら、予約を返して送らない。ここから先はルーターを起こすまで待たない
+    guard !Task.isCancelled else {
+      await budget?.finish()
+      return .unavailable(.cancelled)
+    }
     let sent = CloudSendCapture()
     // 送信の処理が終わった（送った・送らなかった）合図。読む側が止めた後も、予約の確定を待ってから記録する
     let (finished, finishedSignal) = AsyncStream<Void>.makeStream()
