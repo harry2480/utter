@@ -312,8 +312,15 @@ final class TranslationCoordinator {
       return
     }
     settleFollowUp(showsPanel: false)
-    // 回答の途中で同じ履歴を開き直したら、一覧の行（止める前に読んだもの）ではなく、止めて届いた分を残したやり取りを使う
-    let settledFollowUps = active.flatMap { $0.historyID == entry.id ? $0.content.followUps : nil }
+    // 回答の途中で同じ履歴を開き直したら、一覧の行（止める前に読んだもの）ではなく、止めて届いた分を残したやり取りを使う。
+    // 画面の訳案が一覧の行と同じ版のときだけ引き継ぐ（訳し直しに失敗した・一覧がまだ旧版のときは、行の訳案と会話を組で出す）
+    let settledFollowUps = active.flatMap { active -> [TranslationFollowUpTurn]? in
+      guard active.historyID == entry.id,
+        active.content.target.rawValue == entry.target,
+        active.content.candidates.map(\.text) == entry.candidates.map(\.text)
+      else { return nil }
+      return active.content.followUps
+    }
     stopTranslation()
     stopSpeaking()
     generation += 1

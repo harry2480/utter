@@ -365,6 +365,29 @@ struct TranslationFollowUpFlowTests {
     #expect(history.stored.first?.followUps.count == 3)
   }
 
+  @Test("TRN-17: 訳し直しに失敗した後に同じ履歴を開き直したら、保存した訳案と会話を組で出す")
+  func reopeningAfterFailedRetranslationKeepsSavedConversation() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("最初"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    let id = history.stored.first?.id ?? UUID()
+
+    sender.events = { _ in [.failed(.stream(.provider(.timeout)))] }
+    coordinator.chooseTarget(.korean)
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.followUps.isEmpty == true)
+
+    coordinator.openHistory(id)
+    await coordinator.waitForHistory()
+
+    #expect(coordinator.content?.candidates == [Self.natural, Self.polite])
+    #expect(coordinator.content?.followUps.map(\.question) == ["最初"])
+    #expect(coordinator.content?.followUps.first?.answer == "回答：最初")
+  }
+
   @Test("TRN-17: 往復数の上限に達したら送らず、やり取りに理由を出す。同じ質問を重ねて出さない")
   func showsReasonWhenTurnLimitReached() async {
     let coordinator = coordinator()

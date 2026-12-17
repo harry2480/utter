@@ -46,10 +46,12 @@ public struct ConsentDisclosure: Hashable, Sendable {
       note = "キーボードの鉛筆ボタンで話したときだけ送信します。音声入力の整形への同意とは別の同意です。"
     case .transmission(.translation(let provider)):
       title = "\(Self.name(of: provider)) による翻訳"
-      content = "翻訳するために選んだテキスト（戻し訳では訳案）と、訳す先の言語・追い調整の指示（選んだチップ・パネルに打った状況（@））・スタイル区分・辞書語"
+      content =
+        "翻訳するために選んだテキスト（戻し訳では訳案）と、訳す先の言語・追い調整の指示（選んだチップ・パネルに打った状況（@））・スタイル区分・辞書語。続きの質問では原文・訳案・解説とこれまでのやり取り・質問"
       destination = Self.destination(of: provider)
       notSent = ["音声", "前面のアプリの名前"] + Self.contextNotSent
-      note = "翻訳を始めた・訳し直したときだけ送信します。パスワード欄・機密アプリ・除外アプリでは送信しません。音声入力の整形・選択テキストの編集・質問への同意とは別の同意です。"
+      note =
+        "翻訳を始めた・訳し直した・続きを質問したときだけ送信します。パスワード欄・機密アプリ・除外アプリでは送信しません。音声入力の整形・選択テキストの編集・質問への同意とは別の同意です。"
     case .transmission(.ask(let provider)):
       title = "\(Self.name(of: provider)) への質問"
       content = "聞くパネルに打った質問と、添えると選んだ選択テキスト・クリップボード、同じ会話のこれまでのやり取り、スタイル区分"
