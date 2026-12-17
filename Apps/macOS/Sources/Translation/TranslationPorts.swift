@@ -318,6 +318,17 @@ extension TranslationFollowUpSuggestion: CustomStringConvertible {
   }
 }
 
+extension TranslationFollowUpSuggestion: CustomReflectable {
+  /// 既定の Mirror は語を出すため、文字数だけにする（TRN-11）
+  var customMirror: Mirror {
+    switch self {
+    case .explainMore: Mirror(self, children: [], displayStyle: .enum)
+    case .phraseUsage(let phrase):
+      Mirror(self, children: ["phraseLength": phrase.count], displayStyle: .enum)
+    }
+  }
+}
+
 /// 翻訳パネルの状態（TRN-03）
 enum TranslationPanelPhase: Hashable, Sendable {
   /// 送っている・訳案が届いている途中

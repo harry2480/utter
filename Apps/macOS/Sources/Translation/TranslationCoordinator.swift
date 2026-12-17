@@ -312,6 +312,8 @@ final class TranslationCoordinator {
       return
     }
     settleFollowUp(showsPanel: false)
+    // 回答の途中で同じ履歴を開き直したら、一覧の行（止める前に読んだもの）ではなく、止めて届いた分を残したやり取りを使う
+    let settledFollowUps = active.flatMap { $0.historyID == entry.id ? $0.content.followUps : nil }
     stopTranslation()
     stopSpeaking()
     generation += 1
@@ -333,9 +335,11 @@ final class TranslationCoordinator {
     content.sourceKind = .history
     content.keyPhrases = entry.keyPhrases.compactMap(TranslationKeyPhrase.init(history:))
     content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
-    content.followUps = entry.followUps.map {
-      TranslationFollowUpTurn(question: $0.question, answer: $0.answer, state: .finished)
-    }
+    content.followUps =
+      settledFollowUps
+      ?? entry.followUps.map {
+        TranslationFollowUpTurn(question: $0.question, answer: $0.answer, state: .finished)
+      }
     // 開き直した後に言い直す・訳す先を変えたときは、送る直前の前面で判定し、同じ件を保存し直す
     active = makeActive(
       .history, content: content, startDecision: selection.currentFocus().decision,
@@ -768,11 +772,24 @@ final class TranslationCoordinator {
   /// 送らずに `false`。送るときの確認（同意・API キー・予算・機密）は送信側が行い、送れなければやり取りに理由を出す
   @discardableResult
   func askFollowUp(_ text: String) -> Bool {
-    guard var translation = active, translation.content.canAskFollowUp else { return false }
+    guard var translation = active, translation.content.canFollowUp else { return false }
     let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !question.isEmpty,
       question.count <= TranslationFollowUpLimits.maxQuestionCharacters
     else { return false }
+    guard translation.content.canAskFollowUp else {
+      // 往復数の上限（TRN-17）。送らずに、やり取りに理由を出す。打った質問は入力欄に残す（同じ質問を重ねて出さない）
+      let reached = TranslationFollowUpTurn.State.failed(.followUpLimitReached)
+      if translation.content.followUps.last.map({ $0.question != question || $0.state != reached })
+        ?? true
+      {
+        translation.content.followUps.append(
+          TranslationFollowUpTurn(question: question, state: reached))
+        active = translation
+        presenter.showPanel(translation.content)
+      }
+      return false
+    }
     let request = TranslationFollowUpRequest(
       source: translation.content.source, sourceLanguage: translation.content.sourceLanguage,
       targetLanguage: translation.content.target,
@@ -814,6 +831,7 @@ final class TranslationCoordinator {
     case .started(let stream):
       events = stream
     }
+    var ended = false
     for await event in events {
       guard isCurrent(number) else { return }
       switch event {
@@ -825,15 +843,20 @@ final class TranslationCoordinator {
           $0.state = .finished
         }
         recordHistory()
-        return
+        ended = true
       case .failed(let failure):
         // 届いた分は残す
         updateTurn(turn, number) { $0.state = .failed(TranslationProblem(failure)) }
         recordHistory()
-        return
+        ended = true
       }
     }
-    // 終わりの知らせがないまま閉じた（止めたときは今の送信でないとして何もしない）
+    // 止めたときは今の送信でないとして何もしない
+    guard isCurrent(number) else { return }
+    // 並びは費用の記録（予算の確定と統計）を終えてから閉じるため、ここで今月の推定費用を読み直す（翻訳と同じ）
+    reloadUsage()
+    guard !ended else { return }
+    // 終わりの知らせがないまま閉じた
     updateTurn(turn, number) { $0.state = .failed(.failed) }
     recordHistory()
   }

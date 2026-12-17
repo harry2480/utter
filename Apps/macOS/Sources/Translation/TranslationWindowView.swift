@@ -261,6 +261,8 @@ struct TranslationWindowView: View {
       HStack(spacing: 4) {
         IconButton(systemName: "doc.on.doc", title: "原文をコピー") { actions.copySource() }
         IconButton(systemName: "square.and.pencil", title: "原文を下の入力欄で直して訳し直す") {
+          // 質問を打つ欄にしていても、原文を訳し直す欄に戻す
+          model.composeMode = .translate
           composeDraft = content.source
           model.composeFocusRequest += 1
         }
