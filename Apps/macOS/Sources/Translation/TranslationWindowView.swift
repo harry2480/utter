@@ -116,6 +116,13 @@ struct TranslationWindowView: View {
       // 選んだ文の翻訳で開いたら訳案の操作（Tab・Enter）に、空で開いたら下の入力欄にフォーカスを置く
       focused = model.content != nil
     }
+    // 打った文が、もう一度試せない理由（選んだモデルの単価がないなど）で断られたら、入力欄に戻して直して送れるようにする
+    .onChange(of: model.content?.phase) { _, _ in
+      guard let content = model.content,
+        let restored = content.draftToRestore(over: composeDraft)
+      else { return }
+      composeDraft = restored
+    }
     // 状況の入力欄で打っている間は、訳案の操作に使わない（Enter は状況を決める、⌘C は入力欄の文をコピーする）
     .onChange(of: model.isEditingSituation) { _, isEditing in
       // Esc（ウィンドウが受ける）で入力をやめたときも、打ちかけの状況を捨てて訳案の操作に戻す

@@ -507,3 +507,14 @@ enum TranslationUndoResult: Hashable, Sendable {
   /// 元に戻せる置き換えがない
   case nothingToUndo
 }
+
+extension TranslationPanelContent {
+  /// 打った文が「もう一度試す」を出せない理由（選んだモデルの単価がないなど）で断られたときに、入力欄へ戻す原文。
+  /// 入力欄に打ちかけの文があれば戻さない
+  func draftToRestore(over draft: String) -> String? {
+    guard sourceKind == .typed, case .problem(let problem) = phase, !problem.canRetry,
+      draft.allSatisfy(\.isWhitespace)
+    else { return nil }
+    return source
+  }
+}
