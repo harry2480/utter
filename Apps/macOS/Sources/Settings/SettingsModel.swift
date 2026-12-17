@@ -247,6 +247,25 @@ final class SettingsModel {
     saved.refinementMode = latest.refinementMode
     saved.refinementEngine = latest.refinementEngine
     saved.cloudRefinementProvider = latest.cloudRefinementProvider
+    // 翻訳ウィンドウの調整パネル（TRN-16）で変えた値も、この画面で編集していなければ取り込む
+    let savedTranslation = saved.translationPreferences
+    let latestTranslation = latest.translationPreferences
+    if form.translationModelTier == savedTranslation.modelTier {
+      form.translationModelTier = latestTranslation.modelTier
+    }
+    if form.translationStyle == savedTranslation.style {
+      form.translationStyle = latestTranslation.style
+    }
+    if form.translationReading == savedTranslation.reading {
+      form.translationReading = latestTranslation.reading
+    }
+    if form.translationSendsOnEnter == savedTranslation.sendsOnEnter {
+      form.translationSendsOnEnter = latestTranslation.sendsOnEnter
+    }
+    saved.translationPreferences.modelTier = latestTranslation.modelTier
+    saved.translationPreferences.style = latestTranslation.style
+    saved.translationPreferences.reading = latestTranslation.reading
+    saved.translationPreferences.sendsOnEnter = latestTranslation.sendsOnEnter
     // 翻訳パネルが足した直近の状況は画面で編集しないため、そのまま取り込む
     saved.translationPreferences.recentSituations = latest.translationPreferences.recentSituations
     recentTranslationSituationCount = latest.translationPreferences.recentSituations.count
