@@ -435,6 +435,29 @@ struct TranslationFollowUpFlowTests {
     #expect(coordinator.content?.followUps.isEmpty == true)
   }
 
+  @Test("TRN-12・17: 保存を断られた版を訳し直した後に開き直すと、保存済みの訳案と会話を出す")
+  func reopeningAfterUnsavedRetranslationShowsSavedVersion() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("最初"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    let id = history.stored.first?.id ?? UUID()
+
+    inspector.secure = .on
+    coordinator.openHistory(id)
+    inspector.secure = .off
+    coordinator.chooseTarget(.korean)
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.target == .korean)
+    #expect(history.stored.first?.target == TextLanguage.japanese.rawValue)
+
+    coordinator.openHistory(id)
+    #expect(coordinator.content?.target == .japanese)
+    #expect(coordinator.content?.followUps.map(\.question) == ["最初"])
+  }
+
   @Test("TRN-17: 回答の途中で訳す先を変えると、停止と同じく届いた分を前の版で履歴に保存してから訳し直す")
   func retranslatingWhileAnsweringKeepsDelivered() async {
     let coordinator = coordinator()

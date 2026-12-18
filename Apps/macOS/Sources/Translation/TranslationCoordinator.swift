@@ -324,9 +324,10 @@ final class TranslationCoordinator {
       return active.content.followUps
     }
     // 同じ件を訳し直し終えた後に、一覧がまだ旧版のまま開き直したら、旧版の訳案と会話を出さない（消した会話を送り直さない）。
-    // 今の画面（新しい版）をそのまま出し、一覧を読み直す
+    // 今の画面（新しい版）をそのまま出し、一覧を読み直す。新しい版を履歴に残さない（開始時の判定で保存を断る）ときは、
+    // 一覧は旧版ではなく保存済みの版なので、そちらを出す
     if let active, active.historyID == entry.id, active.content.phase == .finished,
-      settledFollowUps == nil,
+      active.startDecision.allowsHistory, settledFollowUps == nil,
       active.content.target.rawValue != entry.target
         || active.content.candidates.map(\.text) != entry.candidates.map(\.text)
     {
