@@ -193,6 +193,8 @@ final class StubTranslationSpeaker: TranslationSpeaking {
 @MainActor
 final class StubTranslationHistory: TranslationHistoryAccess {
   var isEnabled = true
+  /// 書き込みを受けても一覧に反映しない（一覧が旧版のまま残る間を模す）
+  var holdsWrites = false
   private(set) var stored: [TranslationHistoryEntry] = []
   private(set) var decisions: [SensitiveInputDecision] = []
   private let gate = InputHistoryRemovalGate()
@@ -205,7 +207,8 @@ final class StubTranslationHistory: TranslationHistoryAccess {
   ) async {
     decisions.append(startDecision)
     // 保存層と同じく、翻訳を始めた後に全部消していれば書き込まない
-    guard isEnabled, startDecision.allowsHistory, generation == gate.current else { return }
+    guard isEnabled, startDecision.allowsHistory, generation == gate.current, !holdsWrites
+    else { return }
     stored.removeAll { $0.id == entry.id }
     stored.insert(entry, at: 0)
   }

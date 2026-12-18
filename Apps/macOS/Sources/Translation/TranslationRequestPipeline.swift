@@ -277,8 +277,9 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     _ events: StoppableAsyncStream<Event>, as purpose: UsageEvent.Purpose,
     sending: PreparedSending, outcome: @escaping (Event?, Bool) -> UsageEvent.Outcome?
   ) -> StoppableAsyncStream<Event> {
+    // 途中の出来事は全文を持つため最新のものだけを残すが、終わりの出来事の直前の途中の出来事を捨てないよう2つまで残す
     StoppableAsyncStream(
-      AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+      AsyncStream(bufferingPolicy: .bufferingNewest(2)) { continuation in
         let task = Task { @MainActor [weak self] in
           var last: Event?
           for await event in events {

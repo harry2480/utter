@@ -174,9 +174,10 @@ public struct TranslationFollowUpRouter: TranslationFollowUpSending {
   ) -> StoppableAsyncStream<TranslationFollowUpEvent> {
     let sender = sender
     let builder = builder
-    // 途中の回答はその時点までの全文を持つため、読む側が遅れても最新の1つだけを残す
+    // 途中の回答はその時点までの全文を持つため、読む側が遅れても最新のものだけを残す。
+    // 終わりの出来事（失敗・終わり）の直前の途中の回答を捨てないよう、2つまで残す（失敗には回答を持たせないため）
     return StoppableAsyncStream(
-      AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+      AsyncStream(bufferingPolicy: .bufferingNewest(2)) { continuation in
         let task = Task {
           defer { continuation.finish() }
           if let issue = request.issue {

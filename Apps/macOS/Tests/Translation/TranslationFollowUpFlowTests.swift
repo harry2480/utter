@@ -392,6 +392,69 @@ struct TranslationFollowUpFlowTests {
     #expect(history.stored.first?.followUps.count == 3)
   }
 
+  @Test("TRN-12・17: 保存を断られた会話は、同じ履歴を開き直しても引き継がず、保存した会話を出す")
+  func reopeningDoesNotCarryUnsavedConversation() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("最初"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    let id = history.stored.first?.id ?? UUID()
+
+    // 機密の入力中に開き直すと、開き直した件は履歴に残さない
+    inspector.secure = .on
+    coordinator.openHistory(id)
+    inspector.secure = .off
+    #expect(coordinator.askFollowUp("次"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.followUps.map(\.question) == ["最初", "次"])
+    #expect(history.stored.first?.followUps.count == 1)
+
+    coordinator.openHistory(id)
+    #expect(coordinator.content?.followUps.map(\.question) == ["最初"])
+  }
+
+  @Test("TRN-17: 訳し直し終えた後に一覧が旧版のまま同じ件を開き直しても、旧版の訳案と会話を出さない")
+  func reopeningStaleListAfterRetranslationKeepsNewVersion() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("最初"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    let id = history.stored.first?.id ?? UUID()
+
+    history.holdsWrites = true
+    coordinator.chooseTarget(.korean)
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.target == .korean)
+
+    coordinator.openHistory(id)
+    #expect(coordinator.content?.target == .korean)
+    #expect(coordinator.content?.followUps.isEmpty == true)
+  }
+
+  @Test("TRN-17: 回答の途中で訳す先を変えると、停止と同じく届いた分を前の版で履歴に保存してから訳し直す")
+  func retranslatingWhileAnsweringKeepsDelivered() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    sender.keepsFollowUpOpen = true
+    sender.followUpEvents = { _ in [.partial("途中まで")] }
+    #expect(coordinator.askFollowUp("最初"))
+    for _ in 0..<200 where coordinator.content?.followUps.last?.answer != "途中まで" {
+      await Task.yield()
+    }
+    sender.events = { _ in [.failed(.stream(.provider(.budgetExceeded)))] }
+    coordinator.chooseTarget(.korean)
+    sender.openFollowUpStream?.finish()
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    #expect(history.stored.first?.target == TextLanguage.japanese.rawValue)
+    #expect(history.stored.first?.followUps == [.init(question: "最初", answer: "途中まで")])
+  }
+
   @Test("TRN-17: 訳し直しに失敗した後に同じ履歴を開き直したら、保存した訳案と会話を組で出す")
   func reopeningAfterFailedRetranslationKeepsSavedConversation() async {
     let coordinator = coordinator()

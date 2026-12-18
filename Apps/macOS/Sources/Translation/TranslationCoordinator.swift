@@ -314,12 +314,25 @@ final class TranslationCoordinator {
     settleFollowUp(showsPanel: false)
     // 回答の途中で同じ履歴を開き直したら、一覧の行（止める前に読んだもの）ではなく、止めて届いた分を残したやり取りを使う。
     // 画面の訳案が一覧の行と同じ版のときだけ引き継ぐ（訳し終えた画面だけ。訳し直しの途中・失敗した・一覧がまだ旧版のときは、行の訳案と会話を組で出す）
+    // 保存を断られた（開始時の判定で履歴に残さない）会話は引き継がない。開き直した後の判定で、保存しなかった会話を保存し直さない
     let settledFollowUps = active.flatMap { active -> [TranslationFollowUpTurn]? in
       guard active.historyID == entry.id, active.content.phase == .finished,
+        active.startDecision.allowsHistory,
         active.content.target.rawValue == entry.target,
         active.content.candidates.map(\.text) == entry.candidates.map(\.text)
       else { return nil }
       return active.content.followUps
+    }
+    // 同じ件を訳し直し終えた後に、一覧がまだ旧版のまま開き直したら、旧版の訳案と会話を出さない（消した会話を送り直さない）。
+    // 今の画面（新しい版）をそのまま出し、一覧を読み直す
+    if let active, active.historyID == entry.id, active.content.phase == .finished,
+      settledFollowUps == nil,
+      active.content.target.rawValue != entry.target
+        || active.content.candidates.map(\.text) != entry.candidates.map(\.text)
+    {
+      presenter.showPanel(active.content)
+      reloadHistory()
+      return
     }
     stopTranslation()
     stopSpeaking()
@@ -480,6 +493,8 @@ final class TranslationCoordinator {
   /// 訳す先を選び直して訳し直す（例外7 の「別の言語を選ぶ」）。選んだ言語は次回の初期値にする。
   /// 空の状態では送らず、次に打った文を訳す先にする
   func chooseTarget(_ language: TextLanguage) {
+    // 回答の途中なら、停止ボタンと同じく止めて届いた分を残し、訳す先を変える前の版で履歴に保存する
+    settleFollowUp(showsPanel: false)
     guard var translation = active else {
       guard isWindowOpen else { return }
       sender.rememberTarget(language)
@@ -929,6 +944,9 @@ final class TranslationCoordinator {
       return true
     }
     guard situation.count <= TranslationLimits.maxSituationCharacters else { return false }
+    // 回答の途中なら、停止ボタンと同じく止めて届いた分を残し、履歴に保存してから訳し直す
+    settleFollowUp(showsPanel: false)
+    translation = active ?? translation
     // 選択のない翻訳（打った文・開き直した履歴）は、今の前面ではなく翻訳を始めたときの判定で決める
     let decision =
       translation.selection.map { selection.sensitivity(of: $0.target, app: $0.app) }
@@ -957,6 +975,9 @@ final class TranslationCoordinator {
   /// 状況を外して、同じ原文で訳し直す（TRN-06）。状況を決めていなければ何もしない
   func clearSituation() {
     guard var translation = active, translation.content.situation != nil else { return }
+    // 回答の途中なら、停止ボタンと同じく止めて届いた分を残し、履歴に保存してから訳し直す
+    settleFollowUp(showsPanel: false)
+    translation = active ?? translation
     translation.content.situation = nil
     active = translation
     startTranslation()
