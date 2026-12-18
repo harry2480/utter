@@ -163,7 +163,8 @@ final class TranslationRequestPipeline: TranslationRequestSending {
 
   func sendFollowUp(
     _ request: TranslationFollowUpRequest,
-    sensitivity: @escaping @MainActor () -> SensitiveInputDecision
+    sensitivity: @escaping @MainActor () -> SensitiveInputDecision,
+    didRecord: @escaping @MainActor () -> Void
   ) async -> TranslationFollowUpSendStart {
     let prepared = await prepare(
       request.transmission, destination: request.destination, sensitivity: sensitivity,
@@ -181,7 +182,8 @@ final class TranslationRequestPipeline: TranslationRequestSending {
         didSend: { sending.sent.capture($0) }, didFinish: sending.didFinish)
       return .started(
         recording(
-          events, as: .translationFollowUp, sending: sending, outcome: Self.followUpOutcome))
+          events, as: .translationFollowUp, sending: sending, outcome: Self.followUpOutcome,
+          didRecord: didRecord))
     }
   }
 
@@ -275,7 +277,8 @@ final class TranslationRequestPipeline: TranslationRequestSending {
   /// 届いた出来事をそのまま返し、終わったときに統計を記録する（AI-08）。読む側が止めたら元の並びも止める
   private func recording<Event: Sendable>(
     _ events: StoppableAsyncStream<Event>, as purpose: UsageEvent.Purpose,
-    sending: PreparedSending, outcome: @escaping (Event?, Bool) -> UsageEvent.Outcome?
+    sending: PreparedSending, outcome: @escaping (Event?, Bool) -> UsageEvent.Outcome?,
+    didRecord: @escaping @MainActor () -> Void = {}
   ) -> StoppableAsyncStream<Event> {
     // 途中の出来事は全文を持つため最新のものだけを残すが、終わりの出来事の直前の途中の出来事を捨てないよう2つまで残す
     StoppableAsyncStream(
@@ -291,6 +294,8 @@ final class TranslationRequestPipeline: TranslationRequestSending {
           await self?.finishSending(
             purpose: purpose, outcome: outcome(last, sending.sent.report != nil),
             sending: sending)
+          // 読む側が止めた（並びを捨てた）後も、記録を終えたことを知らせる
+          didRecord()
           continuation.finish()
         }
         continuation.onTermination = { _ in task.cancel() }

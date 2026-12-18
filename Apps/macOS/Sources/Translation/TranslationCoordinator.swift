@@ -319,10 +319,13 @@ final class TranslationCoordinator {
     settleFollowUp(showsPanel: false)
     // 回答の途中で同じ履歴を開き直したら、一覧の行（止める前に読んだもの）ではなく、止めて届いた分を残したやり取りを使う。
     // 画面の訳案が一覧の行と同じ版のときだけ引き継ぐ（訳し終えた画面だけ。訳し直しの途中・失敗した・一覧がまだ旧版のときは、行の訳案と会話を組で出す）
-    // 保存を断られた（開始時の判定で履歴に残さない）会話は引き継がない。開き直した後の判定で、保存しなかった会話を保存し直さない
+    // 保存を断られた（開始時の判定で履歴に残さない）会話は引き継がない。開き直した後の判定で、保存しなかった会話を保存し直さない。
+    // 引き継ぐのは、その書き込みをまだ一覧に読み込んでいない間だけ。書き終えて読み直した一覧は保存済みの会話を持つ
+    // （履歴をオフにしていたなど、保存されなかった会話を後から保存し直さない）
+    let historyListIsBehind = historyEntriesReflectsWrites < historyWritesRequested
     let settledFollowUps = active.flatMap { active -> [TranslationFollowUpTurn]? in
       guard active.historyID == entry.id, active.content.phase == .finished,
-        active.startDecision.allowsHistory,
+        active.startDecision.allowsHistory, historyListIsBehind,
         active.content.target.rawValue == entry.target,
         active.content.candidates.map(\.text) == entry.candidates.map(\.text)
       else { return nil }
@@ -332,7 +335,7 @@ final class TranslationCoordinator {
     // 今の画面（新しい版）をそのまま出し、一覧を読み直す。書き込みを終えた後に読んだ一覧は保存済みの版なので
     // （保存を断られた・失敗したときも）、そちらを出す
     if let active, active.historyID == entry.id, active.content.phase == .finished,
-      historyEntriesReflectsWrites < historyWritesRequested, settledFollowUps == nil,
+      historyListIsBehind, settledFollowUps == nil,
       active.content.target.rawValue != entry.target
         || active.content.candidates.map(\.text) != entry.candidates.map(\.text)
     {
@@ -852,8 +855,10 @@ final class TranslationCoordinator {
 
   private func sendFollowUp(_ request: TranslationFollowUpRequest, turn: UUID, number: Int) async {
     guard let translation = active else { return }
+    // 費用の記録を終えたら今月の推定費用を読み直す。止めたとき（この送信が今のものでなくなった後）も読み直す
     let start = await sender.sendFollowUp(
-      request, sensitivity: sendSensitivity(translation.selection))
+      request, sensitivity: sendSensitivity(translation.selection),
+      didRecord: { [weak self] in self?.reloadUsage() })
     guard isCurrent(number) else { return }
     let events: StoppableAsyncStream<TranslationFollowUpEvent>
     switch start {
@@ -883,11 +888,8 @@ final class TranslationCoordinator {
         ended = true
       }
     }
-    // 止めたときは今の送信でないとして何もしない
-    guard isCurrent(number) else { return }
-    // 並びは費用の記録（予算の確定と統計）を終えてから閉じるため、ここで今月の推定費用を読み直す（翻訳と同じ）
-    reloadUsage()
-    guard !ended else { return }
+    // 止めたときは今の送信でないとして何もしない（今月の推定費用は `didRecord` で読み直す）
+    guard isCurrent(number), !ended else { return }
     // 終わりの知らせがないまま閉じた
     updateTurn(turn, number) { $0.state = .failed(.failed) }
     recordHistoryIfAnswered(turn)

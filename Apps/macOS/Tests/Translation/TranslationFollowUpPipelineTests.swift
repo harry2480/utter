@@ -76,7 +76,9 @@ struct TranslationFollowUpPipelineTests {
     _ pipeline: TranslationRequestPipeline,
     decision: SensitiveInputDecision = TranslationFollowUpPipelineTests.allowed
   ) async -> Result<[TranslationFollowUpEvent], TranslationProblemError> {
-    switch await pipeline.sendFollowUp(Self.request, sensitivity: { decision }) {
+    switch await pipeline.sendFollowUp(
+      Self.request, sensitivity: { decision }, didRecord: {})
+    {
     case .unavailable(let problem):
       return .failure(TranslationProblemError(problem: problem))
     case .started(let stream):
@@ -182,7 +184,7 @@ struct TranslationFollowUpPipelineTests {
       sensitivity: {
         calls += 1
         return calls == 1 ? Self.allowed : Self.secure
-      })
+      }, didRecord: {})
     guard case .unavailable(.sensitiveInput) = start else {
       Issue.record("送らない理由が機密入力になっていない")
       return
@@ -197,10 +199,11 @@ struct TranslationFollowUpPipelineTests {
       .event(.text("途中まで")), .event(.usage(TokenUsage(inputTokens: 300, outputTokens: 3))), .hang,
     ])
     let pipeline = try pipeline(Self.ready(), provider: provider)
+    let recorded = HandoffChecks()
     let reader = Task {
       guard
         case .started(let stream) = await pipeline.sendFollowUp(
-          Self.request, sensitivity: { Self.allowed })
+          Self.request, sensitivity: { Self.allowed }, didRecord: { recorded.count += 1 })
       else { return "" }
       var delivered = ""
       for await event in stream {
@@ -217,6 +220,11 @@ struct TranslationFollowUpPipelineTests {
     }
     #expect(usage.events.map(\.purpose) == [.translationFollowUp])
     #expect(usage.events.first?.outcome == .cancelled)
+    // 止めた後も、記録を終えたことを知らせる（推定費用を読み直せるように）
+    for _ in 0..<200 where recorded.count == 0 {
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(recorded.count == 1)
   }
 
   @Test("TRN-17: 統計の結果の区分。送らずに終えたものは記録しない")

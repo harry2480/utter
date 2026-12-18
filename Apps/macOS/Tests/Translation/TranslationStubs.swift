@@ -79,7 +79,8 @@ final class StubTranslationRequestSender: TranslationRequestSending {
 
   func sendFollowUp(
     _ request: TranslationFollowUpRequest,
-    sensitivity: @escaping @MainActor () -> SensitiveInputDecision
+    sensitivity: @escaping @MainActor () -> SensitiveInputDecision,
+    didRecord: @escaping @MainActor () -> Void
   ) async -> TranslationFollowUpSendStart {
     let decision = sensitivity()
     followUpDecisions.append(decision)
@@ -87,6 +88,8 @@ final class StubTranslationRequestSender: TranslationRequestSending {
     guard decision.allowsCloudTransmission else { return .unavailable(.sensitiveInput) }
     followUpRequests.append(request)
     let (stream, continuation) = AsyncStream.makeStream(of: TranslationFollowUpEvent.self)
+    // 本番と同じく、並びが終わった（読む側が止めたときも）後に費用の記録を終えたと知らせる
+    continuation.onTermination = { _ in Task { @MainActor in didRecord() } }
     for event in followUpEvents(request) { continuation.yield(event) }
     if keepsFollowUpOpen {
       openFollowUpStream = continuation

@@ -506,6 +506,27 @@ struct TranslationFollowUpFlowTests {
     #expect(history.stored.first?.followUps == [.init(question: "最初", answer: "途中まで")])
   }
 
+  @Test("TRN-12・17: 履歴をオフにして質問した会話は、オンに戻して同じ件を開き直しても引き継がず、保存した会話を出す")
+  func reopeningAfterHistoryOffDoesNotCarryConversation() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("最初"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    let id = history.stored.first?.id ?? UUID()
+
+    history.isEnabled = false
+    #expect(coordinator.askFollowUp("オフの間"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    history.isEnabled = true
+    coordinator.historySettingsChanged()
+    await coordinator.waitForHistory()
+
+    coordinator.openHistory(id)
+    #expect(coordinator.content?.followUps.map(\.question) == ["最初"])
+  }
+
   @Test("TRN-17: 訳し直しに失敗した後に同じ履歴を開き直したら、保存した訳案と会話を組で出す")
   func reopeningAfterFailedRetranslationKeepsSavedConversation() async {
     let coordinator = coordinator()
@@ -599,6 +620,35 @@ struct TranslationFollowUpFlowTests {
     #expect(
       presenter.events.last(where: { if case .usage = $0 { true } else { false } })
         == .usage("¥150"))
+  }
+
+  @Test("TRN-14・17: 回答を途中で止めても、費用の記録の後に今月の推定費用を読み直す")
+  func reloadsUsageAfterStoppedFollowUp() async {
+    usage.text = "¥120"
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    await coordinator.waitForHistory()
+    #expect(coordinator.translateTyped("Let me take a look at it."))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    let reads = usage.reads
+
+    usage.text = "¥130"
+    sender.keepsFollowUpOpen = true
+    sender.followUpEvents = { _ in [.partial("途中まで")] }
+    #expect(coordinator.askFollowUp("もう少し詳しく解説して"))
+    for _ in 0..<200 where coordinator.content?.followUps.last?.answer != "途中まで" {
+      await Task.yield()
+    }
+    coordinator.stopFollowUp()
+    await coordinator.waitForTranslation()
+    for _ in 0..<200 where usage.reads == reads { await Task.yield() }
+    await coordinator.waitForHistory()
+
+    #expect(usage.reads == reads + 1)
+    #expect(
+      presenter.events.last(where: { if case .usage = $0 { true } else { false } })
+        == .usage("¥130"))
   }
 
   @Test("TRN-12・17: 履歴がオフなら、質問と回答も残さない")

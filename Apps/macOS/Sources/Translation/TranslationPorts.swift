@@ -32,10 +32,12 @@ protocol TranslationRequestSending: AnyObject {
     sensitivity: @escaping @MainActor () -> SensitiveInputDecision
   ) async -> TranslationSendStart
   /// 続きの質問（TRN-17）を送る。確認（翻訳の同意・API キー・予算・送る直前の機密の判定）とモデルは翻訳と同じで、
-  /// 統計は用途「翻訳の質問」で記録する。そろわなければ送らずに理由を返す
+  /// 統計は用途「翻訳の質問」で記録する。そろわなければ送らずに理由を返す。
+  /// 送り始めたら、費用の記録（予算の確定と統計）を終えたときに `didRecord` を呼ぶ（途中で止めたときも）
   func sendFollowUp(
     _ request: TranslationFollowUpRequest,
-    sensitivity: @escaping @MainActor () -> SensitiveInputDecision
+    sensitivity: @escaping @MainActor () -> SensitiveInputDecision,
+    didRecord: @escaping @MainActor () -> Void
   ) async -> TranslationFollowUpSendStart
 }
 
