@@ -253,6 +253,33 @@ struct TranslationFollowUpFlowTests {
     #expect(presenter.events.last == .copy("途中まで"))
   }
 
+  @Test("TRN-12・17: 回答が何も届かずに失敗・停止した質問では、履歴を書き戻さない（保持期間を延ばさない）")
+  func failedFollowUpWithoutAnswerDoesNotRewriteHistory() async {
+    sender.followUpEvents = { _ in [.failed(.stream(.provider(.budgetExceeded)))] }
+    let coordinator = coordinator()
+    await translated(coordinator)
+    await coordinator.waitForHistory()
+    #expect(history.decisions.count == 1)
+
+    #expect(coordinator.askFollowUp("もう少し詳しく解説して"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.followUps.last?.state == .failed(.budgetExceeded))
+    #expect(history.decisions.count == 1)
+
+    sender.keepsFollowUpOpen = true
+    sender.followUpEvents = { _ in [] }
+    #expect(coordinator.askFollowUp("例文を出して"))
+    for _ in 0..<200 where coordinator.content?.isAnsweringFollowUp != true { await Task.yield() }
+    coordinator.stopFollowUp()
+    sender.openFollowUpStream?.finish()
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.followUps.last?.state == .stopped)
+    #expect(history.decisions.count == 1)
+    #expect(history.stored.first?.followUps == [])
+  }
+
   @Test("TRN-17: 閉じると、回答の途中でも届いた分を履歴に保存する")
   func closeKeepsDelivered() async {
     sender.keepsFollowUpOpen = true

@@ -854,7 +854,7 @@ final class TranslationCoordinator {
       case .failed(let failure):
         // 届いた分は残す
         updateTurn(turn, number) { $0.state = .failed(TranslationProblem(failure)) }
-        recordHistory()
+        recordHistoryIfAnswered(turn)
         ended = true
       }
     }
@@ -865,6 +865,14 @@ final class TranslationCoordinator {
     guard !ended else { return }
     // 終わりの知らせがないまま閉じた
     updateTurn(turn, number) { $0.state = .failed(.failed) }
+    recordHistoryIfAnswered(turn)
+  }
+
+  /// 失敗・停止した続きの質問の回答が一部でも届いていたときだけ、履歴に保存する（TRN-17）。
+  /// 何も届いていなければ残すものがないため書き戻さない（保持期間を過ぎた行の更新時刻を延ばさない, TRN-12）
+  private func recordHistoryIfAnswered(_ turn: UUID) {
+    guard active?.content.followUps.first(where: { $0.id == turn })?.isExchange == true
+    else { return }
     recordHistory()
   }
 
@@ -894,7 +902,7 @@ final class TranslationCoordinator {
     translation.content.followUps[last].state = .stopped
     active = translation
     if showsPanel { presenter.showPanel(translation.content) }
-    recordHistory()
+    recordHistoryIfAnswered(translation.content.followUps[last].id)
   }
 
   /// 続きの質問の回答をコピーする（TRN-17）。置き換えには使わない。届いている途中・回答がなければ `false`
