@@ -379,7 +379,8 @@ struct TranslationFollowUpFlowTests {
 
     #expect(coordinator.content?.followUps.map(\.question) == ["最初", "次"])
     #expect(coordinator.content?.followUps.last?.answer == "途中まで")
-    #expect(coordinator.content?.followUps.last?.state == .stopped)
+    // 止めた分を保存してから読み直した一覧で開くため、ほかの履歴と同じく受け終えたやり取りとして出す
+    #expect(coordinator.content?.followUps.last?.state == .finished)
 
     sender.keepsFollowUpOpen = false
     sender.followUpEvents = { request in
