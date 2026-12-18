@@ -215,15 +215,18 @@ final class StubTranslationHistory: TranslationHistoryAccess {
   func record(
     _ entry: TranslationHistoryEntry, startDecision: SensitiveInputDecision,
     generation: InputHistoryRemovalGate.Generation
-  ) async {
+  ) async -> TranslationHistorySkipReason? {
     if pausesWrites {
       await withCheckedContinuation { pausedWrites.append($0) }
     }
     decisions.append(startDecision)
-    // 保存層と同じく、翻訳を始めた後に全部消していれば書き込まない
-    guard isEnabled, startDecision.allowsHistory, generation == gate.current else { return }
+    // 保存層と同じく、書き込みの時点で無効・機密入力で始めた・翻訳を始めた後に全部消していれば書き込まない
+    guard isEnabled else { return .disabled }
+    guard startDecision.allowsHistory else { return .sensitiveInput }
+    guard generation == gate.current else { return .removedAll }
     stored.removeAll { $0.id == entry.id }
     stored.insert(entry, at: 0)
+    return nil
   }
 
   func entries() async -> [TranslationHistoryEntry] { isEnabled ? stored : [] }

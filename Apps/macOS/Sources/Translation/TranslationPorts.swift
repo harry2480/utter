@@ -48,10 +48,12 @@ protocol TranslationHistoryAccess: AnyObject {
   var isEnabled: Bool { get }
   /// 全削除の世代。翻訳を始めたときに読み、保存のときに渡す
   func currentGeneration() -> InputHistoryRemovalGate.Generation
-  /// 翻訳を保存する（同じ ID は置き換える）。保存できなくても翻訳は続ける
+  /// 翻訳を保存する（同じ ID は置き換える）。保存できなくても翻訳は続ける。保存しなかった理由を返す（保存した・読めなかったなら `nil`）
+  @discardableResult
   func record(
     _ entry: TranslationHistoryEntry, startDecision: SensitiveInputDecision,
-    generation: InputHistoryRemovalGate.Generation) async
+    generation: InputHistoryRemovalGate.Generation
+  ) async -> TranslationHistorySkipReason?
   /// 最終更新の新しい順の履歴。無効・読めなければ空
   func entries() async -> [TranslationHistoryEntry]
 }
@@ -66,7 +68,7 @@ final class DisabledTranslationHistory: TranslationHistoryAccess {
   func record(
     _ entry: TranslationHistoryEntry, startDecision: SensitiveInputDecision,
     generation: InputHistoryRemovalGate.Generation
-  ) async {}
+  ) async -> TranslationHistorySkipReason? { .disabled }
   func entries() async -> [TranslationHistoryEntry] { [] }
 }
 

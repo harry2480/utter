@@ -493,6 +493,78 @@ struct TranslationFollowUpFlowTests {
     #expect(history.stored.first?.followUps.map(\.question) == ["最初"])
   }
 
+  @Test("TRN-12・17: 書き込みを待って別の件を開く間に訳し直しを始めたら、その件を開かず訳し直しを続ける")
+  func retranslatingWhileWaitingCancelsPendingOpen() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    await coordinator.waitForHistory()
+    let first = history.stored.first?.id ?? UUID()
+    #expect(coordinator.translateTyped("Second one."))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    coordinator.openHistory(first)
+
+    history.pausesWrites = true
+    #expect(coordinator.askFollowUp("最初"))
+    await coordinator.waitForTranslation()
+    let second = history.stored.first { $0.id != first }?.id ?? UUID()
+    coordinator.openHistory(second)
+    coordinator.chooseTarget(.korean)
+    await coordinator.waitForTranslation()
+
+    history.resumeWrites()
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.target == .korean)
+    #expect(coordinator.content?.source != "Second one.")
+  }
+
+  @Test("TRN-12・17: 書き込みの時点で履歴がオフで断られた翻訳は、オンに戻した後の回答でも保存し直さない")
+  func refusedAtWriteIsNotSavedAfterReenabling() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("最初"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    history.pausesWrites = true
+    #expect(coordinator.askFollowUp("書き込み待ち"))
+    await coordinator.waitForTranslation()
+    history.isEnabled = false
+    history.resumeWrites()
+    await coordinator.waitForHistory()
+    history.isEnabled = true
+    #expect(coordinator.askFollowUp("オンの後"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    #expect(history.stored.first?.followUps.map(\.question) == ["最初"])
+  }
+
+  @Test("TRN-12・17: 履歴がオフの間に送った質問は、オンに戻した後に回答が届いても保存しない")
+  func questionSentWhileOffIsNotSaved() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("最初"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    history.isEnabled = false
+    sender.keepsFollowUpOpen = true
+    sender.followUpEvents = { _ in [.partial("途中")] }
+    #expect(coordinator.askFollowUp("オフの間"))
+    for _ in 0..<200 where coordinator.content?.followUps.last?.answer != "途中" {
+      await Task.yield()
+    }
+    history.isEnabled = true
+    coordinator.historySettingsChanged()
+    sender.openFollowUpStream?.yield(.finished(.init(text: "回答", usage: nil)))
+    sender.openFollowUpStream?.finish()
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    #expect(history.stored.first?.followUps.map(\.question) == ["最初"])
+  }
+
   @Test("TRN-12・17: 訳し直しの保存を断られた（履歴をオフにした）後は、同じ件を開き直すと保存済みの訳案と会話を出す")
   func reopeningAfterRefusedSaveShowsSavedVersion() async {
     let coordinator = coordinator()

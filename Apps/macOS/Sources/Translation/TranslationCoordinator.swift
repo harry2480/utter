@@ -234,7 +234,9 @@ final class TranslationCoordinator {
     ActiveTranslation(
       origin: origin, content: content, generation: generation, historyID: historyID,
       startedAt: startedAt ?? now(), startDecision: startDecision,
-      historyGeneration: historyGeneration ?? history.currentGeneration())
+      historyGeneration: historyGeneration ?? history.currentGeneration(),
+      // 履歴がオフの間に始めた翻訳は、オンに戻しても後から保存しない
+      historyRefused: !history.isEnabled)
   }
 
   /// ウィンドウを開いたときに一度だけ、履歴の一覧と今月の推定費用を読む
@@ -390,6 +392,8 @@ final class TranslationCoordinator {
 
   /// 設定が変わったとき。履歴のオン・オフが変わっていれば一覧を読み直す
   func historySettingsChanged() {
+    // 履歴をオフにしたら、今の翻訳（回答を待っている質問を含む）はオンに戻しても後から保存しない
+    if !history.isEnabled { active?.historyRefused = true }
     guard isWindowOpen, history.isEnabled != shownHistoryEnabled else { return }
     reloadHistory()
   }
@@ -459,7 +463,11 @@ final class TranslationCoordinator {
     historyWritesRequested += 1
     historyWrite = Task { [weak self] in
       await previous?.value
-      await history.record(entry, startDecision: decision, generation: generation)
+      let skipped = await history.record(entry, startDecision: decision, generation: generation)
+      // 書き込みの時点で履歴がオフで断られたら、オンに戻しても後から保存しない
+      if skipped == .disabled, self?.active?.historyID == entry.id {
+        self?.active?.historyRefused = true
+      }
       self?.historyWritesFinished += 1
       self?.reloadHistory()
     }
@@ -554,6 +562,8 @@ final class TranslationCoordinator {
 
   /// 前の送信を止めて、新しい番号で1回送る
   private func startRequest(_ kind: TranslationRequest.Kind) {
+    // 書き込みを待って開こうとしていた履歴は開かない（今の画面で訳し直しなどを始めた）
+    pendingHistoryOpen = nil
     stopTranslation()
     requestNumber += 1
     let number = requestNumber
@@ -804,6 +814,8 @@ final class TranslationCoordinator {
   /// 送らずに `false`。送るときの確認（同意・API キー・予算・機密）は送信側が行い、送れなければやり取りに理由を出す
   @discardableResult
   func askFollowUp(_ text: String) -> Bool {
+    // 履歴がオフの間に送った質問を含む会話は、オンに戻した後に回答が届いても保存しない
+    if !history.isEnabled { active?.historyRefused = true }
     guard var translation = active, translation.content.canFollowUp else { return false }
     // 書き込みを待って開こうとしていた履歴は開かない（今の画面で質問した）
     pendingHistoryOpen = nil
