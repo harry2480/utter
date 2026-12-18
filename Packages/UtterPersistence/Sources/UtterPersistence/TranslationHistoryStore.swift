@@ -109,11 +109,15 @@ public struct TranslationHistoryStore: Sendable {
 
   /// 履歴をすべて消す（設定の「履歴を消す」）。
   ///
-  /// 削除を書き込む前に全削除の世代を進め、それより前に始めた保存が後から書き込まれないようにする
+  /// 削除を書き込む前に全削除の世代を進め、それより前に始めた保存が後から書き込まれないようにする。
+  /// 削除を書き込んだ同じ書き込みの中でもう一度進め、削除の途中で読んだ世代と一覧（消す前の行）を組にさせない
+  /// （書き込みと読み込みは1つのキューで順に行うため、最後の世代を読んだ後の読み込みは削除の後になる）
   public func removeAll() throws {
+    let removalGate = removalGate
     removalGate.advance()
     try database.writer.write { db in
       try db.execute(sql: "DELETE FROM translationHistory")
+      removalGate.advance()
     }
   }
 

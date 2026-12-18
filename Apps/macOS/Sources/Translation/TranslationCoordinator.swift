@@ -64,6 +64,8 @@ final class TranslationCoordinator {
     let startDecision: SensitiveInputDecision
     /// 翻訳を始めた時点の履歴の全削除の世代
     let historyGeneration: InputHistoryRemovalGate.Generation
+    /// 履歴がオフで保存しなかったか。オンに戻しても、この翻訳（オフの間の訳案・会話を含む）は後から保存しない
+    var historyRefused = false
 
     /// 選んだ文の翻訳なら、その入力欄と範囲
     var selection: CapturedSelection? {
@@ -98,6 +100,8 @@ final class TranslationCoordinator {
   private var historyEntriesReflectsWrites = 0
   private var historyLoad: Task<Void, Never>?
   private var historyLoadNumber = 0
+  /// 書き込みを一覧に読み込むのを待ってから開く履歴と、頼んだときの世代（その後に別の翻訳を始めていれば開かない）
+  private var pendingHistoryOpen: (id: UUID, generation: Int)?
   /// 一覧に出している「履歴が有効か」。設定が変わったときに読み直すかの判定に使う
   private var shownHistoryEnabled: Bool?
   private var usageLoad: Task<Void, Never>?
@@ -317,32 +321,14 @@ final class TranslationCoordinator {
       return
     }
     settleFollowUp(showsPanel: false)
-    // 回答の途中で同じ履歴を開き直したら、一覧の行（止める前に読んだもの）ではなく、止めて届いた分を残したやり取りを使う。
-    // 画面の訳案が一覧の行と同じ版のときだけ引き継ぐ（訳し終えた画面だけ。訳し直しの途中・失敗した・一覧がまだ旧版のときは、行の訳案と会話を組で出す）
-    // 保存を断られた（開始時の判定で履歴に残さない）会話は引き継がない。開き直した後の判定で、保存しなかった会話を保存し直さない。
-    // 引き継ぐのは、その書き込みをまだ一覧に読み込んでいない間だけ。書き終えて読み直した一覧は保存済みの会話を持つ
-    // （履歴をオフにしていたなど、保存されなかった会話を後から保存し直さない）
-    let historyListIsBehind = historyEntriesReflectsWrites < historyWritesRequested
-    let settledFollowUps = active.flatMap { active -> [TranslationFollowUpTurn]? in
-      guard active.historyID == entry.id, active.content.phase == .finished,
-        active.startDecision.allowsHistory, historyListIsBehind,
-        active.content.target.rawValue == entry.target,
-        active.content.candidates.map(\.text) == entry.candidates.map(\.text)
-      else { return nil }
-      return active.content.followUps
-    }
-    // 同じ件を訳し直し終えた後に、その書き込みを一覧に読み込む前に開き直したら、旧版の訳案と会話を出さない（消した会話を送り直さない）。
-    // 今の画面（新しい版）をそのまま出し、一覧を読み直す。書き込みを終えた後に読んだ一覧は保存済みの版なので
-    // （保存を断られた・失敗したときも）、そちらを出す
-    if let active, active.historyID == entry.id, active.content.phase == .finished,
-      historyListIsBehind, settledFollowUps == nil,
-      active.content.target.rawValue != entry.target
-        || active.content.candidates.map(\.text) != entry.candidates.map(\.text)
-    {
-      presenter.showPanel(active.content)
-      reloadHistory()
+    // 履歴への書き込み（止めて届いた分・訳し直した版・続きの質問）をまだ一覧に読み込んでいなければ、
+    // 書き込みと読み直しを待ってから、読み直した一覧の行で開く（別の件を経由して開き直したときも同じ）。
+    // 保存を断られた・失敗したときは保存済みの行を出す。待つ間は今の画面のまま
+    guard historyEntriesReflectsWrites >= historyWritesRequested else {
+      pendingHistoryOpen = (id, generation)
       return
     }
+    pendingHistoryOpen = nil
     stopTranslation()
     stopSpeaking()
     generation += 1
@@ -364,11 +350,9 @@ final class TranslationCoordinator {
     content.sourceKind = .history
     content.keyPhrases = entry.keyPhrases.compactMap(TranslationKeyPhrase.init(history:))
     content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
-    content.followUps =
-      settledFollowUps
-      ?? entry.followUps.map {
-        TranslationFollowUpTurn(question: $0.question, answer: $0.answer, state: .finished)
-      }
+    content.followUps = entry.followUps.map {
+      TranslationFollowUpTurn(question: $0.question, answer: $0.answer, state: .finished)
+    }
     // 開き直した後に言い直す・訳す先を変えたときは、送る直前の前面で判定し、同じ件を保存し直す
     active = makeActive(
       .history, content: content, startDecision: selection.currentFocus().decision,
@@ -395,6 +379,12 @@ final class TranslationCoordinator {
       historyEntriesGeneration = loadGeneration
       historyEntriesReflectsWrites = reflectsWrites
       showHistoryList()
+      // 書き込みを待っていた履歴を、読み直した一覧で開く
+      if let pending = pendingHistoryOpen, pending.generation == generation,
+        reflectsWrites >= historyWritesRequested
+      {
+        openHistory(pending.id)
+      }
     }
   }
 
@@ -440,7 +430,14 @@ final class TranslationCoordinator {
 
   /// 訳案が届き終わった翻訳を履歴に保存する（TRN-12）。機密・無効・全削除の判定は保存層が書き込みの中で行う
   private func recordHistory() {
-    guard let translation = active, translation.content.phase == .finished else { return }
+    guard let translation = active, translation.content.phase == .finished,
+      !translation.historyRefused
+    else { return }
+    // 履歴がオフなら保存せず、オンに戻しても後から保存しない（オフの間の会話を遡って保存しない）
+    guard history.isEnabled else {
+      active?.historyRefused = true
+      return
+    }
     let candidates = translation.content.completedCandidates
     guard !candidates.isEmpty else { return }
     let entry = TranslationHistoryEntry(
@@ -808,6 +805,8 @@ final class TranslationCoordinator {
   @discardableResult
   func askFollowUp(_ text: String) -> Bool {
     guard var translation = active, translation.content.canFollowUp else { return false }
+    // 書き込みを待って開こうとしていた履歴は開かない（今の画面で質問した）
+    pendingHistoryOpen = nil
     let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !question.isEmpty,
       question.count <= TranslationFollowUpLimits.maxQuestionCharacters
@@ -1232,6 +1231,7 @@ final class TranslationCoordinator {
     usageLoad?.cancel()
     historyEntries = []
     historyEntriesGeneration = nil
+    pendingHistoryOpen = nil
     chosenEmptyTarget = nil
     shownHistoryEnabled = nil
     presenter.dismissPanel()

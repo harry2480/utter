@@ -441,6 +441,57 @@ struct TranslationFollowUpFlowTests {
     #expect(coordinator.content?.followUps.isEmpty == true)
   }
 
+  @Test("TRN-12・17: 回答の書き込みを一覧に読み込む前に別の件を経由して開き直しても、保存した会話を出す（保存済みのやり取りを落とさない）")
+  func reopeningThroughAnotherEntryKeepsSavedConversation() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("最初"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    let first = history.stored.first?.id ?? UUID()
+    #expect(coordinator.translateTyped("Second one."))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    let second = history.stored.first { $0.id != first }?.id ?? UUID()
+    coordinator.openHistory(first)
+    #expect(coordinator.content?.followUps.map(\.question) == ["最初"])
+
+    history.pausesWrites = true
+    #expect(coordinator.askFollowUp("二つ目"))
+    await coordinator.waitForTranslation()
+    // 書き込みを待つ間は、別の件を開かず今の画面のまま
+    coordinator.openHistory(second)
+    #expect(coordinator.content?.followUps.map(\.question) == ["最初", "二つ目"])
+
+    history.resumeWrites()
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.source == "Second one.")
+    coordinator.openHistory(first)
+    #expect(coordinator.content?.followUps.map(\.question) == ["最初", "二つ目"])
+  }
+
+  @Test("TRN-12・17: 履歴をオフにした間の会話は、オンに戻した後の回答でも保存し直さない")
+  func historyOffConversationIsNotSavedAfterReenabling() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("最初"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    history.isEnabled = false
+    #expect(coordinator.askFollowUp("オフの間"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    history.isEnabled = true
+    coordinator.historySettingsChanged()
+    await coordinator.waitForHistory()
+    #expect(coordinator.askFollowUp("オンの後"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    #expect(history.stored.first?.followUps.map(\.question) == ["最初"])
+  }
+
   @Test("TRN-12・17: 訳し直しの保存を断られた（履歴をオフにした）後は、同じ件を開き直すと保存済みの訳案と会話を出す")
   func reopeningAfterRefusedSaveShowsSavedVersion() async {
     let coordinator = coordinator()
