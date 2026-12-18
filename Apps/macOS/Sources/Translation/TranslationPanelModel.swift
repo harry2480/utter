@@ -45,9 +45,11 @@ final class TranslationPanelModel {
     return true
   }
 
-  /// 設定画面へ移る前に、下の入力欄の打ちかけの文を預ける。空白だけなら預けない
+  /// 設定画面へ移る前に、下の入力欄の打ちかけの文を預ける。入力欄が空なら、訳し終わっていない打った原文を預ける
+  /// （訳している途中・予算などで断られたまま設定を直しに行っても、原文を打ち直さずに済むように）
   func keepDraftForSettings(_ draft: String) {
-    draftKeptForSettings = draft.allSatisfy(\.isWhitespace) ? nil : draft
+    draftKeptForSettings =
+      draft.allSatisfy(\.isWhitespace) ? content?.sourceToKeepForSettings : draft
   }
 
   /// 預けた打ちかけの文を受け取る（ウィンドウを開いたとき）。受け取ったら手放す

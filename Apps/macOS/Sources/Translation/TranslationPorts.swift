@@ -517,4 +517,11 @@ extension TranslationPanelContent {
     else { return nil }
     return source
   }
+
+  /// 設定画面へ移るためにウィンドウを閉じるとき、入力欄が空なら代わりに預ける原文。
+  /// 打った文が訳し終わっていない（訳している途中・断られた・訳す先と同じ言語）ときだけ。訳し終えたものは履歴に残る
+  var sourceToKeepForSettings: String? {
+    guard sourceKind == .typed, phase != .finished else { return nil }
+    return source
+  }
 }
