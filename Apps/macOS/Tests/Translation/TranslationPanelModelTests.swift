@@ -13,4 +13,16 @@ struct TranslationPanelModelTests {
     #expect(!model.isEditingSituation)
     #expect(!model.cancelSituationEditing())
   }
+
+  @Test("TRN-16: 設定画面へ移る前に預けた打ちかけの文は、ウィンドウを閉じても残り、次に開いたときに一度だけ受け取れる")
+  func keepsDraftAcrossSettingsTrip() {
+    let model = TranslationPanelModel()
+    model.keepDraftForSettings("打ちかけ")
+    model.reset()
+    #expect(model.takeKeptDraft() == "打ちかけ")
+    #expect(model.takeKeptDraft() == nil)
+
+    model.keepDraftForSettings(" \n")
+    #expect(model.takeKeptDraft() == nil)
+  }
 }

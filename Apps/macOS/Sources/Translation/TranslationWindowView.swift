@@ -32,9 +32,20 @@ struct TranslationWindowView: View {
   /// 下の入力欄の高さ。調整パネルをそのすぐ上に開くのに使う
   @State private var composeBarHeight: CGFloat = 92
 
+  /// 設定画面を開く前に、下の入力欄の打ちかけの文を預ける操作。設定画面へ移るとウィンドウを閉じるため
+  private var windowActions: TranslationPanelActions {
+    var windowActions = actions
+    let open = actions.openSettings
+    windowActions.openSettings = { [model, composeDraft] destination in
+      model.keepDraftForSettings(composeDraft)
+      open(destination)
+    }
+    return windowActions
+  }
+
   var body: some View {
     HStack(spacing: 0) {
-      TranslationSidebar(model: model, actions: actions)
+      TranslationSidebar(model: model, actions: windowActions)
         .frame(width: 280)
       Rectangle()
         .fill(UtterTheme.translationStroke)
@@ -88,7 +99,7 @@ struct TranslationWindowView: View {
         if model.isAdjustPanelOpen {
           TranslationAdjustPanel(
             options: model.adjustOptions, choose: actions.setAdjustOptions,
-            openSettings: { actions.openSettings(.translation) }
+            openSettings: { windowActions.openSettings(.translation) }
           )
           .padding(.leading, 14)
           // 下の入力欄のすぐ上に開く
@@ -115,6 +126,8 @@ struct TranslationWindowView: View {
       withAnimation(motion(.timingCurve(0.22, 0.7, 0.2, 1, duration: 0.5))) { appeared = true }
       // 選んだ文の翻訳で開いたら訳案の操作（Tab・Enter）に、空で開いたら下の入力欄にフォーカスを置く
       focused = model.content != nil
+      // 設定画面へ移る前に打ちかけていた文を、入力欄に戻す
+      if let kept = model.takeKeptDraft() { composeDraft = kept }
     }
     // 打った文が、もう一度試せない理由（選んだモデルの単価がないなど）で断られたら、入力欄に戻して直して送れるようにする
     .onChange(of: model.content?.phase) { _, _ in
@@ -266,7 +279,7 @@ struct TranslationWindowView: View {
           HStack {
             if let destination = problem.settingsDestination {
               Button(TranslationMessage.buttonTitle(for: destination)) {
-                actions.openSettings(destination)
+                windowActions.openSettings(destination)
               }
             }
             if problem.canRetry {
@@ -289,7 +302,7 @@ struct TranslationWindowView: View {
           }
           .padding(.leading, 4)
           TranslationResultCard(
-            content: content, actions: actions, reduceMotion: reduceMotion,
+            content: content, actions: windowActions, reduceMotion: reduceMotion,
             startEditingSituation: { startEditingSituation(nil) })
         }
         .transition(.opacity.combined(with: .offset(y: 8)))

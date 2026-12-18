@@ -24,6 +24,9 @@ final class TranslationPanelModel {
   var adjustOptions = TranslationAdjustOptions()
   /// 調整パネルを開いているか
   var isAdjustPanelOpen = false
+  /// 設定画面へ移るためにウィンドウを閉じたときの、下の入力欄の打ちかけの文。次に開いたときに入力欄へ戻す。
+  /// メモリにだけ置き、保存しない（閉じても中身を外さない唯一のもの）
+  private(set) var draftKeptForSettings: String?
 
   /// 下の入力欄で、送る・改行するときの修飾キー（TRN-16）
   var composeKeys: TranslationComposeKeys {
@@ -40,6 +43,17 @@ final class TranslationPanelModel {
     guard isEditingSituation else { return false }
     isEditingSituation = false
     return true
+  }
+
+  /// 設定画面へ移る前に、下の入力欄の打ちかけの文を預ける。空白だけなら預けない
+  func keepDraftForSettings(_ draft: String) {
+    draftKeptForSettings = draft.allSatisfy(\.isWhitespace) ? nil : draft
+  }
+
+  /// 預けた打ちかけの文を受け取る（ウィンドウを開いたとき）。受け取ったら手放す
+  func takeKeptDraft() -> String? {
+    defer { draftKeptForSettings = nil }
+    return draftKeptForSettings
   }
 
   /// ウィンドウを閉じたとき。中身を外す（訳案・履歴の見出しをウィンドウに残さない）
