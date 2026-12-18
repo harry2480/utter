@@ -80,7 +80,7 @@ struct TranslationWindowView: View {
                   TranslationFollowUpConversation(
                     turns: content.followUps, stop: actions.stopFollowUp,
                     copy: actions.copyFollowUp,
-                    openSettings: actions.openSettings)
+                    openSettings: windowActions.openSettings)
                 }
                 situation(content)
                 hints(content)

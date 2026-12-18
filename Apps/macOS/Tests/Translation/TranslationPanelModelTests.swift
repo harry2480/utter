@@ -24,6 +24,11 @@ struct TranslationPanelModelTests {
 
     model.keepDraftForSettings(" \n")
     #expect(model.takeKeptDraft() == nil)
+
+    // 続きの質問を打っている間は預けない（開き直すと訳す欄に戻るため）
+    model.composeMode = .question
+    model.keepDraftForSettings("この語の使い方は？")
+    #expect(model.takeKeptDraft() == nil)
   }
 
   @Test("TRN-13・16: 入力欄が空なら、訳している途中・予算で断られた打った原文を預ける。訳し終えた文・選んだ文は預けない")
