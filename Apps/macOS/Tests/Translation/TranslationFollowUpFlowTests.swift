@@ -415,7 +415,7 @@ struct TranslationFollowUpFlowTests {
     #expect(coordinator.content?.followUps.map(\.question) == ["最初"])
   }
 
-  @Test("TRN-17: 訳し直し終えた後に一覧が旧版のまま同じ件を開き直しても、旧版の訳案と会話を出さない")
+  @Test("TRN-17: 訳し直し終えた後に、その書き込みを一覧に読み込む前に同じ件を開き直しても、旧版の訳案と会話を出さない")
   func reopeningStaleListAfterRetranslationKeepsNewVersion() async {
     let coordinator = coordinator()
     await translated(coordinator)
@@ -424,15 +424,43 @@ struct TranslationFollowUpFlowTests {
     await coordinator.waitForHistory()
     let id = history.stored.first?.id ?? UUID()
 
-    history.holdsWrites = true
+    history.pausesWrites = true
     coordinator.chooseTarget(.korean)
     await coordinator.waitForTranslation()
-    await coordinator.waitForHistory()
     #expect(coordinator.content?.target == .korean)
 
     coordinator.openHistory(id)
     #expect(coordinator.content?.target == .korean)
     #expect(coordinator.content?.followUps.isEmpty == true)
+
+    // 書き込みを終えて読み直した一覧は新しい版
+    history.resumeWrites()
+    await coordinator.waitForHistory()
+    coordinator.openHistory(id)
+    #expect(coordinator.content?.target == .korean)
+    #expect(coordinator.content?.followUps.isEmpty == true)
+  }
+
+  @Test("TRN-12・17: 訳し直しの保存を断られた（履歴をオフにした）後は、同じ件を開き直すと保存済みの訳案と会話を出す")
+  func reopeningAfterRefusedSaveShowsSavedVersion() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("最初"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    let id = history.stored.first?.id ?? UUID()
+
+    history.isEnabled = false
+    coordinator.chooseTarget(.korean)
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    history.isEnabled = true
+    coordinator.historySettingsChanged()
+    await coordinator.waitForHistory()
+
+    coordinator.openHistory(id)
+    #expect(coordinator.content?.target == .japanese)
+    #expect(coordinator.content?.followUps.map(\.question) == ["最初"])
   }
 
   @Test("TRN-12・17: 保存を断られた版を訳し直した後に開き直すと、保存済みの訳案と会話を出す")

@@ -91,6 +91,11 @@ final class TranslationCoordinator {
   private var chosenEmptyTarget: TextLanguage?
   /// 履歴の保存・読み込み。テストで終わりを待つ
   private var historyWrite: Task<Void, Never>?
+  /// 履歴へ書き込みを頼んだ数と、書き込みを終えた数。一覧が書き込みを終えた後に読んだものかを見分ける
+  private var historyWritesRequested = 0
+  private var historyWritesFinished = 0
+  /// 一覧（`historyEntries`）を読み始めた時点で書き込みを終えていた数
+  private var historyEntriesReflectsWrites = 0
   private var historyLoad: Task<Void, Never>?
   private var historyLoadNumber = 0
   /// 一覧に出している「履歴が有効か」。設定が変わったときに読み直すかの判定に使う
@@ -323,11 +328,11 @@ final class TranslationCoordinator {
       else { return nil }
       return active.content.followUps
     }
-    // 同じ件を訳し直し終えた後に、一覧がまだ旧版のまま開き直したら、旧版の訳案と会話を出さない（消した会話を送り直さない）。
-    // 今の画面（新しい版）をそのまま出し、一覧を読み直す。新しい版を履歴に残さない（開始時の判定で保存を断る）ときは、
-    // 一覧は旧版ではなく保存済みの版なので、そちらを出す
+    // 同じ件を訳し直し終えた後に、その書き込みを一覧に読み込む前に開き直したら、旧版の訳案と会話を出さない（消した会話を送り直さない）。
+    // 今の画面（新しい版）をそのまま出し、一覧を読み直す。書き込みを終えた後に読んだ一覧は保存済みの版なので
+    // （保存を断られた・失敗したときも）、そちらを出す
     if let active, active.historyID == entry.id, active.content.phase == .finished,
-      active.startDecision.allowsHistory, settledFollowUps == nil,
+      historyEntriesReflectsWrites < historyWritesRequested, settledFollowUps == nil,
       active.content.target.rawValue != entry.target
         || active.content.candidates.map(\.text) != entry.candidates.map(\.text)
     {
@@ -379,11 +384,13 @@ final class TranslationCoordinator {
     let number = historyLoadNumber
     let history = history
     let loadGeneration = history.currentGeneration()
+    let reflectsWrites = historyWritesFinished
     historyLoad = Task { [weak self] in
       let entries = history.isEnabled ? await history.entries() : []
       guard let self, number == historyLoadNumber, isWindowOpen, !Task.isCancelled else { return }
       historyEntries = entries
       historyEntriesGeneration = loadGeneration
+      historyEntriesReflectsWrites = reflectsWrites
       showHistoryList()
     }
   }
@@ -449,9 +456,11 @@ final class TranslationCoordinator {
     let history = history
     let decision = translation.startDecision
     let generation = translation.historyGeneration
+    historyWritesRequested += 1
     historyWrite = Task { [weak self] in
       await previous?.value
       await history.record(entry, startDecision: decision, generation: generation)
+      self?.historyWritesFinished += 1
       self?.reloadHistory()
     }
   }
