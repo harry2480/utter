@@ -64,11 +64,16 @@ final class TranslationCoordinator {
     let startDecision: SensitiveInputDecision
     /// 翻訳を始めた時点の履歴の全削除の世代
     let historyGeneration: InputHistoryRemovalGate.Generation
+    /// 選んだ文を原文のカードで直して訳し直した翻訳なら、元の選択。置き換えには使わず、送る直前の判定にだけ使う
+    var editedFrom: CapturedSelection?
 
     /// 選んだ文の翻訳なら、その入力欄と範囲
     var selection: CapturedSelection? {
       if case .selection(let captured) = origin { captured } else { nil }
     }
+
+    /// 送る前と送る直前に判定する選択。選んだ文の翻訳と、それを直して訳し直した翻訳では元の選択（7章）
+    var judgedSelection: CapturedSelection? { selection ?? editedFrom }
   }
 
   private let selection: SelectionReplacer
@@ -312,10 +317,31 @@ final class TranslationCoordinator {
     return TextLanguage(rawValue: preferences.lastTarget ?? preferences.defaultTarget)
   }
 
+  /// 原文のカードで直した文を訳し直す（TRN-14）。置き換えには使わず、コピーだけ使える。
+  /// 元が選んだ文なら、打った文と違い、送る前と送る直前に元の入力欄とアプリで判定し直す
+  /// （元のアプリを後から除外したら、直した文も送らない, 7章）。空白だけなら何もせず `false`
+  @discardableResult
+  func translateEditedSource(_ text: String) -> Bool {
+    let editedFrom = active?.judgedSelection
+    guard translateTyped(text, startDecision: editedFrom.map(decision(of:))) else { return false }
+    active?.editedFrom = editedFrom
+    return true
+  }
+
+  /// 選択を読んだ入力欄と開始時の前面アプリでの判定
+  private func decision(of captured: CapturedSelection) -> SensitiveInputDecision {
+    selection.sensitivity(of: captured.target, app: captured.app)
+  }
+
   /// 下の入力欄に打った文を訳す（TRN-13）。置き換え先がないため、コピーだけ使える。
   /// 送るたびに、選択の代わりに送る直前の前面で機密を判定する。空白だけなら何もせず `false`
   @discardableResult
   func translateTyped(_ text: String) -> Bool {
+    translateTyped(text, startDecision: nil)
+  }
+
+  /// `startDecision` が `nil` なら、今の前面で判定した値を翻訳を始めたときの判定にする
+  private func translateTyped(_ text: String, startDecision: SensitiveInputDecision?) -> Bool {
     guard isWindowOpen else { return false }
     let source = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !source.isEmpty else { return false }
@@ -338,7 +364,9 @@ final class TranslationCoordinator {
     content.canReplace = false
     content.sourceKind = .typed
     content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
-    active = makeActive(.typed, content: content, startDecision: selection.currentFocus().decision)
+    active = makeActive(
+      .typed, content: content,
+      startDecision: startDecision ?? selection.currentFocus().decision)
     startTranslation()
     return true
   }
@@ -387,6 +415,8 @@ final class TranslationCoordinator {
       TranslationFollowUpTurn(question: $0.question, answer: $0.answer, state: .finished)
     }
     // 開き直した後に言い直す・訳す先を変えたときは、送る直前の前面で判定し、同じ件を保存し直す
+    // 同じ原文の別の履歴へ切り替えても、前の翻訳の原文・状況の編集を残さない
+    presenter.endEditing()
     active = makeActive(
       .history, content: content, startDecision: selection.currentFocus().decision,
       historyID: entry.id, startedAt: entry.createdAt,
@@ -651,7 +681,8 @@ final class TranslationCoordinator {
     }
     // 送る前と送る直前に、選択を読んだ入力欄と開始時の前面アプリで判定し直す（7章）。
     // 打った文・履歴の翻訳は、その時点の前面（フォーカス中の要素と前面アプリ）で判定する
-    let start = await sender.send(request, sensitivity: sendSensitivity(captured))
+    let start = await sender.send(
+      request, sensitivity: sendSensitivity(translation.judgedSelection))
     guard isCurrent(number) else { return }
     let events: StoppableAsyncStream<TranslationEvent>
     switch start {
@@ -947,7 +978,7 @@ final class TranslationCoordinator {
     guard let translation = active else { return }
     // 費用の記録を終えたら今月の推定費用を読み直す。止めたとき（この送信が今のものでなくなった後）も読み直す
     let start = await sender.sendFollowUp(
-      request, sensitivity: sendSensitivity(translation.selection),
+      request, sensitivity: sendSensitivity(translation.judgedSelection),
       didRecord: { [weak self] in self?.reloadUsage() })
     guard isCurrent(number) else { return }
     let events: StoppableAsyncStream<TranslationFollowUpEvent>
@@ -1051,7 +1082,7 @@ final class TranslationCoordinator {
     translation = active ?? translation
     // 選択のない翻訳（打った文・開き直した履歴）は、今の前面ではなく翻訳を始めたときの判定で決める
     let decision =
-      translation.selection.map { selection.sensitivity(of: $0.target, app: $0.app) }
+      translation.judgedSelection.map(decision(of:))
       ?? translation.startDecision
     if decision.allowsCloudTransmission {
       sender.rememberSituation(situation)

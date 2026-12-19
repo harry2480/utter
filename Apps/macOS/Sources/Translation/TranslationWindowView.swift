@@ -491,7 +491,7 @@ struct TranslationWindowView: View {
 
   /// 直した原文を訳し直す。送れない（送っている途中・上限）ときは、編集欄と前の訳案を残す
   private func submitSourceEdit() {
-    guard canSubmitSourceEdit, actions.translateText(sourceDraft) else { return }
+    guard canSubmitSourceEdit, actions.translateEditedSource(sourceDraft) else { return }
     model.isEditingSource = false
     focused = true
   }

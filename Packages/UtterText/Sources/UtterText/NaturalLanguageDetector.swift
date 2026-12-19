@@ -49,12 +49,29 @@ public struct NaturalLanguageDetector: LanguageDetecting {
   /// 用字が混ざっていても日本語とみなす文か。開発の文章のように、日本語の文の中に英字の識別子・用語が多く、
   /// ラテン文字が文字の3割を超える文を「判定しない」にしないため。
   /// 仮名は日本語にしか現れないので、仮名が `minimumKanaForMixedJapanese` 文字以上あり、漢字と仮名が文字の3割以上で、
-  /// ハングルがなければ日本語とする。「Thanks! ありがとう」のような短い混ざった文は、これまでどおり判定しない
+  /// 用字が漢字・仮名と英字だけ（ハングル・キリル文字などを含まない）なら日本語とする。
+  /// さらに、英字の語の間に日本語が2か所以上に分かれて現れること（「の」「を」などで英字の語をつなぐ日本語の文の形）を求め、
+  /// 「Please translate ありがとうございます」のように英文に日本語を引用しただけの文は判定しない。
+  /// 「Thanks! ありがとう」のような短い混ざった文も、これまでどおり判定しない
   func isJapaneseWithLatinTerms(_ letters: [Unicode.Scalar], counts: [Script: Int]) -> Bool {
+    guard Set(counts.keys).isSubset(of: [.hanAndKana, .latin]) else { return false }
     let kana = letters.filter(Self.isKana).count
     let hanAndKana = counts[.hanAndKana] ?? 0
-    return kana >= Self.minimumKanaForMixedJapanese && counts[.hangul] == nil
+    return kana >= Self.minimumKanaForMixedJapanese
       && Double(hanAndKana) >= Double(letters.count) * 0.3
+      && Self.japaneseRuns(in: letters) >= 2
+  }
+
+  /// 英字で区切られた、漢字・仮名の続きの数
+  static func japaneseRuns(in letters: [Unicode.Scalar]) -> Int {
+    var runs = 0
+    var inJapanese = false
+    for letter in letters {
+      let japanese = Script(letter) == .hanAndKana
+      if japanese, !inJapanese { runs += 1 }
+      inJapanese = japanese
+    }
+    return runs
   }
 
   /// 混ざった文を日本語とみなす最小の仮名の数

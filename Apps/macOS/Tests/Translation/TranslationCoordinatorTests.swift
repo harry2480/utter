@@ -1233,6 +1233,29 @@ struct TranslationCoordinatorTests {
     #expect(coordinator.content?.phase == .problem(.sensitiveInput))
   }
 
+  @Test("TRN-14, 7章: 選んだ文を原文のカードで直して訳し直すときも、元のアプリで判定し直し、除外になっていれば送らない")
+  func editedSourceJudgedByOriginalApp() async {
+    let policy = PolicyBox()
+    let coordinator = coordinator(sensitivePolicy: { policy.value })
+    await translated(coordinator)
+    policy.value = SensitiveInputPolicy(excludedApps: [Self.app])
+    // 送るときの前面は、除外していない別のアプリ
+    inspector.targets = [
+      FocusedInsertionTarget(
+        id: InsertionTargetID(rawValue: "other"), app: "com.example.other", secureField: .off)
+    ]
+
+    #expect(coordinator.translateEditedSource("Thanks so much."))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 1)
+    #expect(coordinator.content?.phase == .problem(.sensitiveInput))
+
+    // 下の入力欄に打った文は、今の前面で判定するので送る
+    #expect(coordinator.translateTyped("Thanks so much."))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 2)
+  }
+
   @Test("TRN-07, AC-06: 状況を決めたときも、送るたびに同意を確かめ、同意がなければ送らない")
   func situationChecksConsent() async {
     let coordinator = coordinator()

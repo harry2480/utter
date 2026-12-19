@@ -343,6 +343,9 @@ final class AppComposition {
     window.onClose = { [weak coordinator] in coordinator?.close() }
     window.actions = TranslationPanelActions(
       translateText: { [weak coordinator] in coordinator?.translateTyped($0) ?? false },
+      translateEditedSource: { [weak coordinator] in
+        coordinator?.translateEditedSource($0) ?? false
+      },
       startNew: { [weak coordinator] in coordinator?.startNew() },
       openHistory: { [weak coordinator] in coordinator?.openHistory($0) },
       select: { [weak coordinator] in coordinator?.select($0) },

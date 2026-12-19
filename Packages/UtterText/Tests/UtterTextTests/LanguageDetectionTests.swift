@@ -77,6 +77,16 @@ struct LanguageDetectionTests {
     #expect(detector.detect(text) != .language(.japanese))
   }
 
+  @Test(
+    "TRN-03: キリル文字などほかの用字が混ざる文・英文に日本語を引用しただけの文は、英字の多い日本語の例外で日本語にしない",
+    arguments: [
+      "Пожалуйста переведите ありがとうございます",
+      "Please translate ありがとうございます",
+    ])
+  func mixedJapaneseRejectsOtherScriptsAndQuotes(_ text: String) {
+    #expect(detector.detect(text) != .language(.japanese))
+  }
+
   @Test("TRN-03: 英語の文に日本語の語が少し混ざっているだけなら日本語としない")
   func englishWithFewJapanese() {
     #expect(

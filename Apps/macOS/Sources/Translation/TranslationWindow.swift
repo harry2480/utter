@@ -9,6 +9,8 @@ import UtterText
 struct TranslationPanelActions {
   /// 下の入力欄に打った文を訳す（TRN-13）。空白だけなら訳さずに `false`
   var translateText: (String) -> Bool
+  /// 原文のカードで直した文を訳し直す（TRN-14）。元が選んだ文なら、元の入力欄とアプリで判定し直してから送る
+  var translateEditedSource: (String) -> Bool
   /// 「あたらしく翻訳」。空の状態にする（TRN-14）
   var startNew: () -> Void
   /// 履歴を開き直す（TRN-12）
@@ -200,7 +202,8 @@ final class TranslationWindow: TranslationPresenting {
   }
 
   private static let inactiveActions = TranslationPanelActions(
-    translateText: { _ in false }, startNew: {}, openHistory: { _ in },
+    translateText: { _ in false }, translateEditedSource: { _ in false }, startNew: {},
+    openHistory: { _ in },
     select: { _ in }, selectNext: {}, copy: {}, copySource: {}, replace: {}, undo: {}, retry: {},
     chooseTarget: { _ in }, speak: { _ in }, adjust: { _ in }, backTranslate: { _ in },
     selectResultTab: { _ in },
