@@ -68,28 +68,33 @@ public struct NaturalLanguageDetector: LanguageDetecting {
   }
 
   /// 日本語（漢字・仮名）で区切った英字の続きごとの語の数。`leading` は最初の日本語より前の英字の語の数
-  /// （文が日本語で始まれば0）。数字・記号・空白は語を区切るだけで、続きは区切らない
+  /// （文が日本語で始まれば0）。語は空白で区切り、英字を含むものだけを数える。`translation_window_view` や
+  /// `state-of-the-art`・`v1.2` のように空白を挟まない識別子は1語とする
   static func latinWordRuns(in content: String) -> (leading: Int, all: [Int]) {
     var runs: [Int] = []
     var leading = 0
     var current = 0
-    var inWord = false
+    var wordHasLatin = false
     var seenJapanese = false
+    func endWord() {
+      if wordHasLatin { current += 1 }
+      wordHasLatin = false
+    }
     for scalar in content.unicodeScalars {
       let script = CharacterSet.letters.contains(scalar) ? Script(scalar) : .other
       if script == .hanAndKana {
+        endWord()
         if current > 0 { runs.append(current) }
         if !seenJapanese { leading = current }
         seenJapanese = true
         current = 0
-        inWord = false
+      } else if CharacterSet.whitespacesAndNewlines.contains(scalar) {
+        endWord()
       } else if script == .latin {
-        if !inWord { current += 1 }
-        inWord = true
-      } else {
-        inWord = false
+        wordHasLatin = true
       }
     }
+    endWord()
     if current > 0 { runs.append(current) }
     return (seenJapanese ? leading : current, runs)
   }

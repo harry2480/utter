@@ -60,6 +60,7 @@ struct LanguageDetectionTests {
     arguments: [
       "minor (翻訳の予約が他機能の予算チェックをブロックする): ここでは変更していない。UsageStoreBudgetSource の共通設計であり、refinement と rewrite でも使われる",
       "PR #514 の TranslationWindowView で closeButton を上の段に置き、sourceText を1行に畳むように変更しました",
+      "PR #514 の translation_window_view で close-button を上の段に置き、source.text を1行に畳むように変更しました",
     ])
   func japaneseWithManyLatinTerms(_ text: String) {
     #expect(detector.detect(text) == .language(.japanese))
