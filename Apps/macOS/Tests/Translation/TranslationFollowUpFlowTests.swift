@@ -564,6 +564,30 @@ struct TranslationFollowUpFlowTests {
     #expect(history.stored.first?.followUps.map(\.question) == ["最初"])
   }
 
+  @Test("TRN-12・17: 書き込みが積まれている間に「あたらしく翻訳」で画面を替えても、先の書き込みが断られたら後の書き込みをしない")
+  func queuedWritesAfterRefusalAreSkippedAfterStartingNew() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("最初"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    history.pausesWrites = true
+    #expect(coordinator.askFollowUp("二つ目"))
+    await coordinator.waitForTranslation()
+    #expect(coordinator.askFollowUp("三つ目"))
+    await coordinator.waitForTranslation()
+    coordinator.startNew()
+    history.isEnabled = false
+    history.resumeFirstWrite()
+    for _ in 0..<200 { await Task.yield() }
+    history.isEnabled = true
+    history.resumeWrites()
+    await coordinator.waitForHistory()
+
+    #expect(history.stored.first?.followUps.map(\.question) == ["最初"])
+  }
+
   @Test("TRN-12・17: 履歴がオフの間に送った質問は、オンに戻した後に回答が届いても保存しない")
   func questionSentWhileOffIsNotSaved() async {
     let coordinator = coordinator()

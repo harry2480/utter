@@ -64,8 +64,6 @@ final class TranslationCoordinator {
     let startDecision: SensitiveInputDecision
     /// 翻訳を始めた時点の履歴の全削除の世代
     let historyGeneration: InputHistoryRemovalGate.Generation
-    /// 履歴がオフで保存しなかったか。オンに戻しても、この翻訳（オフの間の訳案・会話を含む）は後から保存しない
-    var historyRefused = false
 
     /// 選んだ文の翻訳なら、その入力欄と範囲
     var selection: CapturedSelection? {
@@ -100,6 +98,9 @@ final class TranslationCoordinator {
   private var historyEntriesReflectsWrites = 0
   private var historyLoad: Task<Void, Never>?
   private var historyLoadNumber = 0
+  /// 履歴がオフで保存しなかった翻訳の履歴 ID。オンに戻しても、その翻訳（オフの間の訳案・会話を含む）は後から保存しない。
+  /// 今の翻訳が替わった後に積まれていた書き込みも同じ印で止める。保存済みの行を開き直したら（オフの間の内容を含まないため）外す
+  private var refusedHistoryIDs: Set<UUID> = []
   /// 書き込みを一覧に読み込むのを待ってから開く履歴と、頼んだときの世代（その後に別の翻訳を始めていれば開かない）
   private var pendingHistoryOpen: (id: UUID, generation: Int)?
   /// 一覧に出している「履歴が有効か」。設定が変わったときに読み直すかの判定に使う
@@ -231,12 +232,16 @@ final class TranslationCoordinator {
     historyID: UUID = UUID(), startedAt: Date? = nil,
     historyGeneration: InputHistoryRemovalGate.Generation? = nil
   ) -> ActiveTranslation {
-    ActiveTranslation(
+    // 保存済みの行を開き直した（オフの間の内容を含まない）なら印を外し、履歴がオフの間に始めた翻訳には印を付ける
+    if history.isEnabled {
+      refusedHistoryIDs.remove(historyID)
+    } else {
+      refusedHistoryIDs.insert(historyID)
+    }
+    return ActiveTranslation(
       origin: origin, content: content, generation: generation, historyID: historyID,
       startedAt: startedAt ?? now(), startDecision: startDecision,
-      historyGeneration: historyGeneration ?? history.currentGeneration(),
-      // 履歴がオフの間に始めた翻訳は、オンに戻しても後から保存しない
-      historyRefused: !history.isEnabled)
+      historyGeneration: historyGeneration ?? history.currentGeneration())
   }
 
   /// ウィンドウを開いたときに一度だけ、履歴の一覧と今月の推定費用を読む
@@ -393,7 +398,7 @@ final class TranslationCoordinator {
   /// 設定が変わったとき。履歴のオン・オフが変わっていれば一覧を読み直す
   func historySettingsChanged() {
     // 履歴をオフにしたら、今の翻訳（回答を待っている質問を含む）はオンに戻しても後から保存しない
-    if !history.isEnabled { active?.historyRefused = true }
+    if !history.isEnabled, let active { refusedHistoryIDs.insert(active.historyID) }
     guard isWindowOpen, history.isEnabled != shownHistoryEnabled else { return }
     reloadHistory()
   }
@@ -435,11 +440,11 @@ final class TranslationCoordinator {
   /// 訳案が届き終わった翻訳を履歴に保存する（TRN-12）。機密・無効・全削除の判定は保存層が書き込みの中で行う
   private func recordHistory() {
     guard let translation = active, translation.content.phase == .finished,
-      !translation.historyRefused
+      !refusedHistoryIDs.contains(translation.historyID)
     else { return }
     // 履歴がオフなら保存せず、オンに戻しても後から保存しない（オフの間の会話を遡って保存しない）
     guard history.isEnabled else {
-      active?.historyRefused = true
+      refusedHistoryIDs.insert(translation.historyID)
       return
     }
     let candidates = translation.content.completedCandidates
@@ -464,16 +469,14 @@ final class TranslationCoordinator {
     historyWrite = Task { [weak self] in
       await previous?.value
       // 先に積んだ同じ翻訳の書き込みが履歴オフで断られていれば、後の書き込みもしない（オンに戻っていても）
-      if let active = self?.active, active.historyID == entry.id, active.historyRefused {
+      if self?.refusedHistoryIDs.contains(entry.id) == true {
         self?.historyWritesFinished += 1
         self?.reloadHistory()
         return
       }
       let skipped = await history.record(entry, startDecision: decision, generation: generation)
       // 書き込みの時点で履歴がオフで断られたら、オンに戻しても後から保存しない
-      if skipped == .disabled, self?.active?.historyID == entry.id {
-        self?.active?.historyRefused = true
-      }
+      if skipped == .disabled { self?.refusedHistoryIDs.insert(entry.id) }
       self?.historyWritesFinished += 1
       self?.reloadHistory()
     }
@@ -821,7 +824,7 @@ final class TranslationCoordinator {
   @discardableResult
   func askFollowUp(_ text: String) -> Bool {
     // 履歴がオフの間に送った質問を含む会話は、オンに戻した後に回答が届いても保存しない
-    if !history.isEnabled { active?.historyRefused = true }
+    if !history.isEnabled, let active { refusedHistoryIDs.insert(active.historyID) }
     guard var translation = active, translation.content.canFollowUp else { return false }
     // 書き込みを待って開こうとしていた履歴は開かない（今の画面で質問した）
     pendingHistoryOpen = nil
