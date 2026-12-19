@@ -33,7 +33,7 @@ public struct NaturalLanguageDetector: LanguageDetecting {
     let counts = Dictionary(grouping: letters, by: Script.init).mapValues(\.count)
     guard let dominant = counts.values.max() else { return .unknown }
     guard Double(dominant) >= Double(letters.count) * minimumScriptShare else {
-      return isJapaneseWithLatinTerms(Array(letters), counts: counts)
+      return isJapaneseWithLatinTerms(content, letters: Array(letters), counts: counts)
         ? .language(.japanese) : .unknown
     }
 
@@ -50,28 +50,48 @@ public struct NaturalLanguageDetector: LanguageDetecting {
   /// ラテン文字が文字の3割を超える文を「判定しない」にしないため。
   /// 仮名は日本語にしか現れないので、仮名が `minimumKanaForMixedJapanese` 文字以上あり、漢字と仮名が文字の3割以上で、
   /// 用字が漢字・仮名と英字だけ（ハングル・キリル文字などを含まない）なら日本語とする。
-  /// さらに、英字の語の間に日本語が2か所以上に分かれて現れること（「の」「を」などで英字の語をつなぐ日本語の文の形）を求め、
-  /// 「Please translate ありがとうございます」のように英文に日本語を引用しただけの文は判定しない。
+  /// さらに、日本語の文に英字の用語が入る形であることを求める。日本語の文では、英字は識別子・用語として1〜2語ずつ
+  /// 日本語の間に入る。英文に日本語を引用した文（「Please translate "こんにちは" and "さようなら".」）では、
+  /// 英字が文の頭から2語以上続くか、日本語の間に3語以上続く。どちらかがあれば判定しない。
   /// 「Thanks! ありがとう」のような短い混ざった文も、これまでどおり判定しない
-  func isJapaneseWithLatinTerms(_ letters: [Unicode.Scalar], counts: [Script: Int]) -> Bool {
+  func isJapaneseWithLatinTerms(_ content: String, letters: [Unicode.Scalar], counts: [Script: Int])
+    -> Bool
+  {
     guard Set(counts.keys).isSubset(of: [.hanAndKana, .latin]) else { return false }
     let kana = letters.filter(Self.isKana).count
     let hanAndKana = counts[.hanAndKana] ?? 0
-    return kana >= Self.minimumKanaForMixedJapanese
-      && Double(hanAndKana) >= Double(letters.count) * 0.3
-      && Self.japaneseRuns(in: letters) >= 2
+    guard kana >= Self.minimumKanaForMixedJapanese,
+      Double(hanAndKana) >= Double(letters.count) * 0.3
+    else { return false }
+    let runs = Self.latinWordRuns(in: content)
+    return runs.leading <= 1 && runs.all.allSatisfy { $0 <= 2 }
   }
 
-  /// 英字で区切られた、漢字・仮名の続きの数
-  static func japaneseRuns(in letters: [Unicode.Scalar]) -> Int {
-    var runs = 0
-    var inJapanese = false
-    for letter in letters {
-      let japanese = Script(letter) == .hanAndKana
-      if japanese, !inJapanese { runs += 1 }
-      inJapanese = japanese
+  /// 日本語（漢字・仮名）で区切った英字の続きごとの語の数。`leading` は最初の日本語より前の英字の語の数
+  /// （文が日本語で始まれば0）。数字・記号・空白は語を区切るだけで、続きは区切らない
+  static func latinWordRuns(in content: String) -> (leading: Int, all: [Int]) {
+    var runs: [Int] = []
+    var leading = 0
+    var current = 0
+    var inWord = false
+    var seenJapanese = false
+    for scalar in content.unicodeScalars {
+      let script = CharacterSet.letters.contains(scalar) ? Script(scalar) : .other
+      if script == .hanAndKana {
+        if current > 0 { runs.append(current) }
+        if !seenJapanese { leading = current }
+        seenJapanese = true
+        current = 0
+        inWord = false
+      } else if script == .latin {
+        if !inWord { current += 1 }
+        inWord = true
+      } else {
+        inWord = false
+      }
     }
-    return runs
+    if current > 0 { runs.append(current) }
+    return (seenJapanese ? leading : current, runs)
   }
 
   /// 混ざった文を日本語とみなす最小の仮名の数

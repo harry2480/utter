@@ -82,6 +82,8 @@ struct LanguageDetectionTests {
     arguments: [
       "Пожалуйста переведите ありがとうございます",
       "Please translate ありがとうございます",
+      "Please translate \"こんにちは\" and \"さようなら\".",
+      "こんにちは means hello and さようなら means goodbye in English.",
     ])
   func mixedJapaneseRejectsOtherScriptsAndQuotes(_ text: String) {
     #expect(detector.detect(text) != .language(.japanese))
