@@ -224,6 +224,8 @@ final class TranslationCoordinator {
       settleFollowUp(showsPanel: false)
       stopTranslation()
       stopSpeaking()
+      // `begin()` と同じく、元に戻せる置き換えは手放す（前の選択範囲を新しい訳案で書き換えない）
+      committed = nil
       generation += 1
       chosenEmptyTarget = nil
       startSelection(value.selection, canReplace: value.canReplace)
@@ -1124,9 +1126,17 @@ final class TranslationCoordinator {
       .flatMap { tones.firstIndex(of: $0) }
       .map { tones[($0 + 1) % tones.count] } ?? tones[0]
     translation.content.selectedTone = next
+    Self.leavePlainIfOtherTone(&translation.content)
     stopSpeaking(unless: next, in: &translation.content)
     active = translation
     presenter.showPanel(translation.content)
+  }
+
+  /// 「わかりやすく」のタブで別の訳案を選んだら「翻訳」のタブに戻す（TRN-18）。
+  /// 前の訳案から作ったわかりやすくの文を、選んでいる訳案のものとして出さない・コピーしない。押し直すとその訳案で送る
+  private static func leavePlainIfOtherTone(_ content: inout TranslationPanelContent) {
+    guard content.resultTab == .plain, content.plain?.tone != content.selectedTone else { return }
+    content.resultTab = .translation
   }
 
   /// 訳案を選ぶ（クリック）
@@ -1135,6 +1145,7 @@ final class TranslationCoordinator {
       translation.content.completedCandidates.contains(where: { $0.tone == tone })
     else { return }
     translation.content.selectedTone = tone
+    Self.leavePlainIfOtherTone(&translation.content)
     stopSpeaking(unless: tone, in: &translation.content)
     active = translation
     presenter.showPanel(translation.content)

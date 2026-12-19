@@ -457,16 +457,21 @@ struct TranslationPanelContent: Hashable, Sendable {
 
   /// 「わかりやすく」のタブで、届き終わったわかりやすくの文。コピー（⌘C・Enter）に使う
   var applicablePlainText: String? {
-    guard resultTab == .plain, let plain, plain.isFinished, let text = plain.text else {
+    guard resultTab == .plain, let plain, plain.tone == selectedTone, plain.isFinished,
+      let text = plain.text
+    else {
       return nil
     }
     return text
   }
 
-  /// 「わかりやすく」のタブを押せるか。届き終わった訳案があり、出しているか、ほかに送っていないときだけ
+  /// 「わかりやすく」のタブを押せるか。届き終わった訳案があり、選んでいる訳案のわかりやすくを出しているか、
+  /// ほかに送っていないときだけ（押すと送り直す場合に、送っている途中の別の送信を止めない, TRN-07）
   var canShowPlain: Bool {
-    phase == .finished && selectedCandidate != nil
-      && ((plain.map { $0.problem == nil } ?? false) || !isSending)
+    guard phase == .finished, let selectedCandidate else { return false }
+    let showsSelected =
+      plain.map { $0.problem == nil && $0.tone == selectedCandidate.tone } ?? false
+    return showsSelected || !isSending
   }
 
   /// 届き終わった訳案

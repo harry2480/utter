@@ -4,12 +4,28 @@ import SwiftUI
 /// 行の中の Markdown の書式（強調・コード・リンク）を解く（訳案・解説・回答の表示, `MarkdownText`）
 enum MarkdownInline {
   /// 画面に出す形。行の中のコード（`` ` `` の囲み）は、等幅の書体に加えて色と背景を付け、ほかの文と見分けられるようにする
-  /// （SwiftUI はコードを等幅の書体にするだけで、日本語の文の中では見分けにくい）
+  /// （SwiftUI はコードを等幅の書体にするだけで、日本語の文の中では見分けにくい）。
+  /// リンクは押せる形にせず、文字の後ろに行き先を添える（訳案は外から来た原文から作られるため、行き先を見せずに開かせない）
   static func styled(_ text: String) -> AttributedString {
-    var result = attributed(text)
+    var result = withoutLinks(attributed(text))
     for run in result.runs where run.inlinePresentationIntent?.contains(.code) == true {
       result[run.range].foregroundColor = UtterTheme.translationAccent
       result[run.range].backgroundColor = UtterTheme.translationCard
+    }
+    return result
+  }
+
+  /// リンクの印を外し、リンクの文字が行き先と違えば「文字（行き先）」の形にする
+  static func withoutLinks(_ text: AttributedString) -> AttributedString {
+    var result = text
+    let links = result.runs.compactMap { run in run.link.map { (run.range, $0) } }
+    for (range, url) in links.reversed() {
+      result[range].link = nil
+      let label = String(result[range].characters)
+      let destination = url.absoluteString
+      if label != destination {
+        result.insert(AttributedString("（\(destination)）"), at: range.upperBound)
+      }
     }
     return result
   }

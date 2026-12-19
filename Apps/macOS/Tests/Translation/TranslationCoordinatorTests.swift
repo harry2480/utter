@@ -799,6 +799,66 @@ struct TranslationCoordinatorTests {
     #expect(presenter.events.last == .copy(Self.natural.text))
   }
 
+  @Test("TRN-18: 「わかりやすく」のタブで別の訳案を選ぶと「翻訳」のタブに戻り、前の訳案のわかりやすくをコピーしない")
+  func simplifyLeavesTabOnOtherTone() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator)
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+
+    coordinator.selectNext()
+    #expect(coordinator.content?.selectedTone == Self.polite.tone)
+    #expect(coordinator.content?.resultTab == .translation)
+    #expect(coordinator.content?.applicablePlainText == nil)
+    #expect(coordinator.copySelected())
+    #expect(presenter.events.last == .copy(Self.polite.text))
+
+    // 押し直すと、選んでいる訳案で送り直す
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.kind == .simplify(Self.polite))
+  }
+
+  @Test("TRN-07, TRN-18: 別の訳案のわかりやすくしかないときは、ほかに送っている間「わかりやすく」を押せず、その送信を止めない")
+  func simplifyWaitsForOtherSending() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator)
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+    coordinator.selectNext()
+
+    coordinator.toggleBackTranslation(Self.polite.tone)
+    #expect(coordinator.content?.isSending == true)
+    #expect(coordinator.content?.canShowPlain == false)
+    coordinator.selectResultTab(.plain)
+    #expect(coordinator.content?.resultTab == .translation)
+    await coordinator.waitForTranslation()
+    // わかりやすくは最初の1回だけ送り、戻し訳は止めずに届き終える
+    let simplifyCount = sender.requests.filter {
+      if case .simplify = $0.kind { true } else { false }
+    }.count
+    #expect(simplifyCount == 1)
+    #expect(sender.requests.last?.kind == .backTranslate(Self.polite))
+    #expect(coordinator.content?.backTranslation?.isRunning == false)
+    #expect(coordinator.content?.isSending == false)
+  }
+
+  @Test("TRN-14: 後ろへ下がったウィンドウで選んだ文を訳し直すと、前の翻訳の元に戻せる置き換えを手放す")
+  func translatingIntoOpenWindowDropsUndo() async {
+    let coordinator = coordinator()
+    await translated(coordinator, closesAfterReplace: false)
+    #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
+    #expect(coordinator.canUndo)
+
+    // 同じ入力欄で別の文を選び直して、開いたままのウィンドウで訳す
+    field.value = "Hello. Thanks."
+    field.selection = FieldSnapshot.Selection(location: 7, length: 7)
+    #expect(coordinator.beginInOpenWindow() == nil)
+    #expect(!coordinator.canUndo)
+  }
+
   @Test("TRN-18: 言い直すと、前の訳案のわかりやすくを消して「翻訳」のタブに戻す。失敗したら押し直すと送り直す")
   func simplifyResetsOnAdjust() async {
     sender.events = { Self.followUp($0) }

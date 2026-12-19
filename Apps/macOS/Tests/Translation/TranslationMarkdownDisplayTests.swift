@@ -19,6 +19,14 @@ struct TranslationMarkdownDisplayTests {
     #expect(String(text.characters) == "重大 な Source の件")
   }
 
+  @Test("訳案のリンクは押せる形にせず、文字の後ろに行き先を添える。文字が行き先と同じなら添えない")
+  func linksShowDestination() {
+    let text = MarkdownInline.styled(
+      "[公式サイト](https://example.com/a) と [https://example.com](https://example.com)")
+    #expect(String(text.characters) == "公式サイト（https://example.com/a） と https://example.com")
+    #expect(text.runs.allSatisfy { $0.link == nil })
+  }
+
   @Test("行の中の記法として解けない文は、そのまま出す")
   func inlinePlain() {
     #expect(String(MarkdownInline.attributed("a_b_c と 5*3*2").characters) == "a_b_c と 5*3*2")
