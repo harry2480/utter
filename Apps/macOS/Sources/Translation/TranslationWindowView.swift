@@ -38,6 +38,8 @@ struct TranslationWindowView: View {
   @State private var sourceExpanded = false
   /// 原文のカードで直している文
   @State private var sourceDraft = ""
+  /// 結果が見えている範囲より下に続いているか。続いているときだけ「↓」を出す
+  @State private var hasMoreBelow = false
 
   /// 設定画面を開く前に、下の入力欄の打ちかけの文を預ける操作。設定画面へ移るとウィンドウを閉じるため
   private var windowActions: TranslationPanelActions {
@@ -106,6 +108,11 @@ struct TranslationWindowView: View {
               } else {
                 emptyState
               }
+              // 「↓」で送る先（結果のいちばん下）
+              Color.clear
+                .frame(height: 1)
+                .id(Self.bottomAnchor)
+                .accessibilityHidden(true)
             }
             .padding(.horizontal, 16)
             .padding(.top, 4)
@@ -118,6 +125,36 @@ struct TranslationWindowView: View {
             .animation(
               motion(.easeOut(duration: 0.4)), value: model.content?.showsFollowUpSuggestions)
           }
+          // 見えている範囲の下に、目で分かるほどの続きがあるか
+          .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y + geometry.containerSize.height
+              < geometry.contentSize.height - Self.moreBelowThreshold
+          } action: { _, more in
+            hasMoreBelow = more
+          }
+          // 続きがあるときだけ、下の真ん中に「↓」を出す。押すといちばん下まで送る
+          .overlay(alignment: .bottom) {
+            if hasMoreBelow, model.content != nil {
+              Button {
+                withAnimation(motion(.easeOut(duration: 0.3))) {
+                  proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                }
+              } label: {
+                Image(systemName: "arrow.down")
+                  .font(.body.weight(.semibold))
+                  .frame(width: 36, height: 36)
+                  .background(UtterTheme.translationCard, in: Circle())
+                  .overlay(Circle().strokeBorder(UtterTheme.translationStroke))
+                  .contentShape(Circle())
+              }
+              .buttonStyle(.plain)
+              .padding(.bottom, 20)
+              .help("いちばん下まで送る")
+              .accessibilityLabel("いちばん下まで送る")
+              .transition(.opacity)
+            }
+          }
+          .animation(motion(.easeOut(duration: 0.2)), value: hasMoreBelow)
           // 質問を足した・回答が届いたら、いちばん新しいやり取りまで送る
           .onChange(of: model.content?.source) { _, _ in
             sourceExpanded = false
@@ -264,6 +301,11 @@ struct TranslationWindowView: View {
   }
 
   /// 「動きを減らす」なら動かさない
+  /// 「↓」で送る先の印
+  private static let bottomAnchor = "translation-bottom"
+  /// 下に続きがあるとみなす、見えている範囲の外の高さ（少しだけはみ出しているときは出さない）
+  private static let moreBelowThreshold: CGFloat = 24
+
   private func motion(_ animation: Animation) -> Animation? {
     reduceMotion ? nil : animation
   }
