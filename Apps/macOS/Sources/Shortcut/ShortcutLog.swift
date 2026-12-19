@@ -1,11 +1,11 @@
 import OSLog
 import UtterCore
 
-/// グローバルショートカットのキーの受け取り（イベントタップ）の診断ログ。
+/// グローバルショートカットのキーの受け取り（イベントタップ・RegisterEventHotKey）の診断ログ。
 ///
-/// 署名し直したあとにショートカットが反応しなくなったときなどに、タップの作成の成否・許可の状態・OS によるタップの停止を
+/// 署名し直したあとにショートカットが反応しなくなったときなどに、登録の成否・許可の状態・OS によるタップの停止を
 /// 後から追えるようにする（`log show --predicate 'subsystem == "utter.mac" AND category == "shortcut"'`）。
-/// 出すのはタップの種類・用途・成否・許可の真偽だけで、割り当てたキー・押したキー・入力中の文字・
+/// 出すのは種類・成否・許可の真偽・ショートカットの種別だけで、割り当てたキー・押したキー・入力中の文字・
 /// アプリ名は出さない。文言は `ShortcutLogMessage` が列挙値だけから組み立てるため、公開（`.public`）で記録する。
 enum ShortcutLog {
   static let logger = Logger(subsystem: "utter.mac", category: "shortcut")
@@ -149,6 +149,45 @@ enum ShortcutLogMessage {
     return ShortcutLogLine("イベントタップが最初のイベントを受け取りました: \(tapName(mode, purpose)), 種類=\(kindText)")
   }
 
+  /// 録音ショートカットの登録の状態
+  static func recordingShortcut(_ status: GlobalShortcutStatus) -> ShortcutLogLine {
+    let text: String =
+      switch status {
+      case .unassigned:
+        "録音ショートカット: 未割り当て"
+      case .active(let setting):
+        "録音ショートカット: 登録しました（\(kindName(setting))、\(modeName(setting.mode))）"
+      case .unavailable(let setting, let reason):
+        "録音ショートカット: 登録できません（\(kindName(setting))、\(modeName(setting.mode))）: \(reasonCode(reason))"
+      }
+    return ShortcutLogLine(text)
+  }
+
+  /// 録音中の Esc の捕捉の状態
+  static func escapeCapture(_ status: EscapeCaptureStatus) -> ShortcutLogLine {
+    let text: String =
+      switch status {
+      case .off: "Esc の捕捉: 使わない"
+      case .ready: "Esc の捕捉: 準備できました"
+      case .unavailable(let reason): "Esc の捕捉: 使えません: \(reasonCode(reason))"
+      }
+    return ShortcutLogLine(text)
+  }
+
+  /// 機能（Edit Mode・翻訳・質問）のショートカットの登録の状態。`bindingID` は機能の ID（`FeatureShortcut.translationBindingID` 等）
+  static func featureShortcut(bindingID: String, status: FeatureShortcutStatus) -> ShortcutLogLine {
+    let text: String =
+      switch status {
+      case .unassigned:
+        "\(bindingID): 未割り当て"
+      case .active(let shortcut):
+        "\(bindingID): 登録しました（\(kindName(shortcut))）"
+      case .unavailable(let shortcut, let reason):
+        "\(bindingID): 登録できません（\(kindName(shortcut))）: \(reasonCode(reason))"
+      }
+    return ShortcutLogLine(text)
+  }
+
   // MARK: - 部品
 
   static func permissionText(_ permissions: EventTapPermissionSnapshot) -> String {
@@ -182,10 +221,64 @@ enum ShortcutLogMessage {
     }
   }
 
+  private static func modeName(_ mode: ShortcutTriggerMode) -> String {
+    switch mode {
+    case .toggle: "Toggle"
+    case .pushToTalk: "Push-to-talk"
+    }
+  }
+
   private static func permissionName(_ permission: EventTapPermission) -> String {
     switch permission {
     case .inputMonitoring: "入力監視"
     case .accessibility: "アクセシビリティ"
+    }
+  }
+
+  /// ショートカットの種別。どのキーかは出さない
+  private static func kindName(_ setting: GlobalShortcutSetting) -> String {
+    setting.modifierKey == nil ? kindName(setting.combination) : "修飾キー単独"
+  }
+
+  private static func kindName(_ combination: KeyCombination) -> String {
+    combination.modifiers.contains(.function) ? "Fn＋キー" : "キー組み合わせ"
+  }
+
+  private static func reasonCode(_ reason: GlobalShortcutUnavailableReason) -> String {
+    switch reason {
+    case .invalid(let issues): "割当の検証で問題あり（\(issues.count)件）"
+    case .unsupported: "RegisterEventHotKey で扱えない組み合わせ"
+    case .registrationFailed(let failure): reasonCode(failure)
+    case .eventTapUnavailable(let reason): reasonCode(reason)
+    case .functionPushToTalk: "Fn 単独の Push-to-talk"
+    }
+  }
+
+  private static func reasonCode(_ reason: FeatureShortcutUnavailableReason) -> String {
+    switch reason {
+    case .sameAsRecording: "録音と同じキー"
+    case .waitingForRecordingRelease: "録音が前の割当を手放すのを待っている"
+    case .invalid(let issues): "割当の検証で問題あり（\(issues.count)件）"
+    case .unsupported: "RegisterEventHotKey で扱えない組み合わせ"
+    case .registrationFailed(let failure): reasonCode(failure)
+    case .chordUnavailable(.permissionMissing): "アクセシビリティの許可がない"
+    case .chordUnavailable(.tapCreationFailed): "イベントタップを作成できない"
+    case .chordUnavailable(.alreadyRegistered): "同じ Fn＋キーを登録済み"
+    }
+  }
+
+  private static func reasonCode(_ failure: HotKeyRegistrationFailure) -> String {
+    switch failure {
+    case .alreadyRegistered: "RegisterEventHotKey が登録済みとして失敗"
+    case .handlerUnavailable(let status): "イベントハンドラを登録できない（OSStatus \(status)）"
+    case .rejected(let status): "RegisterEventHotKey が失敗（OSStatus \(status)）"
+    }
+  }
+
+  private static func reasonCode(_ reason: EventTapUnavailableReason) -> String {
+    switch reason {
+    case .permissionMissing(let permission): "\(permissionName(permission))の許可がない"
+    case .tapCreationFailed: "イベントタップを作成できない"
     }
   }
 }
