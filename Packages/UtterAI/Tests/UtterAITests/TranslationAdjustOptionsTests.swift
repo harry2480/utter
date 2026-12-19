@@ -77,7 +77,7 @@ struct TranslationAdjustOptionsTests {
     #expect(!back.system.contains("訳し方の方針"))
   }
 
-  @Test("多義語は文脈から意味を選ぶ指示を、翻訳と言い直しに入れ（直訳・自然とも）、戻し訳には入れない")
+  @Test("多義語は文脈から意味を選ぶ指示を、翻訳と言い直しに入れ（直訳・自然とも）、戻し訳・わかりやすくには入れない")
   func wordSenseRulesOnlyForTranslateAndAdjust() {
     for style in [TranslationStyle.literal, .natural] {
       let system = builder.build(request(style: style)).system
@@ -94,6 +94,8 @@ struct TranslationAdjustOptionsTests {
     #expect(adjust.system.contains("訳語の選び方:"))
     let back = builder.build(request(kind: .backTranslate(previous[0])))
     #expect(!back.system.contains("訳語の選び方:"))
+    let simplify = builder.build(request(kind: .simplify(previous[0])))
+    #expect(!simplify.system.contains("訳語の選び方:"))
   }
 
   // MARK: ヨミガナ
