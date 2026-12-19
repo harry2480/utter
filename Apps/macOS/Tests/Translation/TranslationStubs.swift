@@ -200,6 +200,12 @@ final class StubTranslationHistory: TranslationHistoryAccess {
   var pausesWrites = false
   private var pausedWrites: [CheckedContinuation<Void, Never>] = []
 
+  /// 待たせている書き込みのうち、最初の1つだけを進める
+  func resumeFirstWrite() {
+    guard !pausedWrites.isEmpty else { return }
+    pausedWrites.removeFirst().resume()
+  }
+
   func resumeWrites() {
     pausesWrites = false
     let paused = pausedWrites

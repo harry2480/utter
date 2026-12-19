@@ -463,6 +463,12 @@ final class TranslationCoordinator {
     historyWritesRequested += 1
     historyWrite = Task { [weak self] in
       await previous?.value
+      // 先に積んだ同じ翻訳の書き込みが履歴オフで断られていれば、後の書き込みもしない（オンに戻っていても）
+      if let active = self?.active, active.historyID == entry.id, active.historyRefused {
+        self?.historyWritesFinished += 1
+        self?.reloadHistory()
+        return
+      }
       let skipped = await history.record(entry, startDecision: decision, generation: generation)
       // 書き込みの時点で履歴がオフで断られたら、オンに戻しても後から保存しない
       if skipped == .disabled, self?.active?.historyID == entry.id {
