@@ -146,6 +146,10 @@ final class TranslationWindow: TranslationPresenting {
     panel?.bringToFront() ?? false
   }
 
+  var isPanelLowered: Bool {
+    panel.map { $0.isVisible && $0.isLowered } ?? false
+  }
+
   func dismissPanel() {
     guard let panel else { return }
     // 閉じる操作から呼ばれたときに、もう一度 `onClose` を呼ばない

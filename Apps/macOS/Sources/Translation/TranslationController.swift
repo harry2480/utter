@@ -25,13 +25,32 @@ final class TranslationController {
     coordinator.onFinish = { [weak self] in self?.finish() }
   }
 
-  /// ショートカット・メニューで押したとき。開いていれば閉じ（外を押して後ろへ下がっていれば最前面に戻すだけ）、閉じていれば始める
+  /// ショートカット・メニューで押したとき。開いていれば閉じ、閉じていれば始める。
+  /// 外を押して後ろへ下がっているときは、前面のアプリで文を選んでいればそのウィンドウで訳し、最前面に戻す（TRN-14）。
+  /// 選んでいない・入力欄がなければ最前面に戻すだけにし、読めない・読まない入力先なら理由も出す
   func toggle() {
     if coordinator.isOpen {
-      if presenter.bringPanelToFront() { return }
+      if presenter.isPanelLowered {
+        // 選択は前面のアプリから読むため、ウィンドウを前に出す前に読む
+        let failure = coordinator.beginInOpenWindow()
+        _ = presenter.bringPanelToFront()
+        if let failure, Self.noticesInOpenWindow(failure) {
+          presenter.showNotice(.couldNotStart(failure))
+        }
+        refresh()
+        return
+      }
       coordinator.close()
     } else {
       begin()
+    }
+  }
+
+  /// 開いたウィンドウで選択を読めなかったときに理由を出すか。選んでいない・入力欄がないのは、ウィンドウを前に出したいだけとみなす
+  static func noticesInOpenWindow(_ failure: SelectionCaptureFailure) -> Bool {
+    switch failure {
+    case .noSelection, .targetMissing: false
+    case .accessibilityNotTrusted, .sensitiveInput, .selectionUnreadable: true
     }
   }
 

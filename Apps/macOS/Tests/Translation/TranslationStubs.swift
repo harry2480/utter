@@ -150,6 +150,7 @@ final class StubTranslationPresenter: TranslationPresenting {
   func showAdjustOptions(_ options: TranslationAdjustOptions) { adjustOptions.append(options) }
   /// `true` にすると、パネルが外を押して後ろへ下がっている扱いにする（`bringPanelToFront` で戻して `false` に戻す）
   var panelLowered = false
+  var isPanelLowered: Bool { panelLowered }
   func bringPanelToFront() -> Bool {
     guard panelLowered else { return false }
     panelLowered = false

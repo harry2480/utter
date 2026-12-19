@@ -1292,11 +1292,15 @@ struct TranslationControllerTests {
     value: "Hello. Thanks.", selection: FieldSnapshot.Selection(location: 7, length: 7))
   private let target = InsertionTargetID(rawValue: "translated")
 
-  private func controller(arbiter: PanelFeatureArbiter) -> TranslationController {
+  private func controller(
+    arbiter: PanelFeatureArbiter, secureField: SensitiveSignal = .off
+  ) -> TranslationController {
     let log = InsertionLog()
     let coordinator = TranslationCoordinator(
       inspector: StubInspector(
-        targets: [FocusedInsertionTarget(id: target, app: "com.example.chat", secureField: .off)],
+        targets: [
+          FocusedInsertionTarget(id: target, app: "com.example.chat", secureField: secureField)
+        ],
         recorded: target),
       field: StubEditField(field: field, target: target, log: log),
       permissions: StubPermissions(), clock: StubClock(log: log),
@@ -1345,21 +1349,62 @@ struct TranslationControllerTests {
     #expect(gate.resumeCount == 1)
   }
 
-  @Test("TRN-01: 外を押して後ろへ下がっている間にもう一度押すと、閉じずに最前面に戻す。次に押すと閉じる")
+  @Test("TRN-01, TRN-14: 後ろへ下がっている間に押すと、選んでいなければ閉じずに最前面に戻すだけ。次に押すと閉じる")
   func toggleBringsLoweredPanelToFront() async {
     let arbiter = PanelFeatureArbiter(gate: gate)
     let controller = controller(arbiter: arbiter)
     controller.toggle()
+    let panelsBefore = presenter.panels.count
 
+    field.selection = FieldSnapshot.Selection(location: 7, length: 0)
     presenter.panelLowered = true
     controller.toggle()
     #expect(controller.isOpen)
     #expect(presenter.events.last == .bringToFront)
+    #expect(presenter.notices.isEmpty)
+    #expect(presenter.panels.count == panelsBefore)
     #expect(arbiter.active == .translation)
 
     controller.toggle()
     #expect(!controller.isOpen)
     #expect(arbiter.active == nil)
+  }
+
+  @Test("TRN-14: 後ろへ下がった空のウィンドウがあっても、押すと前面のアプリで選んだ文をそのウィンドウで訳し、最前面に戻す")
+  func toggleTranslatesSelectionIntoLoweredWindow() async {
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    let controller = controller(arbiter: arbiter)
+    controller.openWindow()
+    #expect(presenter.emptyCount == 1)
+
+    presenter.panelLowered = true
+    controller.toggle()
+
+    #expect(controller.isOpen)
+    #expect(!presenter.dismissed)
+    #expect(presenter.panels.last?.source == "Thanks.")
+    #expect(presenter.panels.last?.canReplace == true)
+    #expect(presenter.events.last == .bringToFront)
+    #expect(arbiter.active == .translation)
+  }
+
+  @Test("TRN-14: 後ろへ下がったウィンドウで、読まない入力先（パスワード欄など）なら、中身は変えずに最前面に戻して理由を出す")
+  func toggleNoticesUnreadableInLoweredWindow() async {
+    // 開いたときは選択を読まないため、読まない入力先（パスワード欄）でも空のウィンドウは開ける
+    let controller = controller(arbiter: PanelFeatureArbiter(gate: gate), secureField: .on)
+    controller.openWindow()
+
+    presenter.panelLowered = true
+    controller.toggle()
+
+    #expect(controller.isOpen)
+    #expect(presenter.panels.isEmpty)
+    #expect(presenter.notices.count == 1)
+    if case .couldNotStart(.sensitiveInput) = presenter.notices.first {
+    } else {
+      Issue.record("読まない入力先の理由を出していない: \(presenter.notices)")
+    }
+    #expect(presenter.events.contains(.bringToFront))
   }
 
   @Test("TRN-04: 置き換えて閉じたら調停を終え、メニューの元に戻すを出す。元に戻したら消す")

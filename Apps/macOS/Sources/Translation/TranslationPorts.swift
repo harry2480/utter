@@ -695,6 +695,8 @@ protocol TranslationPresenting: AnyObject {
   func dismissPanel()
   /// 外を押して後ろへ下がっているパネルを最前面に戻す。戻したら `true`（下がっていない・開いていなければ `false`）
   func bringPanelToFront() -> Bool
+  /// ウィンドウが開いたまま、外を押して後ろへ下がっているか
+  var isPanelLowered: Bool { get }
   /// 結果を通知する。本文は含めない
   func showNotice(_ notice: TranslationNotice)
   /// 自動で置き換え・復元できなかった文字列を、コピーできるパネルで表示する（例外6, AC-09 と同じ退避）

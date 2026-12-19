@@ -208,7 +208,31 @@ final class TranslationCoordinator {
       onFinish?()
       return nil
     }
+    startSelection(captured, canReplace: canReplace)
+    return nil
+  }
 
+  /// 後ろに下がった翻訳ウィンドウを開いたまま、前面のアプリで選んだ文を読んで、そのウィンドウで訳す（TRN-14）。
+  /// 読めなければウィンドウの中身は変えずに理由を返す（通知・前に出すのは呼び出し側）。開いていなければ `begin()` と同じ
+  @discardableResult
+  func beginInOpenWindow() -> SelectionCaptureFailure? {
+    guard isWindowOpen else { return begin() }
+    switch selection.captureAllowingTextOnly() {
+    case .failure(let failure):
+      return failure
+    case .success(let value):
+      settleFollowUp(showsPanel: false)
+      stopTranslation()
+      stopSpeaking()
+      generation += 1
+      chosenEmptyTarget = nil
+      startSelection(value.selection, canReplace: value.canReplace)
+      return nil
+    }
+  }
+
+  /// 読んだ選択で翻訳を始める。ウィンドウが閉じていれば開く
+  private func startSelection(_ captured: CapturedSelection, canReplace: Bool) {
     let detected = detector.detect(captured.text)
     let sourceLanguage: TextLanguage? =
       if case .language(let language) = detected { language } else { nil }
@@ -224,7 +248,6 @@ final class TranslationCoordinator {
       startDecision: selection.sensitivity(of: captured.target, app: captured.app))
     openWindowIfNeeded()
     startTranslation()
-    return nil
   }
 
   private func makeActive(
