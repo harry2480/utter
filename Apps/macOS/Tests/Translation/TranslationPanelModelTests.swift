@@ -89,4 +89,12 @@ struct TranslationPanelModelTests {
     #expect(model.showsCopied)
     #expect(model.copiedCount == 2)
   }
+
+  @Test("閉じて開き直したら、前のコピーの知らせを残さない")
+  func resetClearsCopied() {
+    let model = TranslationPanelModel()
+    model.announceCopied()
+    model.reset()
+    #expect(!model.showsCopied)
+  }
 }

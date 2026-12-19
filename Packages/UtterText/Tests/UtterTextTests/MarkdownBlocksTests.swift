@@ -142,4 +142,18 @@ struct MarkdownBlocksTests {
     #expect(MarkdownBlocks.tableAlignments("| ::- | --- |") == nil)
     #expect(MarkdownBlocks.tableAlignments("| : | --- |") == nil)
   }
+
+  @Test("表: 先頭の | がない見出し・コードの囲みは表にせず、表の本文もその行で終える")
+  func otherBlocksWinOverTable() {
+    #expect(MarkdownBlocks.parse("# 次 | 説明\n--- | ---").first == .heading(level: 1, text: "次 | 説明"))
+    #expect(MarkdownBlocks.parse("~~~ | shell\n--- | ---") == [.code("--- | ---")])
+    #expect(
+      MarkdownBlocks.parse("A | B\n--- | ---\nx | y\n# 次 | 説明")
+        == [
+          .table(
+            MarkdownTable(
+              header: ["A", "B"], alignments: [.leading, .leading], rows: [["x", "y"]])),
+          .heading(level: 1, text: "次 | 説明"),
+        ])
+  }
 }

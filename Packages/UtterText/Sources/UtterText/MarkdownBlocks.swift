@@ -220,6 +220,9 @@ public enum MarkdownBlocks {
     let trimmed = line.trimmingCharacters(in: .whitespaces)
     let leadingPipe = trimmed.hasPrefix("|")
     guard !trimmed.isEmpty, trimmed != "|" else { return nil }
+    // 先頭の | がない見出し・コードの囲み・区切り線・リスト・引用の行は、それぞれのブロックを優先する
+    // （表を始めるときも、表の本文を読み進めるときも、その行で表を終える）
+    if !leadingPipe, startsOtherBlock(line) { return nil }
     let characters = Array(leadingPipe ? trimmed.dropFirst() : trimmed[...])
     var splits = leadingPipe ? 1 : 0
     var cells: [String] = []
@@ -267,6 +270,13 @@ public enum MarkdownBlocks {
     // `\|` は表示では `|` にする
     cells = cells.map { $0.replacingOccurrences(of: "\\|", with: "|") }
     return cells.isEmpty ? nil : cells
+  }
+
+  /// 表より優先するブロックの始まりの行か
+  private static func startsOtherBlock(_ line: String) -> Bool {
+    let trimmed = line.trimmingCharacters(in: .whitespaces)
+    return openingFence(trimmed) != nil || isRule(trimmed) || heading(trimmed) != nil
+      || listItem(line) != nil || quoteLine(trimmed) != nil
   }
 
   /// `index` から続く「`」の数

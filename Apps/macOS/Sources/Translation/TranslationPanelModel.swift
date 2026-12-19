@@ -110,6 +110,10 @@ final class TranslationPanelModel {
     composeMode = .translate
     history = TranslationHistoryList()
     usageText = nil
+    // 閉じる前のコピーの知らせを、開き直したときに残さない
+    copiedDismissal?.cancel()
+    copiedDismissal = nil
+    showsCopied = false
   }
 }
 
