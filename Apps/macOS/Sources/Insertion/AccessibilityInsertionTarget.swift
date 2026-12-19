@@ -152,9 +152,12 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
 
   func documentSelection(of target: InsertionTargetID) -> DocumentSelection {
     guard let element = registry.element(for: target) else { return .noDocument }
-    let areas = webAreas(around: element)
+    // 応答の遅いアプリでメインスレッドを止め続けないよう、探して読むまでの全体の時間を限る
+    let deadline = ContinuousClock.now + Self.documentSearchBudget
+    let areas = webAreas(around: element, until: deadline)
     guard !areas.isEmpty else { return .noDocument }
     for area in areas {
+      guard ContinuousClock.now < deadline else { break }
       if let text = selectedText(inWebArea: area), !text.isEmpty { return .text(text) }
     }
     return .empty
@@ -162,11 +165,14 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
 
   /// 入力欄を含む Web の本文（`AXWebArea`）。近いものから並べる。
   /// アプリの要素そのものを入力対象にした Electron 製のアプリは親をたどれないため、フォーカス中のウインドウの中から探す
-  private func webAreas(around element: Element) -> [AXUIElement] {
+  private func webAreas(around element: Element, until deadline: ContinuousClock.Instant)
+    -> [AXUIElement]
+  {
     var areas: [AXUIElement] = []
     if !element.isApplicationLevel {
       var current = element.element
       for _ in 0..<Self.ancestorLimit {
+        guard ContinuousClock.now < deadline else { break }
         if string(current, Attribute.role) == Attribute.webAreaRole { areas.append(current) }
         guard let parent = copy(current, Attribute.parent),
           CFGetTypeID(parent) == AXUIElementGetTypeID()
@@ -175,24 +181,28 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
         AXUIElementSetMessagingTimeout(current, Self.messagingTimeout)
       }
     }
-    if areas.isEmpty {
+    if areas.isEmpty, ContinuousClock.now < deadline {
       let app = AXUIElementCreateApplication(element.pid)
       AXUIElementSetMessagingTimeout(app, Self.messagingTimeout)
       if let window = copy(app, Attribute.focusedWindow),
         CFGetTypeID(window) == AXUIElementGetTypeID()
       {
-        areas = webAreas(below: unsafeDowncast(window, to: AXUIElement.self))
+        areas = webAreas(below: unsafeDowncast(window, to: AXUIElement.self), until: deadline)
       }
     }
     return areas
   }
 
   /// ウインドウの下を浅いほうから探して、`AXWebArea` を集める。応答の遅いアプリで止まり続けないよう、調べる要素の数を限る
-  private func webAreas(below root: AXUIElement) -> [AXUIElement] {
+  private func webAreas(below root: AXUIElement, until deadline: ContinuousClock.Instant)
+    -> [AXUIElement]
+  {
     var areas: [AXUIElement] = []
     var queue = [root]
     var visited = 0
-    while !queue.isEmpty, visited < Self.descendantLimit, areas.count < Self.webAreaLimit {
+    while !queue.isEmpty, visited < Self.descendantLimit, areas.count < Self.webAreaLimit,
+      ContinuousClock.now < deadline
+    {
       let current = queue.removeFirst()
       visited += 1
       AXUIElementSetMessagingTimeout(current, Self.messagingTimeout)
@@ -226,6 +236,8 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
   private static let descendantLimit = 300
   /// 集める `AXWebArea` の数の上限
   private static let webAreaLimit = 4
+  /// 本文を探して選択中の文を読むまでの全体の時間の上限（超えたら探すのをやめ、読めなかったとする）
+  private static let documentSearchBudget: Duration = .milliseconds(500)
 
   func select(_ range: FieldSnapshot.Selection, in target: InsertionTargetID) -> Bool {
     guard let element = registry.element(for: target)?.writableElement,
