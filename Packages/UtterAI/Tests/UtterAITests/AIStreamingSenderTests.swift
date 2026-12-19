@@ -399,6 +399,43 @@ struct AIStreamingSenderTests {
     #expect(await budgetGuard.ledger.spent(in: october) == 51)
   }
 
+  @Test("TRN-19, AI-05: 見込みが小さくても、途中で終わったページの送信は読める本文の上限の分を入力に足して確定する")
+  func pageReadingFailureAddsContentLimit() async throws {
+    let budgetGuard = try makeGuard()
+    let stub = StubAIStreamingProvider.failing(
+      after: ["途中"], with: .provider(.networkUnavailable),
+      usage: TokenUsage(inputTokens: 12, outputTokens: 1))
+    let page = AIMessagesRequest(
+      system: "s", messages: [.init(role: .user, content: "https://example.com")],
+      webFetch: AIWebFetch(maxContentTokens: 10))
+
+    _ = await collect(
+      AIStreamingSender(provider: stub).send(
+        page, as: transmission, consent: { [granted] in granted },
+        budget: budget(budgetGuard, input: 5), sensitivity: { .allowedInput }))
+
+    // 入力は届いた 12 + 読める本文の上限 10、出力は見込みの 30
+    #expect(await budgetGuard.ledger.spent(in: october) == 52)
+  }
+
+  @Test("TRN-19, AI-05: ページを読めなかった応答は、生成を終えて知らせた使用量で確定する")
+  func pageUnavailableSettlesReportedUsage() async throws {
+    let budgetGuard = try makeGuard()
+    let stub = StubAIStreamingProvider.failing(
+      after: [], with: .pageUnavailable(.notAccessible),
+      usage: TokenUsage(inputTokens: 12, outputTokens: 1))
+    let page = AIMessagesRequest(
+      system: "s", messages: [.init(role: .user, content: "https://example.com")],
+      webFetch: AIWebFetch(maxContentTokens: 10))
+
+    _ = await collect(
+      AIStreamingSender(provider: stub).send(
+        page, as: transmission, consent: { [granted] in granted },
+        budget: budget(budgetGuard, input: 50), sensitivity: { .allowedInput }))
+
+    #expect(await budgetGuard.ledger.spent(in: october) == 13)
+  }
+
   @Test("TRN-19: ページを読ませる送信は、最初の断片までを長く待つ。全体の上限は超えない")
   func pageReadingTimeouts() throws {
     let page = AIStreamingSender.Timeouts.default.forPageReading

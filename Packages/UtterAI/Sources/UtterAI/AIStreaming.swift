@@ -99,7 +99,7 @@ extension AIMessagesRequest: CustomStringConvertible, CustomReflectable {
 
 /// 届いた順に返す出来事（#436）。`finished` か `failed` で終わり、その後は何も返さない。
 public enum AIStreamEvent: Hashable, Sendable {
-  /// 本文の断片
+  /// 本文の断片。ページを読ませる送信（TRN-19）では、ページを読み終えた進み具合の印として空の文字列が来ることがある
   case text(String)
   /// ここまでに分かったトークン使用量（累計）。送信先が知らせるたびに返す
   case usage(TokenUsage)
@@ -315,13 +315,13 @@ public struct AIStreamingSender: Sendable {
       "\(AILog.milliseconds($0 - progress.startedAt))ms"
     }
     AILog.send.notice(
-      "送信を終えました: 用途=\(purpose, privacy: .public) 結果=\(result.logLabel, privacy: .public) 最初の本文まで=\(firstChunk ?? "届かず", privacy: .public) 全体=\(AILog.milliseconds(clock.now - progress.startedAt), privacy: .public)ms 入力=\(usage?.inputTokens ?? -1, privacy: .public) 出力=\(usage?.outputTokens ?? -1, privacy: .public)"
+      "送信を終えました: 用途=\(purpose, privacy: .public) 結果=\(result.logLabel, privacy: .public) 最初の断片まで=\(firstChunk ?? "届かず", privacy: .public) 全体=\(AILog.milliseconds(clock.now - progress.startedAt), privacy: .public)ms 入力=\(usage?.inputTokens ?? -1, privacy: .public) 出力=\(usage?.outputTokens ?? -1, privacy: .public)"
     )
 
     var recordedCost: RecordedEstimatedCost?
     if let budget, let reservation {
       recordedCost = await settle(
-        reservation, in: budget, for: result, usage: usage, readsPage: readsPage)
+        reservation, in: budget, for: result, usage: usage, webFetch: request.webFetch)
     }
     let isCallerCancelled = Task.isCancelled
     didSend(
@@ -391,15 +391,17 @@ public struct AIStreamingSender: Sendable {
   }
 
   /// 予約を終わり方に応じて1回だけ確定または取り消す（AI-05）
-  /// - Parameter readsPage: ページを読ませた送信（TRN-19）か。途中で終わったときの入力は、最初に届いた使用量に
+  /// - Parameter webFetch: ページを読ませた送信（TRN-19）の設定。途中で終わったときの入力は、最初に届いた使用量に
   ///   読んだページの本文が入っていないため、見込み以上で数える（AI-05）
   private static func settle(
     _ reservation: BudgetReservation, in budget: RefinementBudget, for ending: Ending,
-    usage: TokenUsage?, readsPage: Bool = false
+    usage: TokenUsage?, webFetch: AIWebFetch? = nil
   ) async -> RecordedEstimatedCost? {
     // 途中で終わったページの送信は、読んだページの本文の分が使用量に届いていないことがある
     let partialInput: (TokenUsage) -> Int = {
-      readsPage ? max($0.inputTokens, budget.expectedUsage.inputTokens) : $0.inputTokens
+      // 呼び出し側の見込みに頼らず、読める本文の上限を足した分と見込みの大きいほうで数える
+      guard let webFetch else { return $0.inputTokens }
+      return max($0.inputTokens + webFetch.maxContentTokens, budget.expectedUsage.inputTokens)
     }
     switch ending {
     case .finished(let finalUsage):
