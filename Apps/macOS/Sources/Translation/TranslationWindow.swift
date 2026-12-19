@@ -40,6 +40,14 @@ struct TranslationPanelActions {
   var setAdjustOptions: (TranslationAdjustOptions) -> Void
   /// 調整パネルに出す値を、保存済みの値から読み直す（パネルを開くとき）
   var refreshAdjustOptions: () -> Void
+  /// 下の入力欄に打った続きの質問を送る（TRN-17）。送らなかったら `false`（入力欄に文を残す）
+  var askFollowUp: (String) -> Bool
+  /// 続きの質問の候補を押した（TRN-17）。その文を質問として送る
+  var askSuggestion: (TranslationFollowUpSuggestion) -> Void
+  /// 続きの質問の回答を止める（届いた分を残す, TRN-17）
+  var stopFollowUp: () -> Void
+  /// 続きの質問の回答をコピーする（TRN-17）
+  var copyFollowUp: (UUID) -> Void
   var openSettings: (PanelSettingsDestination) -> Void
   var close: () -> Void
 }
@@ -79,12 +87,15 @@ final class TranslationWindow: TranslationPresenting {
 
   func showPanel(_ content: TranslationPanelContent) {
     model.content = content
+    // 新しい翻訳を始めたら（訳している途中・失敗）、下の入力欄を別の文を訳す欄に戻す（TRN-17）
+    if content.phase != .finished { model.composeMode = .translate }
     presentIfNeeded()
   }
 
   func showEmpty(target: TextLanguage) {
     model.content = nil
     model.isEditingSituation = false
+    model.composeMode = .translate
     model.emptyTarget = target
     model.composeFocusRequest += 1
     presentIfNeeded()
@@ -110,10 +121,15 @@ final class TranslationWindow: TranslationPresenting {
       self?.panel = nil
       self?.onClose?()
     }
-    // ウィンドウは Esc を SwiftUI より先に受けるため、調整パネルを開いている間は閉じるだけ、状況を打っている間は入力をやめるだけにする
-    // （日本語入力の変換中の Esc はパネルが渡す）
+    // ウィンドウは Esc を SwiftUI より先に受けるため、続きの質問の回答の途中なら止めるだけ、調整パネルを開いている間は閉じるだけ、
+    // 状況を打っている間は入力をやめるだけ、質問を打つ欄にしていれば訳す欄に戻すだけにする（日本語入力の変換中の Esc はパネルが渡す）
     panel.onEscape = { [weak self, weak panel] in
-      if self?.model.cancelSituationEditing() != true { panel?.close() }
+      guard let self else { return }
+      if model.content?.isAnsweringFollowUp == true {
+        actions?.stopFollowUp()
+        return
+      }
+      if !model.cancelSituationEditing() { panel?.close() }
     }
     model.isEditingSituation = false
     model.isAdjustPanelOpen = false
@@ -177,6 +193,7 @@ final class TranslationWindow: TranslationPresenting {
     chooseTarget: { _ in }, speak: { _ in }, adjust: { _ in }, backTranslate: { _ in },
     applySituation: { _ in false }, clearSituation: {}, refreshSituations: {},
     toggleKeyPhrases: {}, setAdjustOptions: { _ in }, refreshAdjustOptions: {},
+    askFollowUp: { _ in false }, askSuggestion: { _ in }, stopFollowUp: {}, copyFollowUp: { _ in },
     openSettings: { _ in }, close: {})
 
   private static func makeNoticePanel() -> NSPanel {

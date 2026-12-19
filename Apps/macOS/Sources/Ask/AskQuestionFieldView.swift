@@ -67,6 +67,8 @@ struct AskQuestionFieldView: NSViewRepresentable {
     }
     textView.isEditable = isEnabled
     textView.placeholder = placeholder
+    // 翻訳ウィンドウの下の入力欄は、訳す欄と質問を打つ欄で名前が変わる（TRN-17）
+    textView.setAccessibilityLabel(accessibilityLabel)
     textView.allowsNewline = allowsNewline
     textView.newlineModifier = newlineModifier
     textView.submitModifier = submitModifier
@@ -106,7 +108,12 @@ final class AskQuestionTextView: NSTextView {
   var onSubmit: (() -> Void)?
   var onHistory: (() -> Void)?
   var onFocusChange: ((Bool) -> Void)?
-  var placeholder = ""
+  var placeholder = "" {
+    didSet {
+      // 案内文が変わったら描き直す（空のときだけ案内文を描くため）
+      if placeholder != oldValue { needsDisplay = true }
+    }
+  }
   var allowsNewline = true
   var newlineModifier: NSEvent.ModifierFlags = .command
   var submitModifier: NSEvent.ModifierFlags = []

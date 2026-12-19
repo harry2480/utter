@@ -35,6 +35,10 @@ import UtterText
 /// - 調整パネル（TRN-16）で選んだ AI モデル・翻訳スタイル・ヨミガナ・Enter で送信は、設定に保存して次の送信から使う。
 ///   いま出ている訳案は言い直さない（送信も始めない）。ヨミガナは訳す先が日本語のときだけ、訳す・言い直すときの同じ1回の応答で求め、
 ///   表示するだけで置き換え・コピーには使わない。履歴には残さない
+/// - 続きの質問（TRN-17）は、訳案が届き終わった後に、前の訳案（原文・訳案・解説）とこの翻訳でのこれまでのやり取りを材料に
+///   質問1回につき1回だけ送る。確認（翻訳の同意・API キー・予算・送る直前の機密の判定）とモデルは翻訳と同じ。
+///   回答は届いた順に出し、止めると届いた分を残す。回答はコピーだけ使え、置き換えには使わない。
+///   訳し直すと消し、言い直し・戻し訳では残す。履歴には訳案と一緒に保存し、開き直すと出す
 @MainActor
 final class TranslationCoordinator {
   /// 原文をどこから得たか
@@ -87,8 +91,18 @@ final class TranslationCoordinator {
   private var chosenEmptyTarget: TextLanguage?
   /// 履歴の保存・読み込み。テストで終わりを待つ
   private var historyWrite: Task<Void, Never>?
+  /// 履歴へ書き込みを頼んだ数と、書き込みを終えた数。一覧が書き込みを終えた後に読んだものかを見分ける
+  private var historyWritesRequested = 0
+  private var historyWritesFinished = 0
+  /// 一覧（`historyEntries`）を読み始めた時点で書き込みを終えていた数
+  private var historyEntriesReflectsWrites = 0
   private var historyLoad: Task<Void, Never>?
   private var historyLoadNumber = 0
+  /// 履歴がオフで保存しなかった翻訳の履歴 ID。オンに戻しても、その翻訳（オフの間の訳案・会話を含む）は後から保存しない。
+  /// 今の翻訳が替わった後に積まれていた書き込みも同じ印で止める。保存済みの行を開き直したら（オフの間の内容を含まないため）外す
+  private var refusedHistoryIDs: Set<UUID> = []
+  /// 書き込みを一覧に読み込むのを待ってから開く履歴と、頼んだときの世代（その後に別の翻訳を始めていれば開かない）
+  private var pendingHistoryOpen: (id: UUID, generation: Int)?
   /// 一覧に出している「履歴が有効か」。設定が変わったときに読み直すかの判定に使う
   private var shownHistoryEnabled: Bool?
   private var usageLoad: Task<Void, Never>?
@@ -160,6 +174,7 @@ final class TranslationCoordinator {
   /// - Returns: 始められなかったときの理由。添えたときと選択が変わっていたときは `nil` のまま `onFinish` を呼ぶ
   @discardableResult
   func begin(handoff: TranslationHandoff? = nil) -> SelectionCaptureFailure? {
+    settleFollowUp(showsPanel: false)
     stopTranslation()
     stopSpeaking()
     if isWindowOpen {
@@ -217,7 +232,13 @@ final class TranslationCoordinator {
     historyID: UUID = UUID(), startedAt: Date? = nil,
     historyGeneration: InputHistoryRemovalGate.Generation? = nil
   ) -> ActiveTranslation {
-    ActiveTranslation(
+    // 保存済みの行を開き直した（オフの間の内容を含まない）なら印を外し、履歴がオフの間に始めた翻訳には印を付ける
+    if history.isEnabled {
+      refusedHistoryIDs.remove(historyID)
+    } else {
+      refusedHistoryIDs.insert(historyID)
+    }
+    return ActiveTranslation(
       origin: origin, content: content, generation: generation, historyID: historyID,
       startedAt: startedAt ?? now(), startDecision: startDecision,
       historyGeneration: historyGeneration ?? history.currentGeneration())
@@ -249,6 +270,7 @@ final class TranslationCoordinator {
   /// 「あたらしく翻訳」。訳している翻訳を止めて、空の状態（下の入力欄に打てる状態）にする。元に戻せる置き換えは残す
   func startNew() {
     guard isWindowOpen else { return }
+    settleFollowUp(showsPanel: false)
     stopTranslation()
     stopSpeaking()
     generation += 1
@@ -271,6 +293,7 @@ final class TranslationCoordinator {
     guard isWindowOpen else { return false }
     let source = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !source.isEmpty else { return false }
+    settleFollowUp(showsPanel: false)
     stopTranslation()
     stopSpeaking()
     generation += 1
@@ -304,6 +327,15 @@ final class TranslationCoordinator {
       reloadHistory()
       return
     }
+    settleFollowUp(showsPanel: false)
+    // 履歴への書き込み（止めて届いた分・訳し直した版・続きの質問）をまだ一覧に読み込んでいなければ、
+    // 書き込みと読み直しを待ってから、読み直した一覧の行で開く（別の件を経由して開き直したときも同じ）。
+    // 保存を断られた・失敗したときは保存済みの行を出す。待つ間は今の画面のまま
+    guard historyEntriesReflectsWrites >= historyWritesRequested else {
+      pendingHistoryOpen = (id, generation)
+      return
+    }
+    pendingHistoryOpen = nil
     stopTranslation()
     stopSpeaking()
     generation += 1
@@ -325,6 +357,9 @@ final class TranslationCoordinator {
     content.sourceKind = .history
     content.keyPhrases = entry.keyPhrases.compactMap(TranslationKeyPhrase.init(history:))
     content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
+    content.followUps = entry.followUps.map {
+      TranslationFollowUpTurn(question: $0.question, answer: $0.answer, state: .finished)
+    }
     // 開き直した後に言い直す・訳す先を変えたときは、送る直前の前面で判定し、同じ件を保存し直す
     active = makeActive(
       .history, content: content, startDecision: selection.currentFocus().decision,
@@ -343,17 +378,27 @@ final class TranslationCoordinator {
     let number = historyLoadNumber
     let history = history
     let loadGeneration = history.currentGeneration()
+    let reflectsWrites = historyWritesFinished
     historyLoad = Task { [weak self] in
       let entries = history.isEnabled ? await history.entries() : []
       guard let self, number == historyLoadNumber, isWindowOpen, !Task.isCancelled else { return }
       historyEntries = entries
       historyEntriesGeneration = loadGeneration
+      historyEntriesReflectsWrites = reflectsWrites
       showHistoryList()
+      // 書き込みを待っていた履歴を、読み直した一覧で開く
+      if let pending = pendingHistoryOpen, pending.generation == generation,
+        reflectsWrites >= historyWritesRequested
+      {
+        openHistory(pending.id)
+      }
     }
   }
 
   /// 設定が変わったとき。履歴のオン・オフが変わっていれば一覧を読み直す
   func historySettingsChanged() {
+    // 履歴をオフにしたら、今の翻訳（回答を待っている質問を含む）はオンに戻しても後から保存しない
+    if !history.isEnabled, let active { refusedHistoryIDs.insert(active.historyID) }
     guard isWindowOpen, history.isEnabled != shownHistoryEnabled else { return }
     reloadHistory()
   }
@@ -394,7 +439,14 @@ final class TranslationCoordinator {
 
   /// 訳案が届き終わった翻訳を履歴に保存する（TRN-12）。機密・無効・全削除の判定は保存層が書き込みの中で行う
   private func recordHistory() {
-    guard let translation = active, translation.content.phase == .finished else { return }
+    guard let translation = active, translation.content.phase == .finished,
+      !refusedHistoryIDs.contains(translation.historyID)
+    else { return }
+    // 履歴がオフなら保存せず、オンに戻しても後から保存しない（オフの間の会話を遡って保存しない）
+    guard history.isEnabled else {
+      refusedHistoryIDs.insert(translation.historyID)
+      return
+    }
     let candidates = translation.content.completedCandidates
     guard !candidates.isEmpty else { return }
     let entry = TranslationHistoryEntry(
@@ -404,14 +456,28 @@ final class TranslationCoordinator {
       target: translation.content.target.rawValue,
       candidates: candidates.map { .init(tone: $0.tone.rawValue, text: $0.text) },
       note: translation.content.note,
-      keyPhrases: translation.content.keyPhrases.map(\.historyEntry))
+      keyPhrases: translation.content.keyPhrases.map(\.historyEntry),
+      // 続きの質問は、回答の一部でも届いたものだけ残す（TRN-17）
+      followUps: translation.content.followUps.filter(\.isExchange).map {
+        .init(question: $0.question, answer: $0.answer)
+      })
     let previous = historyWrite
     let history = history
     let decision = translation.startDecision
     let generation = translation.historyGeneration
+    historyWritesRequested += 1
     historyWrite = Task { [weak self] in
       await previous?.value
-      await history.record(entry, startDecision: decision, generation: generation)
+      // 先に積んだ同じ翻訳の書き込みが履歴オフで断られていれば、後の書き込みもしない（オンに戻っていても）
+      if self?.refusedHistoryIDs.contains(entry.id) == true {
+        self?.historyWritesFinished += 1
+        self?.reloadHistory()
+        return
+      }
+      let skipped = await history.record(entry, startDecision: decision, generation: generation)
+      // 書き込みの時点で履歴がオフで断られたら、オンに戻しても後から保存しない
+      if skipped == .disabled { self?.refusedHistoryIDs.insert(entry.id) }
+      self?.historyWritesFinished += 1
       self?.reloadHistory()
     }
   }
@@ -454,6 +520,8 @@ final class TranslationCoordinator {
   /// 訳す先を選び直して訳し直す（例外7 の「別の言語を選ぶ」）。選んだ言語は次回の初期値にする。
   /// 空の状態では送らず、次に打った文を訳す先にする
   func chooseTarget(_ language: TextLanguage) {
+    // 回答の途中なら、停止ボタンと同じく止めて届いた分を残し、訳す先を変える前の版で履歴に保存する
+    settleFollowUp(showsPanel: false)
     guard var translation = active else {
       guard isWindowOpen else { return }
       sender.rememberTarget(language)
@@ -491,6 +559,8 @@ final class TranslationCoordinator {
     translation.content.phase = .translating
     translation.content.adjustment = nil
     translation.content.backTranslation = nil
+    // 続きの質問は前の訳案についてのものなので、訳し直すと消す（新しい訳案で聞き直す）
+    translation.content.followUps = []
     // 訳し直した訳案は、同じトーンでも置き換えられるようにする。元に戻す先（`committed`）は残す
     translation.content.replacedTone = nil
     candidateGeneration += 1
@@ -501,6 +571,8 @@ final class TranslationCoordinator {
 
   /// 前の送信を止めて、新しい番号で1回送る
   private func startRequest(_ kind: TranslationRequest.Kind) {
+    // 書き込みを待って開こうとしていた履歴は開かない（今の画面で訳し直しなどを始めた）
+    pendingHistoryOpen = nil
     stopTranslation()
     requestNumber += 1
     let number = requestNumber
@@ -555,14 +627,7 @@ final class TranslationCoordinator {
     }
     // 送る前と送る直前に、選択を読んだ入力欄と開始時の前面アプリで判定し直す（7章）。
     // 打った文・履歴の翻訳は、その時点の前面（フォーカス中の要素と前面アプリ）で判定する
-    let start = await sender.send(
-      request,
-      sensitivity: { [weak self] in
-        // 判定できなければ送らない（7章）
-        guard let self else { return SelectionReplacer.undeterminedDecision }
-        guard let captured else { return selection.currentFocus().decision }
-        return selection.sensitivity(of: captured.target, app: captured.app)
-      })
+    let start = await sender.send(request, sensitivity: sendSensitivity(captured))
     guard isCurrent(number) else { return }
     let events: StoppableAsyncStream<TranslationEvent>
     switch start {
@@ -691,6 +756,19 @@ final class TranslationCoordinator {
     }
   }
 
+  /// 送る前と送る直前の入力先の判定。選んだ文は選択を読んだ入力欄と開始時の前面アプリで、
+  /// 打った文・履歴の翻訳はその時点の前面（フォーカス中の要素と前面アプリ）で判定する（7章）
+  private func sendSensitivity(_ captured: CapturedSelection?)
+    -> @MainActor () -> SensitiveInputDecision
+  {
+    { [weak self] in
+      // 判定できなければ送らない（7章）
+      guard let self else { return SelectionReplacer.undeterminedDecision }
+      guard let captured else { return selection.currentFocus().decision }
+      return selection.sensitivity(of: captured.target, app: captured.app)
+    }
+  }
+
   private func isCurrent(_ number: Int) -> Bool {
     number == requestNumber && active != nil && !Task.isCancelled
   }
@@ -738,6 +816,150 @@ final class TranslationCoordinator {
     startRequest(.backTranslate(candidate))
   }
 
+  // MARK: - 続きの質問
+
+  /// 続きの質問（TRN-17）を送る。前の訳案（原文・届き終わった訳案・解説）と、この翻訳でのこれまでのやり取りを材料に1回だけ送り、
+  /// 回答を届いた順にやり取りとして出す。送れない（訳案が届いていない・ほかに送っている・往復数の上限・空・文字数の上限）なら
+  /// 送らずに `false`。送るときの確認（同意・API キー・予算・機密）は送信側が行い、送れなければやり取りに理由を出す
+  @discardableResult
+  func askFollowUp(_ text: String) -> Bool {
+    // 履歴がオフの間に送った質問を含む会話は、オンに戻した後に回答が届いても保存しない
+    if !history.isEnabled, let active { refusedHistoryIDs.insert(active.historyID) }
+    guard var translation = active, translation.content.canFollowUp else { return false }
+    // 書き込みを待って開こうとしていた履歴は開かない（今の画面で質問した）
+    pendingHistoryOpen = nil
+    let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !question.isEmpty,
+      question.count <= TranslationFollowUpLimits.maxQuestionCharacters
+    else { return false }
+    guard translation.content.canAskFollowUp else {
+      // 往復数の上限（TRN-17）。送らずに、やり取りに理由を出す。打った質問は入力欄に残す（同じ質問を重ねて出さない）
+      let reached = TranslationFollowUpTurn.State.failed(.followUpLimitReached)
+      if translation.content.followUps.last.map({ $0.question != question || $0.state != reached })
+        ?? true
+      {
+        translation.content.followUps.append(
+          TranslationFollowUpTurn(question: question, state: reached))
+        active = translation
+        presenter.showPanel(translation.content)
+      }
+      return false
+    }
+    let request = TranslationFollowUpRequest(
+      source: translation.content.source, sourceLanguage: translation.content.sourceLanguage,
+      targetLanguage: translation.content.target,
+      candidates: translation.content.completedCandidates, note: translation.content.note,
+      // 送れなかった・得られなかったやり取りは添えない
+      history: translation.content.followUps.filter(\.isExchange).map {
+        TranslationFollowUpExchange(question: $0.question, answer: $0.answer)
+      },
+      question: question)
+    let turn = TranslationFollowUpTurn(question: question)
+    translation.content.followUps.append(turn)
+    active = translation
+    presenter.showPanel(translation.content)
+    stopTranslation()
+    requestNumber += 1
+    let number = requestNumber
+    translationTask = Task { [weak self] in
+      await self?.sendFollowUp(request, turn: turn.id, number: number)
+    }
+    return true
+  }
+
+  /// 候補を押した（TRN-17）。その文を質問として送る
+  @discardableResult
+  func askFollowUp(_ suggestion: TranslationFollowUpSuggestion) -> Bool {
+    askFollowUp(suggestion.question)
+  }
+
+  private func sendFollowUp(_ request: TranslationFollowUpRequest, turn: UUID, number: Int) async {
+    guard let translation = active else { return }
+    // 費用の記録を終えたら今月の推定費用を読み直す。止めたとき（この送信が今のものでなくなった後）も読み直す
+    let start = await sender.sendFollowUp(
+      request, sensitivity: sendSensitivity(translation.selection),
+      didRecord: { [weak self] in self?.reloadUsage() })
+    guard isCurrent(number) else { return }
+    let events: StoppableAsyncStream<TranslationFollowUpEvent>
+    switch start {
+    case .unavailable(let problem):
+      updateTurn(turn, number) { $0.state = .failed(problem) }
+      return
+    case .started(let stream):
+      events = stream
+    }
+    var ended = false
+    for await event in events {
+      guard isCurrent(number) else { return }
+      switch event {
+      case .partial(let text):
+        updateTurn(turn, number) { $0.answer = text }
+      case .finished(let answer):
+        updateTurn(turn, number) {
+          $0.answer = answer.text
+          $0.state = .finished
+        }
+        recordHistory()
+        ended = true
+      case .failed(let failure):
+        // 届いた分は残す
+        updateTurn(turn, number) { $0.state = .failed(TranslationProblem(failure)) }
+        recordHistoryIfAnswered(turn)
+        ended = true
+      }
+    }
+    // 止めたときは今の送信でないとして何もしない（今月の推定費用は `didRecord` で読み直す）
+    guard isCurrent(number), !ended else { return }
+    // 終わりの知らせがないまま閉じた
+    updateTurn(turn, number) { $0.state = .failed(.failed) }
+    recordHistoryIfAnswered(turn)
+  }
+
+  /// 失敗・停止した続きの質問の回答が一部でも届いていたときだけ、履歴に保存する（TRN-17）。
+  /// 何も届いていなければ残すものがないため書き戻さない（保持期間を過ぎた行の更新時刻を延ばさない, TRN-12）
+  private func recordHistoryIfAnswered(_ turn: UUID) {
+    guard active?.content.followUps.first(where: { $0.id == turn })?.isExchange == true
+    else { return }
+    recordHistory()
+  }
+
+  private func updateTurn(
+    _ id: UUID, _ number: Int, _ change: (inout TranslationFollowUpTurn) -> Void
+  ) {
+    update(number) { content in
+      guard let index = content.followUps.firstIndex(where: { $0.id == id }) else { return }
+      change(&content.followUps[index])
+    }
+  }
+
+  /// 続きの質問の回答を止める（Esc・停止ボタン, TRN-17）。届いた分を残し、履歴に保存する。届いている途中でなければ何もしない
+  func stopFollowUp() {
+    settleFollowUp(showsPanel: true)
+  }
+
+  /// 回答の途中なら止め、届いた分を残して履歴に保存する。ウィンドウを閉じる・中身を替えるときは表示しない
+  /// （閉じている途中のウィンドウを出し直さない）
+  private func settleFollowUp(showsPanel: Bool) {
+    guard var translation = active, translation.content.isAnsweringFollowUp,
+      let last = translation.content.followUps.indices.last
+    else { return }
+    stopTranslation()
+    // 止めた送信の続きを出さない
+    requestNumber += 1
+    translation.content.followUps[last].state = .stopped
+    active = translation
+    if showsPanel { presenter.showPanel(translation.content) }
+    recordHistoryIfAnswered(translation.content.followUps[last].id)
+  }
+
+  /// 続きの質問の回答をコピーする（TRN-17）。置き換えには使わない。届いている途中・回答がなければ `false`
+  @discardableResult
+  func copyFollowUpAnswer(_ id: UUID) -> Bool {
+    guard let turn = active?.content.followUps.first(where: { $0.id == id }), turn.canCopy
+    else { return false }
+    return presenter.copy(turn.answer)
+  }
+
   // MARK: - 状況（@）
 
   /// 「@」で状況を決め、同じ原文で訳し直す（TRN-06）。前後の空白を除き、空なら状況を外す。
@@ -754,6 +976,9 @@ final class TranslationCoordinator {
       return true
     }
     guard situation.count <= TranslationLimits.maxSituationCharacters else { return false }
+    // 回答の途中なら、停止ボタンと同じく止めて届いた分を残し、履歴に保存してから訳し直す
+    settleFollowUp(showsPanel: false)
+    translation = active ?? translation
     // 選択のない翻訳（打った文・開き直した履歴）は、今の前面ではなく翻訳を始めたときの判定で決める
     let decision =
       translation.selection.map { selection.sensitivity(of: $0.target, app: $0.app) }
@@ -782,6 +1007,9 @@ final class TranslationCoordinator {
   /// 状況を外して、同じ原文で訳し直す（TRN-06）。状況を決めていなければ何もしない
   func clearSituation() {
     guard var translation = active, translation.content.situation != nil else { return }
+    // 回答の途中なら、停止ボタンと同じく止めて届いた分を残し、履歴に保存してから訳し直す
+    settleFollowUp(showsPanel: false)
+    translation = active ?? translation
     translation.content.situation = nil
     active = translation
     startTranslation()
@@ -1013,6 +1241,8 @@ final class TranslationCoordinator {
 
   /// ウィンドウを閉じる（Esc・閉じるボタン）。送信中なら止める。元に戻せる置き換えは残す
   func close() {
+    // 続きの質問の回答の途中なら、届いた分を残して履歴に保存してから閉じる
+    settleFollowUp(showsPanel: false)
     stopTranslation()
     stopSpeaking()
     guard isWindowOpen else { return }
@@ -1022,6 +1252,7 @@ final class TranslationCoordinator {
     usageLoad?.cancel()
     historyEntries = []
     historyEntriesGeneration = nil
+    pendingHistoryOpen = nil
     chosenEmptyTarget = nil
     shownHistoryEnabled = nil
     presenter.dismissPanel()

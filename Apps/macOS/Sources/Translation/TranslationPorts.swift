@@ -31,6 +31,14 @@ protocol TranslationRequestSending: AnyObject {
     _ request: TranslationRequest,
     sensitivity: @escaping @MainActor () -> SensitiveInputDecision
   ) async -> TranslationSendStart
+  /// 続きの質問（TRN-17）を送る。確認（翻訳の同意・API キー・予算・送る直前の機密の判定）とモデルは翻訳と同じで、
+  /// 統計は用途「翻訳の質問」で記録する。そろわなければ送らずに理由を返す。
+  /// 送り始めたら、費用の記録（予算の確定と統計）を終えたときに `didRecord` を呼ぶ（途中で止めたときも）
+  func sendFollowUp(
+    _ request: TranslationFollowUpRequest,
+    sensitivity: @escaping @MainActor () -> SensitiveInputDecision,
+    didRecord: @escaping @MainActor () -> Void
+  ) async -> TranslationFollowUpSendStart
 }
 
 /// 翻訳の履歴の読み書き（TRN-12）。本番は `TranslationHistoryAccessor`（設定を読むたびに読み直し、`TranslationHistoryStore` へ）
@@ -40,10 +48,12 @@ protocol TranslationHistoryAccess: AnyObject {
   var isEnabled: Bool { get }
   /// 全削除の世代。翻訳を始めたときに読み、保存のときに渡す
   func currentGeneration() -> InputHistoryRemovalGate.Generation
-  /// 翻訳を保存する（同じ ID は置き換える）。保存できなくても翻訳は続ける
+  /// 翻訳を保存する（同じ ID は置き換える）。保存できなくても翻訳は続ける。保存しなかった理由を返す（保存した・読めなかったなら `nil`）
+  @discardableResult
   func record(
     _ entry: TranslationHistoryEntry, startDecision: SensitiveInputDecision,
-    generation: InputHistoryRemovalGate.Generation) async
+    generation: InputHistoryRemovalGate.Generation
+  ) async -> TranslationHistorySkipReason?
   /// 最終更新の新しい順の履歴。無効・読めなければ空
   func entries() async -> [TranslationHistoryEntry]
 }
@@ -58,7 +68,7 @@ final class DisabledTranslationHistory: TranslationHistoryAccess {
   func record(
     _ entry: TranslationHistoryEntry, startDecision: SensitiveInputDecision,
     generation: InputHistoryRemovalGate.Generation
-  ) async {}
+  ) async -> TranslationHistorySkipReason? { .disabled }
   func entries() async -> [TranslationHistoryEntry] { [] }
 }
 
@@ -134,6 +144,14 @@ enum TranslationSendStart: Sendable {
   case unavailable(TranslationProblem)
 }
 
+/// `TranslationRequestSending.sendFollowUp(_:sensitivity:)` の結果（TRN-17）
+enum TranslationFollowUpSendStart: Sendable {
+  /// 送った。回答を届いた順に返す
+  case started(StoppableAsyncStream<TranslationFollowUpEvent>)
+  /// アプリ側の条件がそろわず、送らなかった
+  case unavailable(TranslationProblem)
+}
+
 /// 翻訳できなかった・送らなかった理由（TRN-08、例外8・10）。どれも同じ形でパネルに出す。本文は持たない
 enum TranslationProblem: Hashable, Sendable {
   /// 翻訳の同意がない（AC-06）
@@ -156,6 +174,10 @@ enum TranslationProblem: Hashable, Sendable {
   case situationTooLong
   /// 入力先がパスワード欄・機密アプリ・除外アプリになった、または判定できない（7章）
   case sensitiveInput
+  /// 続きの質問が文字数の上限を超える（TRN-17）
+  case questionTooLong
+  /// 続きの質問の往復数・会話の文字数の上限に達した（TRN-17）
+  case followUpLimitReached
   /// 通信・時間切れ・応答の検証などで訳案を得られなかった。手動の「もう一度」だけで送り直す（例外10, AI-04）
   case failed
 
@@ -165,7 +187,9 @@ enum TranslationProblem: Hashable, Sendable {
     case .consentNotGranted: .consent
     case .apiKeyNotSet, .apiKeyUnavailable, .apiKeyRejected: .apiKey
     case .budgetExceeded, .budgetUnavailable, .cloudUnavailable: .cloudCost
-    case .sourceTooLong, .situationTooLong, .sensitiveInput, .failed: nil
+    case .sourceTooLong, .situationTooLong, .sensitiveInput, .questionTooLong,
+      .followUpLimitReached, .failed:
+      nil
     }
   }
 
@@ -190,6 +214,121 @@ enum TranslationProblem: Hashable, Sendable {
     case .stream(.provider(.budgetUnverifiable)): self = .budgetUnavailable
     case .stream(.provider(.authenticationExpired)): self = .apiKeyRejected
     case .stream, .validation: self = .failed
+    }
+  }
+
+  /// 続きの質問（TRN-17）の失敗をパネルに出す理由にする
+  init(_ failure: TranslationFollowUpFailure) {
+    switch failure {
+    case .request(.questionTooLong): self = .questionTooLong
+    case .request(.tooManyTurns), .request(.conversationTooLong): self = .followUpLimitReached
+    case .request: self = .failed
+    case .stream(.consentNotGranted): self = .consentNotGranted
+    case .stream(.sensitiveInputSuppressed): self = .sensitiveInput
+    case .stream(.provider(.budgetExceeded)): self = .budgetExceeded
+    case .stream(.provider(.budgetUnverifiable)): self = .budgetUnavailable
+    case .stream(.provider(.authenticationExpired)): self = .apiKeyRejected
+    case .stream, .emptyAnswer: self = .failed
+    }
+  }
+}
+
+/// 続きの質問（TRN-17）の1往復。質問と、届いた順に埋まる回答。本文を持つため、記録・ログ出力しない
+struct TranslationFollowUpTurn: Hashable, Sendable, Identifiable {
+  enum State: Hashable, Sendable {
+    /// 回答が届いている途中
+    case answering
+    /// 回答が最後まで届いた
+    case finished
+    /// 利用者が止めた。届いた分を残す
+    case stopped
+    /// 送らなかった・得られなかった。届いた分があれば残す
+    case failed(TranslationProblem)
+  }
+
+  let id: UUID
+  let question: String
+  /// 届いた回答（止めた・失敗したときは届いた分）
+  var answer: String
+  var state: State
+
+  init(id: UUID = UUID(), question: String, answer: String = "", state: State = .answering) {
+    self.id = id
+    self.question = question
+    self.answer = answer
+    self.state = state
+  }
+
+  /// 次の質問に添える・履歴に残すやり取りか（回答の一部でも届いたもの）
+  var isExchange: Bool { !answer.allSatisfy(\.isWhitespace) }
+
+  /// 回答をコピーできるか（届いた分があり、届いている途中でない）
+  var canCopy: Bool { isExchange && state != .answering }
+}
+
+extension TranslationFollowUpTurn: CustomStringConvertible, CustomReflectable {
+  /// 本文は出さない（TRN-11）
+  var description: String {
+    "TranslationFollowUpTurn(questionLength: \(question.count), answerLength: \(answer.count), state: \(state))"
+  }
+
+  var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "questionLength": question.count, "answerLength": answer.count, "state": state,
+      ],
+      displayStyle: .struct)
+  }
+}
+
+/// 続きの質問の候補（TRN-17）。キーフレーズの下（なければ訳案の下）に並べ、押すとその文を質問として送る
+enum TranslationFollowUpSuggestion: Hashable, Sendable {
+  /// 「もう少し詳しく解説して」
+  case explainMore
+  /// 「「（語）」の使い方を簡単に解説して」。語はキーフレーズの先頭から
+  case phraseUsage(String)
+
+  /// 送る質問の文（画面にもそのまま出す）
+  var question: String {
+    switch self {
+    case .explainMore: "もう少し詳しく解説して"
+    case .phraseUsage(let phrase): "「\(phrase)」の使い方を簡単に解説して"
+    }
+  }
+
+  /// キーフレーズの語を差し込む候補の数
+  static let phraseLimit = 2
+
+  /// 候補の並び。固定の文の後に、キーフレーズの先頭の語（最大2つ）の使い方を聞く文を並べる。キーフレーズがなければ固定の文だけ
+  static func suggestions(keyPhrases: [TranslationKeyPhrase]) -> [TranslationFollowUpSuggestion] {
+    var seen: Set<String> = []
+    let phrases =
+      keyPhrases
+      .map { $0.phrase.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .filter { !$0.isEmpty && seen.insert($0).inserted }
+      .prefix(phraseLimit)
+    return [.explainMore] + phrases.map(Self.phraseUsage)
+  }
+}
+
+extension TranslationFollowUpSuggestion: CustomStringConvertible {
+  /// 語は出さない（TRN-11）
+  var description: String {
+    switch self {
+    case .explainMore: "explainMore"
+    case .phraseUsage(let phrase): "phraseUsage(\(phrase.count) characters)"
+    }
+  }
+}
+
+extension TranslationFollowUpSuggestion: CustomReflectable {
+  /// 既定の Mirror は語を出すため、文字数だけにする（TRN-11）
+  var customMirror: Mirror {
+    switch self {
+    case .explainMore: Mirror(self, children: [], displayStyle: .enum)
+    case .phraseUsage(let phrase):
+      Mirror(self, children: ["phraseLength": phrase.count], displayStyle: .enum)
     }
   }
 }
@@ -260,6 +399,29 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 訳案ごとのヨミガナ（TRN-16）。送ったときの設定の表記（ひらがな・カタカナ）にした表示用の文。
   /// 表示するだけで、置き換え・コピーには使わない。訳し直す・言い直すと、その応答のものに替わる。履歴には残さない
   var readings: [TranslationTone: String] = [:]
+  /// 続きの質問と回答（TRN-17）。聞いた順。訳し直す（訳す先の切り替え・状況・もう一度）と消し、言い直し・戻し訳では残す。
+  /// 履歴にも保存し、開き直すと出す
+  var followUps: [TranslationFollowUpTurn] = []
+
+  /// 続きの質問の回答が届いている途中か
+  var isAnsweringFollowUp: Bool {
+    followUps.last?.state == .answering
+  }
+
+  /// 続きの質問を送れるか。全体が届いた訳案があり、ほかに送っておらず、往復数の上限に達していないときだけ
+  var canAskFollowUp: Bool {
+    canFollowUp && followUps.filter(\.isExchange).count < TranslationFollowUpLimits.maxTurns
+  }
+
+  /// 続きの質問の候補を出すか。訳案が届き終わったときだけ（送っている間は押せないだけで出しておく）
+  var showsFollowUpSuggestions: Bool {
+    phase == .finished && !completedCandidates.isEmpty
+  }
+
+  /// 続きの質問の候補
+  var followUpSuggestions: [TranslationFollowUpSuggestion] {
+    TranslationFollowUpSuggestion.suggestions(keyPhrases: keyPhrases)
+  }
 
   /// キーフレーズのカードを出すか。訳案が届き終わり、キーフレーズが1つ以上あるときだけ（0個なら出さない）
   var showsKeyPhrases: Bool {
@@ -269,7 +431,7 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 何かを送っている途中か。送っている間は、ほかの送信（チップ・戻し訳）を始めない（TRN-07：操作1回につき送信1回）
   var isSending: Bool {
     phase == .translating || adjustment?.isRunning == true
-      || backTranslation?.isRunning == true
+      || backTranslation?.isRunning == true || isAnsweringFollowUp
   }
 
   /// チップで言い直す・戻し訳を出せるか。全体が届いて検証を通った訳案があり、ほかに送っていないときだけ
@@ -355,7 +517,8 @@ extension TranslationPanelContent: CustomStringConvertible, CustomReflectable {
     "TranslationPanelContent(sourceCharacters: \(source.count), target: \(target), "
       + "candidates: \(candidates.count), phase: \(phase), "
       + "situationCharacters: \(situation?.count ?? 0), recentSituations: \(recentSituations.count), "
-      + "keyPhrases: \(keyPhrases.count), readings: \(readings.count))"
+      + "keyPhrases: \(keyPhrases.count), readings: \(readings.count), "
+      + "followUps: \(followUps.count))"
   }
 
   var customMirror: Mirror {
@@ -366,6 +529,7 @@ extension TranslationPanelContent: CustomStringConvertible, CustomReflectable {
         "candidates": candidates.count, "phase": phase,
         "situationCharacters": situation?.count ?? 0, "recentSituations": recentSituations.count,
         "keyPhrases": keyPhrases.count, "readings": readings.count,
+        "followUps": followUps.count,
       ],
       displayStyle: .struct)
   }

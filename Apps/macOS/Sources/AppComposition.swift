@@ -372,6 +372,12 @@ final class AppComposition {
       toggleKeyPhrases: { [weak coordinator] in coordinator?.toggleKeyPhrases() },
       setAdjustOptions: { [weak coordinator] in coordinator?.setAdjustOptions($0) },
       refreshAdjustOptions: { [weak coordinator] in coordinator?.refreshAdjustOptions() },
+      askFollowUp: { [weak coordinator] in coordinator?.askFollowUp($0) ?? false },
+      askSuggestion: { [weak coordinator] in coordinator?.askFollowUp($0) },
+      stopFollowUp: { [weak coordinator] in coordinator?.stopFollowUp() },
+      copyFollowUp: { [weak coordinator] in
+        if coordinator?.copyFollowUpAnswer($0) == false { NSSound.beep() }
+      },
       openSettings: { [weak coordinator] destination in
         // 設定の画面に移るため、パネルを閉じて録音の調停を終える
         coordinator?.close()

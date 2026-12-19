@@ -21,6 +21,7 @@ import UtterText
 /// 推定費用の累計を保存できなかった（`BudgetGuard.hasPersistenceFailure`）後は、アプリを起動し直すまで送らない（安全側）。
 /// 統計の記録の口（`UsageEventRecording`）を渡すと、送った翻訳（止めたもの・予算超過で送らなかったものを含む）の
 /// モデル・トークン数・推定費用・結果の区分を記録する（AI-08）。原文・訳案は記録しない（TRN-11）。
+/// 翻訳ウィンドウの続きの質問（TRN-17）も同じ確認・同じモデルで送り、統計は用途「翻訳の質問」（`.translationFollowUp`）で分けて記録する。
 @MainActor
 final class TranslationRequestPipeline: TranslationRequestSending {
   /// 送信先を作る。本番は `ClaudeProvider(apiKeyStore:configuration:)`、テストは Stub の送信先を使う
@@ -32,6 +33,7 @@ final class TranslationRequestPipeline: TranslationRequestSending {
   private let database: @MainActor () async throws -> UtterDatabase
   private let makeProvider: MakeProvider
   private let builder: TranslationPromptBuilder
+  private let followUpBuilder: TranslationFollowUpPromptBuilder
   private let timeouts: AIStreamingSender.Timeouts
   private let now: @Sendable () -> Date
   private let calendar: Calendar
@@ -47,6 +49,7 @@ final class TranslationRequestPipeline: TranslationRequestSending {
   ///   - apiKeyStore: Claude API キーの保存先。API キーの画面と同じものを渡す
   ///   - database: 辞書と推定費用の累計を保存するデータベース（整形と同じもの）
   ///   - builder: プロンプトの組み立て。テストでは区切りの印を固定したものを渡す
+  ///   - followUpBuilder: 続きの質問（TRN-17）のプロンプトの組み立て
   ///   - timeouts: 応答待ちの上限時間
   ///   - now: 実時刻（費用を計上する月の判定）
   ///   - calendar: 費用を計上する月の判定に使う暦
@@ -59,6 +62,7 @@ final class TranslationRequestPipeline: TranslationRequestSending {
       ClaudeProvider(apiKeyStore: store, configuration: configuration)
     },
     builder: TranslationPromptBuilder = TranslationPromptBuilder(),
+    followUpBuilder: TranslationFollowUpPromptBuilder = TranslationFollowUpPromptBuilder(),
     timeouts: AIStreamingSender.Timeouts = .default,
     now: @escaping @Sendable () -> Date = { Date() },
     calendar: Calendar = .current,
@@ -69,6 +73,7 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     self.database = database
     self.makeProvider = makeProvider
     self.builder = builder
+    self.followUpBuilder = followUpBuilder
     self.timeouts = timeouts
     self.now = now
     self.calendar = calendar
@@ -137,6 +142,83 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     _ request: TranslationRequest,
     sensitivity: @escaping @MainActor () -> SensitiveInputDecision
   ) async -> TranslationSendStart {
+    let prepared = await prepare(
+      request.transmission, destination: request.destination, sensitivity: sensitivity,
+      expectedUsage: { Self.expectedUsage(for: request, maxOutputTokens: $0.maxTokens) })
+    switch prepared {
+    case .unavailable(let problem):
+      return .unavailable(problem)
+    case .ready(let sending):
+      let router = TranslationRouter(
+        sender: AIStreamingSender(provider: sending.provider, timeouts: timeouts),
+        builder: builder)
+      let events = router.translate(
+        request, consent: sending.consent, budget: sending.budget,
+        sensitivity: { [decision = sending.decision] in decision },
+        didSend: { sending.sent.capture($0) }, didFinish: sending.didFinish)
+      return .started(
+        recording(events, as: .translation, sending: sending, outcome: Self.usageOutcome))
+    }
+  }
+
+  func sendFollowUp(
+    _ request: TranslationFollowUpRequest,
+    sensitivity: @escaping @MainActor () -> SensitiveInputDecision,
+    didRecord: @escaping @MainActor () -> Void
+  ) async -> TranslationFollowUpSendStart {
+    let prepared = await prepare(
+      request.transmission, destination: request.destination, sensitivity: sensitivity,
+      expectedUsage: { _ in Self.expectedUsage(for: request, builder: self.followUpBuilder) })
+    switch prepared {
+    case .unavailable(let problem):
+      return .unavailable(problem)
+    case .ready(let sending):
+      let router = TranslationFollowUpRouter(
+        sender: AIStreamingSender(provider: sending.provider, timeouts: timeouts),
+        builder: followUpBuilder)
+      let events = router.ask(
+        request, consent: sending.consent, budget: sending.budget,
+        sensitivity: { [decision = sending.decision] in decision },
+        didSend: { sending.sent.capture($0) }, didFinish: sending.didFinish)
+      return .started(
+        recording(
+          events, as: .translationFollowUp, sending: sending, outcome: Self.followUpOutcome,
+          didRecord: didRecord))
+    }
+  }
+
+  /// 確認の結果
+  private enum Preparation {
+    case ready(PreparedSending)
+    case unavailable(TranslationProblem)
+  }
+
+  /// 確認を済ませて送る準備ができた1回の送信
+  private struct PreparedSending {
+    let provider: any AIStreamingProvider
+    /// 送る直前の確認に使う、最新の同意の写しを読むクロージャ
+    let consent: @Sendable () -> ConsentState
+    let budget: RefinementBudget
+    /// 予算を確かめた後に判定し直した入力先
+    let decision: SensitiveInputDecision
+    let priceTable: PriceTable
+    let model: String
+    let sent: CloudSendCapture
+    /// 送信の処理を終えた合図を送る
+    let didFinish: @Sendable () -> Void
+    /// 送信の処理（予約の確定と `didSend`）を終えるまで待つ
+    let settled: Task<Void, Never>
+  }
+
+  /// 翻訳・続きの質問で共通の確認（TRN-07・17, AC-06, AI-04）。そろわなければ送らない理由を返す。
+  ///
+  /// 同意（翻訳の同意だけ）→ API キー → 入力先 → 予算の順に確かめ、予算を確かめた後に同意の写しと入力先を読み直す。
+  /// モデルは翻訳の AI モデル（TRN-16）。前の送信の費用が確定するまで待ってから予算を判定する
+  private func prepare(
+    _ transmission: CloudTransmission, destination: CloudAIProviderKind,
+    sensitivity: @MainActor () -> SensitiveInputDecision,
+    expectedUsage: (ClaudeProvider.Configuration) -> TokenUsage
+  ) async -> Preparation {
     await previousSend?.value
     // 前の送信を待つ間にパネルを閉じた・次の翻訳を始めたなら送らない
     guard !Task.isCancelled else { return .unavailable(.failed) }
@@ -148,8 +230,7 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     else { return .unavailable(.cloudUnavailable) }
     let provider = makeProvider(configuration, apiKeyStore)
     let consent = ConsentSettingsController(store: settingsStore).currentConsent()
-    guard provider.destination == request.destination,
-      consent.allows(request.transmission)
+    guard provider.destination == destination, consent.allows(transmission)
     else { return .unavailable(.consentNotGranted) }
     // キーがなければ予算の確認も送信もしない
     do throws(APIKeyStoreError) {
@@ -160,7 +241,8 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     guard sensitivity().allowsCloudTransmission else { return .unavailable(.sensitiveInput) }
     guard
       let budget = await makeBudget(
-        settings: settings, configuration: configuration, request: request)
+        settings: settings, model: configuration.model,
+        expectedUsage: expectedUsage(configuration))
     else { return .unavailable(.budgetUnavailable) }
     // 統計の推定費用に使う単価表（予算の判定と同じもの）は、送る前に読んでおく
     let priceTable = await budget.guard.estimator.priceTable
@@ -175,9 +257,6 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     let latestConsent = settingsStore.consentMirror.latestConsent()
     let decision = sensitivity()
     guard decision.allowsCloudTransmission else { return .unavailable(.sensitiveInput) }
-    let router = TranslationRouter(
-      sender: AIStreamingSender(provider: provider, timeouts: timeouts), builder: builder)
-    let sent = CloudSendCapture()
     // 送信の処理が終わった（送った・送らなかった）合図。読む側が止めた後も、費用の確定を待ってから統計を記録する
     let (finished, finishedSignal) = AsyncStream<Void>.makeStream()
     let settled = Task { for await _ in finished {} }
@@ -188,32 +267,35 @@ final class TranslationRequestPipeline: TranslationRequestSending {
         self?.hasUsagePersistenceFailure = true
       }
     }
-    let events = router.translate(
-      request, consent: latestConsent, budget: budget, sensitivity: { decision },
-      didSend: { sent.capture($0) }, didFinish: { finishedSignal.finish() })
-    return .started(
-      recording(
-        events, sent: sent, settled: settled, budgetGuard: budget.guard,
-        model: configuration.model, priceTable: priceTable))
+    return .ready(
+      PreparedSending(
+        provider: provider, consent: latestConsent, budget: budget, decision: decision,
+        priceTable: priceTable, model: configuration.model, sent: CloudSendCapture(),
+        didFinish: { finishedSignal.finish() }, settled: settled))
   }
 
   /// 届いた出来事をそのまま返し、終わったときに統計を記録する（AI-08）。読む側が止めたら元の並びも止める
-  private func recording(
-    _ events: StoppableAsyncStream<TranslationEvent>, sent: CloudSendCapture,
-    settled: Task<Void, Never>, budgetGuard: BudgetGuard, model: String, priceTable: PriceTable
-  ) -> StoppableAsyncStream<TranslationEvent> {
+  private func recording<Event: Sendable>(
+    _ events: StoppableAsyncStream<Event>, as purpose: UsageEvent.Purpose,
+    sending: PreparedSending, outcome: @escaping (Event?, Bool) -> UsageEvent.Outcome?,
+    didRecord: @escaping @MainActor () -> Void = {}
+  ) -> StoppableAsyncStream<Event> {
+    // 途中の出来事は全文を持つため最新のものだけを残すが、終わりの出来事の直前の途中の出来事を捨てないよう2つまで残す
     StoppableAsyncStream(
-      AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+      AsyncStream(bufferingPolicy: .bufferingNewest(2)) { continuation in
         let task = Task { @MainActor [weak self] in
-          var last: TranslationEvent?
+          var last: Event?
           for await event in events {
             last = event
             continuation.yield(event)
           }
           // 止めたときは並びが先に終わるため、送信の結果（`didSend` の費用）が確定するまで待つ
-          await settled.value
+          await sending.settled.value
           await self?.finishSending(
-            last, sent: sent, budgetGuard: budgetGuard, model: model, priceTable: priceTable)
+            purpose: purpose, outcome: outcome(last, sending.sent.report != nil),
+            sending: sending)
+          // 読む側が止めた（並びを捨てた）後も、記録を終えたことを知らせる
+          didRecord()
           continuation.finish()
         }
         continuation.onTermination = { _ in task.cancel() }
@@ -221,19 +303,36 @@ final class TranslationRequestPipeline: TranslationRequestSending {
   }
 
   private func finishSending(
-    _ last: TranslationEvent?, sent: CloudSendCapture, budgetGuard: BudgetGuard, model: String,
-    priceTable: PriceTable
+    purpose: UsageEvent.Purpose, outcome: UsageEvent.Outcome?, sending: PreparedSending
   ) async {
-    if await budgetGuard.hasPersistenceFailure {
+    if await sending.budget.guard.hasPersistenceFailure {
       hasUsagePersistenceFailure = true
     }
-    guard let usage,
-      let outcome = Self.usageOutcome(last, sent: sent.report != nil)
-    else { return }
+    guard let usage, let outcome else { return }
     usage.record(
       .cloudSend(
-        purpose: .translation, destination: .claude, model: model, at: now(),
-        report: sent.report, outcome: outcome, priceTable: priceTable))
+        purpose: purpose, destination: .claude, model: sending.model, at: now(),
+        report: sending.sent.report, outcome: outcome, priceTable: sending.priceTable))
+  }
+
+  /// 続きの質問の統計の結果の区分（TRN-17）。送らずに終えたなら `nil`（記録しない）。予算超過で送らなかったものは記録する
+  static func followUpOutcome(_ last: TranslationFollowUpEvent?, sent: Bool)
+    -> UsageEvent.Outcome?
+  {
+    switch last {
+    case .finished?:
+      return .succeeded
+    case .failed(.stream(.provider(let error)))?:
+      guard sent || error == .budgetExceeded || error == .budgetUnverifiable else { return nil }
+      return .failed(UsageEvent.Failure(error))
+    case .failed(.stream(.truncated))?, .failed(.stream(.refused))?, .failed(.emptyAnswer)?:
+      return .failed(.invalidResponse)
+    case .failed?:
+      return nil
+    case .partial?, nil:
+      // 届き終わる前に止めた。送った後なら取り消しとして記録する
+      return sent ? .cancelled : nil
+    }
   }
 
   /// 統計の結果の区分。送らずに終えた（同意・機密入力・文字数の上限など）なら `nil`（記録しない）。
@@ -260,8 +359,7 @@ final class TranslationRequestPipeline: TranslationRequestSending {
   /// 今月の予算判定に使う `BudgetGuard` を、保存済みの累計から作る（AI-04, AI-05。整形と同じ）。
   /// 予算・単価表が未設定、通貨が一致しない、累計を読めない場合は `nil`（送らない）
   private func makeBudget(
-    settings: AppSettings, configuration: ClaudeProvider.Configuration,
-    request: TranslationRequest
+    settings: AppSettings, model: String, expectedUsage: TokenUsage
   ) async -> RefinementBudget? {
     guard
       let cost = try? CloudCostBridge.configuration(
@@ -275,9 +373,7 @@ final class TranslationRequestPipeline: TranslationRequestSending {
       }).value
     else { return nil }
     return RefinementBudget(
-      guard: budgetGuard, model: configuration.model,
-      expectedUsage: Self.expectedUsage(for: request, maxOutputTokens: configuration.maxTokens),
-      month: cost.month)
+      guard: budgetGuard, model: model, expectedUsage: expectedUsage, month: cost.month)
   }
 
   /// 送信前に予約する見込みの使用量。少なめに見積もらないよう、入力はプロンプトのバイト数（1トークン1バイト以上）に
@@ -289,5 +385,17 @@ final class TranslationRequestPipeline: TranslationRequestSending {
       messages.system.utf8.count + messages.messages.reduce(0) { $0 + $1.content.utf8.count }
     return TokenUsage(
       inputTokens: promptBytes + 64, outputTokens: messages.maxTokens ?? maxOutputTokens)
+  }
+
+  /// 続きの質問（TRN-17）の見込みの使用量。入力はプロンプト（材料・これまでのやり取りを含む）のバイト数に余裕を足し、出力は上限にする
+  static func expectedUsage(
+    for request: TranslationFollowUpRequest, builder: TranslationFollowUpPromptBuilder
+  ) -> TokenUsage {
+    let (messages, _) = builder.build(request)
+    let promptBytes =
+      messages.system.utf8.count + messages.messages.reduce(0) { $0 + $1.content.utf8.count }
+    return TokenUsage(
+      inputTokens: promptBytes + 64,
+      outputTokens: messages.maxTokens ?? TranslationFollowUpPromptBuilder.maxTokens)
   }
 }

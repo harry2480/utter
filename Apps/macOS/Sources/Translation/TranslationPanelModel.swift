@@ -1,5 +1,6 @@
 import AppKit
 import Observation
+import UtterAI
 import UtterText
 
 /// 翻訳ウィンドウに出す内容。ウィンドウを開いたまま中身だけを差し替える
@@ -27,29 +28,37 @@ final class TranslationPanelModel {
   /// 設定画面へ移るためにウィンドウを閉じたときの、下の入力欄の打ちかけの文。次に開いたときに入力欄へ戻す。
   /// メモリにだけ置き、保存しない（閉じても中身を外さない唯一のもの）
   private(set) var draftKeptForSettings: String?
+  /// 下の入力欄を、別の文を訳す欄にするか、続きの質問を打つ欄にするか（TRN-17）
+  var composeMode: TranslationComposeMode = .translate
 
   /// 下の入力欄で、送る・改行するときの修飾キー（TRN-16）
   var composeKeys: TranslationComposeKeys {
     TranslationComposeKeys(sendsOnEnter: adjustOptions.sendsOnEnter)
   }
 
-  /// Esc を押したとき。調整パネルを開いていれば閉じ、状況を打っている間は入力をやめて `true`、
-  /// そうでなければ `false`（ウィンドウを閉じる）
+  /// Esc を押したとき。調整パネルを開いていれば閉じ、状況を打っている間は入力をやめ、
+  /// 下の入力欄を質問を打つ欄にしていれば訳す欄に戻して `true`、そうでなければ `false`（ウィンドウを閉じる）
   func cancelSituationEditing() -> Bool {
     if isAdjustPanelOpen {
       isAdjustPanelOpen = false
       return true
     }
-    guard isEditingSituation else { return false }
-    isEditingSituation = false
+    if isEditingSituation {
+      isEditingSituation = false
+      return true
+    }
+    guard composeMode == .question else { return false }
+    composeMode = .translate
     return true
   }
 
   /// 設定画面へ移る前に、下の入力欄の打ちかけの文を預ける。入力欄が空なら、訳し終わっていない打った原文を預ける
-  /// （訳している途中・予算などで断られたまま設定を直しに行っても、原文を打ち直さずに済むように）
+  /// （訳している途中・予算などで断られたまま設定を直しに行っても、原文を打ち直さずに済むように）。
+  /// 続きの質問を打っている間の文は預けない（開き直すと訳す欄に戻るため、質問を訳す文として出さない）
   func keepDraftForSettings(_ draft: String) {
     draftKeptForSettings =
-      draft.allSatisfy(\.isWhitespace) ? content?.sourceToKeepForSettings : draft
+      composeMode == .translate && !draft.allSatisfy(\.isWhitespace)
+      ? draft : content?.sourceToKeepForSettings
   }
 
   /// 預けた打ちかけの文を受け取る（ウィンドウを開いたとき）。受け取ったら手放す
@@ -58,14 +67,56 @@ final class TranslationPanelModel {
     return draftKeptForSettings
   }
 
+  /// 「追加で質問する」を押した（TRN-17）。下の入力欄を質問を打つ欄にして、フォーカスを移す
+  func startAskingFollowUp() {
+    guard content?.canAskFollowUp == true else { return }
+    isAdjustPanelOpen = false
+    isEditingSituation = false
+    composeMode = .question
+    composeFocusRequest += 1
+  }
+
   /// ウィンドウを閉じたとき。中身を外す（訳案・履歴の見出しをウィンドウに残さない）
   func reset() {
     content = nil
     isEditingSituation = false
     isComposing = false
     isAdjustPanelOpen = false
+    composeMode = .translate
     history = TranslationHistoryList()
     usageText = nil
+  }
+}
+
+/// 翻訳ウィンドウの下の入力欄の使い方（TRN-13・17）
+enum TranslationComposeMode: Hashable, Sendable {
+  /// 別の文を打って訳す（TRN-13）
+  case translate
+  /// いま出している翻訳について続きの質問を打つ（TRN-17）。「追加で質問する」で切り替え、Esc・新しい翻訳で戻す
+  case question
+
+  /// 入力欄の案内文
+  var placeholder: String {
+    switch self {
+    case .translate: "別のテキストを翻訳"
+    case .question: "この翻訳について質問（例：この語のニュアンスは？）"
+    }
+  }
+
+  /// 送るボタンの名前
+  var submitTitle: String {
+    switch self {
+    case .translate: "訳す"
+    case .question: "質問する"
+    }
+  }
+
+  /// 打てる文字数の上限
+  var maxCharacters: Int {
+    switch self {
+    case .translate: TranslationLimits.maxSourceCharacters
+    case .question: TranslationFollowUpLimits.maxQuestionCharacters
+    }
   }
 }
 

@@ -66,6 +66,38 @@ final class StubTranslationRequestSender: TranslationRequestSending {
     }
     return .started(StoppableAsyncStream(stream))
   }
+
+  /// 続きの質問（TRN-17）で送らない理由。`nil` なら `followUpEvents` を返す
+  var followUpUnavailable: TranslationProblem?
+  /// 続きの質問ごとに返す出来事
+  var followUpEvents: (TranslationFollowUpRequest) -> [TranslationFollowUpEvent] = { _ in [] }
+  /// `true` なら `followUpEvents` を流した後もストリームを閉じず、`openFollowUpStream` から続きを流せるようにする
+  var keepsFollowUpOpen = false
+  private(set) var openFollowUpStream: AsyncStream<TranslationFollowUpEvent>.Continuation?
+  private(set) var followUpRequests: [TranslationFollowUpRequest] = []
+  private(set) var followUpDecisions: [SensitiveInputDecision] = []
+
+  func sendFollowUp(
+    _ request: TranslationFollowUpRequest,
+    sensitivity: @escaping @MainActor () -> SensitiveInputDecision,
+    didRecord: @escaping @MainActor () -> Void
+  ) async -> TranslationFollowUpSendStart {
+    let decision = sensitivity()
+    followUpDecisions.append(decision)
+    if let followUpUnavailable { return .unavailable(followUpUnavailable) }
+    guard decision.allowsCloudTransmission else { return .unavailable(.sensitiveInput) }
+    followUpRequests.append(request)
+    let (stream, continuation) = AsyncStream.makeStream(of: TranslationFollowUpEvent.self)
+    // 本番と同じく、並びが終わった（読む側が止めたときも）後に費用の記録を終えたと知らせる
+    continuation.onTermination = { _ in Task { @MainActor in didRecord() } }
+    for event in followUpEvents(request) { continuation.yield(event) }
+    if keepsFollowUpOpen {
+      openFollowUpStream = continuation
+    } else {
+      continuation.finish()
+    }
+    return .started(StoppableAsyncStream(stream))
+  }
 }
 
 /// 翻訳パネル・通知・退避の記録。本文は比較にだけ使う
@@ -164,6 +196,22 @@ final class StubTranslationSpeaker: TranslationSpeaking {
 @MainActor
 final class StubTranslationHistory: TranslationHistoryAccess {
   var isEnabled = true
+  /// 書き込みを `resumeWrites()` まで待たせる（書き込みを一覧に読み込む前の間を模す）
+  var pausesWrites = false
+  private var pausedWrites: [CheckedContinuation<Void, Never>] = []
+
+  /// 待たせている書き込みのうち、最初の1つだけを進める
+  func resumeFirstWrite() {
+    guard !pausedWrites.isEmpty else { return }
+    pausedWrites.removeFirst().resume()
+  }
+
+  func resumeWrites() {
+    pausesWrites = false
+    let paused = pausedWrites
+    pausedWrites = []
+    for continuation in paused { continuation.resume() }
+  }
   private(set) var stored: [TranslationHistoryEntry] = []
   private(set) var decisions: [SensitiveInputDecision] = []
   private let gate = InputHistoryRemovalGate()
@@ -173,12 +221,18 @@ final class StubTranslationHistory: TranslationHistoryAccess {
   func record(
     _ entry: TranslationHistoryEntry, startDecision: SensitiveInputDecision,
     generation: InputHistoryRemovalGate.Generation
-  ) async {
+  ) async -> TranslationHistorySkipReason? {
+    if pausesWrites {
+      await withCheckedContinuation { pausedWrites.append($0) }
+    }
     decisions.append(startDecision)
-    // 保存層と同じく、翻訳を始めた後に全部消していれば書き込まない
-    guard isEnabled, startDecision.allowsHistory, generation == gate.current else { return }
+    // 保存層と同じく、書き込みの時点で無効・機密入力で始めた・翻訳を始めた後に全部消していれば書き込まない
+    guard isEnabled else { return .disabled }
+    guard startDecision.allowsHistory else { return .sensitiveInput }
+    guard generation == gate.current else { return .removedAll }
     stored.removeAll { $0.id == entry.id }
     stored.insert(entry, at: 0)
+    return nil
   }
 
   func entries() async -> [TranslationHistoryEntry] { isEnabled ? stored : [] }

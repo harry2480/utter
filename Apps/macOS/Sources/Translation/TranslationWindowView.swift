@@ -17,7 +17,9 @@ import UtterText
 /// - 開くときは小さく浮かび上がり、訳案・解説は下からふわっと出す。「動きを減らす」がオンなら動かさない
 /// - 色は `TranslationPanelPalette`（外観に合わせてライト・ダークを切り替え、文字は 4.5:1 以上）で、後ろが透けない面を敷く
 ///
-/// 後の段階で足すもの（今は出さない）：キーフレーズの下の続きの質問
+/// - 訳案が届き終わったら、キーフレーズの下（なければ訳案の下）に続きの質問の候補を出し、その下に質問と回答のやり取りを出す（TRN-17）。
+///   「追加で質問する」で下の入力欄を質問を打つ欄にする（案内文と送るボタンが変わる。Esc・新しい翻訳で訳す欄に戻る）。
+///   回答の途中の Esc は回答を止める（ウィンドウが受ける）
 struct TranslationWindowView: View {
   let model: TranslationPanelModel
   let actions: TranslationPanelActions
@@ -52,32 +54,56 @@ struct TranslationWindowView: View {
         .frame(width: 1)
         .accessibilityHidden(true)
       VStack(spacing: 0) {
-        ScrollView {
-          VStack(alignment: .leading, spacing: 12) {
-            if let content = model.content {
-              sourceCard(content)
-              result(content)
-              // キーフレーズ（TRN-15）。訳案が届き終わり、1つ以上あるときだけ出す
-              if content.showsKeyPhrases {
-                TranslationKeyPhraseCard(
-                  phrases: content.keyPhrases, isExpanded: content.keyPhrasesExpanded,
-                  toggle: actions.toggleKeyPhrases
-                )
-                .transition(.opacity.combined(with: .offset(y: 8)))
+        ScrollViewReader { proxy in
+          ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+              if let content = model.content {
+                sourceCard(content)
+                result(content)
+                // キーフレーズ（TRN-15）。訳案が届き終わり、1つ以上あるときだけ出す
+                if content.showsKeyPhrases {
+                  TranslationKeyPhraseCard(
+                    phrases: content.keyPhrases, isExpanded: content.keyPhrasesExpanded,
+                    toggle: actions.toggleKeyPhrases
+                  )
+                  .transition(.opacity.combined(with: .offset(y: 8)))
+                }
+                // 続きの質問（TRN-17）。候補はキーフレーズの下（なければ訳案の下）、やり取りはその下に届いた順に出す
+                if content.showsFollowUpSuggestions {
+                  TranslationFollowUpSuggestionList(
+                    content: content, selectNextTone: actions.selectNext,
+                    ask: actions.askSuggestion, startAsking: { model.startAskingFollowUp() }
+                  )
+                  .transition(.opacity.combined(with: .offset(y: 8)))
+                }
+                if !content.followUps.isEmpty {
+                  TranslationFollowUpConversation(
+                    turns: content.followUps, stop: actions.stopFollowUp,
+                    copy: actions.copyFollowUp,
+                    openSettings: windowActions.openSettings)
+                }
+                situation(content)
+                hints(content)
+              } else {
+                emptyState
               }
-              situation(content)
-              hints(content)
-              // 後の段階：続きの質問はここ（キーフレーズの下）に足す
-            } else {
-              emptyState
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .animation(motion(.easeOut(duration: 0.4)), value: model.content?.phase)
+            .animation(motion(.easeOut(duration: 0.4)), value: model.content?.candidates.isEmpty)
+            .animation(motion(.easeOut(duration: 0.4)), value: model.content?.showsKeyPhrases)
+            .animation(motion(.easeOut(duration: 0.25)), value: model.content?.keyPhrasesExpanded)
+            .animation(
+              motion(.easeOut(duration: 0.4)), value: model.content?.showsFollowUpSuggestions)
+          }
+          // 質問を足した・回答が届いたら、いちばん新しいやり取りまで送る
+          .onChange(of: model.content?.followUps.last) { _, last in
+            guard let last else { return }
+            withAnimation(motion(.easeOut(duration: 0.25))) {
+              proxy.scrollTo(last.id, anchor: .bottom)
             }
           }
-          .padding(16)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .animation(motion(.easeOut(duration: 0.4)), value: model.content?.phase)
-          .animation(motion(.easeOut(duration: 0.4)), value: model.content?.candidates.isEmpty)
-          .animation(motion(.easeOut(duration: 0.4)), value: model.content?.showsKeyPhrases)
-          .animation(motion(.easeOut(duration: 0.25)), value: model.content?.keyPhrasesExpanded)
         }
         composeBar
           .onGeometryChange(for: CGFloat.self) {
@@ -235,6 +261,8 @@ struct TranslationWindowView: View {
       HStack(spacing: 4) {
         IconButton(systemName: "doc.on.doc", title: "原文をコピー") { actions.copySource() }
         IconButton(systemName: "square.and.pencil", title: "原文を下の入力欄で直して訳し直す") {
+          // 質問を打つ欄にしていても、原文を訳し直す欄に戻す
+          model.composeMode = .translate
           composeDraft = content.source
           model.composeFocusRequest += 1
         }
@@ -443,20 +471,27 @@ struct TranslationWindowView: View {
 
   // MARK: - 下の入力欄
 
-  /// 別の文を打って訳す入力欄（TRN-13）。Enter で送り、Shift+Enter で改行する
+  /// 別の文を打って訳す入力欄（TRN-13）。Enter で送り、Shift+Enter で改行する。
+  /// 「追加で質問する」の後は、いまの翻訳について続きの質問を打つ欄になる（TRN-17）
   private var composeBar: some View {
     VStack(alignment: .leading, spacing: 4) {
+      let mode = model.composeMode
+      if mode == .question {
+        questionModeBanner
+      }
       let characters = composeDraft.trimmingCharacters(in: .whitespacesAndNewlines).count
-      if characters > TranslationLimits.maxSourceCharacters {
-        Text("訳す文は\(TranslationLimits.maxSourceCharacters)文字までです（いま\(characters)文字）。")
-          .font(.callout)
-          .foregroundStyle(UtterTheme.translationSecondaryText)
+      if characters > mode.maxCharacters {
+        Text(
+          "\(mode == .question ? "質問" : "訳す文")は\(mode.maxCharacters)文字までです（いま\(characters)文字）。"
+        )
+        .font(.callout)
+        .foregroundStyle(UtterTheme.translationSecondaryText)
       }
       HStack(alignment: .bottom, spacing: 10) {
         adjustButton
         AskQuestionFieldView(
-          text: $composeDraft, placeholder: "別のテキストを翻訳", isEnabled: true,
-          accessibilityLabel: "別のテキストを翻訳", allowsNewline: true,
+          text: $composeDraft, placeholder: mode.placeholder, isEnabled: true,
+          accessibilityLabel: mode.placeholder, allowsNewline: true,
           newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
           focusesOnAppear: model.content == nil, focusRequest: model.composeFocusRequest,
           onSubmit: submitCompose, onFocusChange: { model.isComposing = $0 }
@@ -472,8 +507,8 @@ struct TranslationWindowView: View {
         .buttonStyle(.plain)
         .disabled(composeDraft.allSatisfy(\.isWhitespace))
         .opacity(composeDraft.allSatisfy(\.isWhitespace) ? 0.4 : 1)
-        .accessibilityLabel("訳す")
-        .help("訳す（\(model.composeKeys.submitLabel)）")
+        .accessibilityLabel(mode.submitTitle)
+        .help("\(mode.submitTitle)（\(model.composeKeys.submitLabel)）")
       }
       .padding(.leading, 12)
       .padding(.trailing, 8)
@@ -509,11 +544,39 @@ struct TranslationWindowView: View {
     .help("AI モデル・翻訳スタイルなどを調整")
   }
 
+  /// 質問を打つ欄にしている間の案内。× で別の文を訳す欄に戻す
+  private var questionModeBanner: some View {
+    HStack(spacing: 6) {
+      Image(systemName: "bubble.left.and.text.bubble.right")
+        .accessibilityHidden(true)
+      Text("この翻訳について質問します（費用がかかります）")
+      Spacer()
+      Button {
+        model.composeMode = .translate
+      } label: {
+        Image(systemName: "xmark.circle.fill")
+      }
+      .buttonStyle(.borderless)
+      .accessibilityLabel("質問をやめて、別のテキストを翻訳する欄に戻す")
+      .help("質問をやめる（Esc）")
+    }
+    .font(.caption)
+    .foregroundStyle(UtterTheme.translationSecondaryText)
+    .padding(.horizontal, 12)
+  }
+
   private func submitCompose() {
-    guard actions.translateText(composeDraft) else { return }
-    composeDraft = ""
-    // 訳案の操作（Tab・Enter でコピー）に移る
-    focused = true
+    switch model.composeMode {
+    case .translate:
+      guard actions.translateText(composeDraft) else { return }
+      composeDraft = ""
+      // 訳案の操作（Tab・Enter でコピー）に移る
+      focused = true
+    case .question:
+      // 送れない（送っている途中・上限）ときは、打った質問を残す。続けて質問できるよう、質問を打つ欄のままにする
+      guard actions.askFollowUp(composeDraft) else { return }
+      composeDraft = ""
+    }
   }
 
   private var closeButton: some View {

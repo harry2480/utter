@@ -33,17 +33,18 @@ final class TranslationHistoryAccessor: TranslationHistoryAccess {
   func record(
     _ entry: TranslationHistoryEntry, startDecision: SensitiveInputDecision,
     generation: InputHistoryRemovalGate.Generation
-  ) async {
-    guard let store = await store() else { return }
+  ) async -> TranslationHistorySkipReason? {
+    guard let store = await store() else { return nil }
     let settings = settings
     let date = now()
     // 設定は書き込みの中で読み直す（無効にした後に書き込まない）。保存できなくても翻訳は続ける（履歴に残らないだけ）
-    _ = try? await Task.detached {
+    let skipped = try? await Task.detached {
       try store.record(
         entry, startDecision: startDecision, generation: generation, now: date,
         historyEnabled: { settings().translationPreferences.historyEnabled },
         retention: { settings().translationPreferences.historyRetention })
     }.value
+    return skipped ?? nil
   }
 
   func entries() async -> [TranslationHistoryEntry] {

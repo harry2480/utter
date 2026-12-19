@@ -137,6 +137,28 @@ struct TranslationFollowUpTests {
         == .failed(.emptyAnswer))
   }
 
+  @Test("TRN-17: 読む側が遅れても、失敗の直前に届いた途中の回答は捨てない（失敗には回答を持たせないため）")
+  func keepsLastPartialBeforeFailureForLateReader() async throws {
+    let failing = StubAIStreamingProvider.failing(
+      after: ["途", "中"], with: .provider(.networkUnavailable))
+    let consent = consent(.translation(.claude))
+    let stream = router(failing).ask(
+      Self.request(), consent: { consent }, budget: nil, sensitivity: { allowed })
+    // 送る側が終わるまで読まずに待つ
+    try await Task.sleep(for: .milliseconds(300))
+    var events: [TranslationFollowUpEvent] = []
+    for await event in stream { events.append(event) }
+    // 読み始めが早ければその前の途中の回答も届くため、終わりの2つと、それより前が全文の途中であることだけを確かめる
+    #expect(events.suffix(2) == [.partial("途中"), .failed(.stream(.provider(.networkUnavailable)))])
+    for event in events.dropLast(2) {
+      guard case .partial(let text) = event else {
+        Issue.record("途中の回答以外が先に届いた")
+        continue
+      }
+      #expect("途中".hasPrefix(text))
+    }
+  }
+
   @Test("TRN-17: 原文・訳案・解説を材料として最初の user の本文に入れ、これまでのやり取りを順に並べる。送る先は翻訳の同意")
   func buildsMessagesWithMaterial() {
     let request = Self.request(

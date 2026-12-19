@@ -260,7 +260,8 @@ struct TranslationAndAskConsentTests {
   func disclosures() {
     let translation = ConsentDisclosure(scope: .transmission(.translation(.claude)))
     #expect(translation.title.contains("翻訳"))
-    #expect(translation.content.contains("選んだテキスト"))
+    #expect(translation.content.contains("選んだ・打ったテキスト"))
+    #expect(translation.content.contains("続きの質問"))
     #expect(translation.destination == "Anthropic（Claude API）")
     let ask = ConsentDisclosure(scope: .transmission(.ask(.claude)))
     #expect(ask.title.contains("質問"))
