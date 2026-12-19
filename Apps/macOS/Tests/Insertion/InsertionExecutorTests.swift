@@ -693,4 +693,18 @@ struct InsertionExecutorTests {
 
     #expect(report.clipboardRestore == .restoredPartially)
   }
+
+  @Test("7章: ログに出す挿入の結果は区分だけで、モジュール名・本文を含まない")
+  func logSummaryShowsOnlyCategories() {
+    let report = InsertionReport(
+      outcome: .finished(.unconfirmed(.pasteboard)),
+      attempts: [.failed(.accessibility), .unconfirmed(.pasteboard)],
+      clipboardRestore: .restored)
+    #expect(
+      report.logSummary
+        == "挿入を終えました: 結果=finished(InsertionResult.unconfirmed(InsertionRoute.pasteboard)) 試した経路=[\"failed(InsertionRoute.accessibility)\", \"unconfirmed(InsertionRoute.pasteboard)\"] クリップボードの復元=restored アプリ単位=false"
+    )
+    #expect(!report.logSummary.contains("Utter"))
+    #expect(!report.logSummary.contains("utter."))
+  }
 }
