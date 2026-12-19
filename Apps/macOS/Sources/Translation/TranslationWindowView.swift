@@ -300,12 +300,12 @@ struct TranslationWindowView: View {
       && !model.isComposing
   }
 
-  /// 「動きを減らす」なら動かさない
   /// 「↓」で送る先の印
   private static let bottomAnchor = "translation-bottom"
   /// 下に続きがあるとみなす、見えている範囲の外の高さ（少しだけはみ出しているときは出さない）
   private static let moreBelowThreshold: CGFloat = 24
 
+  /// 「動きを減らす」なら動かさない
   private func motion(_ animation: Animation) -> Animation? {
     reduceMotion ? nil : animation
   }

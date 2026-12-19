@@ -213,32 +213,46 @@ public enum MarkdownBlocks {
     return (MarkdownTable(header: header, alignments: alignments, rows: rows), next)
   }
 
-  /// 表の行のセル。`|` で始まる行だけを表の行とみなす。行の中のコード・`\|` の中の `|` では分けない
+  /// 表の行のセル。`|` で始まる行だけを表の行とみなす。行の中のコード・`\|` の中の `|` では分けない。
+  /// コードは同じ数の「`」で閉じられているときだけとみなす（閉じない「`」はただの文字）
   static func tableCells(_ line: String) -> [String]? {
     let trimmed = line.trimmingCharacters(in: .whitespaces)
     guard trimmed.hasPrefix("|"), trimmed.count >= 2 else { return nil }
+    let characters = Array(trimmed.dropFirst())
     var cells: [String] = []
     var current = ""
-    var inCode = false
+    var index = 0
     var escaped = false
-    for character in trimmed.dropFirst() {
+    while index < characters.count {
+      let character = characters[index]
       if escaped {
         current.append(character)
         escaped = false
+        index += 1
         continue
       }
       switch character {
-      case "\\" where !inCode:
+      case "\\":
         escaped = true
         current.append(character)
+        index += 1
       case "`":
-        inCode.toggle()
-        current.append(character)
-      case "|" where !inCode:
+        let run = backtickRun(characters, at: index)
+        if let close = closingBacktickRun(characters, length: run, after: index + run) {
+          // コードの中の `|` では分けない
+          current.append(contentsOf: characters[index..<(close + run)])
+          index = close + run
+        } else {
+          current.append(contentsOf: characters[index..<(index + run)])
+          index += run
+        }
+      case "|":
         cells.append(current.trimmingCharacters(in: .whitespaces))
         current = ""
+        index += 1
       default:
         current.append(character)
+        index += 1
       }
     }
     // 最後の `|` がない行も、残りを最後のセルにする
@@ -247,6 +261,30 @@ public enum MarkdownBlocks {
     // `\|` は表示では `|` にする
     cells = cells.map { $0.replacingOccurrences(of: "\\|", with: "|") }
     return cells.isEmpty ? nil : cells
+  }
+
+  /// `index` から続く「`」の数
+  private static func backtickRun(_ characters: [Character], at index: Int) -> Int {
+    var end = index
+    while end < characters.count, characters[end] == "`" { end += 1 }
+    return end - index
+  }
+
+  /// `start` 以降で、ちょうど `length` 個続く「`」の始まり。なければ `nil`
+  private static func closingBacktickRun(_ characters: [Character], length: Int, after start: Int)
+    -> Int?
+  {
+    var index = start
+    while index < characters.count {
+      guard characters[index] == "`" else {
+        index += 1
+        continue
+      }
+      let run = backtickRun(characters, at: index)
+      if run == length { return index }
+      index += run
+    }
+    return nil
   }
 
   /// 区切りの行（`|---|:---:|---:|`）の列ごとの寄せ。区切りの行でなければ `nil`

@@ -98,6 +98,10 @@ struct MarkdownBlocksTests {
     #expect(MarkdownBlocks.tableCells("| `x | y` | z |") == ["`x | y`", "z"])
     #expect(MarkdownBlocks.tableCells("| a \\| b | c") == ["a | b", "c"])
     #expect(MarkdownBlocks.tableCells("a | b") == nil)
+    // 2個の「`」で囲んだコードの中の | でも分けない
+    #expect(MarkdownBlocks.tableCells("| ``x | y`` | z |") == ["``x | y``", "z"])
+    // 閉じない「`」はただの文字として扱い、後ろの | で分ける
+    #expect(MarkdownBlocks.tableCells("| it`s | b |") == ["it`s", "b"])
   }
 
   @Test("表: 区切りの行がまだ届いていない・列の数が合わないときは表にしない")

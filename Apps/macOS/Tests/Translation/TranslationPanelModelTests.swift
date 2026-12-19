@@ -77,7 +77,7 @@ struct TranslationPanelModelTests {
     #expect(!model.showsCopied)
     model.announceCopied()
     #expect(model.showsCopied)
-    try await Task.sleep(for: TranslationPanelModel.copiedDuration + .milliseconds(400))
-    #expect(!model.showsCopied)
+    try await Task.sleep(for: TranslationPanelModel.copiedDuration)
+    #expect(await eventually { !model.showsCopied })
   }
 }
