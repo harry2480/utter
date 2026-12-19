@@ -1,0 +1,191 @@
+import OSLog
+import UtterCore
+
+/// グローバルショートカットのキーの受け取り（イベントタップ）の診断ログ。
+///
+/// 署名し直したあとにショートカットが反応しなくなったときなどに、タップの作成の成否・許可の状態・OS によるタップの停止を
+/// 後から追えるようにする（`log show --predicate 'subsystem == "utter.mac" AND category == "shortcut"'`）。
+/// 出すのはタップの種類・用途・成否・許可の真偽だけで、割り当てたキー・押したキー・入力中の文字・
+/// アプリ名は出さない。文言は `ShortcutLogMessage` が列挙値だけから組み立てるため、公開（`.public`）で記録する。
+enum ShortcutLog {
+  static let logger = Logger(subsystem: "utter.mac", category: "shortcut")
+
+  /// 成功・状態の記録（永続化される既定の水準）
+  static func notice(_ line: ShortcutLogLine) {
+    logger.notice("\(line.text, privacy: .public)")
+  }
+
+  /// 失敗の記録
+  static func error(_ line: ShortcutLogLine) {
+    logger.error("\(line.text, privacy: .public)")
+  }
+}
+
+/// 診断ログの1行。`ShortcutLogMessage`（このファイル）だけが作れ、任意の文字列（キー・本文を含みうる）を
+/// 公開で記録できないようにする
+struct ShortcutLogLine: Equatable, Sendable {
+  let text: String
+
+  fileprivate init(_ text: String) {
+    self.text = text
+  }
+}
+
+/// タップを作れなかったときのログをまとめる。同じ用途・同じ許可の状態の失敗は1回だけ記録し、
+/// 作れたら忘れる（Fn＋キーの登録し直しなどで、同じ失敗を繰り返し出さない）
+struct TapCreationFailureLogFilter {
+  private var last: [KeyEventTapPurpose: EventTapPermissionSnapshot] = [:]
+
+  /// 失敗を記録すべきか。直前に記録した同じ用途の失敗と許可の状態が同じなら `false`
+  mutating func shouldLog(
+    _ permissions: EventTapPermissionSnapshot, for purpose: KeyEventTapPurpose
+  )
+    -> Bool
+  {
+    last.updateValue(permissions, forKey: purpose) != permissions
+  }
+
+  /// タップを作れた。次に失敗したら、許可の状態が同じでも記録する
+  mutating func succeeded(for purpose: KeyEventTapPurpose) {
+    last[purpose] = nil
+  }
+}
+
+/// イベントタップに関わる許可の状態。読むだけで、許可を求めない。
+struct EventTapPermissionSnapshot: Hashable, Sendable {
+  /// 入力監視（CGPreflightListenEventAccess）
+  let inputMonitoring: Bool
+  /// アクセシビリティ（AXIsProcessTrusted）
+  let accessibility: Bool
+}
+
+/// OS がイベントタップを止めた理由
+enum KeyEventTapDisabledCause: Hashable, Sendable {
+  /// コールバックの応答が遅かった（tapDisabledByTimeout）
+  case timeout
+  /// 利用者の入力による（tapDisabledByUserInput。セキュア入力など）
+  case userInput
+}
+
+/// OS がイベントタップを止めたあと、呼び出し側の処理（`onDisabled`）を終えた時点のタップの状態
+enum KeyEventTapDisabledOutcome: Hashable, Sendable {
+  /// 再開した
+  case reenabled
+  /// 止まったまま（Esc の捕捉は待機中なら止めたままにする）
+  case stillDisabled
+  /// タップごと外した（許可の取り消しなど）
+  case removed
+
+  /// `onDisabled` を終えた時点のタップから決める。外したかを先に見る
+  init(hasPort: Bool, isEnabled: Bool) {
+    self = !hasPort ? .removed : (isEnabled ? .reenabled : .stillDisabled)
+  }
+
+  /// 想定どおりの結果か（想定外ならエラーの水準で残す）。
+  /// Esc の捕捉は待機中なら止めたままにするため、止まったままも想定どおりとする
+  func isExpected(for purpose: KeyEventTapPurpose) -> Bool {
+    switch self {
+    case .reenabled: true
+    case .stillDisabled: purpose == .escapeCapture
+    case .removed: false
+    }
+  }
+}
+
+/// 診断ログの文言。列挙値と真偽だけから組み立て、キーの中身は受け取らない（テストで確かめる）。
+enum ShortcutLogMessage {
+  static func tapCreated(
+    mode: KeyEventTapMode, purpose: KeyEventTapPurpose, enabled: Bool,
+    permissions: EventTapPermissionSnapshot
+  ) -> ShortcutLogLine {
+    ShortcutLogLine(
+      "イベントタップを作成しました: \(tapName(mode, purpose)), 有効=\(enabled), \(permissionText(permissions))")
+  }
+
+  static func tapCreationFailed(
+    mode: KeyEventTapMode, purpose: KeyEventTapPurpose, permissions: EventTapPermissionSnapshot
+  ) -> ShortcutLogLine {
+    let required = mode.requiredPermission
+    let granted = isGranted(required, in: permissions)
+    let hint =
+      granted
+      ? "許可は付いているが作成できない（署名し直した後の許可の食い違いの可能性）"
+      : "\(permissionName(required))の許可がない"
+    return ShortcutLogLine(
+      "イベントタップを作成できません: \(tapName(mode, purpose)), \(permissionText(permissions)), \(hint)")
+  }
+
+  static func tapDisabled(
+    mode: KeyEventTapMode, purpose: KeyEventTapPurpose, cause: KeyEventTapDisabledCause,
+    outcome: KeyEventTapDisabledOutcome, permissions: EventTapPermissionSnapshot
+  ) -> ShortcutLogLine {
+    let causeText =
+      switch cause {
+      case .timeout: "タイムアウト"
+      case .userInput: "利用者の入力"
+      }
+    let outcomeText =
+      switch outcome {
+      case .reenabled: "再開しました"
+      case .stillDisabled:
+        purpose == .escapeCapture ? "止まったままです（待機中の Esc の捕捉なら想定どおり）" : "止まったままです"
+      case .removed: "タップを外しました"
+      }
+    return ShortcutLogLine(
+      "OS がイベントタップを止めました（\(causeText)）: \(tapName(mode, purpose)), \(outcomeText), \(permissionText(permissions))"
+    )
+  }
+
+  static func firstEventReceived(
+    mode: KeyEventTapMode, purpose: KeyEventTapPurpose, kind: KeyTapEventKind
+  ) -> ShortcutLogLine {
+    let kindText =
+      switch kind {
+      case .keyDown: "keyDown"
+      case .keyUp: "keyUp"
+      case .flagsChanged: "flagsChanged"
+      case .pointer: "pointer"
+      }
+    return ShortcutLogLine("イベントタップが最初のイベントを受け取りました: \(tapName(mode, purpose)), 種類=\(kindText)")
+  }
+
+  // MARK: - 部品
+
+  static func permissionText(_ permissions: EventTapPermissionSnapshot) -> String {
+    "入力監視=\(permissions.inputMonitoring), アクセシビリティ=\(permissions.accessibility)"
+  }
+
+  private static func isGranted(
+    _ permission: EventTapPermission, in permissions: EventTapPermissionSnapshot
+  ) -> Bool {
+    switch permission {
+    case .inputMonitoring: permissions.inputMonitoring
+    case .accessibility: permissions.accessibility
+    }
+  }
+
+  /// タップの用途と種類（例: `Esc の捕捉/defaultTap`）
+  private static func tapName(_ mode: KeyEventTapMode, _ purpose: KeyEventTapPurpose) -> String {
+    let purposeText =
+      switch purpose {
+      case .modifierOnly: "修飾キー単独"
+      case .escapeCapture: "Esc の捕捉"
+      case .functionChord: "Fn＋キー"
+      }
+    return "\(purposeText)/\(modeName(mode))"
+  }
+
+  private static func modeName(_ mode: KeyEventTapMode) -> String {
+    switch mode {
+    case .listen: "listenOnly"
+    case .filter: "defaultTap"
+    }
+  }
+
+  private static func permissionName(_ permission: EventTapPermission) -> String {
+    switch permission {
+    case .inputMonitoring: "入力監視"
+    case .accessibility: "アクセシビリティ"
+    }
+  }
+}
