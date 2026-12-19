@@ -239,10 +239,13 @@ final class StubTranslationHistory: TranslationHistoryAccess {
     return nil
   }
 
-  /// `false` なら読み込みに失敗する（本番と同じく空の一覧を返す）
+  /// `false` なら読み込みに失敗する（`nil` を返す）
   var entriesSucceed = true
 
-  func entries() async -> [TranslationHistoryEntry] { isEnabled && entriesSucceed ? stored : [] }
+  func entries() async -> [TranslationHistoryEntry]? {
+    guard isEnabled else { return [] }
+    return entriesSucceed ? stored : nil
+  }
 
   private(set) var removedIDs: [UUID] = []
 
@@ -255,6 +258,9 @@ final class StubTranslationHistory: TranslationHistoryAccess {
     stored.removeAll { $0.id == id }
     return true
   }
+
+  /// 保存層が期限切れなどで消した件として外す
+  func expire(_ id: UUID) { stored.removeAll { $0.id == id } }
 
   /// 保存済みの件として置く（開き直しのテスト用）
   func seed(_ entry: TranslationHistoryEntry) { stored.insert(entry, at: 0) }

@@ -47,10 +47,11 @@ final class TranslationHistoryAccessor: TranslationHistoryAccess {
     return skipped ?? nil
   }
 
-  func entries() async -> [TranslationHistoryEntry] {
-    guard isEnabled, let store = await store() else { return [] }
+  func entries() async -> [TranslationHistoryEntry]? {
+    guard isEnabled else { return [] }
+    guard let store = await store() else { return nil }
     let limit = Self.listLimit
-    return (try? await Task.detached { try store.entries(limit: limit) }.value) ?? []
+    return try? await Task.detached { try store.entries(limit: limit) }.value
   }
 
   func remove(_ id: UUID) async -> Bool {

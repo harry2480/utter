@@ -128,6 +128,37 @@ struct TranslationHistoryDeleteTests {
     #expect(lastList?.items.isEmpty == true)
   }
 
+  @Test("TRN-12: 消せなかった件も、読み直せた一覧（期限切れで保存層から消えた後）にないなら戻さない")
+  func failedDeleteFollowsLoadedList() async {
+    let entry = Self.entry("Expired.")
+    history.seed(entry)
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    await coordinator.waitForHistory()
+
+    history.removeSucceeds = false
+    history.expire(entry.id)
+    coordinator.deleteHistory(entry.id)
+    await coordinator.waitForHistory()
+    #expect(lastList?.items.isEmpty == true)
+  }
+
+  @Test("TRN-12: 消している間に全部消したら、消せなかった件も一覧に戻さない（読み直しに失敗しても）")
+  func failedDeleteAfterRemoveAllStaysRemoved() async throws {
+    let entry = Self.entry("Removed all.")
+    history.seed(entry)
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    await coordinator.waitForHistory()
+
+    history.removeSucceeds = false
+    history.entriesSucceed = false
+    coordinator.deleteHistory(entry.id)
+    try history.removeAll()
+    await coordinator.waitForHistory()
+    #expect(lastList?.items.isEmpty == true)
+  }
+
   @Test("TRN-12: 開いている件を消すと空の状態に戻し、後から保存し直さない")
   func deletingOpenEntryClearsWindow() async {
     let coordinator = coordinator()
