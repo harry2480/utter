@@ -14,6 +14,24 @@ protocol SelectionFieldAccess: InsertionFieldAccess {
   func select(_ range: FieldSnapshot.Selection, in target: InsertionTargetID) -> Bool
   /// 入力欄がセキュア属性（パスワード欄）か。要素が見つからなければ判定できない（`.unknown`）
   func secureField(of target: InsertionTargetID) -> SensitiveSignal
+  /// 入力欄を含む文書（Web の本文）で選択中のテキスト。
+  ///
+  /// Electron 製のチャットアプリなどでは、本文の文を選んでもフォーカスは入力欄に残り、入力欄の選択は空のままになる。
+  /// そのときに、入力欄の外で選んだ文を読むために使う
+  func documentSelection(of target: InsertionTargetID) -> DocumentSelection
+}
+
+extension SelectionFieldAccess {
+  func documentSelection(of target: InsertionTargetID) -> DocumentSelection { .noDocument }
+}
+
+/// 入力欄を含む文書で選択中のテキストを読んだ結果
+enum DocumentSelection: Equatable, Sendable {
+  /// 入力欄が文書（Web の本文）の中にない
+  case noDocument
+  /// 文書はあるが、選択中のテキストを読めない・選んでいない
+  case empty
+  case text(String)
 }
 
 /// 選択範囲を読めなかった理由。
@@ -208,20 +226,45 @@ final class SelectionReplacer {
   /// 選択中のテキストだけを読んだ結果は置き換え・復元に使えない（`canReplace` が `false`）。範囲は読めればそれを、
   /// 読めなければ文の長さを入れる（送る直前の機密の判定には入力欄と前面アプリを使う）。空白だけなら選択がないとみなす
   func captureAllowingTextOnly() -> Result<SelectionReading, SelectionCaptureFailure> {
+    // 読めた入力欄だけを記録する（読めなければ前に記録した入力欄を手放さない）
+    readAllowingTextOnly().flatMap { reading in
+      recorded(reading.selection).map { _ in reading }
+    }
+  }
+
+  private func readAllowingTextOnly() -> Result<SelectionReading, SelectionCaptureFailure> {
     switch focusedForReading() {
     case .failure(let failure):
       return .failure(failure)
     case .success(let focus):
-      switch readRange(of: focus).flatMap(recorded) {
+      let fieldFailure: SelectionCaptureFailure
+      switch readRange(of: focus) {
       case .success(let captured):
         return .success(SelectionReading(selection: captured, canReplace: true))
       case .failure(.selectionUnreadable):
-        return readTextOnly(of: focus).flatMap(recorded).map {
-          SelectionReading(selection: $0, canReplace: false)
+        switch readTextOnly(of: focus) {
+        case .success(let captured):
+          return .success(SelectionReading(selection: captured, canReplace: false))
+        case .failure(let failure):
+          fieldFailure = failure
         }
+      case .failure(.noSelection):
+        fieldFailure = .noSelection
       case .failure(let failure):
         return .failure(failure)
       }
+      // 入力欄で選んでいない・読めないときは、入力欄を含む文書（Web の本文）で選んだ文を読む。
+      // Electron 製のチャットアプリでは、本文を選んでもフォーカスが入力欄に残る。置き換えには使えない
+      let document = field.documentSelection(of: focus.id)
+      if case .text(let text) = document, !text.allSatisfy(\.isWhitespace) {
+        let range = FieldSnapshot.Selection(location: 0, length: text.utf16.count)
+        return .success(
+          SelectionReading(
+            selection: CapturedSelection(
+              target: focus.id, app: focus.app, range: range, text: text),
+            canReplace: false))
+      }
+      return .failure(fieldFailure)
     }
   }
 

@@ -29,6 +29,12 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
     static let selectedTextRange = "AXSelectedTextRange"
     static let secureTextFieldSubrole = "AXSecureTextField"
     static let boundsForRange = "AXBoundsForRange"
+    static let parent = "AXParent"
+    static let focusedWindow = "AXFocusedWindow"
+    static let children = "AXChildren"
+    static let webAreaRole = "AXWebArea"
+    static let selectedTextMarkerRange = "AXSelectedTextMarkerRange"
+    static let stringForTextMarkerRange = "AXStringForTextMarkerRange"
   }
 
   private struct Element {
@@ -143,6 +149,83 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
   func selectedText(of target: InsertionTargetID) -> String? {
     registry.element(for: target).flatMap { string($0.element, Attribute.selectedText) }
   }
+
+  func documentSelection(of target: InsertionTargetID) -> DocumentSelection {
+    guard let element = registry.element(for: target) else { return .noDocument }
+    let areas = webAreas(around: element)
+    guard !areas.isEmpty else { return .noDocument }
+    for area in areas {
+      if let text = selectedText(inWebArea: area), !text.isEmpty { return .text(text) }
+    }
+    return .empty
+  }
+
+  /// 入力欄を含む Web の本文（`AXWebArea`）。近いものから並べる。
+  /// アプリの要素そのものを入力対象にした Electron 製のアプリは親をたどれないため、フォーカス中のウインドウの中から探す
+  private func webAreas(around element: Element) -> [AXUIElement] {
+    var areas: [AXUIElement] = []
+    if !element.isApplicationLevel {
+      var current = element.element
+      for _ in 0..<Self.ancestorLimit {
+        if string(current, Attribute.role) == Attribute.webAreaRole { areas.append(current) }
+        guard let parent = copy(current, Attribute.parent),
+          CFGetTypeID(parent) == AXUIElementGetTypeID()
+        else { break }
+        current = unsafeDowncast(parent, to: AXUIElement.self)
+        AXUIElementSetMessagingTimeout(current, Self.messagingTimeout)
+      }
+    }
+    if areas.isEmpty {
+      let app = AXUIElementCreateApplication(element.pid)
+      AXUIElementSetMessagingTimeout(app, Self.messagingTimeout)
+      if let window = copy(app, Attribute.focusedWindow),
+        CFGetTypeID(window) == AXUIElementGetTypeID()
+      {
+        areas = webAreas(below: unsafeDowncast(window, to: AXUIElement.self))
+      }
+    }
+    return areas
+  }
+
+  /// ウインドウの下を浅いほうから探して、`AXWebArea` を集める。応答の遅いアプリで止まり続けないよう、調べる要素の数を限る
+  private func webAreas(below root: AXUIElement) -> [AXUIElement] {
+    var areas: [AXUIElement] = []
+    var queue = [root]
+    var visited = 0
+    while !queue.isEmpty, visited < Self.descendantLimit, areas.count < Self.webAreaLimit {
+      let current = queue.removeFirst()
+      visited += 1
+      AXUIElementSetMessagingTimeout(current, Self.messagingTimeout)
+      if string(current, Attribute.role) == Attribute.webAreaRole {
+        // 本文の中までは探さない（中の要素は多い）
+        areas.append(current)
+        continue
+      }
+      if let children = copy(current, Attribute.children) as? [AXUIElement] {
+        queue.append(contentsOf: children)
+      }
+    }
+    return areas
+  }
+
+  /// `AXWebArea` で選択中のテキスト。`AXSelectedText` で読めなければ、選択の位置（`AXSelectedTextMarkerRange`）から読む
+  private func selectedText(inWebArea area: AXUIElement) -> String? {
+    if let text = string(area, Attribute.selectedText), !text.isEmpty { return text }
+    guard let range = copy(area, Attribute.selectedTextMarkerRange) else { return nil }
+    var value: CFTypeRef?
+    guard
+      AXUIElementCopyParameterizedAttributeValue(
+        area, Attribute.stringForTextMarkerRange as CFString, range, &value) == .success
+    else { return nil }
+    return value as? String
+  }
+
+  /// 入力欄から親をたどる段数の上限
+  private static let ancestorLimit = 80
+  /// ウインドウの下で調べる要素の数の上限
+  private static let descendantLimit = 300
+  /// 集める `AXWebArea` の数の上限
+  private static let webAreaLimit = 4
 
   func select(_ range: FieldSnapshot.Selection, in target: InsertionTargetID) -> Bool {
     guard let element = registry.element(for: target)?.writableElement,
