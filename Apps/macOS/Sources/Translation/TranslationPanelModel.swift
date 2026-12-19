@@ -32,6 +32,21 @@ final class TranslationPanelModel {
   private(set) var draftKeptForSettings: String?
   /// 下の入力欄を、別の文を訳す欄にするか、続きの質問を打つ欄にするか（TRN-17）
   var composeMode: TranslationComposeMode = .translate
+  /// 「コピーしました」を出しているか。コピーしてから `copiedDuration` の間だけ出す
+  private(set) var showsCopied = false
+  private var copiedDismissal: Task<Void, Never>?
+  static let copiedDuration: Duration = .milliseconds(1600)
+
+  /// コピーできたことを、ウィンドウの下にしばらく出す。続けてコピーしたら、出す時間を延ばす
+  func announceCopied() {
+    showsCopied = true
+    copiedDismissal?.cancel()
+    copiedDismissal = Task { [weak self] in
+      try? await Task.sleep(for: Self.copiedDuration)
+      guard !Task.isCancelled else { return }
+      self?.showsCopied = false
+    }
+  }
 
   /// 下の入力欄で、送る・改行するときの修飾キー（TRN-16）
   var composeKeys: TranslationComposeKeys {

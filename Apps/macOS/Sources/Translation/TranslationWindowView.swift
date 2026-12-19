@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import UtterAI
 import UtterText
@@ -139,6 +140,30 @@ struct TranslationWindowView: View {
             }
         }
       }
+      // コピーしたら、下の入力欄の上に「コピーしました」をしばらく出す
+      .overlay(alignment: .bottom) {
+        if model.showsCopied {
+          Label("コピーしました", systemImage: "checkmark")
+            .font(.callout.weight(.semibold))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(UtterTheme.translationCard, in: Capsule())
+            .overlay(Capsule().strokeBorder(UtterTheme.translationStroke))
+            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+            .padding(.bottom, (model.content != nil ? composeBarHeight : 0) + 12)
+            .transition(.opacity.combined(with: .offset(y: 6)))
+            .allowsHitTesting(false)
+            .accessibilityAddTraits(.isStaticText)
+            .onAppear {
+              NSAccessibility.post(
+                element: NSApp as Any, notification: .announcementRequested,
+                userInfo: [
+                  .announcement: "コピーしました", .priority: NSAccessibilityPriorityLevel.high.rawValue,
+                ])
+            }
+        }
+      }
+      .animation(motion(.easeOut(duration: 0.2)), value: model.showsCopied)
       // 調整パネル（TRN-16）。開いている間は、パネルの外を押すと閉じる
       .overlay {
         if model.isAdjustPanelOpen {
