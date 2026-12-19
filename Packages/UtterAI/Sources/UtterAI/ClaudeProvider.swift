@@ -304,6 +304,8 @@ struct MessagesRequest: Encodable {
   let outputConfig: OutputConfig?
   /// 届いた順に受け取るとき（#436）だけ `true`。`nil` なら送らない
   var stream: Bool? = nil
+  /// 渡す道具（URL 翻訳の web fetch, TRN-19）。`nil` なら送らない
+  var tools: [WebFetchTool]? = nil
 
   enum CodingKeys: String, CodingKey {
     case model
@@ -312,6 +314,46 @@ struct MessagesRequest: Encodable {
     case messages
     case outputConfig = "output_config"
     case stream
+    case tools
+  }
+}
+
+/// Claude の web fetch の道具（TRN-19）。1回だけ、利用者のメッセージにある URL だけを読ませる。
+/// 読んだ結果の中の URL や、ほかの道具の結果の URL は読ませない（ページの中の指示で別のページへ送らせない）
+struct WebFetchTool: Encodable, Hashable {
+  struct Source: Encodable, Hashable {
+    let type: String
+  }
+
+  struct URLSources: Encodable, Hashable {
+    let userInput = Source(type: "all")
+    let clientToolResults = Source(type: "none")
+    let serverToolResults = Source(type: "none")
+
+    enum CodingKeys: String, CodingKey {
+      case userInput = "user_input"
+      case clientToolResults = "client_tool_results"
+      case serverToolResults = "server_tool_results"
+    }
+  }
+
+  /// 基本の版。読んだ本文を送信先のコードで絞り込む版（dynamic filtering）は使わない（費用と動きを見込みやすくする）
+  let type = "web_fetch_20250910"
+  let name = "web_fetch"
+  let maxUses = 1
+  let maxContentTokens: Int
+  let urlSources = URLSources()
+
+  init(_ webFetch: AIWebFetch) {
+    maxContentTokens = webFetch.maxContentTokens
+  }
+
+  enum CodingKeys: String, CodingKey {
+    case type
+    case name
+    case maxUses = "max_uses"
+    case maxContentTokens = "max_content_tokens"
+    case urlSources = "url_sources"
   }
 }
 
