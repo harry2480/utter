@@ -395,7 +395,7 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 訳し直す（訳す先の切り替え・状況・もう一度）と消し、言い直し・戻し訳では残す
   var keyPhrases: [TranslationKeyPhrase] = []
   /// キーフレーズのカードを開いているか。最後に開閉した状態（`TranslationPreferences.keyPhrasesExpanded`）で始める
-  var keyPhrasesExpanded = true
+  var keyPhrasesExpanded = false
   /// 訳案ごとのヨミガナ（TRN-16）。送ったときの設定の表記（ひらがな・カタカナ）にした表示用の文。
   /// 表示するだけで、置き換え・コピーには使わない。訳し直す・言い直すと、その応答のものに替わる。履歴には残さない
   var readings: [TranslationTone: String] = [:]
