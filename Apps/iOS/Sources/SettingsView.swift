@@ -10,6 +10,10 @@ import UtteriOSKit
 /// 上の検索欄で、項目の名前とその先の画面にある設定の名前から探せる（項目と検索の対象の語は `SettingsItem`）
 struct SettingsView: View {
   let refinementSettings: RefinementSettingsModel
+  /// 使用量と費用の統計（#297。iOS-12 で設定の中へ移した）
+  let usageStatistics: UsageStatisticsModel
+  /// 使用量の、音声入力の文字数の推移と過去30日の合計（#298）
+  let dailyCharacterCounts: DailyCharacterCountsModel
   let consentSettings: ConsentSettingsModel
   let claudeAPIKeySettings: APIKeySettingsModel
   let speechEngine: SpeechEngineSelection
@@ -50,6 +54,9 @@ struct SettingsView: View {
   /// 検索していないときの、グループに分けた一覧
   @ViewBuilder
   private var groupedRows: some View {
+    Section {
+      rows(of: .usage)
+    }
     Section {
       rows(of: .keyboard)
     } header: {
@@ -106,6 +113,12 @@ struct SettingsView: View {
   @ViewBuilder
   private func row(_ item: SettingsItem, showsCardHeading: Bool = false) -> some View {
     switch item {
+    case .usage:
+      NavigationLink(item.title) {
+        UsageStatisticsView(
+          statistics: usageStatistics, dailyCharacterCounts: dailyCharacterCounts,
+          refinementSettings: refinementSettings)
+      }
     case .standby:
       if let standby {
         VStack(alignment: .leading, spacing: 6) {
