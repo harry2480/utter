@@ -94,6 +94,11 @@ final class TranslationWindow: TranslationPresenting {
     presentIfNeeded()
   }
 
+  func endEditing() {
+    model.isEditingSource = false
+    model.isEditingSituation = false
+  }
+
   func showEmpty(target: TextLanguage) {
     model.content = nil
     model.isEditingSituation = false

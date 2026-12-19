@@ -696,6 +696,8 @@ protocol TranslationPresenting: AnyObject {
   func showUsage(_ text: String?)
   /// 調整パネル（TRN-16）の値と、下の入力欄の Enter の動きを出す
   func showAdjustOptions(_ options: TranslationAdjustOptions)
+  /// 開いたままのウィンドウで別の選択の翻訳に替えたとき、前の翻訳の原文・状況の編集をやめる（TRN-14）
+  func endEditing()
   /// ウィンドウを閉じる
   func dismissPanel()
   /// 外を押して後ろへ下がっているパネルを最前面に戻す。戻したら `true`（下がっていない・開いていなければ `false`）

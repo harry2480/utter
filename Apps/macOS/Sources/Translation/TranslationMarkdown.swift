@@ -15,10 +15,19 @@ enum MarkdownInline {
     return result
   }
 
-  /// リンクの印を外し、リンクの文字が行き先と違えば「文字（行き先）」の形にする
+  /// リンクの印を外し、リンクの文字が行き先と違えば「文字（行き先）」の形にする。
+  /// 1つのリンクの中に強調などがあって run が分かれていても、行き先は1回だけ添える
   static func withoutLinks(_ text: AttributedString) -> AttributedString {
     var result = text
-    let links = result.runs.compactMap { run in run.link.map { (run.range, $0) } }
+    var links: [(range: Range<AttributedString.Index>, url: URL)] = []
+    for run in result.runs {
+      guard let url = run.link else { continue }
+      if let last = links.last, last.url == url, last.range.upperBound == run.range.lowerBound {
+        links[links.count - 1].range = last.range.lowerBound..<run.range.upperBound
+      } else {
+        links.append((run.range, url))
+      }
+    }
     for (range, url) in links.reversed() {
       result[range].link = nil
       let label = String(result[range].characters)
@@ -43,16 +52,31 @@ enum MarkdownInline {
   static func escapingIntrawordAsterisks(_ text: String) -> String {
     let characters = Array(text)
     var result = ""
-    var inCode = false
-    for (index, character) in characters.enumerated() {
+    // 行の中のコードを開いた「`」の数。同じ数の「`」が続いたところで閉じる（``a`b`` のような囲みも1つのコードとみなす）
+    var openTicks = 0
+    var index = 0
+    while index < characters.count {
+      let character = characters[index]
       if character == "`" {
-        inCode.toggle()
-      } else if character == "*", !inCode, index > 0, index + 1 < characters.count,
+        var end = index
+        while end < characters.count, characters[end] == "`" { end += 1 }
+        let ticks = end - index
+        if openTicks == 0 {
+          openTicks = ticks
+        } else if ticks == openTicks {
+          openTicks = 0
+        }
+        result.append(contentsOf: characters[index..<end])
+        index = end
+        continue
+      }
+      if character == "*", openTicks == 0, index > 0, index + 1 < characters.count,
         isASCIIAlphanumeric(characters[index - 1]), isASCIIAlphanumeric(characters[index + 1])
       {
         result.append("\\")
       }
       result.append(character)
+      index += 1
     }
     return result
   }

@@ -477,15 +477,21 @@ struct TranslationWindowView: View {
         OutlineButton(title: "やめる", systemImage: "xmark") { model.isEditingSource = false }
           .help("直すのをやめる（Esc）")
         PrimaryButton(title: "訳し直す ↵", action: submitSourceEdit)
-          .disabled(sourceDraft.allSatisfy(\.isWhitespace))
+          .disabled(!canSubmitSourceEdit)
           .help("訳し直す（\(model.composeKeys.submitLabel)・\(model.composeKeys.newlineLabel) で改行）")
       }
     }
   }
 
-  /// 直した原文を訳し直す。送れない（送っている途中・上限）ときは、直した文を残す
+  /// 直した原文を送れるか。空でなく、訳す文の上限（TRN-09）に収まるときだけ
+  private var canSubmitSourceEdit: Bool {
+    let characters = sourceDraft.trimmingCharacters(in: .whitespacesAndNewlines).count
+    return characters > 0 && characters <= TranslationComposeMode.translate.maxCharacters
+  }
+
+  /// 直した原文を訳し直す。送れない（送っている途中・上限）ときは、編集欄と前の訳案を残す
   private func submitSourceEdit() {
-    guard actions.translateText(sourceDraft) else { return }
+    guard canSubmitSourceEdit, actions.translateText(sourceDraft) else { return }
     model.isEditingSource = false
     focused = true
   }

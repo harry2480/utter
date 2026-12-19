@@ -65,6 +65,18 @@ struct LanguageDetectionTests {
     #expect(detector.detect(text) == .language(.japanese))
   }
 
+  @Test(
+    "TRN-03: ハングル（半角・拡張字母を含む）が混ざる文は、英字が多い日本語の例外で日本語にしない",
+    arguments: [
+      "\u{FFA1}\u{FFA1}\u{FFA1}\u{FFA1}\u{FFA1}", "\u{A960}\u{A960}\u{A960}",
+      "\u{D7B0}\u{D7B0}\u{D7B0}",
+    ])
+  func mixedJapaneseRejectsHangul(_ hangul: String) {
+    let text =
+      "PR #514 の TranslationWindowView で closeButton を上の段に置き、sourceText を1行に畳むように変更しました \(hangul)"
+    #expect(detector.detect(text) != .language(.japanese))
+  }
+
   @Test("TRN-03: 英語の文に日本語の語が少し混ざっているだけなら日本語としない")
   func englishWithFewJapanese() {
     #expect(

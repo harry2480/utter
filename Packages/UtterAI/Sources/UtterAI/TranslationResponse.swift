@@ -264,8 +264,10 @@ public struct TranslationValidator: Sendable {
       guard let text = parsed.text(of: .plain) else { return .malformed }
       if text.isEmpty { return .empty }
       if containsAddedPhrase(text, source: source + "\n" + candidate.text) { return .preamble }
-    // わかりやすくは言い換えて整理するため、訳案の URL・コードをすべて残すことは求めない
-    // （求めると、本文で触れないコードを末尾に並べて残そうとする）。コピーだけに使い、置き換えには使わない
+      // わかりやすくは言い換えて整理するため、訳案の URL・コードをすべて残すことは求めない
+      // （求めると、本文で触れないコードを末尾に並べて残そうとする）。コピーだけに使い、置き換えには使わない。
+      // ただし本文に残した URL・コードは、訳案にある形から一字も変えさせない（省略は許し、改変・作り足しは使わない）
+      if !Self.keepsSpansFrom(candidate.text, in: text) { return .protectedSpanChanged }
     }
     return nil
   }
@@ -328,6 +330,14 @@ public struct TranslationValidator: Sendable {
     let kept = Set(TranslationPromptBuilder.keptSpans(in: text).map(lineFeedNormalized))
     return TranslationPromptBuilder.keptSpans(in: original).allSatisfy {
       kept.contains(lineFeedNormalized($0))
+    }
+  }
+
+  /// `text` の URL・コードが、どれも `original` の中にそのまま（改行の違いは除く）ある。`original` の URL・コードを全部残すことは求めない
+  static func keepsSpansFrom(_ original: String, in text: String) -> Bool {
+    let normalizedOriginal = lineFeedNormalized(original)
+    return TranslationPromptBuilder.keptSpans(in: text).allSatisfy {
+      normalizedOriginal.contains(lineFeedNormalized($0))
     }
   }
 

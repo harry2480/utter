@@ -226,6 +226,7 @@ final class TranslationCoordinator {
       stopSpeaking()
       // `begin()` と同じく、元に戻せる置き換えは手放す（前の選択範囲を新しい訳案で書き換えない）
       committed = nil
+      presenter.endEditing()
       generation += 1
       chosenEmptyTarget = nil
       startSelection(value.selection, canReplace: value.canReplace)

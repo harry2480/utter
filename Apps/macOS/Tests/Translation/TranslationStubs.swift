@@ -110,6 +110,7 @@ final class StubTranslationPresenter: TranslationPresenting {
     case usage(String?)
     case dismiss
     case bringToFront
+    case endEditing
     case notice(TranslationNotice)
     case fallback(String, SelectionReplacementFailure)
     case copy(String)
@@ -157,6 +158,7 @@ final class StubTranslationPresenter: TranslationPresenting {
     events.append(.bringToFront)
     return true
   }
+  func endEditing() { events.append(.endEditing) }
   func dismissPanel() { events.append(.dismiss) }
   func showNotice(_ notice: TranslationNotice) { events.append(.notice(notice)) }
   func showFallback(text: String, cause: SelectionReplacementFailure) {

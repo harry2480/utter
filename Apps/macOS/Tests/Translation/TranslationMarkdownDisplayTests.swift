@@ -25,6 +25,9 @@ struct TranslationMarkdownDisplayTests {
       "[公式サイト](https://example.com/a) と [https://example.com](https://example.com)")
     #expect(String(text.characters) == "公式サイト（https://example.com/a） と https://example.com")
     #expect(text.runs.allSatisfy { $0.link == nil })
+    // リンクの中に強調があって run が分かれても、行き先は1回だけ添える
+    let split = MarkdownInline.styled("[**公式**サイト](https://example.com/a)")
+    #expect(String(split.characters) == "公式サイト（https://example.com/a）")
   }
 
   @Test("行の中の記法として解けない文は、そのまま出す")
@@ -36,6 +39,9 @@ struct TranslationMarkdownDisplayTests {
   func asteriskInCode() {
     #expect(
       String(MarkdownInline.attributed("`a*b*c` と x*y*z").characters) == "a*b*c と x*y*z")
+    // 二重のバッククォートで囲んだコード（中に「`」を含む）の「*」も書き換えない
+    #expect(
+      String(MarkdownInline.attributed("``a*b`c*d`` と x*y").characters) == "a*b`c*d と x*y")
   }
 
   @Test("行の中のコードには色と背景を付け、ほかの文には付けない")

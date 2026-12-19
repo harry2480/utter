@@ -25,8 +25,8 @@ struct MarkdownText: View {
   private func view(for block: MarkdownBlock) -> some View {
     switch block {
     case .heading(let level, let text):
-      paragraph(text)
-        .font(.system(size: size * Self.headingScale(level), weight: .bold))
+      // 行の中の文字の大きさの指定が外側より優先されるため、見出しの書体は段落に渡す
+      paragraph(text, font: .system(size: size * Self.headingScale(level), weight: .bold))
         .padding(.top, level <= 2 ? 4 : 0)
     case .paragraph(let text):
       paragraph(text)
@@ -76,9 +76,9 @@ struct MarkdownText: View {
     }
   }
 
-  private func paragraph(_ text: String) -> some View {
+  private func paragraph(_ text: String, font: Font? = nil) -> some View {
     Text(MarkdownInline.styled(text))
-      .font(.system(size: size))
+      .font(font ?? .system(size: size))
       .lineSpacing(lineSpacing)
       .fixedSize(horizontal: false, vertical: true)
       .frame(maxWidth: .infinity, alignment: .leading)

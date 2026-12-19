@@ -112,6 +112,26 @@ struct InsertionReadBackTests {
     #expect(registry.identify("field-B") != second)
   }
 
+  @Test("INS-01, TRN-14: 同じ要素を記録し直すと、前の識別子を使い続ける")
+  func rerecordSameElement() {
+    var counter = 0
+    var registry = TargetIdentityRegistry<String>(
+      isSame: ==,
+      makeID: {
+        counter += 1
+        return InsertionTargetID(rawValue: "id-\(counter)")
+      })
+    let first = registry.record("field-A")
+    #expect(registry.record("field-A") == first)
+    #expect(registry.element(for: first) == "field-A")
+
+    // 直近に調べた要素を記録し直すときも、その識別子を使う
+    let checked = registry.identify("field-B")
+    #expect(registry.record("field-B") == checked)
+    #expect(registry.identify("field-B") == checked)
+    #expect(registry.element(for: first) == nil)
+  }
+
   // MARK: 秘匿
 
   @Test("iAC-10: 入力欄の値とクリップボードの中身を文字列表現に出さない")

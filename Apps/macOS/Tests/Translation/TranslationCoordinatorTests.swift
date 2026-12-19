@@ -857,6 +857,8 @@ struct TranslationCoordinatorTests {
     field.selection = FieldSnapshot.Selection(location: 7, length: 7)
     #expect(coordinator.beginInOpenWindow() == nil)
     #expect(!coordinator.canUndo)
+    // 前の翻訳の原文・状況の編集はやめる（新しい翻訳に前の下書きを残さない）
+    #expect(presenter.events.contains(.endEditing))
   }
 
   @Test("TRN-18: 言い直すと、前の訳案のわかりやすくを消して「翻訳」のタブに戻す。失敗したら押し直すと送り直す")

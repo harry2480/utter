@@ -490,6 +490,17 @@ struct TranslationRouterTests {
     let system = rephrased.receivedRequests.first?.system ?? ""
     #expect(system.contains("本文で触れないものを、一覧として末尾などに書き足さない"))
 
+    // 省略は許すが、本文に残した URL・コードを訳案から変えたら使わない
+    let changed = StubAIStreamingProvider.chunks(["@@N1:plain\n- `stop()` を直しました\n"])
+    let rejected = await collect(router(changed), request(kind: .simplify(candidate)))
+    #expect(rejected.last == .failed(.validation(.protectedSpanChanged)))
+    let kept = StubAIStreamingProvider.chunks(["@@N1:plain\n- `start()` を直しました\n"])
+    let accepted = await collect(router(kept), request(kind: .simplify(candidate)))
+    guard case .finished = accepted.last else {
+      Issue.record("残したコードが同じなのに受け入れなかった: \(String(describing: accepted.last))")
+      return
+    }
+
     let missing = StubAIStreamingProvider.chunks(["@@N1:back\nhttps://example.com/a\n"])
     let malformed = await collect(router(missing), request(kind: .simplify(candidate)))
     #expect(malformed.last == .failed(.validation(.malformed)))

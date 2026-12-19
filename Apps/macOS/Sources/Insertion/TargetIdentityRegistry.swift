@@ -17,8 +17,19 @@ struct TargetIdentityRegistry<Element> {
     self.makeID = makeID
   }
 
-  /// 録音開始時の要素を記録する。前に記録した要素は忘れる
+  /// 録音開始時の要素を記録する。前に記録した要素は忘れる。
+  /// 前に記録した（または直近に調べた）要素と同じ要素なら、その識別子を使い続ける
+  /// （同じ入力欄を読み直しただけで、前の識別子で持っている置き換え先を見失わない）
   mutating func record(_ element: Element) -> InsertionTargetID {
+    if let recorded, isSame(recorded.element, element) {
+      latest = nil
+      return recorded.id
+    }
+    if let latest, isSame(latest.element, element) {
+      recorded = latest
+      self.latest = nil
+      return latest.id
+    }
     let id = makeID()
     recorded = (element, id)
     latest = nil
