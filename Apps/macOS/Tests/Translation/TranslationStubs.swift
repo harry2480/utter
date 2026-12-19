@@ -39,6 +39,13 @@ final class StubTranslationRequestSender: TranslationRequestSending {
     storedPreferences.keyPhrasesExpanded = expanded
   }
 
+  private(set) var rememberedAdjustOptions: [TranslationAdjustOptions] = []
+
+  func rememberAdjustOptions(_ options: TranslationAdjustOptions) {
+    rememberedAdjustOptions.append(options)
+    options.apply(to: &storedPreferences)
+  }
+
   func context(forApp app: String?) async -> TranslationContext { translationContext }
 
   func send(
@@ -106,6 +113,9 @@ final class StubTranslationPresenter: TranslationPresenting {
   func showEmpty(target: TextLanguage) { events.append(.empty(target)) }
   func showHistory(_ history: TranslationHistoryList) { events.append(.history(history)) }
   func showUsage(_ text: String?) { events.append(.usage(text)) }
+  /// 出した調整パネルの値（TRN-16）。ほかの出来事の並びを変えないよう、別に記録する
+  private(set) var adjustOptions: [TranslationAdjustOptions] = []
+  func showAdjustOptions(_ options: TranslationAdjustOptions) { adjustOptions.append(options) }
   /// `true` にすると、パネルが外を押して後ろへ下がっている扱いにする（`bringPanelToFront` で戻して `false` に戻す）
   var panelLowered = false
   func bringPanelToFront() -> Bool {

@@ -416,4 +416,22 @@ struct TranslationWindowFlowTests {
     #expect(
       TranslationCoordinator.historyTitle(of: long) == String(repeating: "あ", count: 40) + "…")
   }
+
+  @Test("TRN-14: 打った文がもう一度試せない理由で断られたら入力欄へ戻す。試せる理由・打ちかけの文・選んだ文では戻さない")
+  func restoresTypedSourceWhenRefused() {
+    var content = TranslationPanelContent(source: "原文", sourceLanguage: .japanese, target: .english)
+    content.sourceKind = .typed
+    content.phase = .problem(.budgetUnavailable)
+    #expect(content.draftToRestore(over: "") == "原文")
+    #expect(content.draftToRestore(over: "打ちかけ") == nil)
+
+    content.phase = .problem(.failed)
+    #expect(content.draftToRestore(over: "") == nil)
+    content.phase = .finished
+    #expect(content.draftToRestore(over: "") == nil)
+
+    content.phase = .problem(.budgetUnavailable)
+    content.sourceKind = .selection
+    #expect(content.draftToRestore(over: "") == nil)
+  }
 }

@@ -9,12 +9,15 @@ import UtterText
 /// （トーンの切り替え・訳文・解説・「調整」「戻して確認」「入力欄に置き換え ↵」）、キーフレーズのカード（開閉できる, TRN-15）を置き、
 /// 下に別の文を打って訳す入力欄を置く。
 /// - Tab で次の訳案、Enter で置き換え（置き換えられない翻訳ではコピー）、⌘C でコピー、Esc で閉じる（Esc はウィンドウが受ける）
-/// - 下の入力欄は Enter で送り、Shift+Enter で改行する。日本語入力の変換中の Enter は確定に使う。打っている間は Tab・Enter・⌘C を訳案に使わない
+/// - 下の入力欄は Enter で送り、Shift+Enter で改行する（調整パネルの「Enter キーで送信」をオフにすると逆, TRN-16）。
+///   日本語入力の変換中の Enter は確定に使う。打っている間は Tab・Enter・⌘C を訳案に使わない
+/// - 下の入力欄の左の調整アイコンで、調整パネル（AI モデル・翻訳スタイル・ヨミガナ・Enter で送信, TRN-16）を上に開く。
+///   もう一度押すか、パネルの外を押すか、Esc で閉じる。選んだ値は次の翻訳から使い、いまの訳案は変えない
 /// - 「@」を打つか「調整」の「状況を足す」で、状況（相手・場面など）の入力欄を出す。決めると同じ原文で訳し直す（#442）
 /// - 開くときは小さく浮かび上がり、訳案・解説は下からふわっと出す。「動きを減らす」がオンなら動かさない
 /// - 色は `TranslationPanelPalette`（外観に合わせてライト・ダークを切り替え、文字は 4.5:1 以上）で、後ろが透けない面を敷く
 ///
-/// 後の段階で足すもの（今は出さない）：キーフレーズの下の続きの質問、下の入力欄の左の調整パネル
+/// 後の段階で足すもの（今は出さない）：キーフレーズの下の続きの質問
 struct TranslationWindowView: View {
   let model: TranslationPanelModel
   let actions: TranslationPanelActions
@@ -26,10 +29,23 @@ struct TranslationWindowView: View {
   @State private var composeDraft = ""
   /// 開く動きを済ませたか
   @State private var appeared = false
+  /// 下の入力欄の高さ。調整パネルをそのすぐ上に開くのに使う
+  @State private var composeBarHeight: CGFloat = 92
+
+  /// 設定画面を開く前に、下の入力欄の打ちかけの文を預ける操作。設定画面へ移るとウィンドウを閉じるため
+  private var windowActions: TranslationPanelActions {
+    var windowActions = actions
+    let open = actions.openSettings
+    windowActions.openSettings = { [model, composeDraft] destination in
+      model.keepDraftForSettings(composeDraft)
+      open(destination)
+    }
+    return windowActions
+  }
 
   var body: some View {
     HStack(spacing: 0) {
-      TranslationSidebar(model: model, actions: actions)
+      TranslationSidebar(model: model, actions: windowActions)
         .frame(width: 280)
       Rectangle()
         .fill(UtterTheme.translationStroke)
@@ -64,7 +80,36 @@ struct TranslationWindowView: View {
           .animation(motion(.easeOut(duration: 0.25)), value: model.content?.keyPhrasesExpanded)
         }
         composeBar
+          .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+          } action: {
+            composeBarHeight = $0
+          }
       }
+      // 調整パネル（TRN-16）。開いている間は、パネルの外を押すと閉じる
+      .overlay {
+        if model.isAdjustPanelOpen {
+          Color.black.opacity(0.001)
+            .contentShape(Rectangle())
+            .onTapGesture { model.isAdjustPanelOpen = false }
+            .accessibilityHidden(true)
+        }
+      }
+      .overlay(alignment: .bottomLeading) {
+        if model.isAdjustPanelOpen {
+          TranslationAdjustPanel(
+            options: model.adjustOptions, choose: actions.setAdjustOptions,
+            openSettings: { windowActions.openSettings(.translation) }
+          )
+          .padding(.leading, 14)
+          // 下の入力欄のすぐ上に開く
+          .padding(.bottom, composeBarHeight)
+          .transition(
+            .opacity.combined(with: .offset(y: 6)).combined(
+              with: .scale(scale: 0.98, anchor: .bottomLeading)))
+        }
+      }
+      .animation(motion(.easeOut(duration: 0.2)), value: model.isAdjustPanelOpen)
       .background(UtterTheme.translationSurface)
       .overlay(alignment: .topTrailing) { closeButton }
     }
@@ -81,6 +126,15 @@ struct TranslationWindowView: View {
       withAnimation(motion(.timingCurve(0.22, 0.7, 0.2, 1, duration: 0.5))) { appeared = true }
       // 選んだ文の翻訳で開いたら訳案の操作（Tab・Enter）に、空で開いたら下の入力欄にフォーカスを置く
       focused = model.content != nil
+      // 設定画面へ移る前に打ちかけていた文を、入力欄に戻す
+      if let kept = model.takeKeptDraft() { composeDraft = kept }
+    }
+    // 打った文が、もう一度試せない理由（選んだモデルの単価がないなど）で断られたら、入力欄に戻して直して送れるようにする
+    .onChange(of: model.content?.phase) { _, _ in
+      guard let content = model.content,
+        let restored = content.draftToRestore(over: composeDraft)
+      else { return }
+      composeDraft = restored
     }
     // 状況の入力欄で打っている間は、訳案の操作に使わない（Enter は状況を決める、⌘C は入力欄の文をコピーする）
     .onChange(of: model.isEditingSituation) { _, isEditing in
@@ -133,7 +187,8 @@ struct TranslationWindowView: View {
         .font(.title3.weight(.semibold))
         .accessibilityAddTraits(.isHeader)
       Text(
-        "下の入力欄に訳したい文を打って Enter で訳します（Shift+Enter で改行）。打った文の訳はコピーして使います。"
+        "下の入力欄に訳したい文を打って \(model.composeKeys.submitLabel) で訳します（\(model.composeKeys.newlineLabel) で改行）。"
+          + "打った文の訳はコピーして使います。"
           + "他のアプリで文を選んでショートカットを押すと、その文を訳して入力欄に置き換えられます。"
       )
       .foregroundStyle(UtterTheme.translationSecondaryText)
@@ -224,7 +279,7 @@ struct TranslationWindowView: View {
           HStack {
             if let destination = problem.settingsDestination {
               Button(TranslationMessage.buttonTitle(for: destination)) {
-                actions.openSettings(destination)
+                windowActions.openSettings(destination)
               }
             }
             if problem.canRetry {
@@ -247,7 +302,7 @@ struct TranslationWindowView: View {
           }
           .padding(.leading, 4)
           TranslationResultCard(
-            content: content, actions: actions, reduceMotion: reduceMotion,
+            content: content, actions: windowActions, reduceMotion: reduceMotion,
             startEditingSituation: { startEditingSituation(nil) })
         }
         .transition(.opacity.combined(with: .offset(y: 8)))
@@ -398,10 +453,11 @@ struct TranslationWindowView: View {
           .foregroundStyle(UtterTheme.translationSecondaryText)
       }
       HStack(alignment: .bottom, spacing: 10) {
-        // 後の段階：入力欄の左に調整パネル（AI モデル・翻訳スタイルなど）のボタンを足す
+        adjustButton
         AskQuestionFieldView(
           text: $composeDraft, placeholder: "別のテキストを翻訳", isEnabled: true,
-          accessibilityLabel: "別のテキストを翻訳", allowsNewline: true, newlineModifier: .shift,
+          accessibilityLabel: "別のテキストを翻訳", allowsNewline: true,
+          newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
           focusesOnAppear: model.content == nil, focusRequest: model.composeFocusRequest,
           onSubmit: submitCompose, onFocusChange: { model.isComposing = $0 }
         )
@@ -417,7 +473,7 @@ struct TranslationWindowView: View {
         .disabled(composeDraft.allSatisfy(\.isWhitespace))
         .opacity(composeDraft.allSatisfy(\.isWhitespace) ? 0.4 : 1)
         .accessibilityLabel("訳す")
-        .help("訳す（Enter）")
+        .help("訳す（\(model.composeKeys.submitLabel)）")
       }
       .padding(.leading, 12)
       .padding(.trailing, 8)
@@ -426,6 +482,31 @@ struct TranslationWindowView: View {
       .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(UtterTheme.translationStroke))
     }
     .padding(14)
+  }
+
+  /// 調整パネル（TRN-16）を開く・閉じるアイコン。開いている間は丸く光らせる
+  private var adjustButton: some View {
+    let isOpen = model.isAdjustPanelOpen
+    return Button {
+      if !isOpen { actions.refreshAdjustOptions() }
+      model.isAdjustPanelOpen.toggle()
+    } label: {
+      Image(systemName: "slider.horizontal.3")
+        .font(.body.weight(.medium))
+        .frame(width: 32, height: 32)
+        .foregroundStyle(
+          isOpen ? UtterTheme.translationAccent : UtterTheme.translationSecondaryText
+        )
+        .background(isOpen ? UtterTheme.translationSelectedRow : Color.clear, in: Circle())
+        .overlay(Circle().strokeBorder(isOpen ? UtterTheme.translationAccent : Color.clear))
+        .shadow(color: isOpen ? UtterTheme.translationAccent.opacity(0.5) : .clear, radius: 6)
+        .contentShape(Circle())
+    }
+    .buttonStyle(.plain)
+    .padding(.bottom, 16)
+    .accessibilityLabel("調整")
+    .accessibilityValue(isOpen ? "開いています" : "閉じています")
+    .help("AI モデル・翻訳スタイルなどを調整")
   }
 
   private func submitCompose() {
@@ -586,6 +667,19 @@ private struct TranslationResultCard: View {
           .padding(.bottom, 6)
           .accessibilityLabel("訳案（\(TranslationMessage.name(of: shown.tone))）")
           .accessibilityValue(shown.text)
+        // ヨミガナ（TRN-16）。表示するだけで、置き換え・コピー（Enter・⌘C）には入れない
+        if let reading = content.readings[shown.tone], shown.tone != content.inProgress {
+          Text(reading)
+            .font(.callout)
+            .foregroundStyle(UtterTheme.translationSecondaryText)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 6)
+            .accessibilityLabel("ヨミガナ")
+            .accessibilityValue(reading)
+        }
         if let state = content.backTranslation, state.tone == shown.tone {
           BackTranslationView(state: state, openSettings: actions.openSettings)
             .padding(.horizontal, 20)

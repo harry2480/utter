@@ -330,6 +330,118 @@ struct TranslationRequestPipelineTests {
     #expect(pipeline.preferences().recentSituations == ["同僚あて", "上司あて"])
   }
 
+  // MARK: AI モデル（TRN-16）
+
+  private static let accurateModel = "claude-sonnet-5-5"
+
+  /// 高精度の単価（高速の10倍）も単価表に載せた設定
+  private static func readyWithAccuratePrice(tier: TranslationModelTier) -> AppSettings {
+    var settings = Self.ready()
+    settings.translationPreferences.modelTier = tier
+    settings.translationPreferences.accurateModel = accurateModel
+    settings.priceTable = PriceTableSetting(
+      currencyCode: "USD", updatedOn: CalendarDay(year: 2026, month: 10, day: 1),
+      prices: [
+        ModelPriceSetting(
+          model: AppSettings.defaultRefinementModel, inputPerMillionTokens: 1,
+          outputPerMillionTokens: 5),
+        ModelPriceSetting(
+          model: accurateModel, inputPerMillionTokens: 10, outputPerMillionTokens: 50),
+      ].compactMap { $0 })
+    return settings
+  }
+
+  /// 送信先に渡したモデル名の記録
+  private final class ModelLog: Sendable {
+    private let models = Mutex<[String]>([])
+    func append(_ model: String) { models.withLock { $0.append(model) } }
+    var all: [String] { models.withLock { $0 } }
+  }
+
+  /// 送信先に渡したモデル名を記録する送信の結線
+  private func recordingPipeline(_ settings: AppSettings, models: ModelLog) throws
+    -> TranslationRequestPipeline
+  {
+    try store.save(settings)
+    let database = database
+    let provider = Self.answering()
+    return TranslationRequestPipeline(
+      settingsStore: store, apiKeyStore: RefinementSettings.apiKeyStore(), database: { database },
+      makeProvider: { configuration, _ in
+        models.append(configuration.model)
+        return provider
+      },
+      builder: TranslationPromptBuilder(makeNonce: { Self.nonce }),
+      now: { RefinementSettings.now }, calendar: RefinementSettings.calendar, usage: usage)
+  }
+
+  @Test("TRN-16: 高速は整形用モデル名、高精度は高精度のモデル名で送り、統計にもそのモデルを記録する")
+  func sendsWithChosenModel() async throws {
+    let fastModels = ModelLog()
+    _ = try await send(
+      recordingPipeline(Self.readyWithAccuratePrice(tier: .fast), models: fastModels)
+    )
+    .get()
+    #expect(fastModels.all == [AppSettings.defaultRefinementModel])
+    #expect(usage.events.last?.model == AppSettings.defaultRefinementModel)
+
+    let accurateModels = ModelLog()
+    _ = try await send(
+      recordingPipeline(Self.readyWithAccuratePrice(tier: .accurate), models: accurateModels)
+    ).get()
+    #expect(accurateModels.all == [Self.accurateModel])
+    #expect(usage.events.last?.model == Self.accurateModel)
+  }
+
+  @Test("TRN-16, AI-05: 推定費用は選んだモデルの単価で求める")
+  func costFollowsChosenModel() async throws {
+    let models = ModelLog()
+    _ = try await send(recordingPipeline(Self.readyWithAccuratePrice(tier: .fast), models: models))
+      .get()
+    let fast = try #require(usage.events.last?.estimatedCost?.amount)
+    _ = try await send(
+      recordingPipeline(Self.readyWithAccuratePrice(tier: .accurate), models: models)
+    ).get()
+    let accurate = try #require(usage.events.last?.estimatedCost?.amount)
+    // 入力100・出力20トークン。高速は 1・5 ドル、高精度は 10・50 ドル（100万トークンあたり）
+    #expect(fast == Decimal(string: "0.0002"))
+    #expect(accurate == Decimal(string: "0.002"))
+  }
+
+  @Test("TRN-16, AI-04: 予算を設定していて、単価表に高精度のモデルがなければ、高精度では送らない")
+  func accurateModelNeedsPrice() async throws {
+    var settings = Self.ready()
+    settings.translationPreferences.modelTier = .accurate
+    let provider = Self.answering()
+    let events = try await send(pipeline(settings, provider: provider)).get()
+    // 予算の予約で単価を推定できず、送る前に止まる（パネルには「予算を確かめられない」と出す）
+    guard case .failed(let failure)? = events.last else {
+      Issue.record("送らなかった理由が届いていない")
+      return
+    }
+    #expect(failure == .stream(.provider(.budgetUnverifiable)))
+    #expect(TranslationProblem(failure) == .budgetUnavailable)
+    #expect(provider.callCount == 0)
+  }
+
+  @Test("TRN-16: 調整パネルの値を、ほかの設定を残したまま保存する")
+  func remembersAdjustOptions() throws {
+    var settings = Self.ready()
+    settings.translationPreferences.tones = ["casual"]
+    let pipeline = try pipeline(settings)
+    var options = TranslationAdjustOptions()
+    options.modelTier = .accurate
+    options.style = .literal
+    options.reading = .hiragana
+    options.sendsOnEnter = false
+    pipeline.rememberAdjustOptions(options)
+
+    let saved = store.load().translationPreferences
+    #expect(TranslationAdjustOptions(saved) == options)
+    #expect(saved.tones == ["casual"])
+    #expect(pipeline.preferences().modelTier == .accurate)
+  }
+
   @Test("AI-08: 統計の結果の区分。送らずに終えたものは記録しない")
   func usageOutcome() {
     let finished = TranslationEvent.finished(

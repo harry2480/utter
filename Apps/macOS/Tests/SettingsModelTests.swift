@@ -284,6 +284,25 @@ struct SettingsModelTests {
     #expect(!model.issues.isEmpty)
   }
 
+  @Test("TRN-16: 翻訳ウィンドウの調整パネルで変えた値を、画面を開いたまま保存しても戻さない")
+  func saveKeepsTranslationAdjustmentsChangedElsewhere() throws {
+    let model = makeModel()
+    model.form.translationStyle = .literal
+    var latest = store.load()
+    latest.translationPreferences.modelTier = .accurate
+    latest.translationPreferences.style = .natural
+    latest.translationPreferences.sendsOnEnter = false
+    try store.save(latest)
+
+    #expect(model.save())
+
+    let loaded = store.load().translationPreferences
+    #expect(loaded.modelTier == .accurate)
+    #expect(!loaded.sendsOnEnter)
+    // この画面で編集した値は編集した値のまま
+    #expect(loaded.style == .literal)
+  }
+
   @Test("AC-06: 保存は保存先の最新の値を基準にし、ほかの画面で変えた同意を上書きしない")
   func saveKeepsConsentChangedElsewhere() throws {
     let model = makeModel()

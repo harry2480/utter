@@ -83,6 +83,16 @@ struct SettingsForm: Hashable, Sendable {
   var translationHistoryEnabled: Bool
   /// 翻訳の履歴の保持期間
   var translationHistoryRetention: AskHistoryRetention
+  /// 翻訳に使う AI モデル（高速・高精度, TRN-16）。翻訳ウィンドウの調整パネルと同じ値
+  var translationModelTier: TranslationModelTier
+  /// 「高精度」で使う Claude のモデル名（TRN-16）。空で保存すると既定に戻す
+  var translationAccurateModel: String
+  /// 翻訳スタイル（直訳・自然, TRN-16）
+  var translationStyle: TranslationStyleChoice
+  /// 日本語の訳文のヨミガナ（TRN-16）
+  var translationReading: TranslationReadingChoice
+  /// 翻訳ウィンドウの下の入力欄で Enter で送るか（TRN-16）
+  var translationSendsOnEnter: Bool
 
   // MARK: 気軽に聞く（2.9節, #446）
 
@@ -185,6 +195,11 @@ struct SettingsForm: Hashable, Sendable {
     translationShowsKeyPhrases = translation.showsKeyPhrases
     translationHistoryEnabled = translation.historyEnabled
     translationHistoryRetention = translation.historyRetention
+    translationModelTier = translation.modelTier
+    translationAccurateModel = translation.accurateModel
+    translationStyle = translation.style
+    translationReading = translation.reading
+    translationSendsOnEnter = translation.sendsOnEnter
     askEnabled = settings.askEnabled
     askShortcut = settings.askShortcut
     askModel = settings.askPreferences.model ?? ""
@@ -367,6 +382,16 @@ struct SettingsForm: Hashable, Sendable {
         }
       }
     }
+    // 翻訳の「高精度」は Claude へ別のモデル名で送る。予算を設定しているときは、単価表にそのモデルがないと送らない（AI-05, TRN-16）
+    if translationModelTier == .accurate,
+      !budgetLimit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || legacyBudget != nil
+    {
+      let model = TranslationPreferences.normalizedAccurateModel(translationAccurateModel)
+      let listed = priceRows.contains {
+        $0.model.trimmingCharacters(in: .whitespacesAndNewlines) == model
+      }
+      if !listed { notices.append(.translationAccurateModelNotInPriceTable) }
+    }
     let chatGPTModel = chatGPTRefinementModel.trimmingCharacters(in: .whitespacesAndNewlines)
     if provider == .chatGPTSignIn, chatGPTModel.isEmpty {
       notices.append(.chatGPTModelNotSelected)
@@ -534,6 +559,11 @@ struct SettingsForm: Hashable, Sendable {
     preferences.showsKeyPhrases = translationShowsKeyPhrases
     preferences.historyEnabled = translationHistoryEnabled
     preferences.historyRetention = translationHistoryRetention
+    preferences.modelTier = translationModelTier
+    preferences.accurateModel = translationAccurateModel
+    preferences.style = translationStyle
+    preferences.reading = translationReading
+    preferences.sendsOnEnter = translationSendsOnEnter
     settings.translationPreferences = preferences
   }
 
@@ -832,6 +862,8 @@ enum SettingsNotice: Hashable, Sendable {
   case legacyBudget(limit: Decimal, currencyCode: String)
   /// 月次予算はあるが、単価表に選んだ送信先（Claude・OpenAI API キー方式）の整形用モデルがない（AI-05）。費用を推定できない
   case refinementModelNotInPriceTable
+  /// 翻訳の AI モデルで「高精度」を選び、月次予算もあるが、単価表に高精度のモデルがない（AI-05, TRN-16）。翻訳を送らない
+  case translationAccurateModelNotInPriceTable
   /// Sign in with ChatGPT を選んでいるが、整形用モデルを選んでいない（#50）。選ぶまで送らない
   case chatGPTModelNotSelected
   /// OpenAI API キー方式を選んでいるが、整形用モデル名を入力していない（#58）。入力するまで送らない
@@ -841,7 +873,9 @@ enum SettingsNotice: Hashable, Sendable {
   var isCostNotice: Bool {
     switch self {
     case .budgetNotSet, .legacyBudget, .refinementModelNotInPriceTable: true
-    case .performanceRetentionNotAllowed, .chatGPTModelNotSelected, .openAIModelNotEntered: false
+    case .performanceRetentionNotAllowed, .chatGPTModelNotSelected, .openAIModelNotEntered,
+      .translationAccurateModelNotInPriceTable:
+      false
     }
   }
 
@@ -855,6 +889,8 @@ enum SettingsNotice: Hashable, Sendable {
       "以前に \(limit.formatted(.currency(code: code))) で設定した月次予算が、今も上限の判定に使われています。保存すると円の欄の値に置き換わります（空欄なら上限なし）。"
     case .refinementModelNotInPriceTable:
       "単価表に整形用モデルがないため、費用を推定できません。予算の判定では、推定できない送信は行いません。"
+    case .translationAccurateModelNotInPriceTable:
+      "単価表に翻訳の高精度のモデルがないため、費用を推定できません。予算を設定している間は、高精度では翻訳を送りません。"
     case .chatGPTModelNotSelected:
       "ChatGPT の整形用モデルが選ばれていません。サインインしてからモデルを選ぶまで、ChatGPT へは送らず Local Basic で整形します。"
     case .openAIModelNotEntered:

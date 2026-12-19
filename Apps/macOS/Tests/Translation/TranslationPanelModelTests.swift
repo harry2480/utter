@@ -13,4 +13,47 @@ struct TranslationPanelModelTests {
     #expect(!model.isEditingSituation)
     #expect(!model.cancelSituationEditing())
   }
+
+  @Test("TRN-16: 設定画面へ移る前に預けた打ちかけの文は、ウィンドウを閉じても残り、次に開いたときに一度だけ受け取れる")
+  func keepsDraftAcrossSettingsTrip() {
+    let model = TranslationPanelModel()
+    model.keepDraftForSettings("打ちかけ")
+    model.reset()
+    #expect(model.takeKeptDraft() == "打ちかけ")
+    #expect(model.takeKeptDraft() == nil)
+
+    model.keepDraftForSettings(" \n")
+    #expect(model.takeKeptDraft() == nil)
+  }
+
+  @Test("TRN-13・16: 入力欄が空なら、訳している途中・予算で断られた打った原文を預ける。訳し終えた文・選んだ文は預けない")
+  func keepsUnfinishedTypedSourceForSettings() {
+    let model = TranslationPanelModel()
+    var content = TranslationPanelContent(source: "原文", sourceLanguage: .japanese, target: .english)
+    content.sourceKind = .typed
+    content.phase = .problem(.budgetExceeded)
+    model.content = content
+    model.keepDraftForSettings("")
+    #expect(model.takeKeptDraft() == "原文")
+
+    // 入力欄に打ちかけの文があれば、そちらを預ける
+    model.keepDraftForSettings("打ちかけ")
+    #expect(model.takeKeptDraft() == "打ちかけ")
+
+    content.phase = .translating
+    model.content = content
+    model.keepDraftForSettings("")
+    #expect(model.takeKeptDraft() == "原文")
+
+    content.phase = .finished
+    model.content = content
+    model.keepDraftForSettings("")
+    #expect(model.takeKeptDraft() == nil)
+
+    content.phase = .problem(.budgetExceeded)
+    content.sourceKind = .selection
+    model.content = content
+    model.keepDraftForSettings("")
+    #expect(model.takeKeptDraft() == nil)
+  }
 }

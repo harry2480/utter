@@ -370,6 +370,8 @@ final class AppComposition {
       clearSituation: { [weak coordinator] in coordinator?.clearSituation() },
       refreshSituations: { [weak coordinator] in coordinator?.refreshRecentSituations() },
       toggleKeyPhrases: { [weak coordinator] in coordinator?.toggleKeyPhrases() },
+      setAdjustOptions: { [weak coordinator] in coordinator?.setAdjustOptions($0) },
+      refreshAdjustOptions: { [weak coordinator] in coordinator?.refreshAdjustOptions() },
       openSettings: { [weak coordinator] destination in
         // 設定の画面に移るため、パネルを閉じて録音の調停を終える
         coordinator?.close()
@@ -413,6 +415,8 @@ final class AppComposition {
         coordinator?.refreshRecentSituations()
         // 設定で履歴をオン・オフしたら、開いているウィンドウの一覧に映す（TRN-12）
         coordinator?.historySettingsChanged()
+        // 設定画面で調整パネルの値（TRN-16）を変えたら、開いているウィンドウのパネルと下の入力欄に映す
+        coordinator?.refreshAdjustOptions()
       }
     }
   }
