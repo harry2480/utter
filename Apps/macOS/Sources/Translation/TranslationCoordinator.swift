@@ -452,7 +452,9 @@ final class TranslationCoordinator {
     historyWritesRequested += 1
     historyWrite = Task { [weak self] in
       await previous?.value
-      await history.remove(id)
+      let removed = await history.remove(id)
+      // 書き込めなければ消した印を外し、読み直しで一覧に戻す（消えたように見せたまま残さない。もう一度消せる）
+      if !removed { self?.deletedHistoryIDs.remove(id) }
       self?.historyWritesFinished += 1
       self?.reloadHistory()
     }

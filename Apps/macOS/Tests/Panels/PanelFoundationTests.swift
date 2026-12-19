@@ -194,6 +194,26 @@ struct PanelFoundationTests {
     #expect(panel.contentView == nil)
     #expect(closed == 1)
   }
+
+  @Test("TRN-14, ASK-01: ほかのアプリの窓を押したら下げる。自分の窓の中・見えていないときは下げない")
+  func lowersForOutsideClick() {
+    let panel = InteractivePanel(title: "確認")
+    panel.setFrame(CGRect(x: 100, y: 100, width: 300, height: 200), display: false)
+    // 見えていなければ何もしない
+    panel.lowerForOutsideClick(at: CGPoint(x: 10, y: 10))
+    #expect(!panel.isLowered)
+
+    panel.orderFront(nil)
+    defer { panel.close() }
+    // 自分の窓の中を押しても下げない
+    panel.lowerForOutsideClick(at: CGPoint(x: 150, y: 150))
+    #expect(!panel.isLowered)
+    // 外を押したら下げ、最前面に戻せる
+    panel.lowerForOutsideClick(at: CGPoint(x: 10, y: 10))
+    #expect(panel.isLowered)
+    #expect(panel.bringToFront())
+    #expect(!panel.isLowered)
+  }
 }
 
 /// 入力欄の Enter の扱い（TRN-13・TRN-16）。⌘Enter・⌃Enter は設定によらず送る

@@ -53,10 +53,15 @@ final class TranslationHistoryAccessor: TranslationHistoryAccess {
     return (try? await Task.detached { try store.entries(limit: limit) }.value) ?? []
   }
 
-  func remove(_ id: UUID) async {
-    guard let store = await store() else { return }
-    // 消せなくても翻訳は続ける（一覧を読み直すと残っていることが分かる）
-    try? await Task.detached { try store.remove(entry: id) }.value
+  func remove(_ id: UUID) async -> Bool {
+    guard let store = await store() else { return false }
+    // 消せなくても翻訳は続ける（呼び出し側が一覧に戻す）
+    do {
+      try await Task.detached { try store.remove(entry: id) }.value
+      return true
+    } catch {
+      return false
+    }
   }
 
   /// 左の一覧に出す件数の上限（保持期間で消えるまでの件数が多くても、一覧を重くしない）

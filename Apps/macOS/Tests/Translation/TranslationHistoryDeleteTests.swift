@@ -83,6 +83,29 @@ struct TranslationHistoryDeleteTests {
     #expect(sender.requests.isEmpty)
   }
 
+  @Test("TRN-12: 保存層から消せなければ、一覧に戻してもう一度消せるようにする")
+  func failedDeleteReturnsToList() async {
+    let entry = Self.entry("Cannot remove.")
+    history.seed(entry)
+    history.removeSucceeds = false
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    await coordinator.waitForHistory()
+
+    coordinator.deleteHistory(entry.id)
+    #expect(lastList?.items.isEmpty == true)
+    await coordinator.waitForHistory()
+
+    #expect(history.removedIDs == [entry.id])
+    #expect(lastList?.items.map(\.id) == [entry.id])
+
+    history.removeSucceeds = true
+    coordinator.deleteHistory(entry.id)
+    await coordinator.waitForHistory()
+    #expect(history.stored.isEmpty)
+    #expect(lastList?.items.isEmpty == true)
+  }
+
   @Test("TRN-12: 開いている件を消すと空の状態に戻し、後から保存し直さない")
   func deletingOpenEntryClearsWindow() async {
     let coordinator = coordinator()

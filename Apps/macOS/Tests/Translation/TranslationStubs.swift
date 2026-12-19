@@ -243,9 +243,14 @@ final class StubTranslationHistory: TranslationHistoryAccess {
 
   private(set) var removedIDs: [UUID] = []
 
-  func remove(_ id: UUID) async {
+  /// `false` なら消すのに失敗する（保存層に書き込めない）
+  var removeSucceeds = true
+
+  func remove(_ id: UUID) async -> Bool {
     removedIDs.append(id)
+    guard removeSucceeds else { return false }
     stored.removeAll { $0.id == id }
+    return true
   }
 
   /// 保存済みの件として置く（開き直しのテスト用）
