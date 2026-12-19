@@ -132,6 +132,55 @@ struct TranslationWindowFlowTests {
     #expect(presenter.emptyCount == 0)
   }
 
+  @Test("TRN-14: 本体ウィンドウの「翻訳」では、調停して空の状態で中に出し、離れたら閉じて調停を終える")
+  func controllerShowsInMainWindow() {
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    let controller = TranslationController(
+      coordinator: coordinator(), arbiter: arbiter, presenter: presenter)
+
+    let shown = controller.showInMainWindow(leave: {})
+    #expect(shown)
+    #expect(presenter.isInMainWindow)
+    #expect(controller.coordinator.isOpen)
+    #expect(arbiter.active == .translation)
+    #expect(presenter.emptyCount == 1)
+
+    controller.leaveMainWindow()
+    #expect(!presenter.isInMainWindow)
+    #expect(!controller.coordinator.isOpen)
+    #expect(presenter.dismissed)
+    #expect(arbiter.active == nil)
+  }
+
+  @Test("TRN-14: 翻訳ウィンドウで開いていれば、空にせずそのまま本体ウィンドウへ移す")
+  func controllerMovesOpenWindowIntoMainWindow() {
+    let controller = TranslationController(
+      coordinator: coordinator(), arbiter: PanelFeatureArbiter(gate: gate), presenter: presenter)
+    controller.openWindow()
+    #expect(presenter.emptyCount == 1)
+
+    let shown = controller.showInMainWindow(leave: {})
+    #expect(shown)
+    #expect(presenter.emptyCount == 1)
+    #expect(!presenter.dismissed)
+  }
+
+  @Test("TRN-14: 録音中は本体ウィンドウの「翻訳」でも開かず、通知して本体ウィンドウに出すのをやめる")
+  func controllerShowInMainWindowBusy() {
+    gate.isIdle = false
+    let controller = TranslationController(
+      coordinator: coordinator(), arbiter: PanelFeatureArbiter(gate: gate), presenter: presenter)
+
+    let shown = controller.showInMainWindow(leave: {})
+    #expect(!shown)
+    #expect(!presenter.isInMainWindow)
+    #expect(presenter.notices == [.sessionInProgress])
+
+    // 離れても、開いていないので何も閉じない
+    controller.leaveMainWindow()
+    #expect(!presenter.dismissed)
+  }
+
   // MARK: 打った文（TRN-13）
 
   @Test("TRN-13: 下の入力欄に打った文は前後の空白を除いて訳し、置き換えずにコピーだけ使える")

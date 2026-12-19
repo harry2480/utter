@@ -23,6 +23,8 @@ import UtterText
 struct TranslationWindowView: View {
   let model: TranslationPanelModel
   let actions: TranslationPanelActions
+  /// 透明なタイトルバーの分の余白を上に取るか。本体ウィンドウの中に出すときは取らない（TRN-14）
+  var reservesTitleBar = true
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @FocusState private var focused: Bool
   /// 入力中の状況
@@ -58,12 +60,15 @@ struct TranslationWindowView: View {
         .frame(width: 1)
         .accessibilityHidden(true)
       VStack(spacing: 0) {
-        // 閉じるボタンの段。スクロールしないので、中身が下に潜っても重ならない
-        HStack {
-          Spacer()
-          closeButton
+        // 閉じるボタンの段（翻訳ウィンドウのときだけ）。スクロールしないので、中身が下に潜っても重ならない。
+        // 本体ウィンドウの中に出すときはタイトルバーも閉じるボタンもない
+        if reservesTitleBar {
+          HStack {
+            Spacer()
+            closeButton
+          }
+          .frame(height: 40)
         }
-        .frame(height: 40)
         ScrollViewReader { proxy in
           ScrollView {
             VStack(alignment: .leading, spacing: 12) {
