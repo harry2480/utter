@@ -24,6 +24,9 @@ struct FocusedInsertionTarget: Hashable, Sendable {
 protocol InsertionTargetInspector: AnyObject {
   /// 録音開始時に呼び、その時点のフォーカス中の入力対象を記録する。取得できなければ `nil`
   func recordTarget() -> InsertionTargetID?
+  /// 今のフォーカス中の入力対象が `id` のときだけ記録する（調べるのと記録するのを1回の操作で行う）。
+  /// 違う入力対象・取得できないときは記録を変えずに `false`（前に記録した入力対象を手放さない）
+  func recordTarget(ifFocused id: InsertionTargetID) -> Bool
   /// 今のフォーカス中の入力対象。取得できなければ `nil`
   func focusedTarget() -> FocusedInsertionTarget?
   /// システムのセキュア入力（パスワード入力中など）が有効か（7章）

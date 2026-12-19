@@ -72,6 +72,11 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
     return registry.record(focused)
   }
 
+  func recordTarget(ifFocused id: InsertionTargetID) -> Bool {
+    guard let focused = focusedElement() else { return false }
+    return registry.record(focused, ifIdentifiedAs: id)
+  }
+
   func focusedTarget() -> FocusedInsertionTarget? {
     guard let focused = focusedElement() else { return nil }
     return FocusedInsertionTarget(

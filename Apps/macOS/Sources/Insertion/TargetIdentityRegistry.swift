@@ -36,6 +36,12 @@ struct TargetIdentityRegistry<Element> {
     return id
   }
 
+  /// `element` の識別子が `id` のときだけ記録する。違えば記録を変えずに `false`
+  mutating func record(_ element: Element, ifIdentifiedAs id: InsertionTargetID) -> Bool {
+    guard identify(element) == id else { return false }
+    return record(element) == id
+  }
+
   /// 記録をやめる（フォーカス中の要素が取れなかった場合など）
   mutating func clear() {
     recorded = nil

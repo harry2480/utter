@@ -235,11 +235,13 @@ final class SelectionReplacer {
     return .success(ReadingFocus(id: focused.id, app: focused.app))
   }
 
-  /// 選択を読めた入力欄を記録する。読む間にフォーカスが別の入力欄へ移っていれば読めなかったとする
+  /// 選択を読めた入力欄を記録する。読む間にフォーカスが別の入力欄へ移っていれば、記録を変えずに読めなかったとする
   private func recorded(_ captured: CapturedSelection) -> Result<
     CapturedSelection, SelectionCaptureFailure
   > {
-    guard inspector.recordTarget() == captured.target else { return .failure(.targetMissing) }
+    guard inspector.recordTarget(ifFocused: captured.target) else {
+      return .failure(.targetMissing)
+    }
     return .success(captured)
   }
 
