@@ -42,6 +42,9 @@ struct TranslationMarkdownDisplayTests {
     // 二重のバッククォートで囲んだコード（中に「`」を含む）の「*」も書き換えない
     #expect(
       String(MarkdownInline.attributed("``a*b`c*d`` と x*y").characters) == "a*b`c*d と x*y")
+    // 閉じられていない「`」の後ろの「*」は、コードの外として書き換える（強調として解かない）
+    #expect(
+      String(MarkdownInline.attributed("a `b と 5*3*2").characters) == "a `b と 5*3*2")
   }
 
   @Test("行の中のコードには色と背景を付け、ほかの文には付けない")

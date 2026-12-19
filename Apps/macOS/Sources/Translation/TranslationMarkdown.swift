@@ -62,7 +62,8 @@ enum MarkdownInline {
         while end < characters.count, characters[end] == "`" { end += 1 }
         let ticks = end - index
         if openTicks == 0 {
-          openTicks = ticks
+          // 同じ数の「`」で閉じられていなければ、コードではなくただの文字として扱う（Markdown と同じ）
+          if hasClosingRun(of: ticks, in: characters, after: end) { openTicks = ticks }
         } else if ticks == openTicks {
           openTicks = 0
         }
@@ -79,6 +80,24 @@ enum MarkdownInline {
       index += 1
     }
     return result
+  }
+
+  /// `start` より後に、ちょうど `count` 個続く「`」があるか
+  private static func hasClosingRun(of count: Int, in characters: [Character], after start: Int)
+    -> Bool
+  {
+    var index = start
+    while index < characters.count {
+      guard characters[index] == "`" else {
+        index += 1
+        continue
+      }
+      var end = index
+      while end < characters.count, characters[end] == "`" { end += 1 }
+      if end - index == count { return true }
+      index = end
+    }
+    return false
   }
 
   private static func isASCIIAlphanumeric(_ character: Character) -> Bool {
