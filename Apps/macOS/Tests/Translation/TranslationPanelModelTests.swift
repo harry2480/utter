@@ -80,4 +80,13 @@ struct TranslationPanelModelTests {
     try await Task.sleep(for: TranslationPanelModel.copiedDuration)
     #expect(await eventually { !model.showsCopied })
   }
+
+  @Test("出している間に続けてコピーしても、そのたびに読み上げのきっかけを増やす")
+  func countsEachCopy() {
+    let model = TranslationPanelModel()
+    model.announceCopied()
+    model.announceCopied()
+    #expect(model.showsCopied)
+    #expect(model.copiedCount == 2)
+  }
 }

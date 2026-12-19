@@ -97,7 +97,9 @@ struct MarkdownBlocksTests {
   func tableCells() {
     #expect(MarkdownBlocks.tableCells("| `x | y` | z |") == ["`x | y`", "z"])
     #expect(MarkdownBlocks.tableCells("| a \\| b | c") == ["a | b", "c"])
-    #expect(MarkdownBlocks.tableCells("a | b") == nil)
+    #expect(MarkdownBlocks.tableCells("a | b") == ["a", "b"])
+    #expect(MarkdownBlocks.tableCells("a b") == nil)
+    #expect(MarkdownBlocks.tableCells("`a | b`") == nil)
     // 2個の「`」で囲んだコードの中の | でも分けない
     #expect(MarkdownBlocks.tableCells("| ``x | y`` | z |") == ["``x | y``", "z"])
     // 閉じない「`」はただの文字として扱い、後ろの | で分ける
@@ -118,5 +120,26 @@ struct MarkdownBlocksTests {
   func tableInsideCode() {
     #expect(
       MarkdownBlocks.parse("```\n| a | b |\n|---|---|\n```") == [.code("| a | b |\n|---|---|")])
+  }
+
+  @Test("表: 先頭の | がない表も表にする")
+  func tableWithoutLeadingPipe() {
+    #expect(
+      MarkdownBlocks.parse("A | B\n--- | ---:\nx | y")
+        == [
+          .table(
+            MarkdownTable(
+              header: ["A", "B"], alignments: [.leading, .trailing], rows: [["x", "y"]]))
+        ])
+  }
+
+  @Test("表: 区切りの行は、先頭の :・続く -・末尾の : の順のときだけ区切りとみなす")
+  func tableAlignmentOrder() {
+    #expect(
+      MarkdownBlocks.tableAlignments("| :---: | --- | ---: |") == [.center, .leading, .trailing])
+    #expect(MarkdownBlocks.tableAlignments("|-:-|---|") == nil)
+    #expect(MarkdownBlocks.tableAlignments("| -- -- | --- |") == nil)
+    #expect(MarkdownBlocks.tableAlignments("| ::- | --- |") == nil)
+    #expect(MarkdownBlocks.tableAlignments("| : | --- |") == nil)
   }
 }

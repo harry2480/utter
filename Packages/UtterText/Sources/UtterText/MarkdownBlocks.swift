@@ -213,12 +213,15 @@ public enum MarkdownBlocks {
     return (MarkdownTable(header: header, alignments: alignments, rows: rows), next)
   }
 
-  /// 表の行のセル。`|` で始まる行だけを表の行とみなす。行の中のコード・`\|` の中の `|` では分けない。
+  /// 表の行のセル。区切りの `|` が1つ以上ある行を表の行とみなす（先頭の `|` はあってもなくてもよい）。
+  /// 行の中のコード・`\|` の中の `|` では分けない。
   /// コードは同じ数の「`」で閉じられているときだけとみなす（閉じない「`」はただの文字）
   static func tableCells(_ line: String) -> [String]? {
     let trimmed = line.trimmingCharacters(in: .whitespaces)
-    guard trimmed.hasPrefix("|"), trimmed.count >= 2 else { return nil }
-    let characters = Array(trimmed.dropFirst())
+    let leadingPipe = trimmed.hasPrefix("|")
+    guard !trimmed.isEmpty, trimmed != "|" else { return nil }
+    let characters = Array(leadingPipe ? trimmed.dropFirst() : trimmed[...])
+    var splits = leadingPipe ? 1 : 0
     var cells: [String] = []
     var current = ""
     var index = 0
@@ -249,12 +252,15 @@ public enum MarkdownBlocks {
       case "|":
         cells.append(current.trimmingCharacters(in: .whitespaces))
         current = ""
+        splits += 1
         index += 1
       default:
         current.append(character)
         index += 1
       }
     }
+    // `|` で区切られていない行は表の行ではない
+    guard splits > 0 else { return nil }
     // 最後の `|` がない行も、残りを最後のセルにする
     let rest = current.trimmingCharacters(in: .whitespaces)
     if !rest.isEmpty { cells.append(rest) }
@@ -292,8 +298,12 @@ public enum MarkdownBlocks {
     guard let cells = tableCells(line) else { return nil }
     var alignments: [MarkdownTable.Alignment] = []
     for cell in cells {
-      let marks = cell.filter { $0 != " " }
-      guard marks.contains("-"), marks.allSatisfy({ $0 == "-" || $0 == ":" }) else { return nil }
+      // 先頭の「:」（なくてもよい）・続く「-」・末尾の「:」（なくてもよい）の順のときだけ区切りとみなす
+      let marks = cell.trimmingCharacters(in: .whitespaces)
+      var inner = Substring(marks)
+      if inner.hasPrefix(":") { inner = inner.dropFirst() }
+      if inner.hasSuffix(":") { inner = inner.dropLast() }
+      guard !inner.isEmpty, inner.allSatisfy({ $0 == "-" }) else { return nil }
       let leading = marks.hasPrefix(":")
       let trailing = marks.hasSuffix(":")
       alignments.append(

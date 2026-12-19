@@ -191,16 +191,17 @@ struct TranslationWindowView: View {
             .transition(.opacity.combined(with: .offset(y: 6)))
             .allowsHitTesting(false)
             .accessibilityAddTraits(.isStaticText)
-            .onAppear {
-              NSAccessibility.post(
-                element: NSApp as Any, notification: .announcementRequested,
-                userInfo: [
-                  .announcement: "コピーしました", .priority: NSAccessibilityPriorityLevel.high.rawValue,
-                ])
-            }
         }
       }
       .animation(motion(.easeOut(duration: 0.2)), value: model.showsCopied)
+      // 出している間に続けてコピーしても、コピーできるたびに VoiceOver で読み上げる
+      .onChange(of: model.copiedCount) {
+        NSAccessibility.post(
+          element: NSApp as Any, notification: .announcementRequested,
+          userInfo: [
+            .announcement: "コピーしました", .priority: NSAccessibilityPriorityLevel.high.rawValue,
+          ])
+      }
       // 調整パネル（TRN-16）。開いている間は、パネルの外を押すと閉じる
       .overlay {
         if model.isAdjustPanelOpen {
