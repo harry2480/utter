@@ -1,0 +1,87 @@
+import Foundation
+
+/// URL 翻訳（TRN-19）で読ませるリンク。選んだ・打った文がリンク1つだけのときに作れる。
+///
+/// Claude が自分の側でページを読みに行くため、この Mac からページへは接続しない。
+/// 社内の住所（localhost・プライベートアドレス・`.local`・ドットのない名前）と、利用者名・パスワードを含むリンクは
+/// 送らない（社内のページの URL や認証情報を外へ出さない）
+public struct TranslationPageLink: Hashable, Sendable {
+  /// 送るリンク（前後の空白を除いたもの）
+  public let url: String
+
+  /// Claude の web fetch が読める URL の長さの上限
+  public static let maxLength = 250
+
+  /// リンク1つだけの文ならリンクにする。そうでなければ `nil`（ふつうの翻訳にする）
+  public init?(_ text: String) {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, trimmed.count <= Self.maxLength,
+      !trimmed.contains(where: { $0.isWhitespace }),
+      let components = URLComponents(string: trimmed),
+      let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
+      components.user == nil, components.password == nil,
+      let host = components.host?.lowercased(), Self.isPublicHost(host)
+    else { return nil }
+    url = trimmed
+  }
+
+  /// 外から読める名前か。社内の住所は `false`
+  static func isPublicHost(_ host: String) -> Bool {
+    let host = host.hasSuffix(".") ? String(host.dropLast()) : host
+    guard !host.isEmpty else { return false }
+    // IPv6 の住所（[::1] など）は送らない
+    if host.contains(":") { return false }
+    if let octets = ipv4Octets(host) { return isPublicIPv4(octets) }
+    // 数字とドットだけで IPv4 として読めない名前（10.1 など）は、住所の略記のことがあるため送らない
+    if host.allSatisfy({ $0.isNumber || $0 == "." }) { return false }
+    // 16進・8進の表記の住所（0x7f.0.0.1 など）も送らない
+    if host.split(separator: ".").contains(where: { $0.hasPrefix("0x") }) { return false }
+    guard host.contains(".") else { return false }
+    let privateSuffixes = [
+      ".local", ".localdomain", ".localhost", ".internal", ".intranet", ".lan", ".home",
+      ".home.arpa", ".corp",
+      ".test", ".ts.net",
+    ]
+    return host != "localhost" && !privateSuffixes.contains { host.hasSuffix($0) }
+  }
+
+  private static func ipv4Octets(_ host: String) -> [Int]? {
+    let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+    guard parts.count == 4 else { return nil }
+    let octets = parts.compactMap { part -> Int? in
+      // 先頭が 0 の区切り（8進の表記）は IPv4 として読まない（呼び出し元で送らない側に倒す）
+      guard !part.isEmpty, part.count <= 3, part.allSatisfy(\.isNumber),
+        part == "0" || !part.hasPrefix("0")
+      else { return nil }
+      return Int(part).flatMap { $0 <= 255 ? $0 : nil }
+    }
+    return octets.count == 4 ? octets : nil
+  }
+
+  private static func isPublicIPv4(_ octets: [Int]) -> Bool {
+    switch (octets[0], octets[1]) {
+    case (0, _), (10, _), (127, _), (169, 254), (192, 168): false
+    case (172, 16...31), (100, 64...127): false
+    case (224...255, _): false
+    default: true
+    }
+  }
+}
+
+// リンクはログに出さない（TRN-11）
+extension TranslationPageLink: CustomStringConvertible, CustomReflectable {
+  public var description: String { "TranslationPageLink(length: \(url.count))" }
+
+  public var customMirror: Mirror { Mirror(self, children: ["length": url.count]) }
+}
+
+/// URL 翻訳（TRN-19）の上限
+public enum TranslationPageLimits {
+  /// 読んだページの本文の上限（トークン）。超える分は Claude の側で切り捨てる
+  public static let maxContentTokens = 20_000
+  /// 応答（題名・要約・要点・用語）の上限のトークン数
+  public static let maxOutputTokens = 3_000
+  /// ページを読ませる送信で、入力に足して見込むトークン数（道具の説明・道具の呼び出しの分）。
+  /// 少なめに見積もらないよう多めにする（AI-05）
+  public static let toolInputAllowance = 3_000
+}

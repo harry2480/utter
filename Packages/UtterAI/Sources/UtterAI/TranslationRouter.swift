@@ -94,7 +94,7 @@ public struct TranslationRouter: TranslationSending {
             switch event {
             case .text(let text):
               parser.append(text)
-              let draft = parser.parse(final: false).draft
+              let draft = Self.parse(parser, final: false, for: request).draft
               if draft != lastDraft, !draft.isEmpty {
                 lastDraft = draft
                 continuation.yield(.partial(draft))
@@ -102,8 +102,9 @@ public struct TranslationRouter: TranslationSending {
             case .usage(let usage):
               lastUsage = usage
             case .finished(let usage):
-              let parsed = parser.parse(final: true)
+              let parsed = Self.parse(parser, final: true, for: request)
               if let failure = validator.validate(parsed, for: request) {
+                Self.logRejected(failure, parser: parser, request: request)
                 continuation.yield(.failed(.validation(failure)))
               } else {
                 continuation.yield(
@@ -120,6 +121,7 @@ public struct TranslationRouter: TranslationSending {
                 parser.endsInMarkerStart() ? nil : parser.parse(final: false).inProgress
               let parsed = parser.parseTruncated()
               if let failure = validator.validate(parsed, for: request) {
+                Self.logRejected(failure, parser: parser, request: request)
                 continuation.yield(.failed(.validation(failure)))
               } else {
                 continuation.yield(
@@ -139,12 +141,39 @@ public struct TranslationRouter: TranslationSending {
       })
   }
 
+  /// 届いた分を分ける。URL 翻訳（TRN-19）では、区切りの行の書き忘れ・重複があっても要約を使えるようにそろえる
+  static func parse(_ parser: TranslationStreamParser, final: Bool, for request: TranslationRequest)
+    -> ParsedTranslation
+  {
+    let parsed = parser.parse(final: final)
+    guard request.kind == .readPage else { return parsed }
+    let summary = TranslationSection.tone(.natural)
+    let markers = parsed.sections.filter { $0.section == summary }.count
+    if final, markers != 1 {
+      // 区切りの行の書き忘れ・重複を補った。次に使えなかったときに形を追えるよう残す
+      AILog.response.notice(
+        "ページの要約の区切りの行を補いました: 要約の区切り=\(markers, privacy: .public)回 \(parsed.logShape, privacy: .public)"
+      )
+    }
+    return parsed.pageSummary(final: final)
+  }
+
+  /// 使えなかった応答の理由と形を残す（本文は出さない）
+  static func logRejected(
+    _ failure: TranslationValidationFailure, parser: TranslationStreamParser,
+    request: TranslationRequest
+  ) {
+    AILog.response.notice(
+      "翻訳の応答を使えませんでした: 種類=\(request.kind.logName, privacy: .public) 理由=\(AILog.label(failure), privacy: .public) \(parser.parse(final: true).logShape, privacy: .public) 全体=\(parser.buffer.count, privacy: .public)文字"
+    )
+  }
+
   static func result(
     _ parsed: ParsedTranslation, for request: TranslationRequest, usage: TokenUsage?,
     validator: TranslationValidator, unfinished: TranslationSection? = nil
   ) -> TranslationResult {
     switch request.kind {
-    case .translate, .adjust:
+    case .translate, .adjust, .readPage:
       TranslationResult(
         candidates: request.tones.compactMap { tone in
           parsed.text(of: .tone(tone)).map { TranslationCandidate(tone: tone, text: $0) }
