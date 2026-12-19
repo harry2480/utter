@@ -27,18 +27,27 @@ struct TranslationWindowView: View {
   var reservesTitleBar = true
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @FocusState private var focused: Bool
-  /// 入力中の状況
-  @State private var situationDraft = ""
-  /// 下の入力欄に打っている文
-  @State private var composeDraft = ""
+  /// 入力中の状況（画面を移しても残るよう、モデルに持つ）
+  private var situationDraft: String {
+    get { model.situationDraft }
+    nonmutating set { model.situationDraft = newValue }
+  }
+  /// 下の入力欄に打っている文（画面を移しても残るよう、モデルに持つ）
+  private var composeDraft: String {
+    get { model.composeDraft }
+    nonmutating set { model.composeDraft = newValue }
+  }
   /// 開く動きを済ませたか
   @State private var appeared = false
   /// 下の入力欄の高さ。調整パネルをそのすぐ上に開くのに使う
   @State private var composeBarHeight: CGFloat = 92
   /// 原文を全部見せているか。訳す文が変わるたびに畳む
   @State private var sourceExpanded = false
-  /// 原文のカードで直している文
-  @State private var sourceDraft = ""
+  /// 原文のカードで直している文（画面を移しても残るよう、モデルに持つ）
+  private var sourceDraft: String {
+    get { model.sourceDraft }
+    nonmutating set { model.sourceDraft = newValue }
+  }
 
   /// 設定画面を開く前に、下の入力欄の打ちかけの文を預ける操作。設定画面へ移るとウィンドウを閉じるため
   private var windowActions: TranslationPanelActions {
@@ -293,7 +302,7 @@ struct TranslationWindowView: View {
       .padding(.top, 2)
       VStack(alignment: .leading, spacing: 12) {
         AskQuestionFieldView(
-          text: $composeDraft, placeholder: "好きな言語で入力…", isEnabled: true,
+          text: Bindable(model).composeDraft, placeholder: "好きな言語で入力…", isEnabled: true,
           accessibilityLabel: "翻訳する文", allowsNewline: true,
           newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
           focusRequest: model.composeFocusRequest, fontSize: 19,
@@ -457,7 +466,7 @@ struct TranslationWindowView: View {
   private var sourceEditor: some View {
     VStack(alignment: .leading, spacing: 8) {
       AskQuestionFieldView(
-        text: $sourceDraft, placeholder: "原文", isEnabled: true,
+        text: Bindable(model).sourceDraft, placeholder: "原文", isEnabled: true,
         accessibilityLabel: "原文を直す", allowsNewline: true,
         newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
         fontSize: 15, onSubmit: submitSourceEdit, onFocusChange: { model.isComposing = $0 }
@@ -632,7 +641,7 @@ struct TranslationWindowView: View {
           .accessibilityHidden(true)
         // 日本語入力の変換の確定の Enter で決めないよう、聞くパネルと同じ入力欄（未確定の文字がある間の Enter は確定に使う）を使う
         AskQuestionFieldView(
-          text: $situationDraft, placeholder: "相手・場面（例：取引先へのメール）", isEnabled: true,
+          text: Bindable(model).situationDraft, placeholder: "相手・場面（例：取引先へのメール）", isEnabled: true,
           accessibilityLabel: "状況", allowsNewline: false,
           onSubmit: { submitSituation(situationDraft) }
         )
@@ -710,7 +719,7 @@ struct TranslationWindowView: View {
       HStack(alignment: .bottom, spacing: 10) {
         adjustButton()
         AskQuestionFieldView(
-          text: $composeDraft, placeholder: mode.placeholder, isEnabled: true,
+          text: Bindable(model).composeDraft, placeholder: mode.placeholder, isEnabled: true,
           accessibilityLabel: mode.placeholder, allowsNewline: true,
           newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
           focusesOnAppear: false, focusRequest: model.composeFocusRequest,
