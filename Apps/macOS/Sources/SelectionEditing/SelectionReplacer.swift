@@ -199,7 +199,7 @@ final class SelectionReplacer {
 
   /// フォーカス中の入力欄の選択範囲を読む。読む前に機密入力かを判定し、該当すれば読まない（7章）
   func capture() -> Result<CapturedSelection, SelectionCaptureFailure> {
-    focusedForReading().flatMap(readRange)
+    focusedForReading().flatMap(readRange).flatMap(recorded)
   }
 
   /// `capture()` で読み、値や選択範囲を確かめられない入力欄（Web ページ・読み取り専用の文書など）なら、選択中のテキストだけを読む
@@ -212,26 +212,37 @@ final class SelectionReplacer {
     case .failure(let failure):
       return .failure(failure)
     case .success(let focus):
-      switch readRange(of: focus) {
+      switch readRange(of: focus).flatMap(recorded) {
       case .success(let captured):
         return .success(SelectionReading(selection: captured, canReplace: true))
       case .failure(.selectionUnreadable):
-        return readTextOnly(of: focus).map { SelectionReading(selection: $0, canReplace: false) }
+        return readTextOnly(of: focus).flatMap(recorded).map {
+          SelectionReading(selection: $0, canReplace: false)
+        }
       case .failure(let failure):
         return .failure(failure)
       }
     }
   }
 
-  /// 権限を確かめ、フォーカス中の入力欄を記録して、機密入力でないことを確かめる
+  /// 権限を確かめ、フォーカス中の入力欄を調べて、機密入力でないことを確かめる。
+  /// ここでは記録し直さない（読めなかったときに、前に記録した入力欄の識別子を手放さない。記録は読めた後の `recorded`）
   private func focusedForReading() -> Result<ReadingFocus, SelectionCaptureFailure> {
     guard permissions.isAccessibilityTrusted() else { return .failure(.accessibilityNotTrusted) }
-    guard let id = inspector.recordTarget(), let focused = inspector.focusedTarget(),
-      focused.id == id
-    else { return .failure(.targetMissing) }
+    guard let focused = inspector.focusedTarget() else { return .failure(.targetMissing) }
     let reasons = decision(secureField: focused.secureField, app: focused.app).reasons
     guard reasons.isEmpty else { return .failure(.sensitiveInput(reasons)) }
-    return .success(ReadingFocus(id: id, app: focused.app))
+    return .success(ReadingFocus(id: focused.id, app: focused.app))
+  }
+
+  /// 選択を読めた入力欄を記録する。読む間にフォーカスが別の入力欄へ移っていれば、記録を変えずに読めなかったとする
+  private func recorded(_ captured: CapturedSelection) -> Result<
+    CapturedSelection, SelectionCaptureFailure
+  > {
+    guard inspector.recordTarget(ifFocused: captured.target) else {
+      return .failure(.targetMissing)
+    }
+    return .success(captured)
   }
 
   private func readRange(of focus: ReadingFocus) -> Result<

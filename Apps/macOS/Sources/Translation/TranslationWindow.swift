@@ -9,6 +9,8 @@ import UtterText
 struct TranslationPanelActions {
   /// 下の入力欄に打った文を訳す（TRN-13）。空白だけなら訳さずに `false`
   var translateText: (String) -> Bool
+  /// 原文のカードで直した文を訳し直す（TRN-14）。元が選んだ文なら、元の入力欄とアプリで判定し直してから送る
+  var translateEditedSource: (String) -> Bool
   /// 「あたらしく翻訳」。空の状態にする（TRN-14）
   var startNew: () -> Void
   /// 履歴を開き直す（TRN-12）
@@ -28,6 +30,8 @@ struct TranslationPanelActions {
   var adjust: (TranslationAdjustment) -> Void
   /// 訳案の戻し訳を出す・隠す（#442）
   var backTranslate: (TranslationTone) -> Void
+  /// 訳案のカードのタブ（翻訳・わかりやすく）を切り替える（TRN-18）
+  var selectResultTab: (TranslationResultTab) -> Void
   /// 「@」で状況を決めて訳し直す。上限を超えて送らなかったら `false`（#442）
   var applySituation: (String) -> Bool
   /// 状況を外して訳し直す（#442）
@@ -92,9 +96,15 @@ final class TranslationWindow: TranslationPresenting {
     presentIfNeeded()
   }
 
+  func endEditing() {
+    model.isEditingSource = false
+    model.isEditingSituation = false
+  }
+
   func showEmpty(target: TextLanguage) {
     model.content = nil
     model.isEditingSituation = false
+    model.isEditingSource = false
     model.composeMode = .translate
     model.emptyTarget = target
     model.composeFocusRequest += 1
@@ -143,6 +153,10 @@ final class TranslationWindow: TranslationPresenting {
     panel?.bringToFront() ?? false
   }
 
+  var isPanelLowered: Bool {
+    panel.map { $0.isVisible && $0.isLowered } ?? false
+  }
+
   func dismissPanel() {
     guard let panel else { return }
     // 閉じる操作から呼ばれたときに、もう一度 `onClose` を呼ばない
@@ -188,9 +202,11 @@ final class TranslationWindow: TranslationPresenting {
   }
 
   private static let inactiveActions = TranslationPanelActions(
-    translateText: { _ in false }, startNew: {}, openHistory: { _ in },
+    translateText: { _ in false }, translateEditedSource: { _ in false }, startNew: {},
+    openHistory: { _ in },
     select: { _ in }, selectNext: {}, copy: {}, copySource: {}, replace: {}, undo: {}, retry: {},
     chooseTarget: { _ in }, speak: { _ in }, adjust: { _ in }, backTranslate: { _ in },
+    selectResultTab: { _ in },
     applySituation: { _ in false }, clearSituation: {}, refreshSituations: {},
     toggleKeyPhrases: {}, setAdjustOptions: { _ in }, refreshAdjustOptions: {},
     askFollowUp: { _ in false }, askSuggestion: { _ in }, stopFollowUp: {}, copyFollowUp: { _ in },

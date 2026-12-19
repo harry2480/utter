@@ -40,13 +40,18 @@ public enum TranslationScreenText {
     }
   }
 
-  /// 言い直しのチップの表示名（TRN-06）
+  /// 言い直しのチップの表示名（TRN-06。macOS の翻訳ウィンドウと同じ）
   public static func name(of adjustment: TranslationAdjustment) -> String {
     switch adjustment {
-    case .moreCasual: "もっとカジュアルに"
-    case .morePolite: "もっとていねいに"
-    case .shorter: "短く"
-    case .closerToIntent: "意図に近づける"
+    case .moreCasual: "カジュアルに"
+    case .morePolite: "ていねいに"
+    case .matterOfFact: "淡々と"
+    case .catchy: "キャッチーに"
+    case .shorter: "もう少し短く"
+    case .moreDetailed: "より詳しく"
+    case .moreNative: "ネイティブらしく自然に"
+    case .lessMachineLike: "AIっぽさを消して"
+    case .alternative: "他の言い方は？"
     }
   }
 

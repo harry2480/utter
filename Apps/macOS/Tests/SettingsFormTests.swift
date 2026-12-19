@@ -878,7 +878,6 @@ struct SettingsFormTests {
     form.translationShortcut = KeyCombination(key: .space, modifiers: [.control, .option])
     form.translationDefaultTarget = "en"
     form.translationTargetForJapanese = "zh-Hans"
-    form.translationTones = ["literal", "natural"]
     form.translationUsesAppStyle = false
     form.translationClosesAfterReplace = false
 
@@ -890,12 +889,9 @@ struct SettingsFormTests {
     let preferences = saved.translationPreferences
     #expect(preferences.defaultTarget == "en")
     #expect(preferences.targetForJapanese == "zh-Hans")
-    // 決まった順（自然・ていねい・カジュアル・直訳寄り）にそろえる
-    #expect(preferences.tones == ["natural", "literal"])
     #expect(!preferences.usesAppStyle)
     #expect(!preferences.closesAfterReplace)
     #expect(preferences.lastTarget == "ko")
-    #expect(SettingsForm(settings: saved).translationTones == ["natural", "literal"])
   }
 
   @Test("#441: 録音・Edit Mode と同じキーは翻訳に割り当てず、問題にする")
@@ -915,13 +911,12 @@ struct SettingsFormTests {
     #expect(issues(form).isEmpty)
   }
 
-  @Test("#441: 登録できない翻訳のショートカットと、トーンを1つも選ばないことを問題にする")
+  @Test("#441: 登録できない翻訳のショートカットを問題にする")
   func translationInvalidInput() {
     var form = SettingsForm(settings: AppSettings())
     form.translationShortcut = KeyCombination(key: .space)
-    form.translationTones = []
 
-    #expect(Set(issues(form)) == [.translationShortcut, .translationTonesEmpty])
+    #expect(issues(form) == [.translationShortcut])
   }
 
   @Test("TRN-12, 7章: 翻訳の履歴を残すか・残す期間を保存し、読み戻せる（既定は残さない・7日）")

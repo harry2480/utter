@@ -84,11 +84,36 @@ enum TranslationMessage {
 
   static func name(of adjustment: TranslationAdjustment) -> String {
     switch adjustment {
-    case .moreCasual: "もっとカジュアルに"
-    case .morePolite: "もっとていねいに"
-    case .shorter: "短く"
-    case .closerToIntent: "意図に近づける"
+    case .moreCasual: "カジュアルに"
+    case .morePolite: "ていねいに"
+    case .matterOfFact: "淡々と"
+    case .catchy: "キャッチーに"
+    case .shorter: "もう少し短く"
+    case .moreDetailed: "より詳しく"
+    case .moreNative: "ネイティブらしく自然に"
+    case .lessMachineLike: "AIっぽさを消して"
+    case .alternative: "他の言い方は？"
     }
+  }
+
+  /// 言い直しのチップの記号（SF Symbols）
+  static func symbol(of adjustment: TranslationAdjustment) -> String {
+    switch adjustment {
+    case .moreCasual: "face.smiling"
+    case .morePolite: "hands.clap"
+    case .matterOfFact: "text.alignleft"
+    case .catchy: "sparkles"
+    case .shorter: "arrow.down.right.and.arrow.up.left"
+    case .moreDetailed: "text.badge.plus"
+    case .moreNative: "globe"
+    case .lessMachineLike: "person"
+    case .alternative: "bubble.left.and.bubble.right"
+    }
+  }
+
+  /// わかりやすくできなかった理由。訳案はそのまま使える
+  static func plainFailure(_ problem: TranslationProblem) -> String {
+    problem == .failed ? "わかりやすくした文を取得できませんでした。「わかりやすく」を押し直すと、もう一度作ります。" : text(for: problem)
   }
 
   /// 言い直せなかった理由。前の訳案は残っている

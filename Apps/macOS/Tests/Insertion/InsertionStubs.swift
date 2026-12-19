@@ -99,6 +99,13 @@ final class StubInspector: InsertionTargetInspector {
     return recorded
   }
 
+  /// 本番と同じく、記録される識別子が `id` と違えば記録しない
+  func recordTarget(ifFocused id: InsertionTargetID) -> Bool {
+    guard recorded == id else { return false }
+    onRecord?()
+    return true
+  }
+
   func focusedTarget() -> FocusedInsertionTarget? {
     focusQueries += 1
     if targets.count > 1 {

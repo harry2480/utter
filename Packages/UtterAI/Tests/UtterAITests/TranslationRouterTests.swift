@@ -454,6 +454,84 @@ struct TranslationRouterTests {
     #expect(result.backTranslation == "https://example.com/a を見てください。")
   }
 
+  @Test("TRN-18: わかりやすくは訳案を訳す先の言語のまま書き直して返し、見出し・箇条書きで整理させる")
+  func simplifies() async {
+    let candidate = TranslationCandidate(tone: .natural, text: "The meeting starts at 10.")
+    let stub = StubAIStreamingProvider.chunks(["@@N1:plain\n## 会議\n- 10時に始まります\n"])
+    let events = await collect(router(stub), request(kind: .simplify(candidate)))
+    guard case .finished(let result) = events.last else {
+      Issue.record("結果がない: \(String(describing: events.last))")
+      return
+    }
+    #expect(result.plain == "## 会議\n- 10時に始まります")
+    #expect(result.candidates.isEmpty)
+    #expect(result.backTranslation == nil)
+    let sent = stub.receivedRequests.first
+    #expect(
+      sent?.messages.first?.content.contains("<candidate-N1>\nThe meeting starts at 10.") == true)
+    #expect(sent?.system.contains("その分野に詳しくない人にもわかるように") == true)
+    // 原文の Markdown を保つ指示は入れない（整理のために見出し・箇条書きを使わせる）
+    #expect(sent?.system.contains("同じ記法と構造") == false)
+    #expect(stub.callCount == 1)
+  }
+
+  @Test("TRN-18: わかりやすくは訳案のコードをすべて残すことは求めず、一覧として書き足させない。区切りがなければ形の誤り")
+  func simplifyValidates() async {
+    let candidate = TranslationCandidate(
+      tone: .natural, text: "`start()` を直した。See https://example.com/a.")
+    let rephrased = StubAIStreamingProvider.chunks(["@@N1:plain\n- 始める処理を直しました\n"])
+    let events = await collect(
+      router(rephrased), request("`start()` を直した。", kind: .simplify(candidate)))
+    guard case .finished(let result) = events.last else {
+      Issue.record("受け入れなかった: \(String(describing: events.last))")
+      return
+    }
+    #expect(result.plain == "- 始める処理を直しました")
+    let system = rephrased.receivedRequests.first?.system ?? ""
+    #expect(system.contains("本文で触れないものを、一覧として末尾などに書き足さない"))
+
+    // 省略は許すが、本文に残した URL・コードを訳案から変えたら使わない
+    let changed = StubAIStreamingProvider.chunks(["@@N1:plain\n- `stop()` を直しました\n"])
+    let rejected = await collect(router(changed), request(kind: .simplify(candidate)))
+    #expect(rejected.last == .failed(.validation(.protectedSpanChanged)))
+    // URL を短く切り出したものも、別の場所を指しうるので使わない
+    let shortened = StubAIStreamingProvider.chunks(["@@N1:plain\n- https://example.com/ を見る\n"])
+    let cut = await collect(router(shortened), request(kind: .simplify(candidate)))
+    #expect(cut.last == .failed(.validation(.protectedSpanChanged)))
+    let kept = StubAIStreamingProvider.chunks(["@@N1:plain\n- `start()` を直しました\n"])
+    let accepted = await collect(router(kept), request(kind: .simplify(candidate)))
+    guard case .finished = accepted.last else {
+      Issue.record("残したコードが同じなのに受け入れなかった: \(String(describing: accepted.last))")
+      return
+    }
+
+    let missing = StubAIStreamingProvider.chunks(["@@N1:back\nhttps://example.com/a\n"])
+    let malformed = await collect(router(missing), request(kind: .simplify(candidate)))
+    #expect(malformed.last == .failed(.validation(.malformed)))
+  }
+
+  @Test("TRN-03: 訳すときは、原文の URL・コードを原文と同じ位置に残させ、一覧として書き足させない")
+  func keepsSpansInPlace() {
+    let system = builder.build(request("`start()` を直した。")).system
+    #expect(system.contains("原文と同じ位置のまま訳案に残す。一覧として末尾などに書き足さない"))
+  }
+
+  @Test(
+    "TRN-06: 言い直しのチップごとに、言い直し方の指示を入れる",
+    arguments: TranslationAdjustment.allCases)
+  func adjustInstructions(_ adjustment: TranslationAdjustment) {
+    let previous = [TranslationCandidate(tone: .natural, text: "Hi.")]
+    let system = builder.build(request(kind: .adjust(previous: previous, adjustment: adjustment)))
+      .system
+    let instruction = TranslationPromptBuilder.adjustRules(nonce: "N1", adjustment: adjustment)
+    #expect(system.contains(instruction))
+    let others = TranslationAdjustment.allCases.filter { $0 != adjustment }
+    #expect(
+      !others.contains {
+        TranslationPromptBuilder.adjustRules(nonce: "N1", adjustment: $0) == instruction
+      })
+  }
+
   // MARK: プロンプト（TXT-04・CTX-03）
 
   @Test(

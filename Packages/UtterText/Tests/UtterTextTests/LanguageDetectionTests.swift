@@ -55,6 +55,48 @@ struct LanguageDetectionTests {
     #expect(detector.detect("この PR をマージしておいてください。よろしくお願いします。") == .language(.japanese))
   }
 
+  @Test(
+    "TRN-03: 開発の文章のように英字の識別子・用語が多い日本語の文も、仮名が十分にあれば日本語と判定する",
+    arguments: [
+      "minor (翻訳の予約が他機能の予算チェックをブロックする): ここでは変更していない。UsageStoreBudgetSource の共通設計であり、refinement と rewrite でも使われる",
+      "PR #514 の TranslationWindowView で closeButton を上の段に置き、sourceText を1行に畳むように変更しました",
+      "PR #514 の translation_window_view で close-button を上の段に置き、source.text を1行に畳むように変更しました",
+    ])
+  func japaneseWithManyLatinTerms(_ text: String) {
+    #expect(detector.detect(text) == .language(.japanese))
+  }
+
+  @Test(
+    "TRN-03: ハングル（半角・拡張字母を含む）が混ざる文は、英字が多い日本語の例外で日本語にしない",
+    arguments: [
+      "\u{FFA1}\u{FFA1}\u{FFA1}\u{FFA1}\u{FFA1}", "\u{A960}\u{A960}\u{A960}",
+      "\u{D7B0}\u{D7B0}\u{D7B0}",
+    ])
+  func mixedJapaneseRejectsHangul(_ hangul: String) {
+    let text =
+      "PR #514 の TranslationWindowView で closeButton を上の段に置き、sourceText を1行に畳むように変更しました \(hangul)"
+    #expect(detector.detect(text) != .language(.japanese))
+  }
+
+  @Test(
+    "TRN-03: キリル文字などほかの用字が混ざる文・英文に日本語を引用しただけの文は、英字の多い日本語の例外で日本語にしない",
+    arguments: [
+      "Пожалуйста переведите ありがとうございます",
+      "Please translate ありがとうございます",
+      "Please translate \"こんにちは\" and \"さようなら\".",
+      "こんにちは means hello and さようなら means goodbye in English.",
+    ])
+  func mixedJapaneseRejectsOtherScriptsAndQuotes(_ text: String) {
+    #expect(detector.detect(text) != .language(.japanese))
+  }
+
+  @Test("TRN-03: 英語の文に日本語の語が少し混ざっているだけなら日本語としない")
+  func englishWithFewJapanese() {
+    #expect(
+      detector.detect("Please review the translation board change (翻訳の板) before we merge it today.")
+        != .language(.japanese))
+  }
+
   @Test("TRN-03: URL・コードは手がかりにせず、本文の言語で判定する")
   func ignoresURLsAndCode() {
     let text =

@@ -74,15 +74,6 @@ struct TranslationSettingsTab: View {
           selection: $model.form.translationTargetForJapanese)
       }
       SettingsCardSection(title: "訳案") {
-        UtterSettingRow(title: "表示するトーン", detail: "選んだトーンの訳案を、この順に出します。") {
-          VStack(alignment: .leading, spacing: 4) {
-            ForEach(TranslationTone.allCases, id: \.self) { tone in
-              Toggle(TranslationMessage.name(of: tone), isOn: toneBinding(tone))
-            }
-          }
-        }
-        IssueText(issues: model.issues(in: [.translationTonesEmpty]))
-        UtterCardDivider()
         UtterToggleRow(
           title: "前面のアプリの文体を使う",
           detail: "アプリ別の設定のスタイル区分（ビジネスなど）を、訳案の言葉づかいの参考として送ります。",
@@ -218,18 +209,6 @@ struct TranslationSettingsTab: View {
       .labelsHidden()
       .fixedSize()
     }
-  }
-
-  private func toneBinding(_ tone: TranslationTone) -> Binding<Bool> {
-    Binding(
-      get: { model.form.translationTones.contains(tone.rawValue) },
-      set: { isOn in
-        if isOn {
-          model.form.translationTones.insert(tone.rawValue)
-        } else {
-          model.form.translationTones.remove(tone.rawValue)
-        }
-      })
   }
 
   /// 訳す先の選択肢（言語タグ）。保存値が一覧にないときは、その値も並べる

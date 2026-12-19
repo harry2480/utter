@@ -278,14 +278,15 @@ struct TranslationCoordinatorTests {
     #expect(sender.requests.first?.dictionaryTerms == ["utter"])
   }
 
-  @Test("CTX-03: 前面のアプリの文体を使わない設定なら、スタイル区分を送らない。表示するトーンだけを求める")
+  @Test("CTX-03, TRN-03: 前面のアプリの文体を使わない設定なら、スタイル区分を送らない。最初の翻訳は自然な訳1案だけを求める")
   func followsPreferences() async {
     sender.storedPreferences.usesAppStyle = false
-    sender.storedPreferences.tones = ["casual", "natural"]
+    // 前の版の「表示するトーン」の保存値があっても、最初の翻訳では使わない（ほかのトーンは言い直しで求める）
+    sender.storedPreferences.tones = ["casual", "polite"]
     await translated(coordinator())
 
     #expect(sender.requests.first?.style == nil)
-    #expect(sender.requests.first?.tones == [.natural, .casual])
+    #expect(sender.requests.first?.tones == [.natural])
   }
 
   @Test("7章: 送る直前に、選択を読んだ入力欄で判定し直し、パスワード欄になっていたら送らない")
@@ -744,7 +745,145 @@ struct TranslationCoordinatorTests {
         .finished(
           TranslationResult(candidates: [], note: nil, backTranslation: "Thanks.", usage: nil)),
       ]
+    case .simplify:
+      [
+        .partial(
+          TranslationDraft(
+            candidates: [], inProgress: nil, note: nil, backTranslation: nil, plain: "## お礼")),
+        .finished(
+          TranslationResult(
+            candidates: [], note: nil, backTranslation: nil, plain: "## お礼\n- ありがとう", usage: nil)),
+      ]
     }
+  }
+
+  // MARK: わかりやすく（TRN-18）
+
+  @Test("TRN-18: 「わかりやすく」を初めて開くと選んでいる訳案を材料に1回だけ送り、開き直しても送らない")
+  func simplifyOnce() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator)
+
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 2)
+    #expect(sender.requests.last?.kind == .simplify(Self.natural))
+    #expect(coordinator.content?.resultTab == .plain)
+    #expect(coordinator.content?.plain?.text == "## お礼\n- ありがとう")
+    #expect(coordinator.content?.plain?.isFinished == true)
+    // わかりやすくは訳案を変えない
+    #expect(coordinator.content?.candidates == [Self.natural, Self.polite])
+
+    coordinator.selectResultTab(.translation)
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 2)
+    #expect(coordinator.content?.resultTab == .plain)
+  }
+
+  @Test("TRN-18: 「わかりやすく」のタブではわかりやすくした文をコピーし、置き換えない")
+  func simplifyCopiesOnly() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator, closesAfterReplace: false)
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+
+    #expect(coordinator.copySelected())
+    #expect(presenter.events.last == .copy("## お礼\n- ありがとう"))
+    #expect(await coordinator.replace() == .noCandidate)
+
+    coordinator.selectResultTab(.translation)
+    #expect(coordinator.copySelected())
+    #expect(presenter.events.last == .copy(Self.natural.text))
+  }
+
+  @Test("TRN-18: 「わかりやすく」のタブで別の訳案を選ぶと「翻訳」のタブに戻り、前の訳案のわかりやすくをコピーしない")
+  func simplifyLeavesTabOnOtherTone() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator)
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+
+    coordinator.selectNext()
+    #expect(coordinator.content?.selectedTone == Self.polite.tone)
+    #expect(coordinator.content?.resultTab == .translation)
+    #expect(coordinator.content?.applicablePlainText == nil)
+    #expect(coordinator.copySelected())
+    #expect(presenter.events.last == .copy(Self.polite.text))
+
+    // 押し直すと、選んでいる訳案で送り直す
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.kind == .simplify(Self.polite))
+  }
+
+  @Test("TRN-07, TRN-18: 別の訳案のわかりやすくしかないときは、ほかに送っている間「わかりやすく」を押せず、その送信を止めない")
+  func simplifyWaitsForOtherSending() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator)
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+    coordinator.selectNext()
+
+    coordinator.toggleBackTranslation(Self.polite.tone)
+    #expect(coordinator.content?.isSending == true)
+    #expect(coordinator.content?.canShowPlain == false)
+    coordinator.selectResultTab(.plain)
+    #expect(coordinator.content?.resultTab == .translation)
+    await coordinator.waitForTranslation()
+    // わかりやすくは最初の1回だけ送り、戻し訳は止めずに届き終える
+    let simplifyCount = sender.requests.filter {
+      if case .simplify = $0.kind { true } else { false }
+    }.count
+    #expect(simplifyCount == 1)
+    #expect(sender.requests.last?.kind == .backTranslate(Self.polite))
+    #expect(coordinator.content?.backTranslation?.isRunning == false)
+    #expect(coordinator.content?.isSending == false)
+  }
+
+  @Test("TRN-14: 後ろへ下がったウィンドウで選んだ文を訳し直すと、前の翻訳の元に戻せる置き換えを手放す")
+  func translatingIntoOpenWindowDropsUndo() async {
+    let coordinator = coordinator()
+    await translated(coordinator, closesAfterReplace: false)
+    #expect(await coordinator.replace() == .replaced(.verified(.accessibility)))
+    #expect(coordinator.canUndo)
+
+    // 同じ入力欄で別の文を選び直して、開いたままのウィンドウで訳す
+    field.value = "Hello. Thanks."
+    field.selection = FieldSnapshot.Selection(location: 7, length: 7)
+    #expect(coordinator.beginInOpenWindow() == nil)
+    #expect(!coordinator.canUndo)
+    // 前の翻訳の原文・状況の編集はやめる（新しい翻訳に前の下書きを残さない）
+    #expect(presenter.events.contains(.endEditing))
+  }
+
+  @Test("TRN-18: 言い直すと、前の訳案のわかりやすくを消して「翻訳」のタブに戻す。失敗したら押し直すと送り直す")
+  func simplifyResetsOnAdjust() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator)
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+
+    coordinator.adjust(.morePolite)
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.plain == nil)
+    #expect(coordinator.content?.resultTab == .translation)
+
+    sender.events = { _ in [.failed(.stream(.provider(.timeout)))] }
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.plain?.problem != nil)
+    let sent = sender.requests.count
+    sender.events = { Self.followUp($0) }
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == sent + 1)
+    #expect(coordinator.content?.plain?.isFinished == true)
   }
 
   /// 開いたままのストリームから、届いた内容をパネルが受け取るまで待つ
@@ -1094,6 +1233,29 @@ struct TranslationCoordinatorTests {
     #expect(coordinator.content?.phase == .problem(.sensitiveInput))
   }
 
+  @Test("TRN-14, 7章: 選んだ文を原文のカードで直して訳し直すときも、元のアプリで判定し直し、除外になっていれば送らない")
+  func editedSourceJudgedByOriginalApp() async {
+    let policy = PolicyBox()
+    let coordinator = coordinator(sensitivePolicy: { policy.value })
+    await translated(coordinator)
+    policy.value = SensitiveInputPolicy(excludedApps: [Self.app])
+    // 送るときの前面は、除外していない別のアプリ
+    inspector.targets = [
+      FocusedInsertionTarget(
+        id: InsertionTargetID(rawValue: "other"), app: "com.example.other", secureField: .off)
+    ]
+
+    #expect(coordinator.translateEditedSource("Thanks so much."))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 1)
+    #expect(coordinator.content?.phase == .problem(.sensitiveInput))
+
+    // 下の入力欄に打った文は、今の前面で判定するので送る
+    #expect(coordinator.translateTyped("Thanks so much."))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 2)
+  }
+
   @Test("TRN-07, AC-06: 状況を決めたときも、送るたびに同意を確かめ、同意がなければ送らない")
   func situationChecksConsent() async {
     let coordinator = coordinator()
@@ -1215,11 +1377,15 @@ struct TranslationControllerTests {
     value: "Hello. Thanks.", selection: FieldSnapshot.Selection(location: 7, length: 7))
   private let target = InsertionTargetID(rawValue: "translated")
 
-  private func controller(arbiter: PanelFeatureArbiter) -> TranslationController {
+  private func controller(
+    arbiter: PanelFeatureArbiter, secureField: SensitiveSignal = .off
+  ) -> TranslationController {
     let log = InsertionLog()
     let coordinator = TranslationCoordinator(
       inspector: StubInspector(
-        targets: [FocusedInsertionTarget(id: target, app: "com.example.chat", secureField: .off)],
+        targets: [
+          FocusedInsertionTarget(id: target, app: "com.example.chat", secureField: secureField)
+        ],
         recorded: target),
       field: StubEditField(field: field, target: target, log: log),
       permissions: StubPermissions(), clock: StubClock(log: log),
@@ -1268,21 +1434,62 @@ struct TranslationControllerTests {
     #expect(gate.resumeCount == 1)
   }
 
-  @Test("TRN-01: 外を押して後ろへ下がっている間にもう一度押すと、閉じずに最前面に戻す。次に押すと閉じる")
+  @Test("TRN-01, TRN-14: 後ろへ下がっている間に押すと、選んでいなければ閉じずに最前面に戻すだけ。次に押すと閉じる")
   func toggleBringsLoweredPanelToFront() async {
     let arbiter = PanelFeatureArbiter(gate: gate)
     let controller = controller(arbiter: arbiter)
     controller.toggle()
+    let panelsBefore = presenter.panels.count
 
+    field.selection = FieldSnapshot.Selection(location: 7, length: 0)
     presenter.panelLowered = true
     controller.toggle()
     #expect(controller.isOpen)
     #expect(presenter.events.last == .bringToFront)
+    #expect(presenter.notices.isEmpty)
+    #expect(presenter.panels.count == panelsBefore)
     #expect(arbiter.active == .translation)
 
     controller.toggle()
     #expect(!controller.isOpen)
     #expect(arbiter.active == nil)
+  }
+
+  @Test("TRN-14: 後ろへ下がった空のウィンドウがあっても、押すと前面のアプリで選んだ文をそのウィンドウで訳し、最前面に戻す")
+  func toggleTranslatesSelectionIntoLoweredWindow() async {
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    let controller = controller(arbiter: arbiter)
+    controller.openWindow()
+    #expect(presenter.emptyCount == 1)
+
+    presenter.panelLowered = true
+    controller.toggle()
+
+    #expect(controller.isOpen)
+    #expect(!presenter.dismissed)
+    #expect(presenter.panels.last?.source == "Thanks.")
+    #expect(presenter.panels.last?.canReplace == true)
+    #expect(presenter.events.last == .bringToFront)
+    #expect(arbiter.active == .translation)
+  }
+
+  @Test("TRN-14: 後ろへ下がったウィンドウで、読まない入力先（パスワード欄など）なら、中身は変えずに最前面に戻して理由を出す")
+  func toggleNoticesUnreadableInLoweredWindow() async {
+    // 開いたときは選択を読まないため、読まない入力先（パスワード欄）でも空のウィンドウは開ける
+    let controller = controller(arbiter: PanelFeatureArbiter(gate: gate), secureField: .on)
+    controller.openWindow()
+
+    presenter.panelLowered = true
+    controller.toggle()
+
+    #expect(controller.isOpen)
+    #expect(presenter.panels.isEmpty)
+    #expect(presenter.notices.count == 1)
+    if case .couldNotStart(.sensitiveInput) = presenter.notices.first {
+    } else {
+      Issue.record("読まない入力先の理由を出していない: \(presenter.notices)")
+    }
+    #expect(presenter.events.contains(.bringToFront))
   }
 
   @Test("TRN-04: 置き換えて閉じたら調停を終え、メニューの元に戻すを出す。元に戻したら消す")

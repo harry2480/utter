@@ -106,6 +106,33 @@ struct SelectionReplacerTests {
     #expect(inspector.focusQueries == 1)
   }
 
+  @Test("TRN-14: 読めなかった入力欄は記録し直さず、前に記録した入力欄の識別子を手放さない")
+  func failedCaptureKeepsRecordedTarget() throws {
+    var records = 0
+    inspector.onRecord = { records += 1 }
+
+    field.selection = FieldSnapshot.Selection(location: 3, length: 0)
+    #expect(replacer().capture() == .failure(.noSelection))
+    #expect(replacer().captureAllowingTextOnly().failure == .noSelection)
+    inspector.targets = [nil]
+    #expect(replacer().captureAllowingTextOnly().failure == .targetMissing)
+    #expect(records == 0)
+
+    inspector.targets = [
+      FocusedInsertionTarget(id: Self.target, app: Self.app, secureField: .off)
+    ]
+    field.selection = Self.selected
+    _ = try captured()
+    #expect(records == 1)
+  }
+
+  @Test("7章: 読む間にフォーカスが別の入力欄へ移れば、読めなかったとする")
+  func focusMovedWhileReadingIsMissing() {
+    inspector.recorded = InsertionTargetID(rawValue: "other")
+    #expect(replacer().capture() == .failure(.targetMissing))
+    #expect(replacer().captureAllowingTextOnly().failure == .targetMissing)
+  }
+
   @Test("7章: パスワード欄・除外アプリでは、選択中の文だけの読み取りも読まない")
   func textOnlyIsNotReadFromSensitiveInput() {
     field.readable = false

@@ -112,6 +112,52 @@ struct InsertionReadBackTests {
     #expect(registry.identify("field-B") != second)
   }
 
+  @Test("INS-01, TRN-14: 同じ要素を記録し直すと、前の識別子を使い続ける")
+  func rerecordSameElement() {
+    var counter = 0
+    var registry = TargetIdentityRegistry<String>(
+      isSame: ==,
+      makeID: {
+        counter += 1
+        return InsertionTargetID(rawValue: "id-\(counter)")
+      })
+    let first = registry.record("field-A")
+    #expect(registry.record("field-A") == first)
+    #expect(registry.element(for: first) == "field-A")
+
+    // 直近に調べた要素を記録し直すときも、その識別子を使う
+    let checked = registry.identify("field-B")
+    #expect(registry.record("field-B") == checked)
+    #expect(registry.identify("field-B") == checked)
+    #expect(registry.element(for: first) == nil)
+  }
+
+  @Test("TRN-14: 識別子が合うときだけ記録し、合わなければ前に記録した要素を手放さない")
+  func recordIfIdentified() {
+    var counter = 0
+    var registry = TargetIdentityRegistry<String>(
+      isSame: ==,
+      makeID: {
+        counter += 1
+        return InsertionTargetID(rawValue: "id-\(counter)")
+      })
+    let first = registry.record("field-A")
+    let checked = registry.identify("field-B")
+
+    // 調べた後にフォーカスが別の要素へ移っていた
+    let movedRecorded = registry.record("field-C", ifIdentifiedAs: checked)
+    #expect(!movedRecorded)
+    #expect(registry.element(for: first) == "field-A")
+    #expect(registry.identify("field-A") == first)
+
+    let rechecked = registry.identify("field-B")
+    let recorded = registry.record("field-B", ifIdentifiedAs: rechecked)
+    #expect(recorded)
+    #expect(registry.element(for: rechecked) == "field-B")
+    #expect(registry.identify("field-B") == rechecked)
+    #expect(registry.element(for: first) == nil)
+  }
+
   // MARK: 秘匿
 
   @Test("iAC-10: 入力欄の値とクリップボードの中身を文字列表現に出さない")

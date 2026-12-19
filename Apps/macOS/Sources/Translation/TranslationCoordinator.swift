@@ -64,11 +64,16 @@ final class TranslationCoordinator {
     let startDecision: SensitiveInputDecision
     /// 翻訳を始めた時点の履歴の全削除の世代
     let historyGeneration: InputHistoryRemovalGate.Generation
+    /// 選んだ文を原文のカードで直して訳し直した翻訳なら、元の選択。置き換えには使わず、送る直前の判定にだけ使う
+    var editedFrom: CapturedSelection?
 
     /// 選んだ文の翻訳なら、その入力欄と範囲
     var selection: CapturedSelection? {
       if case .selection(let captured) = origin { captured } else { nil }
     }
+
+    /// 送る前と送る直前に判定する選択。選んだ文の翻訳と、それを直して訳し直した翻訳では元の選択（7章）
+    var judgedSelection: CapturedSelection? { selection ?? editedFrom }
   }
 
   private let selection: SelectionReplacer
@@ -208,7 +213,34 @@ final class TranslationCoordinator {
       onFinish?()
       return nil
     }
+    startSelection(captured, canReplace: canReplace)
+    return nil
+  }
 
+  /// 後ろに下がった翻訳ウィンドウを開いたまま、前面のアプリで選んだ文を読んで、そのウィンドウで訳す（TRN-14）。
+  /// 読めなければウィンドウの中身は変えずに理由を返す（通知・前に出すのは呼び出し側）。開いていなければ `begin()` と同じ
+  @discardableResult
+  func beginInOpenWindow() -> SelectionCaptureFailure? {
+    guard isWindowOpen else { return begin() }
+    switch selection.captureAllowingTextOnly() {
+    case .failure(let failure):
+      return failure
+    case .success(let value):
+      settleFollowUp(showsPanel: false)
+      stopTranslation()
+      stopSpeaking()
+      // `begin()` と同じく、元に戻せる置き換えは手放す（前の選択範囲を新しい訳案で書き換えない）
+      committed = nil
+      presenter.endEditing()
+      generation += 1
+      chosenEmptyTarget = nil
+      startSelection(value.selection, canReplace: value.canReplace)
+      return nil
+    }
+  }
+
+  /// 読んだ選択で翻訳を始める。ウィンドウが閉じていれば開く
+  private func startSelection(_ captured: CapturedSelection, canReplace: Bool) {
     let detected = detector.detect(captured.text)
     let sourceLanguage: TextLanguage? =
       if case .language(let language) = detected { language } else { nil }
@@ -224,7 +256,6 @@ final class TranslationCoordinator {
       startDecision: selection.sensitivity(of: captured.target, app: captured.app))
     openWindowIfNeeded()
     startTranslation()
-    return nil
   }
 
   private func makeActive(
@@ -286,10 +317,31 @@ final class TranslationCoordinator {
     return TextLanguage(rawValue: preferences.lastTarget ?? preferences.defaultTarget)
   }
 
+  /// 原文のカードで直した文を訳し直す（TRN-14）。置き換えには使わず、コピーだけ使える。
+  /// 元が選んだ文なら、打った文と違い、送る前と送る直前に元の入力欄とアプリで判定し直す
+  /// （元のアプリを後から除外したら、直した文も送らない, 7章）。空白だけなら何もせず `false`
+  @discardableResult
+  func translateEditedSource(_ text: String) -> Bool {
+    let editedFrom = active?.judgedSelection
+    guard translateTyped(text, startDecision: editedFrom.map(decision(of:))) else { return false }
+    active?.editedFrom = editedFrom
+    return true
+  }
+
+  /// 選択を読んだ入力欄と開始時の前面アプリでの判定
+  private func decision(of captured: CapturedSelection) -> SensitiveInputDecision {
+    selection.sensitivity(of: captured.target, app: captured.app)
+  }
+
   /// 下の入力欄に打った文を訳す（TRN-13）。置き換え先がないため、コピーだけ使える。
   /// 送るたびに、選択の代わりに送る直前の前面で機密を判定する。空白だけなら何もせず `false`
   @discardableResult
   func translateTyped(_ text: String) -> Bool {
+    translateTyped(text, startDecision: nil)
+  }
+
+  /// `startDecision` が `nil` なら、今の前面で判定した値を翻訳を始めたときの判定にする
+  private func translateTyped(_ text: String, startDecision: SensitiveInputDecision?) -> Bool {
     guard isWindowOpen else { return false }
     let source = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !source.isEmpty else { return false }
@@ -312,7 +364,9 @@ final class TranslationCoordinator {
     content.canReplace = false
     content.sourceKind = .typed
     content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
-    active = makeActive(.typed, content: content, startDecision: selection.currentFocus().decision)
+    active = makeActive(
+      .typed, content: content,
+      startDecision: startDecision ?? selection.currentFocus().decision)
     startTranslation()
     return true
   }
@@ -361,6 +415,8 @@ final class TranslationCoordinator {
       TranslationFollowUpTurn(question: $0.question, answer: $0.answer, state: .finished)
     }
     // 開き直した後に言い直す・訳す先を変えたときは、送る直前の前面で判定し、同じ件を保存し直す
+    // 同じ原文の別の履歴へ切り替えても、前の翻訳の原文・状況の編集を残さない
+    presenter.endEditing()
     active = makeActive(
       .history, content: content, startDecision: selection.currentFocus().decision,
       historyID: entry.id, startedAt: entry.createdAt,
@@ -559,6 +615,8 @@ final class TranslationCoordinator {
     translation.content.phase = .translating
     translation.content.adjustment = nil
     translation.content.backTranslation = nil
+    translation.content.plain = nil
+    translation.content.resultTab = .translation
     // 続きの質問は前の訳案についてのものなので、訳し直すと消す（新しい訳案で聞き直す）
     translation.content.followUps = []
     // 訳し直した訳案は、同じトーンでも置き換えられるようにする。元に戻す先（`committed`）は残す
@@ -599,15 +657,11 @@ final class TranslationCoordinator {
     // 打った文・履歴の翻訳では前面のアプリの文体を添えない（選んだ文のアプリがないため）
     let context = await sender.context(forApp: captured?.app)
     guard isCurrent(number) else { return }
-    // 言い直しは前の訳案と同じトーンで求める
+    // 最初の翻訳は自然な訳1案だけを求める（ていねい・カジュアルなどは訳案の下の言い直しで求める, TRN-03・06）。
+    // 言い直しは前の訳案と同じトーンで求める（前の版の履歴を開き直した、複数のトーンの訳案も言い直せる）
     let tones: [TranslationTone] =
-      if case .adjust(let previous, _) = kind {
-        previous.map(\.tone)
-      } else {
-        TranslationPreferences.normalizedTones(preferences.tones)
-          .compactMap(TranslationTone.init(rawValue:))
-      }
-    // 状況は訳し方の指示のため、訳す・言い直すときだけ添える（戻し訳は直訳寄りに戻すだけ）
+      if case .adjust(let previous, _) = kind { previous.map(\.tone) } else { [.natural] }
+    // 状況は訳し方の指示のため、訳す・言い直す・わかりやすくするときだけ添える（戻し訳は直訳寄りに戻すだけ）
     let situation: String? =
       if case .backTranslate = kind { nil } else { translation.content.situation }
     let request = TranslationRequest(
@@ -627,7 +681,8 @@ final class TranslationCoordinator {
     }
     // 送る前と送る直前に、選択を読んだ入力欄と開始時の前面アプリで判定し直す（7章）。
     // 打った文・履歴の翻訳は、その時点の前面（フォーカス中の要素と前面アプリ）で判定する
-    let start = await sender.send(request, sensitivity: sendSensitivity(captured))
+    let start = await sender.send(
+      request, sensitivity: sendSensitivity(translation.judgedSelection))
     guard isCurrent(number) else { return }
     let events: StoppableAsyncStream<TranslationEvent>
     switch start {
@@ -674,6 +729,8 @@ final class TranslationCoordinator {
         content.adjustment?.inProgress = draft.inProgress
       case .backTranslate:
         content.backTranslation?.text = draft.backTranslation
+      case .simplify:
+        content.plain?.text = draft.plain
       }
     }
   }
@@ -709,6 +766,9 @@ final class TranslationCoordinator {
         content.inProgress = nil
         content.note = result.note
         content.adjustment = nil
+        // わかりやすくは前の訳案を書き直したものなので消し、言い直した訳案を出す
+        content.plain = nil
+        content.resultTab = .translation
         content.readings = readings
         content.speakingTone = nil
         // 言い直した訳案は、同じトーンでも置き換えられるようにする
@@ -726,6 +786,15 @@ final class TranslationCoordinator {
       update(number) { content in
         content.backTranslation?.text = text
         content.backTranslation?.isFinished = true
+      }
+    case .simplify:
+      guard let text = result.plain, !text.allSatisfy(\.isWhitespace) else {
+        fail(number, kind, .failed)
+        return
+      }
+      update(number) { content in
+        content.plain?.text = text
+        content.plain?.isFinished = true
       }
     }
   }
@@ -753,6 +822,8 @@ final class TranslationCoordinator {
       }
     case .backTranslate:
       update(number) { $0.backTranslation?.problem = problem ?? .failed }
+    case .simplify:
+      update(number) { $0.plain?.problem = problem ?? .failed }
     }
   }
 
@@ -816,6 +887,36 @@ final class TranslationCoordinator {
     startRequest(.backTranslate(candidate))
   }
 
+  /// 訳案のカードのタブを切り替える（TRN-18）。「わかりやすく」を初めて開いたとき・前に失敗していたときだけ、
+  /// 選んでいる訳案を材料に1回だけ送る（TRN-07）。訳案が変わるまで、開き直しても送らない
+  func selectResultTab(_ tab: TranslationResultTab) {
+    guard var translation = active, translation.content.resultTab != tab || tab == .plain else {
+      return
+    }
+    switch tab {
+    case .translation:
+      translation.content.resultTab = .translation
+      active = translation
+      presenter.showPanel(translation.content)
+    case .plain:
+      guard translation.content.canShowPlain,
+        let candidate = translation.content.selectedCandidate
+      else { return }
+      translation.content.resultTab = .plain
+      stopSpeaking()
+      translation.content.speakingTone = nil
+      if let plain = translation.content.plain, plain.problem == nil, plain.tone == candidate.tone {
+        active = translation
+        presenter.showPanel(translation.content)
+        return
+      }
+      translation.content.plain = TranslationPlainState(tone: candidate.tone)
+      active = translation
+      presenter.showPanel(translation.content)
+      startRequest(.simplify(candidate))
+    }
+  }
+
   // MARK: - 続きの質問
 
   /// 続きの質問（TRN-17）を送る。前の訳案（原文・届き終わった訳案・解説）と、この翻訳でのこれまでのやり取りを材料に1回だけ送り、
@@ -877,7 +978,7 @@ final class TranslationCoordinator {
     guard let translation = active else { return }
     // 費用の記録を終えたら今月の推定費用を読み直す。止めたとき（この送信が今のものでなくなった後）も読み直す
     let start = await sender.sendFollowUp(
-      request, sensitivity: sendSensitivity(translation.selection),
+      request, sensitivity: sendSensitivity(translation.judgedSelection),
       didRecord: { [weak self] in self?.reloadUsage() })
     guard isCurrent(number) else { return }
     let events: StoppableAsyncStream<TranslationFollowUpEvent>
@@ -981,7 +1082,7 @@ final class TranslationCoordinator {
     translation = active ?? translation
     // 選択のない翻訳（打った文・開き直した履歴）は、今の前面ではなく翻訳を始めたときの判定で決める
     let decision =
-      translation.selection.map { selection.sensitivity(of: $0.target, app: $0.app) }
+      translation.judgedSelection.map(decision(of:))
       ?? translation.startDecision
     if decision.allowsCloudTransmission {
       sender.rememberSituation(situation)
@@ -1057,9 +1158,17 @@ final class TranslationCoordinator {
       .flatMap { tones.firstIndex(of: $0) }
       .map { tones[($0 + 1) % tones.count] } ?? tones[0]
     translation.content.selectedTone = next
+    Self.leavePlainIfOtherTone(&translation.content)
     stopSpeaking(unless: next, in: &translation.content)
     active = translation
     presenter.showPanel(translation.content)
+  }
+
+  /// 「わかりやすく」のタブで別の訳案を選んだら「翻訳」のタブに戻す（TRN-18）。
+  /// 前の訳案から作ったわかりやすくの文を、選んでいる訳案のものとして出さない・コピーしない。押し直すとその訳案で送る
+  private static func leavePlainIfOtherTone(_ content: inout TranslationPanelContent) {
+    guard content.resultTab == .plain, content.plain?.tone != content.selectedTone else { return }
+    content.resultTab = .translation
   }
 
   /// 訳案を選ぶ（クリック）
@@ -1068,6 +1177,7 @@ final class TranslationCoordinator {
       translation.content.completedCandidates.contains(where: { $0.tone == tone })
     else { return }
     translation.content.selectedTone = tone
+    Self.leavePlainIfOtherTone(&translation.content)
     stopSpeaking(unless: tone, in: &translation.content)
     active = translation
     presenter.showPanel(translation.content)
@@ -1126,7 +1236,13 @@ final class TranslationCoordinator {
   /// 選んでいる訳案をコピーする（⌘C）。コピーできたら `true`
   @discardableResult
   func copySelected() -> Bool {
-    guard let candidate = active?.content.applicableCandidate else { return false }
+    guard let content = active?.content else { return false }
+    // 「わかりやすく」のタブでは、わかりやすくした文をコピーする（届き終わるまではコピーしない）
+    if content.resultTab == .plain {
+      guard let text = content.applicablePlainText else { return false }
+      return presenter.copy(text)
+    }
+    guard let candidate = content.applicableCandidate else { return false }
     return presenter.copy(candidate.text)
   }
 
@@ -1145,7 +1261,9 @@ final class TranslationCoordinator {
   /// 置き換えられなければ、訳案をコピーできるパネルへ退避してパネルを閉じる（例外6）。
   @discardableResult
   func replace() async -> TranslationReplaceResult {
+    // 「わかりやすく」はコピーだけ使い、選択範囲を置き換えない（TRN-18）
     guard !isWriting, let translation = active, translation.content.canReplace,
+      translation.content.resultTab == .translation,
       let captured = translation.selection,
       let candidate = translation.content.applicableCandidate
     else { return .noCandidate }

@@ -11,6 +11,8 @@ final class TranslationPanelModel {
   var content: TranslationPanelContent?
   /// 「@」の状況の入力欄を出しているか（#442）。出している間の Esc はウィンドウを閉じず、入力をやめる
   var isEditingSituation = false
+  /// 原文のカードで原文を直しているか。直している間の Esc はウィンドウを閉じず、直すのをやめる
+  var isEditingSource = false
   /// 下の入力欄にフォーカスがあるか（TRN-13）。打っている間は Tab・Enter・⌘C を訳案の操作に使わない
   var isComposing = false
   /// 左の履歴の一覧（TRN-12）
@@ -47,6 +49,10 @@ final class TranslationPanelModel {
       isEditingSituation = false
       return true
     }
+    if isEditingSource {
+      isEditingSource = false
+      return true
+    }
     guard composeMode == .question else { return false }
     composeMode = .translate
     return true
@@ -80,6 +86,7 @@ final class TranslationPanelModel {
   func reset() {
     content = nil
     isEditingSituation = false
+    isEditingSource = false
     isComposing = false
     isAdjustPanelOpen = false
     composeMode = .translate
