@@ -124,12 +124,15 @@ struct TranslationWindowView: View {
             }
           }
         }
-        composeBar
-          .onGeometryChange(for: CGFloat.self) {
-            $0.size.height
-          } action: {
-            composeBarHeight = $0
-          }
+        // 翻訳のない状態では、上の大きな箱で打つ
+        if model.content != nil {
+          composeBar
+            .onGeometryChange(for: CGFloat.self) {
+              $0.size.height
+            } action: {
+              composeBarHeight = $0
+            }
+        }
       }
       // 調整パネル（TRN-16）。開いている間は、パネルの外を押すと閉じる
       .overlay {
@@ -140,15 +143,16 @@ struct TranslationWindowView: View {
             .accessibilityHidden(true)
         }
       }
-      .overlay(alignment: .bottomLeading) {
+      .overlay(alignment: model.content == nil ? .topLeading : .bottomLeading) {
         if model.isAdjustPanelOpen {
           TranslationAdjustPanel(
             options: model.adjustOptions, choose: actions.setAdjustOptions,
             openSettings: { windowActions.openSettings(.translation) }
           )
           .padding(.leading, 14)
-          // 下の入力欄のすぐ上に開く
-          .padding(.bottom, composeBarHeight)
+          // 下の入力欄のすぐ上に開く。翻訳のない状態では、上の大きな箱に重ねて上から開く
+          .padding(.bottom, model.content == nil ? 0 : composeBarHeight)
+          .padding(.top, model.content == nil ? 48 : 0)
           .transition(
             .opacity.combined(with: .offset(y: 6)).combined(
               with: .scale(scale: 0.98, anchor: .bottomLeading)))
@@ -229,23 +233,137 @@ struct TranslationWindowView: View {
 
   // MARK: - 空の状態
 
+  /// 翻訳のない状態の入力画面（TRN-14）。上の大きな箱で打って訳す。
+  /// 文体・文脈・添削・画像・会話は見た目だけを置き、まだ押せない（準備中）
   private var emptyState: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text("あたらしく翻訳")
-        .font(.title3.weight(.semibold))
-        .accessibilityAddTraits(.isHeader)
-      Text(
-        "下の入力欄に訳したい文を打って \(model.composeKeys.submitLabel) で訳します（\(model.composeKeys.newlineLabel) で改行）。"
-          + "打った文の訳はコピーして使います。"
-          + "他のアプリで文を選んでショートカットを押すと、その文を訳して入力欄に置き換えられます。"
-      )
+    VStack(alignment: .leading, spacing: 16) {
+      emptyComposeBox
+      HStack(spacing: 16) {
+        comingSoonTile(title: "画像を翻訳", systemImage: "photo", detail: "貼り付けやドラッグ & ドロップでも")
+        comingSoonTile(
+          title: "会話を翻訳", systemImage: "bubble.left.and.bubble.right", detail: "メールや DM など、文章の会話を翻訳"
+        )
+      }
+      HStack(spacing: 8) {
+        Circle()
+          .fill(UtterTheme.translationAccent)
+          .frame(width: 8, height: 8)
+          .accessibilityHidden(true)
+        Text("他のアプリでもテキストを選んでショートカットを押すと、すぐ翻訳できます")
+      }
+      .font(.callout)
       .foregroundStyle(UtterTheme.translationSecondaryText)
-      .fixedSize(horizontal: false, vertical: true)
-      Text("訳す先：\(TranslationMessage.name(of: model.emptyTarget))（左上で変えられます）")
+      .frame(maxWidth: .infinity)
+    }
+    .padding(.horizontal, 20)
+    .padding(.top, 12)
+  }
+
+  /// 大きな入力の箱。上の段に「文体を調整」と訳す先、中に入力欄、下の段に調整・添削・翻訳
+  private var emptyComposeBox: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(spacing: 10) {
+        Toggle("文体を調整", isOn: .constant(false))
+          .toggleStyle(.switch)
+          .controlSize(.small)
+          .font(.body.weight(.bold))
+          .disabled(true)
+          .help("準備中")
+        Spacer()
+        TranslationTargetMenu(target: model.emptyTarget, choose: actions.chooseTarget, style: .pill)
+      }
+      .padding(.horizontal, 8)
+      .padding(.top, 2)
+      VStack(alignment: .leading, spacing: 12) {
+        AskQuestionFieldView(
+          text: $composeDraft, placeholder: "好きな言語で入力…", isEnabled: true,
+          accessibilityLabel: "翻訳する文", allowsNewline: true,
+          newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
+          focusRequest: model.composeFocusRequest, fontSize: 19,
+          onSubmit: submitCompose, onFocusChange: { model.isComposing = $0 }
+        )
+        .frame(maxHeight: .infinity)
+        HStack(spacing: 8) {
+          Text("@")
+            .frame(width: 26, height: 26)
+            .overlay(
+              RoundedRectangle(cornerRadius: 7).strokeBorder(UtterTheme.translationStroke))
+          Text("文脈や訳し方を追加")
+        }
+        .font(.callout)
+        .foregroundStyle(UtterTheme.translationSecondaryText.opacity(0.7))
+        .help("準備中")
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("文脈や訳し方を追加（準備中）")
+        let characters = composeDraft.trimmingCharacters(in: .whitespacesAndNewlines).count
+        if characters > TranslationComposeMode.translate.maxCharacters {
+          Text("訳す文は\(TranslationComposeMode.translate.maxCharacters)文字までです（いま\(characters)文字）。")
+            .font(.callout)
+            .foregroundStyle(UtterTheme.translationSecondaryText)
+        }
+        HStack(spacing: 10) {
+          adjustButton(bottomPadding: 0)
+          Spacer()
+          let isEmpty = composeDraft.allSatisfy(\.isWhitespace)
+          Text("添削する")
+            .font(.body.weight(.bold))
+            .padding(.horizontal, 18)
+            .frame(height: 40)
+            .overlay(Capsule().strokeBorder(UtterTheme.translationStroke))
+            .foregroundStyle(UtterTheme.translationSecondaryText.opacity(0.7))
+            .help("準備中")
+            .accessibilityLabel("添削する（準備中）")
+          Button(action: submitCompose) {
+            HStack(spacing: 8) {
+              Text("翻訳する")
+              Image(systemName: "arrow.up")
+            }
+            .font(.body.weight(.bold))
+            .padding(.horizontal, 16)
+            .frame(height: 40)
+            .foregroundStyle(
+              isEmpty ? UtterTheme.translationSecondaryText : UtterTheme.translationOnAccent
+            )
+            .background(
+              isEmpty ? UtterTheme.translationRow : UtterTheme.translationAccent, in: Capsule()
+            )
+            .contentShape(Capsule())
+          }
+          .buttonStyle(.plain)
+          .disabled(isEmpty)
+          .help("翻訳する（\(model.composeKeys.submitLabel)・\(model.composeKeys.newlineLabel) で改行）")
+        }
+      }
+      .padding(.horizontal, 18)
+      .padding(.vertical, 16)
+      .frame(height: 300)
+      .background(UtterTheme.translationRow, in: RoundedRectangle(cornerRadius: 20))
+      .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(UtterTheme.translationStroke))
+    }
+    .padding(12)
+    .background(UtterTheme.translationCard, in: RoundedRectangle(cornerRadius: 26))
+    .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(UtterTheme.translationStroke))
+  }
+
+  /// まだ使えない入口の点線の枠（準備中）
+  private func comingSoonTile(title: String, systemImage: String, detail: String) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Label(title, systemImage: systemImage)
+        .font(.body.weight(.bold))
+      Text(detail)
         .font(.callout)
         .foregroundStyle(UtterTheme.translationSecondaryText)
     }
-    .padding(.top, 24)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 14)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .overlay(
+      RoundedRectangle(cornerRadius: 18).strokeBorder(
+        UtterTheme.translationStroke, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+    )
+    .help("準備中")
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel("\(title)（準備中）")
   }
 
   // MARK: - 原文
@@ -522,12 +640,12 @@ struct TranslationWindowView: View {
         .foregroundStyle(UtterTheme.translationSecondaryText)
       }
       HStack(alignment: .bottom, spacing: 10) {
-        adjustButton
+        adjustButton()
         AskQuestionFieldView(
           text: $composeDraft, placeholder: mode.placeholder, isEnabled: true,
           accessibilityLabel: mode.placeholder, allowsNewline: true,
           newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
-          focusesOnAppear: model.content == nil, focusRequest: model.composeFocusRequest,
+          focusesOnAppear: false, focusRequest: model.composeFocusRequest,
           onSubmit: submitCompose, onFocusChange: { model.isComposing = $0 }
         )
         .frame(height: 64)
@@ -554,7 +672,7 @@ struct TranslationWindowView: View {
   }
 
   /// 調整パネル（TRN-16）を開く・閉じるアイコン。開いている間は丸く光らせる
-  private var adjustButton: some View {
+  private func adjustButton(bottomPadding: CGFloat = 16) -> some View {
     let isOpen = model.isAdjustPanelOpen
     return Button {
       if !isOpen { actions.refreshAdjustOptions() }
@@ -572,7 +690,7 @@ struct TranslationWindowView: View {
         .contentShape(Circle())
     }
     .buttonStyle(.plain)
-    .padding(.bottom, 16)
+    .padding(.bottom, bottomPadding)
     .accessibilityLabel("調整")
     .accessibilityValue(isOpen ? "開いています" : "閉じています")
     .help("AI モデル・翻訳スタイルなどを調整")
@@ -653,7 +771,7 @@ private struct TranslationSidebar: View {
       }
       .buttonStyle(.plain)
       .overlay(Capsule().strokeBorder(UtterTheme.translationStroke))
-      .help("翻訳のない状態にして、下の入力欄に打てるようにする")
+      .help("翻訳のない状態にして、入力画面で打てるようにする")
       history
       Spacer(minLength: 0)
       if let usage = model.usageText {

@@ -24,6 +24,8 @@ struct AskQuestionFieldView: NSViewRepresentable {
   var focusesOnAppear = true
   /// 値が変わるたびにフォーカスを移す（翻訳ウィンドウの「あたらしく翻訳」）。`nil` なら使わない
   var focusRequest: Int?
+  /// 文字の大きさ。`nil` なら本文の大きさ
+  var fontSize: CGFloat?
   var onSubmit: () -> Void
   var onHistory: () -> Void = {}
   /// フォーカスを得た・失ったとき
@@ -34,7 +36,7 @@ struct AskQuestionFieldView: NSViewRepresentable {
     textView.delegate = context.coordinator
     textView.isRichText = false
     textView.allowsUndo = true
-    textView.font = .preferredFont(forTextStyle: .body)
+    textView.font = fontSize.map { .systemFont(ofSize: $0) } ?? .preferredFont(forTextStyle: .body)
     textView.drawsBackground = false
     textView.isAutomaticQuoteSubstitutionEnabled = false
     textView.isAutomaticDashSubstitutionEnabled = false
