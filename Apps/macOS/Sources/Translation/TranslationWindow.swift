@@ -97,6 +97,7 @@ final class TranslationWindow: TranslationPresenting {
   func showEmpty(target: TextLanguage) {
     model.content = nil
     model.isEditingSituation = false
+    model.isEditingSource = false
     model.composeMode = .translate
     model.emptyTarget = target
     model.composeFocusRequest += 1

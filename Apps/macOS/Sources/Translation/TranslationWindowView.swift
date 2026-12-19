@@ -35,6 +35,8 @@ struct TranslationWindowView: View {
   @State private var composeBarHeight: CGFloat = 92
   /// 原文を全部見せているか。訳す文が変わるたびに畳む
   @State private var sourceExpanded = false
+  /// 原文のカードで直している文
+  @State private var sourceDraft = ""
 
   /// 設定画面を開く前に、下の入力欄の打ちかけの文を預ける操作。設定画面へ移るとウィンドウを閉じるため
   private var windowActions: TranslationPanelActions {
@@ -116,7 +118,10 @@ struct TranslationWindowView: View {
               motion(.easeOut(duration: 0.4)), value: model.content?.showsFollowUpSuggestions)
           }
           // 質問を足した・回答が届いたら、いちばん新しいやり取りまで送る
-          .onChange(of: model.content?.source) { _, _ in sourceExpanded = false }
+          .onChange(of: model.content?.source) { _, _ in
+            sourceExpanded = false
+            model.isEditingSource = false
+          }
           .onChange(of: model.content?.followUps.last) { _, last in
             guard let last else { return }
             withAnimation(motion(.easeOut(duration: 0.25))) {
@@ -191,6 +196,12 @@ struct TranslationWindowView: View {
       situationDraft = ""
       focused = true
     }
+    // 原文を直すのをやめたら（Esc・「やめる」・訳し直し）、訳案の操作に戻す
+    .onChange(of: model.isEditingSource) { _, isEditing in
+      guard !isEditing else { return }
+      model.isComposing = false
+      focused = true
+    }
     .onKeyPress(.tab) {
       guard acceptsCandidateKeys else { return .ignored }
       actions.selectNext()
@@ -223,7 +234,8 @@ struct TranslationWindowView: View {
 
   /// 訳案の操作のキー（Tab・Enter・⌘C・@）を受けるか。状況・下の入力欄で打っている間は受けない
   private var acceptsCandidateKeys: Bool {
-    model.content != nil && !model.isEditingSituation && !model.isComposing
+    model.content != nil && !model.isEditingSituation && !model.isEditingSource
+      && !model.isComposing
   }
 
   /// 「動きを減らす」なら動かさない
@@ -388,49 +400,94 @@ struct TranslationWindowView: View {
         TranslationTargetMenu(
           target: content.target, choose: actions.chooseTarget, style: .chip)
       }
-      // 原文は1行に畳んでおき、右の矢印で開く（訳案を先に見せる）
-      HStack(alignment: .top, spacing: 8) {
-        Text(content.source)
-          .font(.system(size: 15))
-          .lineSpacing(3)
-          .lineLimit(sourceExpanded ? 8 : 1)
-          .truncationMode(.tail)
-          .textSelection(.enabled)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .accessibilityLabel("原文")
-          .accessibilityValue(content.source)
-        Button {
-          sourceExpanded.toggle()
-        } label: {
-          Image(systemName: sourceExpanded ? "chevron.up" : "chevron.up.chevron.down")
-            .frame(width: 24, height: 22)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.borderless)
-        .foregroundStyle(UtterTheme.translationSecondaryText)
-        .accessibilityLabel("原文の全体")
-        .accessibilityValue(sourceExpanded ? "開いています" : "畳んでいます")
-        .help(sourceExpanded ? "原文を畳む" : "原文を全部見る")
-      }
-      .animation(motion(.easeOut(duration: 0.2)), value: sourceExpanded)
-      HStack(spacing: 4) {
-        IconButton(systemName: "doc.on.doc", title: "原文をコピー") { actions.copySource() }
-        IconButton(systemName: "square.and.pencil", title: "原文を下の入力欄で直して訳し直す") {
-          // 質問を打つ欄にしていても、原文を訳し直す欄に戻す
-          model.composeMode = .translate
-          composeDraft = content.source
-          model.composeFocusRequest += 1
-        }
-        Spacer()
-        Text(Self.sourceKindNote(content))
-          .font(.caption)
+      if model.isEditingSource {
+        sourceEditor
+      } else {
+        // 原文は1行に畳んでおき、右の矢印で開く（訳案を先に見せる）
+        HStack(alignment: .top, spacing: 8) {
+          Text(content.source)
+            .font(.system(size: 15))
+            .lineSpacing(3)
+            .lineLimit(sourceExpanded ? 8 : 1)
+            .truncationMode(.tail)
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel("原文")
+            .accessibilityValue(content.source)
+          Button {
+            sourceExpanded.toggle()
+          } label: {
+            Image(systemName: sourceExpanded ? "chevron.up" : "chevron.up.chevron.down")
+              .frame(width: 24, height: 22)
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(.borderless)
           .foregroundStyle(UtterTheme.translationSecondaryText)
+          .accessibilityLabel("原文の全体")
+          .accessibilityValue(sourceExpanded ? "開いています" : "畳んでいます")
+          .help(sourceExpanded ? "原文を畳む" : "原文を全部見る")
+        }
+        .animation(motion(.easeOut(duration: 0.2)), value: sourceExpanded)
+        HStack(spacing: 4) {
+          IconButton(systemName: "doc.on.doc", title: "原文をコピー") { actions.copySource() }
+          IconButton(systemName: "square.and.pencil", title: "原文を直して訳し直す") {
+            sourceDraft = content.source
+            model.isEditingSource = true
+          }
+          Spacer()
+          Text(Self.sourceKindNote(content))
+            .font(.caption)
+            .foregroundStyle(UtterTheme.translationSecondaryText)
+        }
       }
     }
     .padding(.horizontal, 18)
     .padding(.vertical, 14)
     .background(UtterTheme.translationCard, in: RoundedRectangle(cornerRadius: 22))
     .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(UtterTheme.translationStroke))
+  }
+
+  /// 原文をその場で直す欄。Enter（設定による）で訳し直し、Esc か「やめる」で元に戻す。
+  /// 訳し直した文は打った文と同じ扱いで、コピーして使う
+  private var sourceEditor: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      AskQuestionFieldView(
+        text: $sourceDraft, placeholder: "原文", isEnabled: true,
+        accessibilityLabel: "原文を直す", allowsNewline: true,
+        newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
+        fontSize: 15, onSubmit: submitSourceEdit, onFocusChange: { model.isComposing = $0 }
+      )
+      .frame(height: 120)
+      .padding(.horizontal, 8)
+      .padding(.vertical, 4)
+      .background(UtterTheme.translationRow, in: RoundedRectangle(cornerRadius: 14))
+      .overlay(
+        RoundedRectangle(cornerRadius: 14).strokeBorder(UtterTheme.translationAccent.opacity(0.6)))
+      let characters = sourceDraft.trimmingCharacters(in: .whitespacesAndNewlines).count
+      if characters > TranslationComposeMode.translate.maxCharacters {
+        Text("訳す文は\(TranslationComposeMode.translate.maxCharacters)文字までです（いま\(characters)文字）。")
+          .font(.callout)
+          .foregroundStyle(UtterTheme.translationSecondaryText)
+      }
+      HStack(spacing: 8) {
+        Text("直した文の訳はコピーして使います")
+          .font(.caption)
+          .foregroundStyle(UtterTheme.translationSecondaryText)
+        Spacer()
+        OutlineButton(title: "やめる", systemImage: "xmark") { model.isEditingSource = false }
+          .help("直すのをやめる（Esc）")
+        PrimaryButton(title: "訳し直す ↵", action: submitSourceEdit)
+          .disabled(sourceDraft.allSatisfy(\.isWhitespace))
+          .help("訳し直す（\(model.composeKeys.submitLabel)・\(model.composeKeys.newlineLabel) で改行）")
+      }
+    }
+  }
+
+  /// 直した原文を訳し直す。送れない（送っている途中・上限）ときは、直した文を残す
+  private func submitSourceEdit() {
+    guard actions.translateText(sourceDraft) else { return }
+    model.isEditingSource = false
+    focused = true
   }
 
   /// 原文の出どころの案内。置き換えられないときは、コピーして使うことを伝える

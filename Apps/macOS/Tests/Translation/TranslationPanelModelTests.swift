@@ -14,6 +14,15 @@ struct TranslationPanelModelTests {
     #expect(!model.cancelSituationEditing())
   }
 
+  @Test("TRN-14: 原文を直している間の Esc は直すのをやめるだけで、ウィンドウを閉じない")
+  func escapeCancelsSourceEditing() {
+    let model = TranslationPanelModel()
+    model.isEditingSource = true
+    #expect(model.cancelSituationEditing())
+    #expect(!model.isEditingSource)
+    #expect(!model.cancelSituationEditing())
+  }
+
   @Test("TRN-16: 設定画面へ移る前に預けた打ちかけの文は、ウィンドウを閉じても残り、次に開いたときに一度だけ受け取れる")
   func keepsDraftAcrossSettingsTrip() {
     let model = TranslationPanelModel()
