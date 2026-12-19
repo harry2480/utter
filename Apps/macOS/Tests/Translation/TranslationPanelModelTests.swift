@@ -70,4 +70,31 @@ struct TranslationPanelModelTests {
     model.keepDraftForSettings("")
     #expect(model.takeKeptDraft() == nil)
   }
+
+  @Test("コピーしたら「コピーしました」を出し、しばらくすると消す")
+  func announcesCopied() async throws {
+    let model = TranslationPanelModel()
+    #expect(!model.showsCopied)
+    model.announceCopied()
+    #expect(model.showsCopied)
+    try await Task.sleep(for: TranslationPanelModel.copiedDuration)
+    #expect(await eventually { !model.showsCopied })
+  }
+
+  @Test("出している間に続けてコピーしても、そのたびに読み上げのきっかけを増やす")
+  func countsEachCopy() {
+    let model = TranslationPanelModel()
+    model.announceCopied()
+    model.announceCopied()
+    #expect(model.showsCopied)
+    #expect(model.copiedCount == 2)
+  }
+
+  @Test("閉じて開き直したら、前のコピーの知らせを残さない")
+  func resetClearsCopied() {
+    let model = TranslationPanelModel()
+    model.announceCopied()
+    model.reset()
+    #expect(!model.showsCopied)
+  }
 }

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import UtterAI
 import UtterText
@@ -37,6 +38,8 @@ struct TranslationWindowView: View {
   @State private var sourceExpanded = false
   /// 原文のカードで直している文
   @State private var sourceDraft = ""
+  /// 結果が見えている範囲より下に続いているか。続いているときだけ「↓」を出す
+  @State private var hasMoreBelow = false
 
   /// 設定画面を開く前に、下の入力欄の打ちかけの文を預ける操作。設定画面へ移るとウィンドウを閉じるため
   private var windowActions: TranslationPanelActions {
@@ -103,6 +106,11 @@ struct TranslationWindowView: View {
               } else {
                 emptyState
               }
+              // 「↓」で送る先（結果のいちばん下）
+              Color.clear
+                .frame(height: 1)
+                .id(Self.bottomAnchor)
+                .accessibilityHidden(true)
             }
             .padding(.horizontal, 16)
             .padding(.top, 4)
@@ -115,6 +123,36 @@ struct TranslationWindowView: View {
             .animation(
               motion(.easeOut(duration: 0.4)), value: model.content?.showsFollowUpSuggestions)
           }
+          // 見えている範囲の下に、目で分かるほどの続きがあるか
+          .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y + geometry.containerSize.height
+              < geometry.contentSize.height - Self.moreBelowThreshold
+          } action: { _, more in
+            hasMoreBelow = more
+          }
+          // 続きがあるときだけ、下の真ん中に「↓」を出す。押すといちばん下まで送る
+          .overlay(alignment: .bottom) {
+            if hasMoreBelow, model.content != nil {
+              Button {
+                withAnimation(motion(.easeOut(duration: 0.3))) {
+                  proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                }
+              } label: {
+                Image(systemName: "arrow.down")
+                  .font(.body.weight(.semibold))
+                  .frame(width: 36, height: 36)
+                  .background(UtterTheme.translationCard, in: Circle())
+                  .overlay(Circle().strokeBorder(UtterTheme.translationStroke))
+                  .contentShape(Circle())
+              }
+              .buttonStyle(.plain)
+              .padding(.bottom, 20)
+              .help("いちばん下まで送る")
+              .accessibilityLabel("いちばん下まで送る")
+              .transition(.opacity)
+            }
+          }
+          .animation(motion(.easeOut(duration: 0.2)), value: hasMoreBelow)
           // 質問を足した・回答が届いたら、いちばん新しいやり取りまで送る
           .onChange(of: model.content?.source) { _, _ in
             sourceExpanded = false
@@ -136,6 +174,31 @@ struct TranslationWindowView: View {
               composeBarHeight = $0
             }
         }
+      }
+      // コピーしたら、下の入力欄の上に「コピーしました」をしばらく出す
+      .overlay(alignment: .bottom) {
+        if model.showsCopied {
+          Label("コピーしました", systemImage: "checkmark")
+            .font(.callout.weight(.semibold))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(UtterTheme.translationCard, in: Capsule())
+            .overlay(Capsule().strokeBorder(UtterTheme.translationStroke))
+            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+            .padding(.bottom, (model.content != nil ? composeBarHeight : 0) + 12)
+            .transition(.opacity.combined(with: .offset(y: 6)))
+            .allowsHitTesting(false)
+            .accessibilityAddTraits(.isStaticText)
+        }
+      }
+      .animation(motion(.easeOut(duration: 0.2)), value: model.showsCopied)
+      // 出している間に続けてコピーしても、コピーできるたびに VoiceOver で読み上げる
+      .onChange(of: model.copiedCount) {
+        NSAccessibility.post(
+          element: NSApp as Any, notification: .announcementRequested,
+          userInfo: [
+            .announcement: "コピーしました", .priority: NSAccessibilityPriorityLevel.high.rawValue,
+          ])
       }
       // 調整パネル（TRN-16）。開いている間は、パネルの外を押すと閉じる
       .overlay {
@@ -235,6 +298,11 @@ struct TranslationWindowView: View {
     model.content != nil && !model.isEditingSituation && !model.isEditingSource
       && !model.isComposing
   }
+
+  /// 「↓」で送る先の印
+  private static let bottomAnchor = "translation-bottom"
+  /// 下に続きがあるとみなす、見えている範囲の外の高さ（少しだけはみ出しているときは出さない）
+  private static let moreBelowThreshold: CGFloat = 24
 
   /// 「動きを減らす」なら動かさない
   private func motion(_ animation: Animation) -> Animation? {

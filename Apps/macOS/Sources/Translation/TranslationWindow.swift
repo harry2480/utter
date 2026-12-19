@@ -200,7 +200,9 @@ final class TranslationWindow: TranslationPresenting {
       item.setData(Data(), forType: NSPasteboard.PasteboardType(marker))
     }
     pasteboard.clearContents()
-    return pasteboard.writeObjects([item])
+    let copied = pasteboard.writeObjects([item])
+    if copied { model.announceCopied() }
+    return copied
   }
 
   private static let inactiveActions = TranslationPanelActions(

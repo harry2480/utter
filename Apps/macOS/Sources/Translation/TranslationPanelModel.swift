@@ -32,6 +32,24 @@ final class TranslationPanelModel {
   private(set) var draftKeptForSettings: String?
   /// 下の入力欄を、別の文を訳す欄にするか、続きの質問を打つ欄にするか（TRN-17）
   var composeMode: TranslationComposeMode = .translate
+  /// 「コピーしました」を出しているか。コピーしてから `copiedDuration` の間だけ出す
+  private(set) var showsCopied = false
+  /// コピーできた回数。出している間に続けてコピーしても、そのたびに読み上げるきっかけにする
+  private(set) var copiedCount = 0
+  private var copiedDismissal: Task<Void, Never>?
+  static let copiedDuration: Duration = .milliseconds(1600)
+
+  /// コピーできたことを、ウィンドウの下にしばらく出す。続けてコピーしたら、出す時間を延ばす
+  func announceCopied() {
+    showsCopied = true
+    copiedCount += 1
+    copiedDismissal?.cancel()
+    copiedDismissal = Task { [weak self] in
+      try? await Task.sleep(for: Self.copiedDuration)
+      guard !Task.isCancelled else { return }
+      self?.showsCopied = false
+    }
+  }
 
   /// 下の入力欄で、送る・改行するときの修飾キー（TRN-16）
   var composeKeys: TranslationComposeKeys {
@@ -92,6 +110,10 @@ final class TranslationPanelModel {
     composeMode = .translate
     history = TranslationHistoryList()
     usageText = nil
+    // 閉じる前のコピーの知らせを、開き直したときに残さない
+    copiedDismissal?.cancel()
+    copiedDismissal = nil
+    showsCopied = false
   }
 }
 
