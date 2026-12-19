@@ -179,7 +179,7 @@ struct PanelFoundationTests {
     #expect(panel.canBecomeKey)
     #expect(!panel.canBecomeMain)
     #expect(!panel.hidesOnDeactivate)
-    // 窓の閉じる・最小化・最大化のボタンは出さない（閉じるボタンは中身に置く）
+    // 窓の閉じる・最小化・最大化のボタンは出さない（Esc で閉じる）
     for kind in NSWindow.standardButtonKinds {
       #expect(panel.standardWindowButton(kind)?.isHidden ?? true)
     }
@@ -193,5 +193,44 @@ struct PanelFoundationTests {
     panel.close()
     #expect(panel.contentView == nil)
     #expect(closed == 1)
+  }
+}
+
+/// 入力欄の Enter の扱い（TRN-13・TRN-16）。⌘Enter・⌃Enter は設定によらず送る
+@MainActor
+struct AskQuestionReturnActionTests {
+  @Test("Enter で送る設定: Enter・⌘Enter・⌃Enter で送り、Shift+Enter で改行する")
+  func sendsOnEnter() {
+    let extra: [NSEvent.ModifierFlags] = [.command, .control]
+    func action(_ modifiers: NSEvent.ModifierFlags) -> AskReturnKey {
+      AskReturnKey.action(
+        modifiers: modifiers, newline: .shift, submit: [], extraSubmit: extra)
+    }
+    #expect(action([]) == .submit)
+    #expect(action(.command) == .submit)
+    #expect(action(.control) == .submit)
+    #expect(action(.shift) == .newline)
+    #expect(action([.command, .shift]) == .passThrough)
+    #expect(action(.capsLock) == .submit)
+  }
+
+  @Test("Enter で改行する設定: Shift+Enter・⌘Enter・⌃Enter で送り、Enter で改行する")
+  func newlineOnEnter() {
+    let extra: [NSEvent.ModifierFlags] = [.command, .control]
+    func action(_ modifiers: NSEvent.ModifierFlags) -> AskReturnKey {
+      AskReturnKey.action(
+        modifiers: modifiers, newline: [], submit: .shift, extraSubmit: extra)
+    }
+    #expect(action([]) == .newline)
+    #expect(action(.shift) == .submit)
+    #expect(action(.command) == .submit)
+    #expect(action(.control) == .submit)
+  }
+
+  @Test("聞くパネル（ほかに送るキーなし）は ⌘Enter で改行のまま")
+  func askPanelUnchanged() {
+    #expect(
+      AskReturnKey.action(
+        modifiers: .command, newline: .command, submit: [], extraSubmit: []) == .newline)
   }
 }

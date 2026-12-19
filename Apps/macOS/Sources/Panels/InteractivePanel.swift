@@ -10,15 +10,20 @@ import SwiftUI
 /// - Esc で閉じる。ただし日本語入力の変換中（未確定の文字がある間）の Esc は入力メソッドに渡し、閉じない
 /// - ライト・ダークはシステムの外観に従う（中身は SwiftUI の意味の色・素材を使う）
 /// - 閉じたら中身を外す（訳案・回答をパネルに残さない）
-/// - 窓の閉じる・最小化・最大化のボタンは出さない（閉じるボタンは中身に置き、Esc でも閉じる）
-/// - 外（ほかのアプリの窓など）を押してキー入力を受けなくなったら、ふつうの窓の高さに下げ、押した窓の後ろへ回す（閉じない）。
-///   パネルを押すか `bringToFront()` で、また最前面に浮かべる
+/// - 窓の閉じる・最小化・最大化のボタンは出さない（気軽に聞くは閉じるボタンを中身に置く。どちらも Esc で閉じる）
+/// - 外（ほかのアプリの窓など）を押したら、ふつうの窓の高さに下げ、押した窓の後ろへ回す（閉じない）。
+///   パネルを押すか `bringToFront()` で、また最前面に浮かべる。
+///   ショートカット（fn+J など）で開いたときは utter が前面のアプリにならないため、前面のアプリの窓を押しても
+///   パネルはキー入力を外れた知らせ（`resignKey`）を受けない。そのため、ほかのアプリへの押下も見張って下げる
 @MainActor
 final class InteractivePanel: NSPanel {
   /// 閉じたとき（Esc・閉じるボタン・`close()`）に1回呼ぶ
   var onClose: (() -> Void)?
   /// Esc（変換中を除く）を押したときに呼ぶ。設定しなければ閉じる。気軽に聞くは、履歴を閉じる・回答を止める・閉じるを順に選ぶ
   var onEscape: (() -> Void)?
+  /// ほかのアプリへの押下の見張り（`NSEvent` のグローバルな監視）。出している間だけ置く。
+  /// マウスの押下の監視にはアクセシビリティの許可は要らない。押した位置だけを使い、どのアプリを押したかは読まない
+  private var outsideClickMonitor: Any?
 
   init(title: String) {
     super.init(
@@ -72,6 +77,39 @@ final class InteractivePanel: NSPanel {
     return true
   }
 
+  /// ほかのアプリの窓を押した（`point` は AppKit の画面座標）。浮かんでいれば、ふつうの窓の高さに下げ、押した窓の後ろへ回す
+  func lowerForOutsideClick(at point: CGPoint) {
+    guard isVisible, !isLowered, !frame.contains(point) else { return }
+    level = Self.loweredLevel
+    // 高さを下げただけでは、ふつうの窓の中でいちばん手前に残るため、押した窓のすぐ後ろへ回す
+    let clicked = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+    // utter が前面のアプリでないときはキー入力を受けたままになっているため、一度外してキーを手放す。
+    // 手放さないと、ショートカット・押し直しで浮かべても、すでにキーとしてキー入力を取り直さないことがある
+    if isKeyWindow { orderOut(nil) }
+    if clicked > 0, clicked != windowNumber {
+      order(.below, relativeTo: clicked)
+    } else {
+      orderBack(nil)
+    }
+  }
+
+  private func startWatchingOutsideClicks() {
+    guard outsideClickMonitor == nil else { return }
+    // グローバルな監視は、ほかのアプリへ届く出来事だけを、メインスレッドで知らせる
+    outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
+      matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.lowerForOutsideClick(at: NSEvent.mouseLocation)
+      }
+    }
+  }
+
+  private func stopWatchingOutsideClicks() {
+    if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
+    outsideClickMonitor = nil
+  }
+
   /// 中身を置き換えて、`anchor`（AppKit の画面座標の選択範囲。分からなければ `nil`）の近くに出し、キー入力を受ける
   func present(_ content: some View, anchor: CGRect?) {
     let hosting = NSHostingView(rootView: AnyView(content.background(.regularMaterial)))
@@ -85,6 +123,7 @@ final class InteractivePanel: NSPanel {
       display: true)
     level = Self.raisedLevel
     makeKeyAndOrderFront(nil)
+    startWatchingOutsideClicks()
   }
 
   /// 中身を置き換えて、`size` の大きさでマウスのある画面の中央に出し、キー入力を受ける（翻訳ウィンドウ, TRN-14）。
@@ -97,6 +136,7 @@ final class InteractivePanel: NSPanel {
     setFrame(FloatingPanelPlacement.centered(size: size, in: mouseScreenFrame), display: true)
     level = Self.raisedLevel
     makeKeyAndOrderFront(nil)
+    startWatchingOutsideClicks()
   }
 
   /// マウスのある画面の、Dock・メニューバーを除いた範囲
@@ -107,6 +147,12 @@ final class InteractivePanel: NSPanel {
   }
 
   override func sendEvent(_ event: NSEvent) {
+    // 下がっているパネルを押したら、また浮かべる。外の押下で下げたときはキー入力を受けたままのことがあり、
+    // そのときは `becomeKey` が呼ばれないため、ここで浮かべる
+    if isLowered, [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
+      level = Self.raisedLevel
+      orderFront(nil)
+    }
     if event.type == .keyDown,
       Self.closesOnKey(
         keyCode: event.keyCode, modifiers: event.modifierFlags,
@@ -124,6 +170,7 @@ final class InteractivePanel: NSPanel {
 
   override func close() {
     let wasVisible = isVisible || contentView != nil
+    stopWatchingOutsideClicks()
     super.close()
     contentView = nil
     if wasVisible { onClose?() }

@@ -1,0 +1,117 @@
+import Foundation
+import Testing
+import UtterAI
+import UtterCore
+import UtterPersistence
+import UtterText
+
+/// 翻訳ウィンドウの左の一覧から履歴を1件消す（TRN-12）。AX・ウィンドウ・クラウド AI・データベースは Stub に置き換え、ネットワークに出ない
+@MainActor
+struct TranslationHistoryDeleteTests {
+  private static let target = InsertionTargetID(rawValue: "translated")
+  private static let app = "com.example.chat"
+
+  let log = InsertionLog()
+  let field = FakeTextField(
+    value: "Hello. Thanks.", selection: FieldSnapshot.Selection(location: 7, length: 7))
+  let inspector = StubInspector(
+    targets: [
+      FocusedInsertionTarget(
+        id: TranslationHistoryDeleteTests.target, app: TranslationHistoryDeleteTests.app,
+        secureField: .off)
+    ],
+    recorded: TranslationHistoryDeleteTests.target)
+  let presenter = StubTranslationPresenter()
+  let sender = StubTranslationRequestSender()
+  let history = StubTranslationHistory()
+
+  private static let natural = TranslationCandidate(tone: .natural, text: "ありがとう。")
+
+  init() {
+    sender.events = { _ in
+      [
+        .finished(
+          TranslationResult(
+            candidates: [Self.natural], note: nil, backTranslation: nil, keyPhrases: [],
+            usage: nil))
+      ]
+    }
+  }
+
+  private func coordinator() -> TranslationCoordinator {
+    TranslationCoordinator(
+      inspector: inspector, field: StubEditField(field: field, target: Self.target, log: log),
+      permissions: StubPermissions(), clock: StubClock(log: log),
+      detector: StubLanguageDetector(.language(.english)), presenter: presenter, sender: sender,
+      speaker: StubTranslationSpeaker(), history: history,
+      now: { Date(timeIntervalSince1970: 1_800_000_000) })
+  }
+
+  private static func entry(_ source: String) -> TranslationHistoryEntry {
+    TranslationHistoryEntry(
+      createdAt: Date(timeIntervalSince1970: 1_700_000_000), source: source,
+      sourceLanguage: "en", target: "ja", candidates: [.init(tone: "natural", text: "訳")],
+      note: nil)
+  }
+
+  private var lastList: TranslationHistoryList? {
+    presenter.events.reversed().lazy.compactMap { event -> TranslationHistoryList? in
+      if case .history(let list) = event { return list }
+      return nil
+    }.first
+  }
+
+  @Test("TRN-12: 一覧の件を消すと、すぐ一覧から外し、保存層からも消す。開いていない件なら画面はそのまま")
+  func deletesListedEntry() async {
+    let kept = Self.entry("Keep me.")
+    let removed = Self.entry("Remove me.")
+    history.seed(kept)
+    history.seed(removed)
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    await coordinator.waitForHistory()
+    coordinator.openHistory(kept.id)
+
+    coordinator.deleteHistory(removed.id)
+    #expect(lastList?.items.map(\.id) == [kept.id])
+    await coordinator.waitForHistory()
+
+    #expect(history.removedIDs == [removed.id])
+    #expect(history.stored.map(\.id) == [kept.id])
+    #expect(lastList?.items.map(\.id) == [kept.id])
+    #expect(coordinator.content?.source == "Keep me.")
+    #expect(sender.requests.isEmpty)
+  }
+
+  @Test("TRN-12: 開いている件を消すと空の状態に戻し、後から保存し直さない")
+  func deletingOpenEntryClearsWindow() async {
+    let coordinator = coordinator()
+    #expect(coordinator.begin() == nil)
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    let id = history.stored.first?.id ?? UUID()
+
+    coordinator.deleteHistory(id)
+    #expect(coordinator.content == nil)
+    await coordinator.waitForHistory()
+
+    #expect(history.stored.isEmpty)
+    #expect(lastList?.items.isEmpty == true)
+  }
+
+  @Test("TRN-12: 消す前に積んでいた同じ件の保存は、消した後に書き込まない（消した件を生き返らせない）")
+  func queuedWriteDoesNotResurrect() async {
+    history.pausesWrites = true
+    let coordinator = coordinator()
+    #expect(coordinator.begin() == nil)
+    await coordinator.waitForTranslation()
+    // 書き込みを待たせている間に、一覧に出る前の件を消す
+    let id = coordinator.activeHistoryIDForTesting ?? UUID()
+    coordinator.deleteHistory(id)
+    history.resumeWrites()
+    await coordinator.waitForHistory()
+
+    #expect(history.stored.isEmpty)
+    #expect(history.removedIDs == [id])
+  }
+}

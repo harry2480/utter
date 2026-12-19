@@ -134,6 +134,8 @@ struct TranslationComposeKeys: Hashable, Sendable {
   let submit: NSEvent.ModifierFlags
   /// 改行する修飾キー
   let newline: NSEvent.ModifierFlags
+  /// 設定によらず送る修飾キー（⌘Enter・⌃Enter）
+  let extraSubmit: [NSEvent.ModifierFlags] = [.command, .control]
 
   init(sendsOnEnter: Bool) {
     submit = sendsOnEnter ? [] : .shift
@@ -144,6 +146,8 @@ struct TranslationComposeKeys: Hashable, Sendable {
   var submitLabel: String { submit.isEmpty ? "Enter" : "Shift+Enter" }
   /// 改行するキーの表記
   var newlineLabel: String { newline.isEmpty ? "Enter" : "Shift+Enter" }
+  /// 送るキーをすべて並べた表記（ボタンのヘルプに使う）
+  var submitKeysLabel: String { "\(submitLabel)・⌘Enter" }
 
   func hash(into hasher: inout Hasher) {
     hasher.combine(submit.rawValue)

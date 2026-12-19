@@ -4,7 +4,7 @@ import UtterText
 
 /// 翻訳ウィンドウの中身（2.8節, TRN-02〜06・12〜14, #441）。
 ///
-/// 左の列に、アプリのマーク・訳す先の言語・「あたらしく翻訳」・履歴の一覧・「この Mac の中だけに保存」・今月の推定費用を置く。
+/// 左の列に、アプリのマーク・訳す先の言語・「あたらしく翻訳」・履歴の一覧（消せる）・今月の推定費用を置く。
 /// 右に、原文のカード（言語のチップとコピー・入力欄で直す）、読み込み中の表示（点が弾む）、訳案のカード
 /// （トーンの切り替え・訳文・解説・「調整」「戻して確認」「入力欄に置き換え ↵」）、キーフレーズのカード（開閉できる, TRN-15）を置き、
 /// 下に別の文を打って訳す入力欄を置く。
@@ -58,12 +58,10 @@ struct TranslationWindowView: View {
         .frame(width: 1)
         .accessibilityHidden(true)
       VStack(spacing: 0) {
-        // 閉じるボタンの段。スクロールしないので、中身が下に潜っても重ならない
-        HStack {
-          Spacer()
-          closeButton
-        }
-        .frame(height: 40)
+        // 透明なタイトルバーの分の余白。閉じるボタンは置かない（Esc で閉じる。ほかの窓を押すと後ろへ回る）
+        Color.clear
+          .frame(height: 28)
+          .accessibilityHidden(true)
         ScrollViewReader { proxy in
           ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -291,6 +289,7 @@ struct TranslationWindowView: View {
           text: $composeDraft, placeholder: "好きな言語で入力…", isEnabled: true,
           accessibilityLabel: "翻訳する文", allowsNewline: true,
           newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
+          extraSubmitModifiers: model.composeKeys.extraSubmit,
           focusRequest: model.composeFocusRequest, fontSize: 19,
           onSubmit: submitCompose, onFocusChange: { model.isComposing = $0 }
         )
@@ -343,7 +342,7 @@ struct TranslationWindowView: View {
           }
           .buttonStyle(.plain)
           .disabled(isEmpty)
-          .help("翻訳する（\(model.composeKeys.submitLabel)・\(model.composeKeys.newlineLabel) で改行）")
+          .help("翻訳する（\(model.composeKeys.submitKeysLabel)・\(model.composeKeys.newlineLabel) で改行）")
         }
       }
       .padding(.horizontal, 18)
@@ -455,6 +454,7 @@ struct TranslationWindowView: View {
         text: $sourceDraft, placeholder: "原文", isEnabled: true,
         accessibilityLabel: "原文を直す", allowsNewline: true,
         newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
+        extraSubmitModifiers: model.composeKeys.extraSubmit,
         fontSize: 15, onSubmit: submitSourceEdit, onFocusChange: { model.isComposing = $0 }
       )
       .frame(height: 120)
@@ -478,7 +478,7 @@ struct TranslationWindowView: View {
           .help("直すのをやめる（Esc）")
         PrimaryButton(title: "訳し直す ↵", action: submitSourceEdit)
           .disabled(!canSubmitSourceEdit)
-          .help("訳し直す（\(model.composeKeys.submitLabel)・\(model.composeKeys.newlineLabel) で改行）")
+          .help("訳し直す（\(model.composeKeys.submitKeysLabel)・\(model.composeKeys.newlineLabel) で改行）")
       }
     }
   }
@@ -708,6 +708,7 @@ struct TranslationWindowView: View {
           text: $composeDraft, placeholder: mode.placeholder, isEnabled: true,
           accessibilityLabel: mode.placeholder, allowsNewline: true,
           newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
+          extraSubmitModifiers: model.composeKeys.extraSubmit,
           focusesOnAppear: false, focusRequest: model.composeFocusRequest,
           onSubmit: submitCompose, onFocusChange: { model.isComposing = $0 }
         )
@@ -723,7 +724,7 @@ struct TranslationWindowView: View {
         .disabled(composeDraft.allSatisfy(\.isWhitespace))
         .opacity(composeDraft.allSatisfy(\.isWhitespace) ? 0.4 : 1)
         .accessibilityLabel(mode.submitTitle)
-        .help("\(mode.submitTitle)（\(model.composeKeys.submitLabel)）")
+        .help("\(mode.submitTitle)（\(model.composeKeys.submitKeysLabel)）")
       }
       .padding(.leading, 12)
       .padding(.trailing, 8)
@@ -794,19 +795,6 @@ struct TranslationWindowView: View {
     }
   }
 
-  private var closeButton: some View {
-    Button {
-      actions.close()
-    } label: {
-      Image(systemName: "xmark")
-        .frame(width: 28, height: 28)
-    }
-    .buttonStyle(.borderless)
-    .foregroundStyle(UtterTheme.translationSecondaryText)
-    .padding(.trailing, 12)
-    .accessibilityLabel("閉じる")
-    .help("閉じる（Esc）")
-  }
 }
 
 // MARK: - 左の列
@@ -877,10 +865,6 @@ private struct TranslationSidebar: View {
         }
       }
       .accessibilityLabel("翻訳の履歴")
-      Label("この Mac の中だけに保存", systemImage: "lock")
-        .font(.caption)
-        .foregroundStyle(UtterTheme.translationSecondaryText)
-        .padding(.horizontal, 12)
     } else {
       Text("履歴を残さない設定です。設定の「翻訳」で変えられます。")
         .font(.callout)
@@ -891,28 +875,61 @@ private struct TranslationSidebar: View {
   }
 
   private func historyRow(_ item: TranslationHistoryList.Item, isSelected: Bool) -> some View {
-    Button {
-      actions.openHistory(item.id)
-    } label: {
-      Text(item.title)
-        .lineLimit(1)
-        .truncationMode(.tail)
-        .fontWeight(isSelected ? .semibold : .regular)
-        .foregroundStyle(
-          isSelected ? UtterTheme.translationText : UtterTheme.translationSecondaryText
-        )
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-          isSelected ? UtterTheme.translationSelectedRow : Color.clear,
-          in: RoundedRectangle(cornerRadius: 12)
-        )
-        .contentShape(Rectangle())
+    TranslationHistoryRow(
+      item: item, isSelected: isSelected, open: { actions.openHistory(item.id) },
+      delete: { actions.deleteHistory(item.id) })
+  }
+}
+
+/// 履歴の1行（TRN-12）。押すと開き直す。マウスを載せた・選んでいる行には消すボタンを出し、右クリックでも消せる
+private struct TranslationHistoryRow: View {
+  let item: TranslationHistoryList.Item
+  let isSelected: Bool
+  let open: () -> Void
+  let delete: () -> Void
+  @State private var isHovered = false
+
+  var body: some View {
+    HStack(spacing: 0) {
+      Button(action: open) {
+        Text(item.title)
+          .lineLimit(1)
+          .truncationMode(.tail)
+          .fontWeight(isSelected ? .semibold : .regular)
+          .foregroundStyle(
+            isSelected ? UtterTheme.translationText : UtterTheme.translationSecondaryText
+          )
+          .padding(.leading, 12)
+          .padding(.vertical, 8)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityAddTraits(isSelected ? .isSelected : [])
+      .accessibilityHint("履歴の翻訳を開きます（コピーだけ使えます）")
+      Button(action: delete) {
+        Image(systemName: "trash")
+          .font(.caption)
+          .frame(width: 28, height: 28)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.borderless)
+      .foregroundStyle(UtterTheme.translationSecondaryText)
+      .opacity(isHovered || isSelected ? 1 : 0)
+      // 見えない間は押せなくする（見えないボタンで消さない）
+      .allowsHitTesting(isHovered || isSelected)
+      .accessibilityLabel("この履歴を消す")
+      .help("この履歴を消す")
+      .padding(.trailing, 4)
     }
-    .buttonStyle(.plain)
-    .accessibilityAddTraits(isSelected ? .isSelected : [])
-    .accessibilityHint("履歴の翻訳を開きます（コピーだけ使えます）")
+    .background(
+      isSelected ? UtterTheme.translationSelectedRow : Color.clear,
+      in: RoundedRectangle(cornerRadius: 12)
+    )
+    .onHover { isHovered = $0 }
+    .contextMenu {
+      Button("この履歴を消す", systemImage: "trash", role: .destructive, action: delete)
+    }
   }
 }
 

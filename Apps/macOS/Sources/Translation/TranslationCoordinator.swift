@@ -98,6 +98,8 @@ final class TranslationCoordinator {
   private var historyWrite: Task<Void, Never>?
   /// 履歴へ書き込みを頼んだ数と、書き込みを終えた数。一覧が書き込みを終えた後に読んだものかを見分ける
   private var historyWritesRequested = 0
+  /// 左の一覧で消した履歴（TRN-12）。積んであった・後から来る同じ件の書き込みを断り、消した件を生き返らせない
+  private var deletedHistoryIDs: Set<UUID> = []
   private var historyWritesFinished = 0
   /// 一覧（`historyEntries`）を読み始めた時点で書き込みを終えていた数
   private var historyEntriesReflectsWrites = 0
@@ -162,6 +164,8 @@ final class TranslationCoordinator {
 
   /// 出している翻訳の内容。開いていない・空の状態なら `nil`
   var content: TranslationPanelContent? { active?.content }
+  /// いまの翻訳を保存する履歴の件（テスト用）
+  var activeHistoryIDForTesting: UUID? { active?.historyID }
 
   /// 元に戻せる置き換えがあるか
   var canUndo: Bool { committed != nil }
@@ -426,6 +430,34 @@ final class TranslationCoordinator {
     showHistoryList()
   }
 
+  /// 左の一覧の履歴を1件消す（TRN-12）。開いている件なら、空の状態に戻す。
+  ///
+  /// 削除は履歴への書き込みと同じ順に積み、先に積んだ同じ件の保存が後から書き込まれないようにする。
+  /// 消した件は、この後の保存（開いていた件の言い直しなど）でも書き込まない
+  func deleteHistory(_ id: UUID) {
+    guard isWindowOpen else { return }
+    deletedHistoryIDs.insert(id)
+    if pendingHistoryOpen?.id == id { pendingHistoryOpen = nil }
+    if active?.historyID == id {
+      // 書き込みを待って開こうとしていた別の件は、空の状態にした後も待ち続ける
+      let pendingID = pendingHistoryOpen?.id
+      refusedHistoryIDs.insert(id)
+      startNew()
+      if let pendingID { pendingHistoryOpen = (pendingID, generation) }
+    }
+    historyEntries.removeAll { $0.id == id }
+    showHistoryList()
+    let previous = historyWrite
+    let history = history
+    historyWritesRequested += 1
+    historyWrite = Task { [weak self] in
+      await previous?.value
+      await history.remove(id)
+      self?.historyWritesFinished += 1
+      self?.reloadHistory()
+    }
+  }
+
   /// 設定画面で履歴を全部消した・設定が変わったときに、一覧を読み直す
   func reloadHistory() {
     guard isWindowOpen else { return }
@@ -438,7 +470,8 @@ final class TranslationCoordinator {
     historyLoad = Task { [weak self] in
       let entries = history.isEnabled ? await history.entries() : []
       guard let self, number == historyLoadNumber, isWindowOpen, !Task.isCancelled else { return }
-      historyEntries = entries
+      // 削除を保存層に書く前に読んだ一覧でも、消した件を戻さない
+      historyEntries = entries.filter { !deletedHistoryIDs.contains($0.id) }
       historyEntriesGeneration = loadGeneration
       historyEntriesReflectsWrites = reflectsWrites
       showHistoryList()
@@ -496,7 +529,8 @@ final class TranslationCoordinator {
   /// 訳案が届き終わった翻訳を履歴に保存する（TRN-12）。機密・無効・全削除の判定は保存層が書き込みの中で行う
   private func recordHistory() {
     guard let translation = active, translation.content.phase == .finished,
-      !refusedHistoryIDs.contains(translation.historyID)
+      !refusedHistoryIDs.contains(translation.historyID),
+      !deletedHistoryIDs.contains(translation.historyID)
     else { return }
     // 履歴がオフなら保存せず、オンに戻しても後から保存しない（オフの間の会話を遡って保存しない）
     guard history.isEnabled else {
@@ -524,8 +558,11 @@ final class TranslationCoordinator {
     historyWritesRequested += 1
     historyWrite = Task { [weak self] in
       await previous?.value
-      // 先に積んだ同じ翻訳の書き込みが履歴オフで断られていれば、後の書き込みもしない（オンに戻っていても）
-      if self?.refusedHistoryIDs.contains(entry.id) == true {
+      // 先に積んだ同じ翻訳の書き込みが履歴オフで断られていれば、後の書き込みもしない（オンに戻っていても）。
+      // 積んだ後に左の一覧で消した件も書き込まない
+      if self?.deletedHistoryIDs.contains(entry.id) == true
+        || self?.refusedHistoryIDs.contains(entry.id) == true
+      {
         self?.historyWritesFinished += 1
         self?.reloadHistory()
         return
@@ -1357,7 +1394,7 @@ final class TranslationCoordinator {
 
   // MARK: - 閉じる
 
-  /// ウィンドウを閉じる（Esc・閉じるボタン）。送信中なら止める。元に戻せる置き換えは残す
+  /// ウィンドウを閉じる（Esc）。送信中なら止める。元に戻せる置き換えは残す
   func close() {
     // 続きの質問の回答の途中なら、届いた分を残して履歴に保存してから閉じる
     settleFollowUp(showsPanel: false)

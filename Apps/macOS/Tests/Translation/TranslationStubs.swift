@@ -1,3 +1,4 @@
+import Foundation
 import UtterAI
 import UtterCore
 import UtterPersistence
@@ -239,6 +240,13 @@ final class StubTranslationHistory: TranslationHistoryAccess {
   }
 
   func entries() async -> [TranslationHistoryEntry] { isEnabled ? stored : [] }
+
+  private(set) var removedIDs: [UUID] = []
+
+  func remove(_ id: UUID) async {
+    removedIDs.append(id)
+    stored.removeAll { $0.id == id }
+  }
 
   /// 保存済みの件として置く（開き直しのテスト用）
   func seed(_ entry: TranslationHistoryEntry) { stored.insert(entry, at: 0) }
