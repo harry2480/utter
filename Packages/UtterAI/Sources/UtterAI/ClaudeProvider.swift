@@ -296,11 +296,21 @@ struct MessagesRequest: Encodable {
     let effort: String
   }
 
+  /// 書き始める前に考えるか（`thinking`）。Claude Haiku 5.5 などは指定がないと自動で考えてから書き始め、
+  /// 最初の文字まで数秒以上かかる。整形・翻訳・質問は考えなくても足りる作業のため、すべての送信で止める
+  struct Thinking: Encodable {
+    let type: String
+
+    static let disabled = Thinking(type: "disabled")
+  }
+
   let model: String
   let maxTokens: Int
   let system: String
   let messages: [Message]
   let outputConfig: OutputConfig?
+  /// 考えるのを止める。モデルの既定（自動で考える）に任せない
+  var thinking: Thinking = .disabled
   /// 届いた順に受け取るとき（#436）だけ `true`。`nil` なら送らない
   var stream: Bool? = nil
 
@@ -310,6 +320,7 @@ struct MessagesRequest: Encodable {
     case system
     case messages
     case outputConfig = "output_config"
+    case thinking
     case stream
   }
 }

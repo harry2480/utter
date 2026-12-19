@@ -113,6 +113,7 @@ struct ClaudeProviderTests {
     #expect(json["max_tokens"] as? Int == 512)
     #expect(json["system"] as? String == prompt.system)
     #expect(json["output_config"] == nil)
+    #expect((json["thinking"] as? [String: String]) == ["type": "disabled"])
     let messages = try #require(json["messages"] as? [[String: String]])
     #expect(messages == [["role": "user", "content": prompt.user]])
   }
