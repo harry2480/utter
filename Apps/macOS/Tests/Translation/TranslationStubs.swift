@@ -32,6 +32,13 @@ final class StubTranslationRequestSender: TranslationRequestSending {
     storedPreferences.rememberSituation(situation)
   }
 
+  private(set) var rememberedKeyPhrasesExpanded: [Bool] = []
+
+  func rememberKeyPhrasesExpanded(_ expanded: Bool) {
+    rememberedKeyPhrasesExpanded.append(expanded)
+    storedPreferences.keyPhrasesExpanded = expanded
+  }
+
   func context(forApp app: String?) async -> TranslationContext { translationContext }
 
   func send(

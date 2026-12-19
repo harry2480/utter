@@ -80,6 +80,11 @@ struct TranslationSettingsTab: View {
           title: "置き換えた後にパネルを閉じる",
           detail: "オフにすると、置き換えた後もパネルを開いたままにし、別の訳案で置き換え直したり元に戻したりできます。",
           isOn: $model.form.translationClosesAfterReplace)
+        UtterCardDivider()
+        UtterToggleRow(
+          title: "キーフレーズを出す",
+          detail: "語ごとの意味・例文・類語を訳案の下に出します。訳案と同じ1回の応答に含めます（応答が長くなるぶん費用が少し増えます）。",
+          isOn: $model.form.translationShowsKeyPhrases)
       }
       SettingsCardSection(title: "履歴", footer: Self.historyCaption) {
         UtterToggleRow(title: "翻訳の履歴を残す", isOn: $model.form.translationHistoryEnabled)

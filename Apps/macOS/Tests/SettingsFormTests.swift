@@ -941,6 +941,21 @@ struct SettingsFormTests {
     #expect(reloaded.translationHistoryRetention == .oneDay)
   }
 
+  @Test("TRN-15: 「キーフレーズを出す」は既定でオン。オフを保存して読み戻せ、カードの開閉の状態は変えない")
+  func translationKeyPhrasesRoundTrip() throws {
+    var base = AppSettings()
+    base.translationPreferences.keyPhrasesExpanded = false
+    var form = SettingsForm(settings: base)
+    #expect(form.translationShowsKeyPhrases)
+    form.translationShowsKeyPhrases = false
+
+    let saved = try form.applied(to: base)
+
+    #expect(!saved.translationPreferences.showsKeyPhrases)
+    #expect(!saved.translationPreferences.keyPhrasesExpanded)
+    #expect(!SettingsForm(settings: saved).translationShowsKeyPhrases)
+  }
+
   @Test("#446: 気軽に聞くの項目を保存し、空のモデル名は整形用モデル名を使う（nil）にする")
   func askRoundTrip() throws {
     var form = SettingsForm(settings: AppSettings())

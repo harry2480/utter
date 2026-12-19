@@ -39,6 +39,22 @@ enum TranslationMessage {
     }
   }
 
+  /// キーフレーズの品詞のタグ（TRN-15）
+  static func name(of partOfSpeech: TranslationPartOfSpeech) -> String {
+    switch partOfSpeech {
+    case .idiom: "熟語"
+    case .noun: "名詞"
+    case .verb: "動詞"
+    case .adjective: "形容詞"
+    case .adverb: "副詞"
+    case .preposition: "前置詞"
+    case .conjunction: "接続詞"
+    case .pronoun: "代名詞"
+    case .interjection: "間投詞"
+    case .other: "その他"
+    }
+  }
+
   /// チップの表示名（TRN-06）
   static func name(of adjustment: TranslationAdjustment) -> String {
     switch adjustment {

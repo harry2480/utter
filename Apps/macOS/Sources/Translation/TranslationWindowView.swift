@@ -6,14 +6,15 @@ import UtterText
 ///
 /// 左の列に、アプリのマーク・訳す先の言語・「あたらしく翻訳」・履歴の一覧・「この Mac の中だけに保存」・今月の推定費用を置く。
 /// 右に、原文のカード（言語のチップとコピー・入力欄で直す）、読み込み中の表示（点が弾む）、訳案のカード
-/// （トーンの切り替え・訳文・解説・「調整」「戻して確認」「入力欄に置き換え ↵」）を置き、下に別の文を打って訳す入力欄を置く。
+/// （トーンの切り替え・訳文・解説・「調整」「戻して確認」「入力欄に置き換え ↵」）、キーフレーズのカード（開閉できる, TRN-15）を置き、
+/// 下に別の文を打って訳す入力欄を置く。
 /// - Tab で次の訳案、Enter で置き換え（置き換えられない翻訳ではコピー）、⌘C でコピー、Esc で閉じる（Esc はウィンドウが受ける）
 /// - 下の入力欄は Enter で送り、Shift+Enter で改行する。日本語入力の変換中の Enter は確定に使う。打っている間は Tab・Enter・⌘C を訳案に使わない
 /// - 「@」を打つか「調整」の「状況を足す」で、状況（相手・場面など）の入力欄を出す。決めると同じ原文で訳し直す（#442）
 /// - 開くときは小さく浮かび上がり、訳案・解説は下からふわっと出す。「動きを減らす」がオンなら動かさない
 /// - 色は `TranslationPanelPalette`（外観に合わせてライト・ダークを切り替え、文字は 4.5:1 以上）で、後ろが透けない面を敷く
 ///
-/// 後の段階で足すもの（今は出さない）：訳案の下のキーフレーズ、その下の続きの質問、下の入力欄の左の調整パネル
+/// 後の段階で足すもの（今は出さない）：キーフレーズの下の続きの質問、下の入力欄の左の調整パネル
 struct TranslationWindowView: View {
   let model: TranslationPanelModel
   let actions: TranslationPanelActions
@@ -40,9 +41,17 @@ struct TranslationWindowView: View {
             if let content = model.content {
               sourceCard(content)
               result(content)
+              // キーフレーズ（TRN-15）。訳案が届き終わり、1つ以上あるときだけ出す
+              if content.showsKeyPhrases {
+                TranslationKeyPhraseCard(
+                  phrases: content.keyPhrases, isExpanded: content.keyPhrasesExpanded,
+                  toggle: actions.toggleKeyPhrases
+                )
+                .transition(.opacity.combined(with: .offset(y: 8)))
+              }
               situation(content)
               hints(content)
-              // 後の段階：キーフレーズ・続きの質問はここ（訳案の下）に足す
+              // 後の段階：続きの質問はここ（キーフレーズの下）に足す
             } else {
               emptyState
             }
@@ -51,6 +60,8 @@ struct TranslationWindowView: View {
           .frame(maxWidth: .infinity, alignment: .leading)
           .animation(motion(.easeOut(duration: 0.4)), value: model.content?.phase)
           .animation(motion(.easeOut(duration: 0.4)), value: model.content?.candidates.isEmpty)
+          .animation(motion(.easeOut(duration: 0.4)), value: model.content?.showsKeyPhrases)
+          .animation(motion(.easeOut(duration: 0.25)), value: model.content?.keyPhrasesExpanded)
         }
         composeBar
       }

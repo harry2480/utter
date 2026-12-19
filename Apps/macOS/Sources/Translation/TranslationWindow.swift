@@ -34,6 +34,8 @@ struct TranslationPanelActions {
   var clearSituation: () -> Void
   /// 候補に出す直近の状況を読み直す（状況の入力欄を開くとき, #442）
   var refreshSituations: () -> Void
+  /// キーフレーズのカードを開く・閉じる（TRN-15）
+  var toggleKeyPhrases: () -> Void
   var openSettings: (PanelSettingsDestination) -> Void
   var close: () -> Void
 }
@@ -164,7 +166,7 @@ final class TranslationWindow: TranslationPresenting {
     select: { _ in }, selectNext: {}, copy: {}, copySource: {}, replace: {}, undo: {}, retry: {},
     chooseTarget: { _ in }, speak: { _ in }, adjust: { _ in }, backTranslate: { _ in },
     applySituation: { _ in false }, clearSituation: {}, refreshSituations: {},
-    openSettings: { _ in }, close: {})
+    toggleKeyPhrases: {}, openSettings: { _ in }, close: {})
 
   private static func makeNoticePanel() -> NSPanel {
     let panel = NSPanel(

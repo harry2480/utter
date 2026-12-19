@@ -369,6 +369,7 @@ final class AppComposition {
       applySituation: { [weak coordinator] in coordinator?.applySituation($0) ?? false },
       clearSituation: { [weak coordinator] in coordinator?.clearSituation() },
       refreshSituations: { [weak coordinator] in coordinator?.refreshRecentSituations() },
+      toggleKeyPhrases: { [weak coordinator] in coordinator?.toggleKeyPhrases() },
       openSettings: { [weak coordinator] destination in
         // 設定の画面に移るため、パネルを閉じて録音の調停を終える
         coordinator?.close()
