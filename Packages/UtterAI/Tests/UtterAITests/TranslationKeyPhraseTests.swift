@@ -258,7 +258,8 @@ struct TranslationKeyPhraseTests {
       targetLanguage: .japanese, includesKeyPhrases: true)
     #expect(
       TranslationPromptBuilder.maxTokens(for: long)
-        == 8_192 + TranslationKeyPhraseLimits.outputTokenAllowance)
+        == 8_192 + TranslationPromptBuilder.noteTokenAllowance
+        + TranslationKeyPhraseLimits.outputTokenAllowance)
   }
 
   @Test("TRN-15: 訳す先が日本語なら原文から、そうでなければ訳案から語を選ばせる。意味は日本語で書かせる")

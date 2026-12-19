@@ -742,15 +742,12 @@ private struct TranslationResultCard: View {
     VStack(alignment: .leading, spacing: 0) {
       tones
       if let shown {
-        Text(shown.text)
-          .font(.system(size: 16))
-          .lineSpacing(4)
-          .textSelection(.enabled)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .fixedSize(horizontal: false, vertical: true)
+        // 訳案は Markdown の見た目で出す。置き換え・コピーには記法のままの文を使う
+        MarkdownText(text: shown.text, size: 16, lineSpacing: 4)
           .padding(.horizontal, 20)
           .padding(.top, 12)
           .padding(.bottom, 6)
+          .accessibilityElement(children: .ignore)
           .accessibilityLabel("訳案（\(TranslationMessage.name(of: shown.tone))）")
           .accessibilityValue(shown.text)
         // ヨミガナ（TRN-16）。表示するだけで、置き換え・コピー（Enter・⌘C）には入れない
@@ -913,11 +910,8 @@ private struct TranslationResultCard: View {
             .foregroundStyle(UtterTheme.translationSecondaryText)
         }
         ForEach(adjustment.candidates, id: \.tone) { candidate in
-          Text(candidate.text)
-            .font(.callout)
+          MarkdownText(text: candidate.text)
             .foregroundStyle(UtterTheme.translationSecondaryText)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
         }
       }
     }
@@ -932,7 +926,7 @@ private struct TranslationResultCard: View {
             .fill(UtterTheme.translationAccent)
             .frame(width: 6, height: 6)
             .accessibilityHidden(true)
-          Text(line)
+          Text(MarkdownInline.attributed(line))
             .font(.callout)
             .lineSpacing(3)
             .fixedSize(horizontal: false, vertical: true)
@@ -947,20 +941,6 @@ private struct TranslationResultCard: View {
     .padding([.horizontal, .bottom], 6)
     .accessibilityElement(children: .combine)
     .accessibilityLabel("解説")
-  }
-}
-
-/// 解説を行に分ける。行頭の「・」「-」などは点に置き換えるため除き、空の行は捨てる
-enum TranslationNoteLines {
-  static func split(_ note: String?) -> [String] {
-    guard let note else { return [] }
-    return note.split(whereSeparator: \.isNewline)
-      .map {
-        $0.trimmingCharacters(in: .whitespaces)
-          .trimmingCharacters(in: CharacterSet(charactersIn: "・-•*"))
-          .trimmingCharacters(in: .whitespaces)
-      }
-      .filter { !$0.isEmpty }
   }
 }
 
@@ -988,10 +968,7 @@ private struct BackTranslationView: View {
         Text(TranslationMessage.backTranslationFailure(problem))
           .fixedSize(horizontal: false, vertical: true)
       } else if let text = state.text {
-        Text(text)
-          .textSelection(.enabled)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .fixedSize(horizontal: false, vertical: true)
+        MarkdownText(text: text)
       } else {
         ProgressView().controlSize(.mini)
         Text("戻し訳を作っています…")

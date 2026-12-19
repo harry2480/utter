@@ -1,0 +1,31 @@
+import Foundation
+import Testing
+import UtterText
+
+struct TranslationMarkdownDisplayTests {
+  @Test("解説の行頭の箇条書きの記号は除き、行の中の太字の記号は残す")
+  func noteLines() {
+    let note = "- 「major」を「重大」とした\n・用語を補った\n**太字**で始まる行\n*  \n-1 度の差"
+    #expect(
+      TranslationNoteLines.split(note) == [
+        "「major」を「重大」とした", "用語を補った", "**太字**で始まる行", "-1 度の差",
+      ])
+  }
+
+  @Test("行の中の太字・コードを解き、記号は表示に残さない")
+  func inlineMarkup() {
+    let text = MarkdownInline.attributed("**重大** な `Source` の件")
+    #expect(String(text.characters) == "重大 な Source の件")
+  }
+
+  @Test("行の中の記法として解けない文は、そのまま出す")
+  func inlinePlain() {
+    #expect(String(MarkdownInline.attributed("a_b_c と 5*3*2").characters) == "a_b_c と 5*3*2")
+  }
+
+  @Test("行の中のコードの中の「*」は書き換えない")
+  func asteriskInCode() {
+    #expect(
+      String(MarkdownInline.attributed("`a*b*c` と x*y*z").characters) == "a*b*c と x*y*z")
+  }
+}

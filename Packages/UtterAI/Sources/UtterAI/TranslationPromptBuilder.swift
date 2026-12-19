@@ -101,7 +101,7 @@ public struct TranslationPromptBuilder: Sendable {
   }
 
   /// 応答の上限のトークン数。原文の長さとトーンの数から見込む。
-  /// キーフレーズ・ヨミガナを求めるときは、その分（`TranslationKeyPhraseLimits.outputTokenAllowance`・
+  /// 解説を求めるときは `noteTokenAllowance` を、キーフレーズ・ヨミガナを求めるときは、その分（`TranslationKeyPhraseLimits.outputTokenAllowance`・
   /// `TranslationReadingLimits.outputTokenAllowance`）を上限の後に足す
   /// （長い原文で訳案の分が上限に達していても、キーフレーズ・ヨミガナのために訳案が打ち切られないようにする）
   static func maxTokens(for request: TranslationRequest) -> Int {
@@ -112,9 +112,13 @@ public struct TranslationPromptBuilder: Sendable {
     }
     let candidates = min(8_192, max(1_024, length * 2 + 512))
     return candidates
+      + (request.expectedSections.contains(.note) ? noteTokenAllowance : 0)
       + (request.includesReadings ? TranslationReadingLimits.outputTokenAllowance(for: request) : 0)
       + (request.includesKeyPhrases ? TranslationKeyPhraseLimits.outputTokenAllowance : 0)
   }
+
+  /// 解説（2〜4項目の補足）の分として、上限の後に足すトークン数
+  static let noteTokenAllowance = 400
 
   /// 原文の中の、訳さずに残す部分（URL・コード）
   static func keptSpans(in source: String) -> [String] {
@@ -200,15 +204,23 @@ extension TranslationPromptBuilder {
 
   static func outputRules(nonce: String, sections: [TranslationSection], target: String) -> String {
     let markers = sections.map { marker(nonce, $0) }
-    let note =
-      sections.contains(.note)
-      ? "\n- \(marker(nonce, .note)) の後には、訳案どうしの違い・注意点を日本語で1〜2文だけ書く" : ""
+    let note = sections.contains(.note) ? "\n" + noteRules(nonce: nonce) : ""
     return """
       出力は次の区切りの行と、その後の行に書く本文だけにする。区切りの行はこの順に、各1回、行の先頭から書く。
       \(markers.joined(separator: "\n"))
-      - 訳案は\(target)で書く。前置き・説明・引用符・区切りタグ・コードブロックの囲みを付けない\(note)
+      - 訳案は\(target)で書く。前置き・説明・引用符・区切りタグを付けず、訳案全体をコードブロックで囲まない
+      - 原文が Markdown（見出しの #、箇条書きの - や 1.、**強調**、`コード`、コードブロック、> の引用など）で書かれていれば、訳案でも同じ記法と構造（行・段落・項目の区切り）を保ち、記法の中の文だけを訳す。原文にない Markdown の記法を足さない\(note)
       - 区切りの行より前に何も書かない
       """
+  }
+
+  /// 解説（補足）の書き方。トーンの違いの一般論ではなく、この原文をどう訳したかの具体的な判断を書かせる
+  static func noteRules(nonce: String) -> String {
+    """
+    - \(marker(nonce, .note)) の後には、訳し方の補足を日本語で2〜4項目、1行に1項目ずつ書く（行頭に記号や番号を付けない）
+      - この原文に固有の、具体的な判断を書く。たとえば、原文の分野・場面（開発のレビュー・取引先へのメールなど）に合わせた訳し方、専門用語・略語・固有の言い回しをどう訳したか（「major」を「重大」とした、など語を挙げて）、読みやすくするために補った・言い換えた点
+      - 訳案どうしの違いは、大きく違うときだけ1項目で触れる。原文の要約・一般論・訳案の繰り返しは書かない
+    """
   }
 
   /// キーフレーズ（TRN-15）の書き方。訳す先が日本語なら原文から、そうでなければ最初のトーンの訳案から選ばせ、意味・例文の訳は日本語で書かせる

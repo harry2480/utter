@@ -174,12 +174,8 @@ struct TranslationFollowUpConversation: View {
       // 回答
       VStack(alignment: .leading, spacing: 8) {
         if !turn.answer.isEmpty {
-          Text(turn.answer)
-            .font(.callout)
-            .lineSpacing(3)
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
+          MarkdownText(text: turn.answer)
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel("回答")
             .accessibilityValue(turn.answer)
         }
