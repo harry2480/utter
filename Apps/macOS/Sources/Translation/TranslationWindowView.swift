@@ -966,7 +966,7 @@ private struct TranslationResultCard: View {
             .fill(UtterTheme.translationAccent)
             .frame(width: 6, height: 6)
             .accessibilityHidden(true)
-          Text(MarkdownInline.attributed(line))
+          Text(MarkdownInline.styled(line))
             .font(.callout)
             .lineSpacing(3)
             .fixedSize(horizontal: false, vertical: true)

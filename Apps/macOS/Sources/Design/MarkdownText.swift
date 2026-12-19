@@ -77,7 +77,7 @@ struct MarkdownText: View {
   }
 
   private func paragraph(_ text: String) -> some View {
-    Text(MarkdownInline.attributed(text))
+    Text(MarkdownInline.styled(text))
       .font(.system(size: size))
       .lineSpacing(lineSpacing)
       .fixedSize(horizontal: false, vertical: true)

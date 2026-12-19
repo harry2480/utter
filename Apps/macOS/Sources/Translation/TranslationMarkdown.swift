@@ -1,7 +1,19 @@
 import Foundation
+import SwiftUI
 
 /// 行の中の Markdown の書式（強調・コード・リンク）を解く（訳案・解説・回答の表示, `MarkdownText`）
 enum MarkdownInline {
+  /// 画面に出す形。行の中のコード（`` ` `` の囲み）は、等幅の書体に加えて色と背景を付け、ほかの文と見分けられるようにする
+  /// （SwiftUI はコードを等幅の書体にするだけで、日本語の文の中では見分けにくい）
+  static func styled(_ text: String) -> AttributedString {
+    var result = attributed(text)
+    for run in result.runs where run.inlinePresentationIntent?.contains(.code) == true {
+      result[run.range].foregroundColor = UtterTheme.translationAccent
+      result[run.range].backgroundColor = UtterTheme.translationCard
+    }
+    return result
+  }
+
   /// 改行・空白は文のまま残す。解けなければ文のまま
   static func attributed(_ text: String) -> AttributedString {
     (try? AttributedString(

@@ -475,16 +475,30 @@ struct TranslationRouterTests {
     #expect(stub.callCount == 1)
   }
 
-  @Test("TRN-18: わかりやすくで訳案の URL・コードを変えたら失敗にする。区切りがなければ形の誤り")
+  @Test("TRN-18: わかりやすくは訳案のコードをすべて残すことは求めず、一覧として書き足させない。区切りがなければ形の誤り")
   func simplifyValidates() async {
-    let candidate = TranslationCandidate(tone: .natural, text: "See https://example.com/a.")
-    let changed = StubAIStreamingProvider.chunks(["@@N1:plain\nhttps://example.com/b を見て\n"])
-    let failed = await collect(router(changed), request(kind: .simplify(candidate)))
-    #expect(failed.last == .failed(.validation(.protectedSpanChanged)))
+    let candidate = TranslationCandidate(
+      tone: .natural, text: "`start()` を直した。See https://example.com/a.")
+    let rephrased = StubAIStreamingProvider.chunks(["@@N1:plain\n- 始める処理を直しました\n"])
+    let events = await collect(
+      router(rephrased), request("`start()` を直した。", kind: .simplify(candidate)))
+    guard case .finished(let result) = events.last else {
+      Issue.record("受け入れなかった: \(String(describing: events.last))")
+      return
+    }
+    #expect(result.plain == "- 始める処理を直しました")
+    let system = rephrased.receivedRequests.first?.system ?? ""
+    #expect(system.contains("本文で触れないものを、一覧として末尾などに書き足さない"))
 
     let missing = StubAIStreamingProvider.chunks(["@@N1:back\nhttps://example.com/a\n"])
     let malformed = await collect(router(missing), request(kind: .simplify(candidate)))
     #expect(malformed.last == .failed(.validation(.malformed)))
+  }
+
+  @Test("TRN-03: 訳すときは、原文の URL・コードを原文と同じ位置に残させ、一覧として書き足させない")
+  func keepsSpansInPlace() {
+    let system = builder.build(request("`start()` を直した。")).system
+    #expect(system.contains("原文と同じ位置のまま訳案に残す。一覧として末尾などに書き足さない"))
   }
 
   @Test(

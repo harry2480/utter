@@ -264,8 +264,8 @@ public struct TranslationValidator: Sendable {
       guard let text = parsed.text(of: .plain) else { return .malformed }
       if text.isEmpty { return .empty }
       if containsAddedPhrase(text, source: source + "\n" + candidate.text) { return .preamble }
-      // わかりやすくしても、訳案の URL・コードは変えずに残す
-      if !Self.keepsProtectedSpans(of: candidate.text, in: text) { return .protectedSpanChanged }
+    // わかりやすくは言い換えて整理するため、訳案の URL・コードをすべて残すことは求めない
+    // （求めると、本文で触れないコードを末尾に並べて残そうとする）。コピーだけに使い、置き換えには使わない
     }
     return nil
   }

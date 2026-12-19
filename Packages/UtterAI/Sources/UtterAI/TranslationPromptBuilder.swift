@@ -82,8 +82,14 @@ public struct TranslationPromptBuilder: Sendable {
       user += "\n<situation-\(nonce)>\n\(situation)\n</situation-\(nonce)>"
     }
     if !kept.isEmpty {
-      system.append(
-        "<keep-\(nonce)> の中は、原文にある URL・コード（1行に1つ）。訳さず、一字も変えずに訳案に残す。")
+      // 一覧は残し方を伝えるためのもの。訳案の末尾などに一覧として並べ直させない
+      let keepRule =
+        if case .simplify = request.kind {
+          "<keep-\(nonce)> の中は、原文にある URL・コード（1行に1つ）。本文で触れるときは、`` の囲みも含めて一字も変えずに書く。本文で触れないものを、一覧として末尾などに書き足さない。"
+        } else {
+          "<keep-\(nonce)> の中は、原文にある URL・コード（1行に1つ）。訳さず、一字も変えずに、原文と同じ位置のまま訳案に残す。一覧として末尾などに書き足さない。"
+        }
+      system.append(keepRule)
       user += "\n<keep-\(nonce)>\n" + kept.joined(separator: "\n") + "\n</keep-\(nonce)>"
     }
     if !terms.isEmpty {

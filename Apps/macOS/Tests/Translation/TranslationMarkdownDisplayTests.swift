@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import UtterText
 
@@ -27,5 +28,16 @@ struct TranslationMarkdownDisplayTests {
   func asteriskInCode() {
     #expect(
       String(MarkdownInline.attributed("`a*b*c` と x*y*z").characters) == "a*b*c と x*y*z")
+  }
+
+  @Test("行の中のコードには色と背景を付け、ほかの文には付けない")
+  @MainActor
+  func styledCode() {
+    let text = MarkdownInline.styled("設計は `UsageStoreBudgetSource` による")
+    let code = text.runs.filter { $0.inlinePresentationIntent?.contains(.code) == true }
+    #expect(code.count == 1)
+    #expect(code.allSatisfy { $0.foregroundColor != nil && $0.backgroundColor != nil })
+    let plain = text.runs.filter { $0.inlinePresentationIntent?.contains(.code) != true }
+    #expect(plain.allSatisfy { $0.foregroundColor == nil && $0.backgroundColor == nil })
   }
 }
