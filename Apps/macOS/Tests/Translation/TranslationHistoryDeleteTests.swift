@@ -106,6 +106,28 @@ struct TranslationHistoryDeleteTests {
     #expect(lastList?.items.isEmpty == true)
   }
 
+  @Test("TRN-12: 消すのも読み直すのも失敗したときも、消せなかった件を一覧に戻し、もう一度消せる")
+  func failedDeleteAndLoadReturnsToList() async {
+    let entry = Self.entry("Cannot remove or load.")
+    history.seed(entry)
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    await coordinator.waitForHistory()
+
+    history.removeSucceeds = false
+    history.entriesSucceed = false
+    coordinator.deleteHistory(entry.id)
+    await coordinator.waitForHistory()
+    #expect(lastList?.items.map(\.id) == [entry.id])
+
+    history.removeSucceeds = true
+    history.entriesSucceed = true
+    coordinator.deleteHistory(entry.id)
+    await coordinator.waitForHistory()
+    #expect(history.stored.isEmpty)
+    #expect(lastList?.items.isEmpty == true)
+  }
+
   @Test("TRN-12: 開いている件を消すと空の状態に戻し、後から保存し直さない")
   func deletingOpenEntryClearsWindow() async {
     let coordinator = coordinator()

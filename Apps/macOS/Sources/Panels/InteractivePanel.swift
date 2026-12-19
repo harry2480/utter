@@ -98,9 +98,13 @@ final class InteractivePanel: NSPanel {
     // グローバルな監視は、ほかのアプリへ届く出来事だけを、メインスレッドで知らせる
     outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
       matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-    ) { [weak self] _ in
+    ) { [weak self] event in
+      // 知らせは遅れて届くため、今のポインタの位置ではなく押した位置を使う（窓のない出来事の位置は画面座標）
+      let point =
+        event.window.map { $0.convertPoint(toScreen: event.locationInWindow) }
+        ?? event.locationInWindow
       MainActor.assumeIsolated {
-        self?.lowerForOutsideClick(at: NSEvent.mouseLocation)
+        self?.lowerForOutsideClick(at: point)
       }
     }
   }

@@ -100,6 +100,8 @@ final class TranslationCoordinator {
   private var historyWritesRequested = 0
   /// 左の一覧で消した履歴（TRN-12）。積んであった・後から来る同じ件の書き込みを断り、消した件を生き返らせない
   private var deletedHistoryIDs: Set<UUID> = []
+  /// 消せなかった件。読み直しに失敗して空の一覧になっても一覧に戻し、もう一度消せるようにする
+  private var failedDeleteEntries: [UUID: TranslationHistoryEntry] = [:]
   private var historyWritesFinished = 0
   /// 一覧（`historyEntries`）を読み始めた時点で書き込みを終えていた数
   private var historyEntriesReflectsWrites = 0
@@ -437,6 +439,8 @@ final class TranslationCoordinator {
   func deleteHistory(_ id: UUID) {
     guard isWindowOpen else { return }
     deletedHistoryIDs.insert(id)
+    let removedEntry = historyEntries.first { $0.id == id } ?? failedDeleteEntries[id]
+    failedDeleteEntries[id] = nil
     if pendingHistoryOpen?.id == id { pendingHistoryOpen = nil }
     if active?.historyID == id {
       // 書き込みを待って開こうとしていた別の件は、空の状態にした後も待ち続ける
@@ -454,7 +458,10 @@ final class TranslationCoordinator {
       await previous?.value
       let removed = await history.remove(id)
       // 書き込めなければ消した印を外し、読み直しで一覧に戻す（消えたように見せたまま残さない。もう一度消せる）
-      if !removed { self?.deletedHistoryIDs.remove(id) }
+      if !removed {
+        self?.deletedHistoryIDs.remove(id)
+        if let removedEntry { self?.failedDeleteEntries[id] = removedEntry }
+      }
       self?.historyWritesFinished += 1
       self?.reloadHistory()
     }
@@ -473,7 +480,13 @@ final class TranslationCoordinator {
       let entries = history.isEnabled ? await history.entries() : []
       guard let self, number == historyLoadNumber, isWindowOpen, !Task.isCancelled else { return }
       // 削除を保存層に書く前に読んだ一覧でも、消した件を戻さない
-      historyEntries = entries.filter { !deletedHistoryIDs.contains($0.id) }
+      for entry in entries { failedDeleteEntries[entry.id] = nil }
+      var listed = entries
+      if !failedDeleteEntries.isEmpty {
+        // 読み直しで戻らなかった、消せなかった件を、新しい順の位置に戻す
+        listed = (listed + failedDeleteEntries.values).sorted { $0.updatedAt > $1.updatedAt }
+      }
+      historyEntries = listed.filter { !deletedHistoryIDs.contains($0.id) }
       historyEntriesGeneration = loadGeneration
       historyEntriesReflectsWrites = reflectsWrites
       showHistoryList()

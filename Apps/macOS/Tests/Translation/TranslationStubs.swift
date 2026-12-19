@@ -239,7 +239,10 @@ final class StubTranslationHistory: TranslationHistoryAccess {
     return nil
   }
 
-  func entries() async -> [TranslationHistoryEntry] { isEnabled ? stored : [] }
+  /// `false` なら読み込みに失敗する（本番と同じく空の一覧を返す）
+  var entriesSucceed = true
+
+  func entries() async -> [TranslationHistoryEntry] { isEnabled && entriesSucceed ? stored : [] }
 
   private(set) var removedIDs: [UUID] = []
 

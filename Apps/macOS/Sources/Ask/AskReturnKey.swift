@@ -7,13 +7,15 @@ enum AskReturnKey: Equatable {
   /// 入力欄の既定の扱いに任せる
   case passThrough
 
-  /// 改行のキーを先に見る。`extraSubmit` は設定によらず送る修飾キー（翻訳ウィンドウの ⌘Enter・⌃Enter）
+  /// 改行のキーを先に見る。`extraSubmit` は設定によらず送る修飾キー（翻訳ウィンドウの ⌘Enter・⌃Enter）、
+  /// `extraNewline` は `newline` のほかに改行する修飾キー（翻訳ウィンドウの Enter で改行する設定の Shift+Enter）
   static func action(
     modifiers: NSEvent.ModifierFlags, newline: NSEvent.ModifierFlags,
-    submit: NSEvent.ModifierFlags, extraSubmit: [NSEvent.ModifierFlags]
+    submit: NSEvent.ModifierFlags, extraSubmit: [NSEvent.ModifierFlags],
+    extraNewline: [NSEvent.ModifierFlags] = []
   ) -> AskReturnKey {
     let relevant = modifiers.intersection([.command, .option, .control, .shift])
-    if relevant == newline { return .newline }
+    if relevant == newline || extraNewline.contains(relevant) { return .newline }
     if relevant == submit || extraSubmit.contains(relevant) { return .submit }
     return .passThrough
   }

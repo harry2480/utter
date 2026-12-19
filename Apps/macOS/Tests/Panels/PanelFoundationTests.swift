@@ -234,15 +234,16 @@ struct AskQuestionReturnActionTests {
     #expect(action(.capsLock) == .submit)
   }
 
-  @Test("Enter で改行する設定: Shift+Enter・⌘Enter・⌃Enter で送り、Enter で改行する")
+  @Test("Enter で改行する設定: Enter・Shift+Enter で改行し、⌘Enter・⌃Enter で送る")
   func newlineOnEnter() {
-    let extra: [NSEvent.ModifierFlags] = [.command, .control]
+    let keys = TranslationComposeKeys(sendsOnEnter: false)
     func action(_ modifiers: NSEvent.ModifierFlags) -> AskReturnKey {
       AskReturnKey.action(
-        modifiers: modifiers, newline: [], submit: .shift, extraSubmit: extra)
+        modifiers: modifiers, newline: keys.newline, submit: keys.submit,
+        extraSubmit: keys.extraSubmit, extraNewline: keys.extraNewline)
     }
     #expect(action([]) == .newline)
-    #expect(action(.shift) == .submit)
+    #expect(action(.shift) == .newline)
     #expect(action(.command) == .submit)
     #expect(action(.control) == .submit)
   }

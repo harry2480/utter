@@ -10,7 +10,8 @@ import UtterText
 /// （トーンの切り替え・訳文・解説・「調整」「戻して確認」「入力欄に置き換え ↵」）、キーフレーズのカード（開閉できる, TRN-15）を置き、
 /// 下に別の文を打って訳す入力欄を置く。
 /// - Tab で次の訳案、Enter で置き換え（置き換えられない翻訳ではコピー）、⌘C でコピー、Esc で閉じる（Esc はウィンドウが受ける）
-/// - 下の入力欄は Enter で送り、Shift+Enter で改行する（調整パネルの「Enter キーで送信」をオフにすると逆, TRN-16）。
+/// - 下の入力欄は Enter で送り、Shift+Enter で改行する（調整パネルの「Enter キーで送信」をオフにすると、
+///   Enter・Shift+Enter で改行する）。どちらでも ⌘Enter・⌃Enter で送る（TRN-16）。
 ///   日本語入力の変換中の Enter は確定に使う。打っている間は Tab・Enter・⌘C を訳案に使わない
 /// - 下の入力欄の左の調整アイコンで、調整パネル（AI モデル・翻訳スタイル・ヨミガナ・Enter で送信, TRN-16）を上に開く。
 ///   もう一度押すか、パネルの外を押すか、Esc で閉じる。選んだ値は次の翻訳から使い、いまの訳案は変えない
@@ -358,6 +359,7 @@ struct TranslationWindowView: View {
           accessibilityLabel: "翻訳する文", allowsNewline: true,
           newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
           extraSubmitModifiers: model.composeKeys.extraSubmit,
+          extraNewlineModifiers: model.composeKeys.extraNewline,
           focusRequest: model.composeFocusRequest, fontSize: 19,
           onSubmit: submitCompose, onFocusChange: { model.isComposing = $0 }
         )
@@ -523,6 +525,7 @@ struct TranslationWindowView: View {
         accessibilityLabel: "原文を直す", allowsNewline: true,
         newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
         extraSubmitModifiers: model.composeKeys.extraSubmit,
+        extraNewlineModifiers: model.composeKeys.extraNewline,
         fontSize: 15, onSubmit: submitSourceEdit, onFocusChange: { model.isComposing = $0 }
       )
       .frame(height: 120)
@@ -697,6 +700,8 @@ struct TranslationWindowView: View {
         AskQuestionFieldView(
           text: $situationDraft, placeholder: "相手・場面（例：取引先へのメール）", isEnabled: true,
           accessibilityLabel: "状況", allowsNewline: false,
+          // 改行しない欄も、設定によらず ⌘Enter・⌃Enter で決める（Enter でも決める, TRN-16）
+          newlineModifier: .shift, extraSubmitModifiers: model.composeKeys.extraSubmit,
           onSubmit: { submitSituation(situationDraft) }
         )
         .frame(height: 28)
@@ -754,7 +759,7 @@ struct TranslationWindowView: View {
 
   // MARK: - 下の入力欄
 
-  /// 別の文を打って訳す入力欄（TRN-13）。Enter で送り、Shift+Enter で改行する。
+  /// 別の文を打って訳す入力欄（TRN-13）。送る・改行するキーは「Enter キーで送信」の設定による（TRN-16）。
   /// 「追加で質問する」の後は、いまの翻訳について続きの質問を打つ欄になる（TRN-17）
   private var composeBar: some View {
     VStack(alignment: .leading, spacing: 4) {
@@ -777,6 +782,7 @@ struct TranslationWindowView: View {
           accessibilityLabel: mode.placeholder, allowsNewline: true,
           newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
           extraSubmitModifiers: model.composeKeys.extraSubmit,
+          extraNewlineModifiers: model.composeKeys.extraNewline,
           focusesOnAppear: false, focusRequest: model.composeFocusRequest,
           onSubmit: submitCompose, onFocusChange: { model.isComposing = $0 }
         )
