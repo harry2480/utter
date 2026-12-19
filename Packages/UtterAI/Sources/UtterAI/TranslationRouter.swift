@@ -156,6 +156,10 @@ public struct TranslationRouter: TranslationSending {
       TranslationResult(
         candidates: [], note: nil, backTranslation: parsed.text(of: .backTranslation),
         usage: usage)
+    case .simplify:
+      TranslationResult(
+        candidates: [], note: nil, backTranslation: nil, plain: parsed.text(of: .plain),
+        usage: usage)
     }
   }
 }
@@ -166,7 +170,7 @@ extension TranslationRequest {
     switch section {
     case .keyPhrases?: includesKeyPhrases
     case .reading?: includesReadings
-    case .tone?, .note?, .backTranslation?, nil: false
+    case .tone?, .note?, .backTranslation?, .plain?, nil: false
     }
   }
 }
@@ -174,6 +178,7 @@ extension TranslationRequest {
 extension TranslationDraft {
   var isEmpty: Bool {
     candidates.allSatisfy(\.text.isEmpty) && (note ?? "").isEmpty && (backTranslation ?? "").isEmpty
+      && (plain ?? "").isEmpty
   }
 }
 

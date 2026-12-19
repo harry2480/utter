@@ -278,14 +278,15 @@ struct TranslationCoordinatorTests {
     #expect(sender.requests.first?.dictionaryTerms == ["utter"])
   }
 
-  @Test("CTX-03: 前面のアプリの文体を使わない設定なら、スタイル区分を送らない。表示するトーンだけを求める")
+  @Test("CTX-03, TRN-03: 前面のアプリの文体を使わない設定なら、スタイル区分を送らない。最初の翻訳は自然な訳1案だけを求める")
   func followsPreferences() async {
     sender.storedPreferences.usesAppStyle = false
-    sender.storedPreferences.tones = ["casual", "natural"]
+    // 前の版の「表示するトーン」の保存値があっても、最初の翻訳では使わない（ほかのトーンは言い直しで求める）
+    sender.storedPreferences.tones = ["casual", "polite"]
     await translated(coordinator())
 
     #expect(sender.requests.first?.style == nil)
-    #expect(sender.requests.first?.tones == [.natural, .casual])
+    #expect(sender.requests.first?.tones == [.natural])
   }
 
   @Test("7章: 送る直前に、選択を読んだ入力欄で判定し直し、パスワード欄になっていたら送らない")
@@ -744,7 +745,83 @@ struct TranslationCoordinatorTests {
         .finished(
           TranslationResult(candidates: [], note: nil, backTranslation: "Thanks.", usage: nil)),
       ]
+    case .simplify:
+      [
+        .partial(
+          TranslationDraft(
+            candidates: [], inProgress: nil, note: nil, backTranslation: nil, plain: "## お礼")),
+        .finished(
+          TranslationResult(
+            candidates: [], note: nil, backTranslation: nil, plain: "## お礼\n- ありがとう", usage: nil)),
+      ]
     }
+  }
+
+  // MARK: わかりやすく（TRN-18）
+
+  @Test("TRN-18: 「わかりやすく」を初めて開くと選んでいる訳案を材料に1回だけ送り、開き直しても送らない")
+  func simplifyOnce() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator)
+
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 2)
+    #expect(sender.requests.last?.kind == .simplify(Self.natural))
+    #expect(coordinator.content?.resultTab == .plain)
+    #expect(coordinator.content?.plain?.text == "## お礼\n- ありがとう")
+    #expect(coordinator.content?.plain?.isFinished == true)
+    // わかりやすくは訳案を変えない
+    #expect(coordinator.content?.candidates == [Self.natural, Self.polite])
+
+    coordinator.selectResultTab(.translation)
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 2)
+    #expect(coordinator.content?.resultTab == .plain)
+  }
+
+  @Test("TRN-18: 「わかりやすく」のタブではわかりやすくした文をコピーし、置き換えない")
+  func simplifyCopiesOnly() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator, closesAfterReplace: false)
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+
+    #expect(coordinator.copySelected())
+    #expect(presenter.events.last == .copy("## お礼\n- ありがとう"))
+    #expect(await coordinator.replace() == .noCandidate)
+
+    coordinator.selectResultTab(.translation)
+    #expect(coordinator.copySelected())
+    #expect(presenter.events.last == .copy(Self.natural.text))
+  }
+
+  @Test("TRN-18: 言い直すと、前の訳案のわかりやすくを消して「翻訳」のタブに戻す。失敗したら押し直すと送り直す")
+  func simplifyResetsOnAdjust() async {
+    sender.events = { Self.followUp($0) }
+    let coordinator = coordinator()
+    await translated(coordinator)
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+
+    coordinator.adjust(.morePolite)
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.plain == nil)
+    #expect(coordinator.content?.resultTab == .translation)
+
+    sender.events = { _ in [.failed(.stream(.provider(.timeout)))] }
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.plain?.problem != nil)
+    let sent = sender.requests.count
+    sender.events = { Self.followUp($0) }
+    coordinator.selectResultTab(.plain)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == sent + 1)
+    #expect(coordinator.content?.plain?.isFinished == true)
   }
 
   /// 開いたままのストリームから、届いた内容をパネルが受け取るまで待つ

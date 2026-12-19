@@ -33,7 +33,8 @@ public struct NaturalLanguageDetector: LanguageDetecting {
     let counts = Dictionary(grouping: letters, by: Script.init).mapValues(\.count)
     guard let dominant = counts.values.max() else { return .unknown }
     guard Double(dominant) >= Double(letters.count) * minimumScriptShare else {
-      return isJapaneseWithLatinTerms(Array(letters), counts: counts) ? .language(.japanese) : .unknown
+      return isJapaneseWithLatinTerms(Array(letters), counts: counts)
+        ? .language(.japanese) : .unknown
     }
 
     let recognizer = NLLanguageRecognizer()

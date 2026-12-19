@@ -384,6 +384,10 @@ struct TranslationPanelContent: Hashable, Sendable {
   var adjustment: TranslationAdjustmentState?
   /// 戻し訳（TRN-06, #442）。出している間だけ持つ。訳案が変わると消える
   var backTranslation: TranslationBackTranslationState?
+  /// 訳案のカードで出しているタブ（「翻訳」か「わかりやすく」, TRN-18）。訳案が変わると「翻訳」に戻る
+  var resultTab: TranslationResultTab = .translation
+  /// わかりやすく（TRN-18）。タブを初めて開いたときに送り、訳案が変わるまで持つ。履歴には残さない
+  var plain: TranslationPlainState?
   /// 「@」で決めた状況（相手・場面など, TRN-06）。訳す・言い直すときに、利用者自身の指示として添える（CTX-03）。
   /// このパネルの中だけで使い、次の翻訳には引き継がない
   var situation: String?
@@ -431,7 +435,7 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 何かを送っている途中か。送っている間は、ほかの送信（チップ・戻し訳）を始めない（TRN-07：操作1回につき送信1回）
   var isSending: Bool {
     phase == .translating || adjustment?.isRunning == true
-      || backTranslation?.isRunning == true || isAnsweringFollowUp
+      || backTranslation?.isRunning == true || plain?.isRunning == true || isAnsweringFollowUp
   }
 
   /// チップで言い直す・戻し訳を出せるか。全体が届いて検証を通った訳案があり、ほかに送っていないときだけ
@@ -449,6 +453,20 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 途中の訳案は最後の検証で棄却されることがあるため、表示はしても書き込まない
   var applicableCandidate: TranslationCandidate? {
     phase == .finished ? selectedCandidate : nil
+  }
+
+  /// 「わかりやすく」のタブで、届き終わったわかりやすくの文。コピー（⌘C・Enter）に使う
+  var applicablePlainText: String? {
+    guard resultTab == .plain, let plain, plain.isFinished, let text = plain.text else {
+      return nil
+    }
+    return text
+  }
+
+  /// 「わかりやすく」のタブを押せるか。届き終わった訳案があり、出しているか、ほかに送っていないときだけ
+  var canShowPlain: Bool {
+    phase == .finished && selectedCandidate != nil
+      && ((plain.map { $0.problem == nil } ?? false) || !isSending)
   }
 
   /// 届き終わった訳案
@@ -497,6 +515,41 @@ struct TranslationBackTranslationState: Hashable, Sendable {
 
   /// 送っている途中か
   var isRunning: Bool { problem == nil && !isFinished }
+}
+
+/// 訳案のカードのタブ（TRN-18）
+enum TranslationResultTab: Hashable, Sendable {
+  /// 翻訳（訳案）
+  case translation
+  /// わかりやすく
+  case plain
+}
+
+/// わかりやすく（TRN-18）の進み具合。訳案を持つため、記録・ログ出力しない
+struct TranslationPlainState: Hashable, Sendable {
+  /// わかりやすくした訳案のトーン
+  let tone: TranslationTone
+  /// 届いた文。届く前は `nil`
+  var text: String?
+  /// 書き直せなかった理由。タブを押し直すと送り直す（TRN-07）
+  var problem: TranslationProblem?
+  /// すべて届いたか
+  var isFinished = false
+
+  /// 送っている途中か
+  var isRunning: Bool { problem == nil && !isFinished }
+}
+
+extension TranslationPlainState: CustomStringConvertible, CustomReflectable {
+  /// 本文は出さない（TRN-11）
+  var description: String {
+    "TranslationPlainState(tone: \(tone), characters: \(text?.count ?? 0))"
+  }
+
+  var customMirror: Mirror {
+    Mirror(
+      self, children: ["tone": tone, "characters": text?.count ?? 0], displayStyle: .struct)
+  }
 }
 
 extension TranslationBackTranslationState: CustomStringConvertible, CustomReflectable {

@@ -68,6 +68,14 @@ struct TranslationWindowView: View {
               if let content = model.content {
                 sourceCard(content)
                 result(content)
+                // 言い直し（TRN-06）。訳案が届き終わったら、訳案の下に並べる
+                if content.showsFollowUpSuggestions {
+                  TranslationAdjustChipList(
+                    isEnabled: content.canFollowUp, adjust: actions.adjust,
+                    startEditingSituation: { startEditingSituation(nil) }
+                  )
+                  .transition(.opacity.combined(with: .offset(y: 8)))
+                }
                 // キーフレーズ（TRN-15）。訳案が届き終わり、1つ以上あるときだけ出す
                 if content.showsKeyPhrases {
                   TranslationKeyPhraseCard(
@@ -186,8 +194,12 @@ struct TranslationWindowView: View {
     }
     .onKeyPress(.return) {
       guard acceptsCandidateKeys, let content = model.content else { return .ignored }
-      // 置き換えられない翻訳（選んだ場所が読み取り専用・打った文・履歴）は、Enter でコピーする
-      if content.canReplace { actions.replace() } else { actions.copy() }
+      // 置き換えられない翻訳（選んだ場所が読み取り専用・打った文・履歴）と「わかりやすく」は、Enter でコピーする
+      if content.canReplace, content.resultTab == .translation {
+        actions.replace()
+      } else {
+        actions.copy()
+      }
       return .handled
     }
     .onKeyPress(characters: ["c"], phases: .down) { press in
@@ -353,8 +365,7 @@ struct TranslationWindowView: View {
           }
           .padding(.leading, 4)
           TranslationResultCard(
-            content: content, actions: windowActions, reduceMotion: reduceMotion,
-            startEditingSituation: { startEditingSituation(nil) })
+            content: content, actions: windowActions, reduceMotion: reduceMotion)
         }
         .transition(.opacity.combined(with: .offset(y: 8)))
       }
@@ -385,9 +396,9 @@ struct TranslationWindowView: View {
   /// キーの案内
   private func hints(_ content: TranslationPanelContent) -> some View {
     Text(
-      content.canReplace
-        ? "Tab: 次の訳案　Enter: 置き換え　⌘C: コピー　@: 状況を足す　Esc: 閉じる"
-        : "Tab: 次の訳案　Enter・⌘C: コピー　@: 状況を足す　Esc: 閉じる"
+      content.canReplace && content.resultTab == .translation
+        ? "Enter: 置き換え　⌘C: コピー　@: 状況を足す　Esc: 閉じる"
+        : "Enter・⌘C: コピー　@: 状況を足す　Esc: 閉じる"
     )
     .font(.caption)
     .foregroundStyle(UtterTheme.translationSecondaryText)
@@ -726,22 +737,28 @@ private struct TranslationSidebar: View {
 
 // MARK: - 訳案のカード
 
-/// 訳案のカード。トーンの切り替え・選んだトーンの訳文・戻し訳・操作の行・解説を出す
+/// 訳案のカード。「翻訳｜わかりやすく」のタブ・訳文（またはわかりやすくした文）・戻し訳・操作の行・解説を出す
 private struct TranslationResultCard: View {
   let content: TranslationPanelContent
   let actions: TranslationPanelActions
   let reduceMotion: Bool
-  let startEditingSituation: () -> Void
 
   /// 出している訳案。選んでいる訳案、届いている途中なら最初の案
   private var shown: TranslationCandidate? {
     content.candidates.first { $0.tone == content.selectedTone } ?? content.candidates.first
   }
 
+  private var showsPlain: Bool { content.resultTab == .plain }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      tones
-      if let shown {
+      tabs
+      if showsPlain {
+        plainBody
+          .padding(.horizontal, 20)
+          .padding(.top, 12)
+          .padding(.bottom, 6)
+      } else if let shown {
         // 訳案は Markdown の見た目で出す。置き換え・コピーには記法のままの文を使う
         MarkdownText(text: shown.text, size: 16, lineSpacing: 4)
           .padding(.horizontal, 20)
@@ -776,7 +793,7 @@ private struct TranslationResultCard: View {
           .padding(.bottom, 10)
       }
       let lines = TranslationNoteLines.split(content.note)
-      if !lines.isEmpty {
+      if !lines.isEmpty, !showsPlain {
         notes(lines)
           .transition(.opacity.combined(with: .offset(y: 8)))
       }
@@ -785,108 +802,131 @@ private struct TranslationResultCard: View {
     .animation(reduceMotion ? nil : .easeOut(duration: 0.4).delay(0.15), value: content.note)
   }
 
-  /// トーンの切り替え。届いている途中のトーンは進行中と分かるようにする
-  private var tones: some View {
-    HStack(spacing: 6) {
-      ForEach(content.candidates, id: \.tone) { candidate in
-        toneButton(candidate, isSelected: candidate.tone == shown?.tone)
-      }
+  /// 「翻訳｜わかりやすく」のタブ（TRN-18）。「わかりやすく」は訳案が届き終わってから押せる
+  private var tabs: some View {
+    HStack(spacing: 2) {
+      tabButton("翻訳", tab: .translation, isEnabled: true)
+      tabButton("わかりやすく", tab: .plain, isEnabled: content.canShowPlain)
     }
-    .padding(.horizontal, 18)
+    .padding(3)
+    .background(UtterTheme.translationCard, in: Capsule())
+    .padding(.horizontal, 16)
     .padding(.top, 14)
   }
 
-  private func toneButton(_ candidate: TranslationCandidate, isSelected: Bool) -> some View {
-    Button {
-      actions.select(candidate.tone)
+  private func tabButton(_ title: String, tab: TranslationResultTab, isEnabled: Bool) -> some View {
+    let isSelected = content.resultTab == tab
+    return Button {
+      actions.selectResultTab(tab)
     } label: {
       HStack(spacing: 4) {
-        Text(TranslationMessage.name(of: candidate.tone))
-        if candidate.tone == content.inProgress {
+        Text(title)
+        if tab == .translation, content.inProgress != nil || content.phase == .translating {
           ProgressView().controlSize(.mini)
         }
-        if candidate.tone == content.replacedTone {
+        if tab == .plain, content.plain?.isRunning == true {
+          ProgressView().controlSize(.mini)
+        }
+        if tab == .translation, let replaced = content.replacedTone, replaced == shown?.tone {
           Image(systemName: "checkmark")
             .accessibilityLabel("置き換え済み")
         }
       }
-      .font(.caption.weight(isSelected ? .bold : .regular))
+      .font(.callout.weight(isSelected ? .semibold : .regular))
       .foregroundStyle(
-        isSelected ? UtterTheme.translationAccent : UtterTheme.translationSecondaryText
+        isSelected ? UtterTheme.translationText : UtterTheme.translationSecondaryText
       )
-      .padding(.horizontal, 12)
-      .padding(.vertical, 3)
-      .background(
-        isSelected ? UtterTheme.translationSelectedRow : UtterTheme.translationCard,
-        in: Capsule()
-      )
-      .overlay(Capsule().strokeBorder(isSelected ? UtterTheme.translationAccent : Color.clear))
+      .padding(.horizontal, 18)
+      .frame(height: 28)
+      .background(isSelected ? UtterTheme.translationSelectedRow : Color.clear, in: Capsule())
+      .contentShape(Capsule())
     }
     .buttonStyle(.plain)
+    .disabled(!isEnabled)
     .accessibilityAddTraits(isSelected ? .isSelected : [])
+    .help(tab == .plain ? "訳した文を、その分野に詳しくない人にもわかるように書き直します" : "訳案を出します")
   }
 
-  /// コピー・読み上げ・調整・戻して確認・元に戻す・置き換え（またはコピー）
+  /// わかりやすくした文（TRN-18）。届いている途中・失敗も出す
+  @ViewBuilder
+  private var plainBody: some View {
+    if let plain = content.plain {
+      if let problem = plain.problem {
+        VStack(alignment: .leading, spacing: 6) {
+          Text(TranslationMessage.plainFailure(problem))
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+          if let destination = problem.settingsDestination {
+            Button(TranslationMessage.buttonTitle(for: destination)) {
+              actions.openSettings(destination)
+            }
+            .controlSize(.small)
+          }
+        }
+      } else if let text = plain.text, !text.isEmpty {
+        MarkdownText(text: text, size: 15, lineSpacing: 4)
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel("わかりやすく")
+          .accessibilityValue(text)
+      } else {
+        HStack(spacing: 6) {
+          ProgressView().controlSize(.small)
+          Text("わかりやすく書き直しています…")
+            .foregroundStyle(UtterTheme.translationSecondaryText)
+        }
+      }
+    }
+  }
+
+  /// コピー・読み上げ・戻して確認・元に戻す・置き換え（またはコピー）。
+  /// 「わかりやすく」のタブではコピーだけ（置き換え・読み上げ・戻し訳はしない）
   private var actionRow: some View {
     HStack(spacing: 6) {
-      IconButton(systemName: "doc.on.doc", title: "訳案をコピー（⌘C）") { actions.copy() }
-        .disabled(content.applicableCandidate == nil)
-      // 声のない言語・届いている途中の訳案では読み上げのボタンを出さない（#443）
-      if content.canSpeak, let shown, shown.tone != content.inProgress {
-        let isSpeaking = shown.tone == content.speakingTone
-        IconButton(
-          systemName: isSpeaking ? "stop.fill" : "speaker.wave.2",
-          title: isSpeaking ? "読み上げを止める" : "読み上げる"
-        ) { actions.speak(shown.tone) }
-      }
-      Spacer()
-      if content.phase == .finished {
-        followUps
-      }
-      if content.canUndo {
-        OutlineButton(title: "元に戻す", systemImage: "arrow.uturn.left") { actions.undo() }
-      }
-      // 置き換え・コピーは、全体が届いて検証を通った訳案だけ（途中の訳案は表示だけ）。
-      // Enter はウィンドウの onKeyPress で受ける（既定のボタンにもすると、1回の Enter で2回置き換えるおそれがある）
-      if content.canReplace {
-        PrimaryButton(title: "入力欄に置き換え ↵") { actions.replace() }
-          .disabled(
-            content.applicableCandidate == nil
-              || content.applicableCandidate?.tone == content.replacedTone)
-      } else {
+      if showsPlain {
+        IconButton(systemName: "doc.on.doc", title: "わかりやすくした文をコピー（⌘C）") { actions.copy() }
+          .disabled(content.applicablePlainText == nil)
+        Spacer()
         PrimaryButton(title: "コピー ↵") { actions.copy() }
+          .disabled(content.applicablePlainText == nil)
+      } else {
+        IconButton(systemName: "doc.on.doc", title: "訳案をコピー（⌘C）") { actions.copy() }
           .disabled(content.applicableCandidate == nil)
+        // 声のない言語・届いている途中の訳案では読み上げのボタンを出さない（#443）
+        if content.canSpeak, let shown, shown.tone != content.inProgress {
+          let isSpeaking = shown.tone == content.speakingTone
+          IconButton(
+            systemName: isSpeaking ? "stop.fill" : "speaker.wave.2",
+            title: isSpeaking ? "読み上げを止める" : "読み上げる"
+          ) { actions.speak(shown.tone) }
+        }
+        Spacer()
+        if content.phase == .finished, let shown {
+          let isShowing = content.backTranslation?.tone == shown.tone
+          OutlineButton(
+            title: isShowing ? "戻し訳を隠す" : "戻して確認", systemImage: "arrow.uturn.backward"
+          ) { actions.backTranslate(shown.tone) }
+          .disabled(!(content.canFollowUp || isShowing))
+          .help("訳案を原文の言語へ戻して確かめる")
+        }
+        if content.canUndo {
+          OutlineButton(title: "元に戻す", systemImage: "arrow.uturn.left") { actions.undo() }
+        }
+        // 置き換え・コピーは、全体が届いて検証を通った訳案だけ（途中の訳案は表示だけ）。
+        // Enter はウィンドウの onKeyPress で受ける（既定のボタンにもすると、1回の Enter で2回置き換えるおそれがある）
+        if content.canReplace {
+          PrimaryButton(title: "入力欄に置き換え ↵") { actions.replace() }
+            .disabled(
+              content.applicableCandidate == nil
+                || content.applicableCandidate?.tone == content.replacedTone)
+        } else {
+          PrimaryButton(title: "コピー ↵") { actions.copy() }
+            .disabled(content.applicableCandidate == nil)
+        }
       }
     }
     .padding(.horizontal, 12)
     .padding(.top, 2)
     .padding(.bottom, 12)
-  }
-
-  /// 「調整」（言い直すチップと状況）と「戻して確認」。送っている間は押せない（操作1回につき送信1回, TRN-07）
-  @ViewBuilder
-  private var followUps: some View {
-    Menu {
-      ForEach(TranslationAdjustment.allCases, id: \.self) { adjustment in
-        Button(TranslationMessage.name(of: adjustment)) { actions.adjust(adjustment) }
-      }
-      Divider()
-      Button("@ 状況を足して訳し直す…", action: startEditingSituation)
-    } label: {
-      Text("調整")
-    }
-    .menuStyle(.borderlessButton)
-    .fixedSize()
-    .disabled(!content.canFollowUp)
-    .help("言い直す・状況を足す")
-    if let shown {
-      let isShowing = content.backTranslation?.tone == shown.tone
-      OutlineButton(
-        title: isShowing ? "戻し訳を隠す" : "戻して確認", systemImage: "arrow.uturn.backward"
-      ) { actions.backTranslate(shown.tone) }
-      .disabled(!(content.canFollowUp || isShowing))
-      .help("訳案を原文の言語へ戻して確かめる")
-    }
   }
 
   /// 言い直している訳案（表示だけ）と、言い直せなかった理由。前の訳案は上に残す
@@ -941,6 +981,86 @@ private struct TranslationResultCard: View {
     .padding([.horizontal, .bottom], 6)
     .accessibilityElement(children: .combine)
     .accessibilityLabel("解説")
+  }
+}
+
+/// 言い直しの一覧（TRN-06）。訳案の下に、対になるチップを左右に並べ、そのほかは1行に1つ並べる。
+/// 押すと前の訳案を材料に1回だけ送る（TRN-07）。送っている間は押せない
+private struct TranslationAdjustChipList: View {
+  let isEnabled: Bool
+  let adjust: (TranslationAdjustment) -> Void
+  let startEditingSituation: () -> Void
+
+  /// 並べる行。2つの行は左右に対で出す
+  private static let rows: [[TranslationAdjustment]] = [
+    [.moreCasual, .morePolite], [.matterOfFact, .catchy], [.shorter, .moreDetailed],
+    [.moreNative], [.lessMachineLike], [.alternative],
+  ]
+
+  var body: some View {
+    VStack(spacing: 8) {
+      ForEach(Array(Self.rows.enumerated()), id: \.offset) { _, row in
+        HStack(spacing: 0) {
+          if row.count == 2 {
+            chip(row[0], alignment: .leading)
+            Rectangle()
+              .fill(UtterTheme.translationStroke)
+              .frame(width: 1, height: 22)
+              .accessibilityHidden(true)
+            chip(row[1], alignment: .trailing)
+          } else if let only = row.first {
+            chip(only, alignment: .leading)
+          }
+        }
+        .background(UtterTheme.translationRow, in: RoundedRectangle(cornerRadius: 14))
+      }
+      Button(action: startEditingSituation) {
+        Label("@ 状況を足して訳し直す", systemImage: "at")
+          .font(.callout)
+          .padding(.horizontal, 16)
+          .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .foregroundStyle(UtterTheme.translationSecondaryText)
+      .background(UtterTheme.translationRow, in: RoundedRectangle(cornerRadius: 14))
+    }
+    .padding(10)
+    .background(UtterTheme.translationCard, in: RoundedRectangle(cornerRadius: 22))
+    .frame(maxWidth: 520)
+    .frame(maxWidth: .infinity)
+    .disabled(!isEnabled)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("言い直す")
+  }
+
+  private func chip(_ adjustment: TranslationAdjustment, alignment: Alignment) -> some View {
+    Button {
+      adjust(adjustment)
+    } label: {
+      HStack(spacing: 10) {
+        if alignment == .trailing { Spacer(minLength: 0) }
+        if alignment == .leading {
+          Image(systemName: TranslationMessage.symbol(of: adjustment))
+            .foregroundStyle(UtterTheme.translationAccent)
+            .accessibilityHidden(true)
+        }
+        Text(TranslationMessage.name(of: adjustment))
+        if alignment == .trailing {
+          Image(systemName: TranslationMessage.symbol(of: adjustment))
+            .foregroundStyle(UtterTheme.translationAccent)
+            .accessibilityHidden(true)
+        }
+        if alignment == .leading { Spacer(minLength: 0) }
+      }
+      .font(.callout)
+      .foregroundStyle(UtterTheme.translationText)
+      .padding(.horizontal, 16)
+      .frame(maxWidth: .infinity, minHeight: 40)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .help("訳案を「\(TranslationMessage.name(of: adjustment))」で言い直します")
   }
 }
 

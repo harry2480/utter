@@ -454,6 +454,55 @@ struct TranslationRouterTests {
     #expect(result.backTranslation == "https://example.com/a を見てください。")
   }
 
+  @Test("TRN-18: わかりやすくは訳案を訳す先の言語のまま書き直して返し、見出し・箇条書きで整理させる")
+  func simplifies() async {
+    let candidate = TranslationCandidate(tone: .natural, text: "The meeting starts at 10.")
+    let stub = StubAIStreamingProvider.chunks(["@@N1:plain\n## 会議\n- 10時に始まります\n"])
+    let events = await collect(router(stub), request(kind: .simplify(candidate)))
+    guard case .finished(let result) = events.last else {
+      Issue.record("結果がない: \(String(describing: events.last))")
+      return
+    }
+    #expect(result.plain == "## 会議\n- 10時に始まります")
+    #expect(result.candidates.isEmpty)
+    #expect(result.backTranslation == nil)
+    let sent = stub.receivedRequests.first
+    #expect(
+      sent?.messages.first?.content.contains("<candidate-N1>\nThe meeting starts at 10.") == true)
+    #expect(sent?.system.contains("その分野に詳しくない人にもわかるように") == true)
+    // 原文の Markdown を保つ指示は入れない（整理のために見出し・箇条書きを使わせる）
+    #expect(sent?.system.contains("同じ記法と構造") == false)
+    #expect(stub.callCount == 1)
+  }
+
+  @Test("TRN-18: わかりやすくで訳案の URL・コードを変えたら失敗にする。区切りがなければ形の誤り")
+  func simplifyValidates() async {
+    let candidate = TranslationCandidate(tone: .natural, text: "See https://example.com/a.")
+    let changed = StubAIStreamingProvider.chunks(["@@N1:plain\nhttps://example.com/b を見て\n"])
+    let failed = await collect(router(changed), request(kind: .simplify(candidate)))
+    #expect(failed.last == .failed(.validation(.protectedSpanChanged)))
+
+    let missing = StubAIStreamingProvider.chunks(["@@N1:back\nhttps://example.com/a\n"])
+    let malformed = await collect(router(missing), request(kind: .simplify(candidate)))
+    #expect(malformed.last == .failed(.validation(.malformed)))
+  }
+
+  @Test(
+    "TRN-06: 言い直しのチップごとに、言い直し方の指示を入れる",
+    arguments: TranslationAdjustment.allCases)
+  func adjustInstructions(_ adjustment: TranslationAdjustment) {
+    let previous = [TranslationCandidate(tone: .natural, text: "Hi.")]
+    let system = builder.build(request(kind: .adjust(previous: previous, adjustment: adjustment)))
+      .system
+    let instruction = TranslationPromptBuilder.adjustRules(nonce: "N1", adjustment: adjustment)
+    #expect(system.contains(instruction))
+    let others = TranslationAdjustment.allCases.filter { $0 != adjustment }
+    #expect(
+      !others.contains {
+        TranslationPromptBuilder.adjustRules(nonce: "N1", adjustment: $0) == instruction
+      })
+  }
+
   // MARK: プロンプト（TXT-04・CTX-03）
 
   @Test(

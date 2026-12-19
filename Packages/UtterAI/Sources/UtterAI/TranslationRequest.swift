@@ -21,13 +21,26 @@ public enum TranslationStyle: String, Hashable, Sendable, CaseIterable {
   case natural
 }
 
-/// 追い調整のチップ（TRN-06）。前の訳案を材料に言い直す
+/// 言い直しのチップ（TRN-06）。前の訳案を材料に言い直す。訳案の下の一覧に、この順に出す
 public enum TranslationAdjustment: String, Hashable, Sendable, CaseIterable {
+  /// カジュアルに
   case moreCasual
+  /// ていねいに
   case morePolite
+  /// 淡々と
+  case matterOfFact
+  /// キャッチーに
+  case catchy
+  /// もう少し短く
   case shorter
-  /// 原文の意図に近づける
-  case closerToIntent
+  /// より詳しく
+  case moreDetailed
+  /// ネイティブらしく自然に
+  case moreNative
+  /// AIっぽさを消して
+  case lessMachineLike
+  /// 他の言い方
+  case alternative
 }
 
 /// 1つの訳案
@@ -62,6 +75,8 @@ public struct TranslationRequest: Hashable, Sendable {
     case adjust(previous: [TranslationCandidate], adjustment: TranslationAdjustment?)
     /// 戻し訳。訳案を原文の言語へ戻す
     case backTranslate(TranslationCandidate)
+    /// わかりやすく（TRN-18）。訳案を、訳す先の言語のまま、その分野に詳しくない人にもわかるように書き直す
+    case simplify(TranslationCandidate)
   }
 
   /// 原文（選択テキスト）
@@ -117,7 +132,7 @@ public struct TranslationRequest: Hashable, Sendable {
       self.includesReadings =
         includesReadings
         && TranslationLanguageCheck.isAlreadyInTarget(.language(.japanese), target: targetLanguage)
-    case .backTranslate:
+    case .backTranslate, .simplify:
       self.includesReadings = false
     }
   }
@@ -140,7 +155,7 @@ public struct TranslationRequest: Hashable, Sendable {
       if tones.isEmpty { return .noTones }
       if isAlreadyInTarget { return .alreadyInTarget }
       if previous.isEmpty { return .noPreviousCandidates }
-    case .backTranslate(let candidate):
+    case .backTranslate(let candidate), .simplify(let candidate):
       if candidate.text.allSatisfy(\.isWhitespace) { return .emptyCandidate }
       if candidate.text.count > TranslationLimits.maxSourceCharacters { return .sourceTooLong }
     }
@@ -162,6 +177,7 @@ public struct TranslationRequest: Hashable, Sendable {
         + (includesReadings ? tones.map(TranslationSection.reading) : [])
         + (includesKeyPhrases ? [.keyPhrases] : [])
     case .backTranslate: [.backTranslation]
+    case .simplify: [.plain]
     }
   }
 }
@@ -189,6 +205,8 @@ enum TranslationSection: Hashable, Sendable {
   case note
   /// 戻し訳
   case backTranslation
+  /// わかりやすく（TRN-18）
+  case plain
   /// キーフレーズ（TRN-15）。1行に1つの JSON
   case keyPhrases
   /// トーンごとの訳案のヨミガナ（TRN-16）。表示するだけ
@@ -199,6 +217,7 @@ enum TranslationSection: Hashable, Sendable {
     case .tone(let tone): tone.rawValue
     case .note: "note"
     case .backTranslation: "back"
+    case .plain: "plain"
     case .keyPhrases: "phrases"
     case .reading(let tone): "reading-\(tone.rawValue)"
     }
@@ -208,6 +227,7 @@ enum TranslationSection: Hashable, Sendable {
     switch identifier {
     case "note": self = .note
     case "back": self = .backTranslation
+    case "plain": self = .plain
     case "phrases": self = .keyPhrases
     default:
       if identifier.hasPrefix("reading-") {
@@ -242,6 +262,7 @@ extension TranslationRequest: CustomStringConvertible, CustomReflectable {
     case .translate: "translate"
     case .adjust: "adjust"
     case .backTranslate: "backTranslate"
+    case .simplify: "simplify"
     }
   }
 }

@@ -11,15 +11,18 @@ public struct TranslationDraft: Hashable, Sendable {
   public let note: String?
   /// 戻し訳
   public let backTranslation: String?
+  /// わかりやすく（TRN-18）
+  public let plain: String?
 
   public init(
     candidates: [TranslationCandidate], inProgress: TranslationTone?, note: String?,
-    backTranslation: String?
+    backTranslation: String?, plain: String? = nil
   ) {
     self.candidates = candidates
     self.inProgress = inProgress
     self.note = note
     self.backTranslation = backTranslation
+    self.plain = plain
   }
 }
 
@@ -30,6 +33,8 @@ public struct TranslationResult: Hashable, Sendable {
   public let note: String?
   /// 戻し訳。翻訳・追い調整では `nil`
   public let backTranslation: String?
+  /// わかりやすく（TRN-18）。ほかの送信では `nil`
+  public let plain: String?
   /// キーフレーズ（TRN-15）。求めなかった・届かなかった・使えなかったときは空
   public let keyPhrases: [TranslationKeyPhrase]
   /// 訳案ごとのヨミガナ（ひらがなの読み, TRN-16）。表示するだけで、置き換え・コピーには使わない。
@@ -39,12 +44,13 @@ public struct TranslationResult: Hashable, Sendable {
 
   public init(
     candidates: [TranslationCandidate], note: String?, backTranslation: String?,
-    keyPhrases: [TranslationKeyPhrase] = [], readings: [TranslationTone: String] = [:],
-    usage: TokenUsage?
+    plain: String? = nil, keyPhrases: [TranslationKeyPhrase] = [],
+    readings: [TranslationTone: String] = [:], usage: TokenUsage?
   ) {
     self.candidates = candidates
     self.note = note
     self.backTranslation = backTranslation
+    self.plain = plain
     self.keyPhrases = keyPhrases
     self.readings = readings
     self.usage = usage
@@ -94,7 +100,7 @@ struct ParsedTranslation: Hashable, Sendable {
       if case .tone(let tone) = inProgress { tone } else { nil }
     return TranslationDraft(
       candidates: candidates, inProgress: tone, note: text(of: .note),
-      backTranslation: text(of: .backTranslation))
+      backTranslation: text(of: .backTranslation), plain: text(of: .plain))
   }
 }
 
@@ -254,6 +260,12 @@ public struct TranslationValidator: Sendable {
       if containsAddedPhrase(text, source: source + "\n" + candidate.text) { return .preamble }
       // 戻し訳でも、訳案の URL・コードは変えずに残す
       if !Self.keepsProtectedSpans(of: candidate.text, in: text) { return .protectedSpanChanged }
+    case .simplify(let candidate):
+      guard let text = parsed.text(of: .plain) else { return .malformed }
+      if text.isEmpty { return .empty }
+      if containsAddedPhrase(text, source: source + "\n" + candidate.text) { return .preamble }
+      // わかりやすくしても、訳案の URL・コードは変えずに残す
+      if !Self.keepsProtectedSpans(of: candidate.text, in: text) { return .protectedSpanChanged }
     }
     return nil
   }
@@ -354,7 +366,7 @@ extension TranslationDraft: CustomStringConvertible, CustomReflectable {
 
 extension TranslationResult: CustomStringConvertible, CustomReflectable {
   public var description: String {
-    "TranslationResult(candidates: \(candidates.map(\.tone.rawValue)), noteLength: \(note?.count ?? 0), backTranslationLength: \(backTranslation?.count ?? 0), keyPhrases: \(keyPhrases.count), readings: \(readings.count))"
+    "TranslationResult(candidates: \(candidates.map(\.tone.rawValue)), noteLength: \(note?.count ?? 0), backTranslationLength: \(backTranslation?.count ?? 0), plainLength: \(plain?.count ?? 0), keyPhrases: \(keyPhrases.count), readings: \(readings.count))"
   }
 
   public var customMirror: Mirror {

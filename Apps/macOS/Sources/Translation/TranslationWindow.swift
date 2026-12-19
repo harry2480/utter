@@ -28,6 +28,8 @@ struct TranslationPanelActions {
   var adjust: (TranslationAdjustment) -> Void
   /// 訳案の戻し訳を出す・隠す（#442）
   var backTranslate: (TranslationTone) -> Void
+  /// 訳案のカードのタブ（翻訳・わかりやすく）を切り替える（TRN-18）
+  var selectResultTab: (TranslationResultTab) -> Void
   /// 「@」で状況を決めて訳し直す。上限を超えて送らなかったら `false`（#442）
   var applySituation: (String) -> Bool
   /// 状況を外して訳し直す（#442）
@@ -191,6 +193,7 @@ final class TranslationWindow: TranslationPresenting {
     translateText: { _ in false }, startNew: {}, openHistory: { _ in },
     select: { _ in }, selectNext: {}, copy: {}, copySource: {}, replace: {}, undo: {}, retry: {},
     chooseTarget: { _ in }, speak: { _ in }, adjust: { _ in }, backTranslate: { _ in },
+    selectResultTab: { _ in },
     applySituation: { _ in false }, clearSituation: {}, refreshSituations: {},
     toggleKeyPhrases: {}, setAdjustOptions: { _ in }, refreshAdjustOptions: {},
     askFollowUp: { _ in false }, askSuggestion: { _ in }, stopFollowUp: {}, copyFollowUp: { _ in },

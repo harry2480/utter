@@ -71,8 +71,6 @@ struct SettingsForm: Hashable, Sendable {
   var translationDefaultTarget: String
   /// 原文が日本語のときの訳す先（言語タグ）
   var translationTargetForJapanese: String
-  /// 表示するトーン（識別子）。空では保存しない
-  var translationTones: Set<String>
   /// 前面のアプリの文体（スタイル区分）を使うか
   var translationUsesAppStyle: Bool
   /// 置き換えた後にパネルを閉じるか
@@ -189,7 +187,6 @@ struct SettingsForm: Hashable, Sendable {
     let translation = settings.translationPreferences
     translationDefaultTarget = translation.defaultTarget
     translationTargetForJapanese = translation.targetForJapanese
-    translationTones = Set(translation.tones)
     translationUsesAppStyle = translation.usesAppStyle
     translationClosesAfterReplace = translation.closesAfterReplace
     translationShowsKeyPhrases = translation.showsKeyPhrases
@@ -548,12 +545,9 @@ struct SettingsForm: Hashable, Sendable {
     } else {
       settings.translationShortcut = nil
     }
-    let tones = TranslationPreferences.allTones.filter(translationTones.contains)
-    if tones.isEmpty { issues.append(.translationTonesEmpty) }
     var preferences = settings.translationPreferences
     preferences.defaultTarget = translationDefaultTarget
     preferences.targetForJapanese = translationTargetForJapanese
-    if !tones.isEmpty { preferences.tones = tones }
     preferences.usesAppStyle = translationUsesAppStyle
     preferences.closesAfterReplace = translationClosesAfterReplace
     preferences.showsKeyPhrases = translationShowsKeyPhrases
@@ -760,8 +754,6 @@ enum SettingsIssue: Hashable, Sendable {
   case translationShortcut
   /// 翻訳のショートカットが録音・Edit Mode のショートカットと同じ（TRN-01）
   case translationShortcutConflict
-  /// 翻訳で表示するトーンを1つも選んでいない
-  case translationTonesEmpty
   /// 気軽に聞くのショートカットが登録できない組み合わせ（ASK-01）
   case askShortcut
   /// 気軽に聞くのショートカットが録音・Edit Mode・翻訳のショートカットと同じ（ASK-01）
@@ -812,8 +804,6 @@ enum SettingsIssue: Hashable, Sendable {
       return "このショートカットは翻訳に割り当てられません。記録し直すか、解除してください。"
     case .translationShortcutConflict:
       return "翻訳のショートカットは、録音・Edit Mode のショートカットとは別のキーにしてください。"
-    case .translationTonesEmpty:
-      return "表示する訳案のトーンを1つ以上選んでください。"
     case .askShortcut:
       return "このショートカットは気軽に聞くに割り当てられません。記録し直すか、解除してください。"
     case .askShortcutConflict:

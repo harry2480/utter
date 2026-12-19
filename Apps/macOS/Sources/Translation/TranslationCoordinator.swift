@@ -559,6 +559,8 @@ final class TranslationCoordinator {
     translation.content.phase = .translating
     translation.content.adjustment = nil
     translation.content.backTranslation = nil
+    translation.content.plain = nil
+    translation.content.resultTab = .translation
     // 続きの質問は前の訳案についてのものなので、訳し直すと消す（新しい訳案で聞き直す）
     translation.content.followUps = []
     // 訳し直した訳案は、同じトーンでも置き換えられるようにする。元に戻す先（`committed`）は残す
@@ -599,15 +601,11 @@ final class TranslationCoordinator {
     // 打った文・履歴の翻訳では前面のアプリの文体を添えない（選んだ文のアプリがないため）
     let context = await sender.context(forApp: captured?.app)
     guard isCurrent(number) else { return }
-    // 言い直しは前の訳案と同じトーンで求める
+    // 最初の翻訳は自然な訳1案だけを求める（ていねい・カジュアルなどは訳案の下の言い直しで求める, TRN-03・06）。
+    // 言い直しは前の訳案と同じトーンで求める（前の版の履歴を開き直した、複数のトーンの訳案も言い直せる）
     let tones: [TranslationTone] =
-      if case .adjust(let previous, _) = kind {
-        previous.map(\.tone)
-      } else {
-        TranslationPreferences.normalizedTones(preferences.tones)
-          .compactMap(TranslationTone.init(rawValue:))
-      }
-    // 状況は訳し方の指示のため、訳す・言い直すときだけ添える（戻し訳は直訳寄りに戻すだけ）
+      if case .adjust(let previous, _) = kind { previous.map(\.tone) } else { [.natural] }
+    // 状況は訳し方の指示のため、訳す・言い直す・わかりやすくするときだけ添える（戻し訳は直訳寄りに戻すだけ）
     let situation: String? =
       if case .backTranslate = kind { nil } else { translation.content.situation }
     let request = TranslationRequest(
@@ -674,6 +672,8 @@ final class TranslationCoordinator {
         content.adjustment?.inProgress = draft.inProgress
       case .backTranslate:
         content.backTranslation?.text = draft.backTranslation
+      case .simplify:
+        content.plain?.text = draft.plain
       }
     }
   }
@@ -709,6 +709,9 @@ final class TranslationCoordinator {
         content.inProgress = nil
         content.note = result.note
         content.adjustment = nil
+        // わかりやすくは前の訳案を書き直したものなので消し、言い直した訳案を出す
+        content.plain = nil
+        content.resultTab = .translation
         content.readings = readings
         content.speakingTone = nil
         // 言い直した訳案は、同じトーンでも置き換えられるようにする
@@ -726,6 +729,15 @@ final class TranslationCoordinator {
       update(number) { content in
         content.backTranslation?.text = text
         content.backTranslation?.isFinished = true
+      }
+    case .simplify:
+      guard let text = result.plain, !text.allSatisfy(\.isWhitespace) else {
+        fail(number, kind, .failed)
+        return
+      }
+      update(number) { content in
+        content.plain?.text = text
+        content.plain?.isFinished = true
       }
     }
   }
@@ -753,6 +765,8 @@ final class TranslationCoordinator {
       }
     case .backTranslate:
       update(number) { $0.backTranslation?.problem = problem ?? .failed }
+    case .simplify:
+      update(number) { $0.plain?.problem = problem ?? .failed }
     }
   }
 
@@ -814,6 +828,36 @@ final class TranslationCoordinator {
     active = translation
     presenter.showPanel(translation.content)
     startRequest(.backTranslate(candidate))
+  }
+
+  /// 訳案のカードのタブを切り替える（TRN-18）。「わかりやすく」を初めて開いたとき・前に失敗していたときだけ、
+  /// 選んでいる訳案を材料に1回だけ送る（TRN-07）。訳案が変わるまで、開き直しても送らない
+  func selectResultTab(_ tab: TranslationResultTab) {
+    guard var translation = active, translation.content.resultTab != tab || tab == .plain else {
+      return
+    }
+    switch tab {
+    case .translation:
+      translation.content.resultTab = .translation
+      active = translation
+      presenter.showPanel(translation.content)
+    case .plain:
+      guard translation.content.canShowPlain,
+        let candidate = translation.content.selectedCandidate
+      else { return }
+      translation.content.resultTab = .plain
+      stopSpeaking()
+      translation.content.speakingTone = nil
+      if let plain = translation.content.plain, plain.problem == nil, plain.tone == candidate.tone {
+        active = translation
+        presenter.showPanel(translation.content)
+        return
+      }
+      translation.content.plain = TranslationPlainState(tone: candidate.tone)
+      active = translation
+      presenter.showPanel(translation.content)
+      startRequest(.simplify(candidate))
+    }
   }
 
   // MARK: - 続きの質問
@@ -1126,7 +1170,13 @@ final class TranslationCoordinator {
   /// 選んでいる訳案をコピーする（⌘C）。コピーできたら `true`
   @discardableResult
   func copySelected() -> Bool {
-    guard let candidate = active?.content.applicableCandidate else { return false }
+    guard let content = active?.content else { return false }
+    // 「わかりやすく」のタブでは、わかりやすくした文をコピーする（届き終わるまではコピーしない）
+    if content.resultTab == .plain {
+      guard let text = content.applicablePlainText else { return false }
+      return presenter.copy(text)
+    }
+    guard let candidate = content.applicableCandidate else { return false }
     return presenter.copy(candidate.text)
   }
 
@@ -1145,7 +1195,9 @@ final class TranslationCoordinator {
   /// 置き換えられなければ、訳案をコピーできるパネルへ退避してパネルを閉じる（例外6）。
   @discardableResult
   func replace() async -> TranslationReplaceResult {
+    // 「わかりやすく」はコピーだけ使い、選択範囲を置き換えない（TRN-18）
     guard !isWriting, let translation = active, translation.content.canReplace,
+      translation.content.resultTab == .translation,
       let captured = translation.selection,
       let candidate = translation.content.applicableCandidate
     else { return .noCandidate }
