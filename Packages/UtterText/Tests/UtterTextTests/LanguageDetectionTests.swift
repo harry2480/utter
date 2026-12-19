@@ -55,6 +55,23 @@ struct LanguageDetectionTests {
     #expect(detector.detect("この PR をマージしておいてください。よろしくお願いします。") == .language(.japanese))
   }
 
+  @Test(
+    "TRN-03: 開発の文章のように英字の識別子・用語が多い日本語の文も、仮名が十分にあれば日本語と判定する",
+    arguments: [
+      "minor (翻訳の予約が他機能の予算チェックをブロックする): ここでは変更していない。UsageStoreBudgetSource の共通設計であり、refinement と rewrite でも使われる",
+      "PR #514 の TranslationWindowView で closeButton を上の段に置き、sourceText を1行に畳むように変更しました",
+    ])
+  func japaneseWithManyLatinTerms(_ text: String) {
+    #expect(detector.detect(text) == .language(.japanese))
+  }
+
+  @Test("TRN-03: 英語の文に日本語の語が少し混ざっているだけなら日本語としない")
+  func englishWithFewJapanese() {
+    #expect(
+      detector.detect("Please review the translation board change (翻訳の板) before we merge it today.")
+        != .language(.japanese))
+  }
+
   @Test("TRN-03: URL・コードは手がかりにせず、本文の言語で判定する")
   func ignoresURLsAndCode() {
     let text =

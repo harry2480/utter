@@ -6,7 +6,8 @@ import NaturalLanguage
 /// - URL・コードは言語の手がかりにならない（英字に寄せてしまう）ため、除いてから判定する
 /// - 文字（数字・記号・空白を除く）が `minimumLetters` 未満なら判定しない（`unknown`）
 /// - 用字（ラテン文字・漢字と仮名・ハングル・そのほか）のうち最も多いものが、文字の `minimumScriptShare` 未満なら、
-///   複数の言語が混ざっているとみなして判定しない（`NLLanguageRecognizer` は用字の混ざった文でも高い確からしさを返すことがあるため）
+///   複数の言語が混ざっているとみなして判定しない（`NLLanguageRecognizer` は用字の混ざった文でも高い確からしさを返すことがあるため）。
+///   ただし、仮名が十分にある日本語の文に英字の用語が多いだけなら日本語とする（`isJapaneseWithLatinTerms`）
 /// - いちばん確からしい言語の確からしさが `minimumConfidence` 未満なら判定しない
 /// - 中国語は用字（簡体字・繁体字）まで返す
 public struct NaturalLanguageDetector: LanguageDetecting {
@@ -30,9 +31,10 @@ public struct NaturalLanguageDetector: LanguageDetecting {
     let letters = content.unicodeScalars.filter { CharacterSet.letters.contains($0) }
     guard letters.count >= minimumLetters else { return .unknown }
     let counts = Dictionary(grouping: letters, by: Script.init).mapValues(\.count)
-    guard let dominant = counts.values.max(),
-      Double(dominant) >= Double(letters.count) * minimumScriptShare
-    else { return .unknown }
+    guard let dominant = counts.values.max() else { return .unknown }
+    guard Double(dominant) >= Double(letters.count) * minimumScriptShare else {
+      return isJapaneseWithLatinTerms(Array(letters), counts: counts) ? .language(.japanese) : .unknown
+    }
 
     let recognizer = NLLanguageRecognizer()
     recognizer.processString(content)
@@ -41,6 +43,27 @@ public struct NaturalLanguageDetector: LanguageDetecting {
       confidence >= minimumConfidence, language != .undetermined
     else { return .unknown }
     return .language(Self.textLanguage(language))
+  }
+
+  /// 用字が混ざっていても日本語とみなす文か。開発の文章のように、日本語の文の中に英字の識別子・用語が多く、
+  /// ラテン文字が文字の3割を超える文を「判定しない」にしないため。
+  /// 仮名は日本語にしか現れないので、仮名が `minimumKanaForMixedJapanese` 文字以上あり、漢字と仮名が文字の3割以上で、
+  /// ハングルがなければ日本語とする。「Thanks! ありがとう」のような短い混ざった文は、これまでどおり判定しない
+  func isJapaneseWithLatinTerms(_ letters: [Unicode.Scalar], counts: [Script: Int]) -> Bool {
+    let kana = letters.filter(Self.isKana).count
+    let hanAndKana = counts[.hanAndKana] ?? 0
+    return kana >= Self.minimumKanaForMixedJapanese && counts[.hangul] == nil
+      && Double(hanAndKana) >= Double(letters.count) * 0.3
+  }
+
+  /// 混ざった文を日本語とみなす最小の仮名の数
+  static let minimumKanaForMixedJapanese = 8
+
+  static func isKana(_ scalar: Unicode.Scalar) -> Bool {
+    switch scalar.value {
+    case 0x3040...0x30FF, 0x31F0...0x31FF, 0xFF66...0xFF9F: true
+    default: false
+    }
   }
 
   /// 混ざり具合を見るための用字のまとまり。日本語は漢字と仮名を混ぜて書くため、同じまとまりにする
