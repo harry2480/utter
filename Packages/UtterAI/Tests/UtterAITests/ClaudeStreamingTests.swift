@@ -193,8 +193,7 @@ struct ClaudeStreamingTests {
       ("unavailable", .unavailable), ("too_many_requests", .unavailable),
     ])
   func fetchErrors(_ code: String, _ expected: AIWebFetchFailure) async throws {
-    let result = #"{"type":"web_fetch_tool_error","error_code":"\#(code)"}"#
-      .replacingOccurrences(of: "web_fetch_tool_error", with: "web_fetch_tool_result_error")
+    let result = #"{"type":"web_fetch_tool_result_error","error_code":"\#(code)"}"#
     let transport = StubTransport(
       .response(status: 200, body: Self.fetchBody(result, texts: ["読めませんでした"])))
 
