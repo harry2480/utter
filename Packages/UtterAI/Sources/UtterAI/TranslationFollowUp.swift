@@ -199,6 +199,7 @@ public struct TranslationFollowUpRouter: TranslationFollowUpSending {
               break
             case .finished(let usage):
               if answer.allSatisfy(\.isWhitespace) {
+                AILog.response.notice("翻訳の続きの質問の回答が空でした: 全体=\(answer.count, privacy: .public)文字")
                 continuation.yield(.failed(.emptyAnswer))
               } else {
                 continuation.yield(

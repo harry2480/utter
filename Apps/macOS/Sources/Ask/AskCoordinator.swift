@@ -267,6 +267,9 @@ final class AskCoordinator {
     stopRequest()
     requestNumber += 1
     let number = requestNumber
+    AppLog.ask.notice(
+      "質問を送ります: 番号=\(number, privacy: .public) これまでのやり取り=\(self.active?.content.turns.count ?? 0, privacy: .public)件"
+    )
     askTask = Task { [weak self] in
       await self?.send(number: number)
     }
@@ -323,6 +326,9 @@ final class AskCoordinator {
       case .partial(let text):
         updateLastTurn(number) { $0.answer = text }
       case .finished(let answer):
+        AppLog.ask.notice(
+          "回答を受け取りました: 番号=\(number, privacy: .public) 文字数=\(answer.text.count, privacy: .public)"
+        )
         updateLastTurn(number) { turn in
           turn.answer = answer.text
           turn.phase = .finished
@@ -340,6 +346,9 @@ final class AskCoordinator {
 
   /// 送らなかった・得られなかった理由を出す。届いた途中の回答は残さない（会話にも履歴にも入れない）
   private func fail(_ number: Int, _ problem: AskProblem) {
+    AppLog.ask.notice(
+      "回答を出せませんでした: 番号=\(number, privacy: .public) 理由=\(AppLog.label(problem), privacy: .public) 今の送信=\(self.isCurrent(number), privacy: .public)"
+    )
     updateLastTurn(number) { turn in
       turn.answer = ""
       turn.phase = .failed(problem)

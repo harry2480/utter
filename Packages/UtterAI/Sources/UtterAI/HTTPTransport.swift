@@ -40,8 +40,14 @@ extension AIProviderError {
       return
     }
     guard let urlError = error as? URLError else {
+      AILog.response.notice("通信に失敗しました: URLError 以外")
       self = .networkUnavailable
       return
+    }
+    // 取り消しは操作の結果のため残さない。コードは数値だけ（URL は残さない）
+    if urlError.code != .cancelled {
+      AILog.response.notice(
+        "通信に失敗しました: URLError=\(urlError.code.rawValue, privacy: .public)")
     }
     switch urlError.code {
     case .cancelled:

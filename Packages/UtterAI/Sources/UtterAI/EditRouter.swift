@@ -100,6 +100,7 @@ public struct EditRouter: Sendable {
     }
 
     let provider = provider
+    let started = ContinuousClock.now
     let result = await RefinementRouter.requestWithTimeout(timeout) {
       () async -> RefinementResult in
       do throws(AIProviderError) {
@@ -108,6 +109,8 @@ public struct EditRouter: Sendable {
         return .failure(error)
       }
     }
+    AILog.requestFinished(
+      .editSelection(provider.destination), result: result, elapsed: .now - started)
     var recordedCost: RecordedEstimatedCost?
     if let budget, let reservation {
       recordedCost = await budget.guard.resolve(reservation, with: result.map(\.usage))
@@ -123,6 +126,9 @@ public struct EditRouter: Sendable {
     switch result {
     case .success(let response):
       if let failure = validator.validate(response.text, for: request) {
+        AILog.response.notice(
+          "Edit Mode の応答を使えませんでした: 理由=\(AILog.label(failure), privacy: .public) 全体=\(response.text.count, privacy: .public)文字"
+        )
         return EditOutcome(content: .notEdited(.validationFailed(failure)), usage: response.usage)
       }
       return EditOutcome(

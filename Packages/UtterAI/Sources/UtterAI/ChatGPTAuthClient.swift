@@ -113,6 +113,7 @@ public struct OpenAIAuthClient: ChatGPTAuthClient {
       ])
     let (data, response) = try await send(request)
     guard response.statusCode == 200 else {
+      AILog.httpFailure("chatgpt-signin", status: response.statusCode, code: nil)
       throw Self.mapTokenError(status: response.statusCode, body: data, isRefresh: false)
     }
     return try Self.decodeTokens(data)
@@ -131,6 +132,7 @@ public struct OpenAIAuthClient: ChatGPTAuthClient {
       ])
     let (data, response) = try await send(request)
     guard response.statusCode == 200 else {
+      AILog.httpFailure("chatgpt-refresh", status: response.statusCode, code: nil)
       throw Self.mapTokenError(status: response.statusCode, body: data, isRefresh: true)
     }
     return try Self.decodeTokens(data)

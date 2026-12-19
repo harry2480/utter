@@ -118,6 +118,7 @@ public struct RefinementRouter: Sendable {
       throw CancellationError()
     }
     let provider = provider
+    let started = ContinuousClock.now
     let result = await Self.requestWithTimeout(timeout) { () async -> RefinementResult in
       do throws(AIProviderError) {
         return .success(try await provider.refine(request))
@@ -125,6 +126,8 @@ public struct RefinementRouter: Sendable {
         return .failure(error)
       }
     }
+    AILog.requestFinished(
+      .textRefinement(provider.destination), result: result, elapsed: .now - started)
     var recordedCost: RecordedEstimatedCost?
     if let budget, let reservation {
       recordedCost = await budget.guard.resolve(reservation, with: result.map(\.usage))
@@ -201,7 +204,9 @@ public struct RefinementRouter: Sendable {
     usage: TokenUsage? = nil,
     recordedCost: RecordedEstimatedCost? = nil
   ) -> RefinementOutcome {
-    RefinementOutcome(
+    AILog.response.notice(
+      "整形をローカルに退避しました: 理由=\(AILog.label(reason), privacy: .public)")
+    return RefinementOutcome(
       text: localRefiner.refine(request), source: .localFallback(reason), usage: usage,
       recordedCost: recordedCost)
   }

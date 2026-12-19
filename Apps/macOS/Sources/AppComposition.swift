@@ -97,7 +97,7 @@ final class AppComposition {
         do {
           try settingsStore.save(settings)
         } catch {
-          Logger(subsystem: "utter.mac", category: "pet").error("ペットの位置を保存できませんでした")
+          AppLog.pet.error("ペットの位置を保存できませんでした")
         }
       })
     let hudPanel = HUDPanelPresenter(

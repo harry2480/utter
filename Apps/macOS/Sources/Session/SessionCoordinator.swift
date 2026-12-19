@@ -59,7 +59,7 @@ import os
 @MainActor
 @Observable
 final class SessionCoordinator {
-  private static let logger = Logger(subsystem: "utter.mac", category: "session")
+  private static let logger = AppLog.session
 
   /// セッションの現在の状態。メニューの表示に使う
   private(set) var phase: SessionPhase = .idle
@@ -264,6 +264,7 @@ final class SessionCoordinator {
     // クラウド STT を使うかはセッションの開始時に決め、このセッションの間は変えない（設定の変更は次のセッションから）
     let usesCloud = cloudRecognition?.isSelected == true
     guard usesCloud || recognizer != nil else {
+      Self.logger.notice("録音を始めませんでした: 理由=音声認識が未設定")
       failWithoutRecording(notice: .speechRecognitionNotConfigured)
       return
     }
@@ -277,6 +278,9 @@ final class SessionCoordinator {
       perf.endAll()
       // 入力対象の記録を上書きしたため、前のセッションの書き込みはもう取り消せない
       canUndoRealtimeDirect = false
+      Self.logger.notice(
+        "録音を始めませんでした: 理由=機密入力 \(AppLog.label(decision.primaryReason ?? .undetermined), privacy: .public)"
+      )
       hud.recordRecordingSuppressed(decision.primaryReason ?? .undetermined)
       return
     }
@@ -307,6 +311,9 @@ final class SessionCoordinator {
     let writesDirectly = beginRealtimeDirect(session, target: target, usesCloud: usesCloud)
     // クラウド STT（ローカル高速入力ではない）と Realtime Direct（停止後に一括挿入しない）は、停止→挿入を測らない
     measuresStopToInsert = !usesCloud && !writesDirectly
+    Self.logger.notice(
+      "録音を始めます: 認識=\(usesCloud ? "cloud" : "local", privacy: .public) 入力モード=\(AppLog.label(self.inputMode), privacy: .public) 直接書き込み=\(writesDirectly, privacy: .public)"
+    )
     runTask = Task { [weak self] in
       await self?.run(
         session: session, target: target, appName: appName, usesCloud: usesCloud,
@@ -325,6 +332,7 @@ final class SessionCoordinator {
   func cancel() {
     let previous = machine.phase
     guard let session = machine.cancel() else { return }
+    Self.logger.notice("セッションを取り消しました: 段階=\(AppLog.label(previous), privacy: .public)")
     runTask?.cancel()
     runTask = nil
     // Realtime Direct で書き込んだテキストを照合のうえ取り除く（別のセッションなら何もしない, AC-15）
@@ -371,6 +379,7 @@ final class SessionCoordinator {
       recordingStartedAt = now()
     } catch {
       guard isActive(session) else { return }
+      Self.logger.notice("録音を始められませんでした: 理由=\(AppLog.label(error), privacy: .public)")
       switch error {
       case .cancelled:
         // マイクの使用許可を待つ間に停止された。音声がないため何も処理せずに待機へ戻る
@@ -484,6 +493,9 @@ final class SessionCoordinator {
     }
     // 認識し直した場合も含め、挿入する本文の元になる確定結果がそろった
     perf.end(.sttFinalize)
+    Self.logger.notice(
+      "音声認識を終えました: 文字数=\(text.count, privacy: .public) 認識し直し=\(recognizesAgain, privacy: .public)"
+    )
     // Realtime Direct で書き込んだら、整形・一括挿入をしない。何も書き込まないうちにやめたら Instant と同じく続ける
     let directCompletion = writesDirectly ? realtimeDirect?.completion : nil
     if case .stoppedBeforeWriting = directCompletion {
@@ -517,6 +529,9 @@ final class SessionCoordinator {
       return
     }
     guard isActive(session) else { return }
+    Self.logger.notice(
+      "整形を終えました: 経路=\(AppLog.label(refined.route), privacy: .public) 文字数=\(refined.text.count, privacy: .public)"
+    )
     refinementReporter?.refinementFinished(refined.route, session: session)
     // 送ろうとしてローカル整形へ退避したら HUD で知らせる（4.1節, AC-16）。HUD は整形中を反映している間だけ受け付けるため、
     // 整形完了を状態機械へ渡す前に知らせる。送らなかった場合（`localOnly`）は知らせない
@@ -529,6 +544,7 @@ final class SessionCoordinator {
     // 挿入は始まったら取り消さないため、退避した場合も完了として待機へ戻る
     perf.begin(.insert)
     let report = await inserter.insert(refined.text, into: target)
+    AppLog.insertion.notice("\(report.logSummary, privacy: .public)")
     if isActive(session) {
       perf.end(.insert)
       perf.end(.stopToInsertLocal)
@@ -639,6 +655,9 @@ final class SessionCoordinator {
     target: RecordedInsertionTarget, appName: String?, forwarding: Task<Void, Never>
   ) async {
     let finished = completion == .finished
+    Self.logger.notice(
+      "Realtime Direct の書き込みを終えました: 終わり方=\(completion.map { AppLog.label($0) } ?? "なし", privacy: .public) 文字数=\(text.count, privacy: .public)"
+    )
     if !finished {
       hud.recordRealtimeDirectFallback(.stoppedAfterWriting, for: session)
     }
@@ -792,9 +811,13 @@ final class SessionCoordinator {
       // 停止操作による終わりと、音声認識が先に終わって音声を読まなくなった場合。後者は認識の結果の側で扱う
       return
     case .limitReached:
+      Self.logger.notice("録音が上限に達して止まりました")
       machine.stopRecordingAtBufferLimit()
       reflect()
     case .interrupted(let interruption):
+      Self.logger.notice(
+        "録音が割り込みで止まりました: 理由=\(AppLog.label(interruption), privacy: .public) 録れた長さ=\(AppLog.milliseconds(end.capturedDuration), privacy: .public)ms"
+      )
       switch machine.handleInterruption(
         interruption, capturedAudioDuration: end.capturedDuration, policy: interruptionPolicy)
       {
@@ -828,6 +851,9 @@ final class SessionCoordinator {
   /// 現在の段階の失敗として表示する。録音中なら録音を止める
   private func fail(_ session: SessionID, notice: HUDNotice?) {
     guard isActive(session), let token = machine.currentToken else { return }
+    Self.logger.notice(
+      "セッションが失敗しました: 段階=\(AppLog.label(self.machine.phase), privacy: .public) 表示=\(notice.map { AppLog.label($0) } ?? "なし", privacy: .public)"
+    )
     if machine.phase == .recording { stopRecorder() }
     guard case .applied = try? machine.handle(SessionEvent(token: token, kind: .failed)) else {
       return
@@ -853,6 +879,9 @@ final class SessionCoordinator {
     let decision = sensitiveDecision(for: target)
     guard !decision.allowsRecording else { return false }
     if stopsRecorder { stopRecorder() }
+    Self.logger.notice(
+      "録音の前に機密入力へ変わったためやめました: 理由=\(AppLog.label(decision.primaryReason ?? .undetermined), privacy: .public)"
+    )
     abandon(session)
     hud.recordRecordingSuppressed(decision.primaryReason ?? .undetermined)
     return true
@@ -861,6 +890,7 @@ final class SessionCoordinator {
   /// 音声がないまま停止されたセッションを、何も処理せずに待機へ戻す
   private func abandon(_ session: SessionID) {
     guard isActive(session), machine.cancel() != nil else { return }
+    Self.logger.notice("音声がないまま待機へ戻しました")
     runTask = nil
     endRetention(session, completed: false)
     reflect()
@@ -872,6 +902,7 @@ final class SessionCoordinator {
       let token = machine.currentToken
     else { return }
     _ = try? machine.handle(SessionEvent(token: token, kind: .failed))
+    Self.logger.notice("録音せずに失敗にしました: 表示=\(AppLog.label(notice), privacy: .public)")
     reflect(failureNotice: notice)
   }
 
