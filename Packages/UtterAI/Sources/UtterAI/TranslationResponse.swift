@@ -333,11 +333,12 @@ public struct TranslationValidator: Sendable {
     }
   }
 
-  /// `text` の URL・コードが、どれも `original` の中にそのまま（改行の違いは除く）ある。`original` の URL・コードを全部残すことは求めない
+  /// `text` の URL・コードが、どれも `original` の URL・コードの1つと同じ形（改行の違いは除く）である。
+  /// `original` の URL・コードを全部残すことは求めない。一部だけを切り出した URL・コードは別物として使わない
   static func keepsSpansFrom(_ original: String, in text: String) -> Bool {
-    let normalizedOriginal = lineFeedNormalized(original)
+    let allowed = Set(TranslationPromptBuilder.keptSpans(in: original).map(lineFeedNormalized))
     return TranslationPromptBuilder.keptSpans(in: text).allSatisfy {
-      normalizedOriginal.contains(lineFeedNormalized($0))
+      allowed.contains(lineFeedNormalized($0))
     }
   }
 

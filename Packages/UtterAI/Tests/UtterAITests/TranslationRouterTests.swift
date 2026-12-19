@@ -494,6 +494,10 @@ struct TranslationRouterTests {
     let changed = StubAIStreamingProvider.chunks(["@@N1:plain\n- `stop()` を直しました\n"])
     let rejected = await collect(router(changed), request(kind: .simplify(candidate)))
     #expect(rejected.last == .failed(.validation(.protectedSpanChanged)))
+    // URL を短く切り出したものも、別の場所を指しうるので使わない
+    let shortened = StubAIStreamingProvider.chunks(["@@N1:plain\n- https://example.com/ を見る\n"])
+    let cut = await collect(router(shortened), request(kind: .simplify(candidate)))
+    #expect(cut.last == .failed(.validation(.protectedSpanChanged)))
     let kept = StubAIStreamingProvider.chunks(["@@N1:plain\n- `start()` を直しました\n"])
     let accepted = await collect(router(kept), request(kind: .simplify(candidate)))
     guard case .finished = accepted.last else {
