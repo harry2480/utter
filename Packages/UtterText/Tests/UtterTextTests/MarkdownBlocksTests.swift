@@ -71,4 +71,48 @@ struct MarkdownBlocksTests {
       MarkdownBlocks.parse("- a\r\n- b")
         == [.bullet(depth: 0, text: "a"), .bullet(depth: 0, text: "b")])
   }
+
+  @Test("表は見出しの行・区切りの行・本文の行を分け、列の寄せを読む。前後の段落とは分ける")
+  func table() {
+    let text = """
+      前の段落
+      | 名前 | 説明 | 数 |
+      |:---|:---:|---:|
+      | `a\\|b` | **太字** | 1 |
+      | 足りない |
+      後の段落
+      """
+    #expect(
+      MarkdownBlocks.parse(text) == [
+        .paragraph("前の段落"),
+        .table(
+          MarkdownTable(
+            header: ["名前", "説明", "数"], alignments: [.leading, .center, .trailing],
+            rows: [["`a|b`", "**太字**", "1"], ["足りない", "", ""]])),
+        .paragraph("後の段落"),
+      ])
+  }
+
+  @Test("表: セルの中の行内コードの | では分けない。\\| は | にする。最後の | がなくても読む")
+  func tableCells() {
+    #expect(MarkdownBlocks.tableCells("| `x | y` | z |") == ["`x | y`", "z"])
+    #expect(MarkdownBlocks.tableCells("| a \\| b | c") == ["a | b", "c"])
+    #expect(MarkdownBlocks.tableCells("a | b") == nil)
+  }
+
+  @Test("表: 区切りの行がまだ届いていない・列の数が合わないときは表にしない")
+  func incompleteTable() {
+    #expect(MarkdownBlocks.parse("| a | b |") == [.paragraph("| a | b |")])
+    #expect(
+      MarkdownBlocks.parse("| a | b |\n|---|") == [.paragraph("| a | b |\n|---|")])
+    #expect(
+      MarkdownBlocks.parse("| a | b |\n|---|---|")
+        == [.table(MarkdownTable(header: ["a", "b"], alignments: [.leading, .leading], rows: []))])
+  }
+
+  @Test("表: コードの囲みの中の | の行は表にしない")
+  func tableInsideCode() {
+    #expect(
+      MarkdownBlocks.parse("```\n| a | b |\n|---|---|\n```") == [.code("| a | b |\n|---|---|")])
+  }
 }
