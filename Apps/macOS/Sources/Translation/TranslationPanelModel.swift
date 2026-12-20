@@ -32,6 +32,24 @@ final class TranslationPanelModel {
   private(set) var draftKeptForSettings: String?
   /// 下の入力欄を、別の文を訳す欄にするか、続きの質問を打つ欄にするか（TRN-17）
   var composeMode: TranslationComposeMode = .translate
+  /// 「コピーしました」を出しているか。コピーしてから `copiedDuration` の間だけ出す
+  private(set) var showsCopied = false
+  /// コピーできた回数。出している間に続けてコピーしても、そのたびに読み上げるきっかけにする
+  private(set) var copiedCount = 0
+  private var copiedDismissal: Task<Void, Never>?
+  static let copiedDuration: Duration = .milliseconds(1600)
+
+  /// コピーできたことを、ウィンドウの下にしばらく出す。続けてコピーしたら、出す時間を延ばす
+  func announceCopied() {
+    showsCopied = true
+    copiedCount += 1
+    copiedDismissal?.cancel()
+    copiedDismissal = Task { [weak self] in
+      try? await Task.sleep(for: Self.copiedDuration)
+      guard !Task.isCancelled else { return }
+      self?.showsCopied = false
+    }
+  }
 
   /// 下の入力欄で、送る・改行するときの修飾キー（TRN-16）
   var composeKeys: TranslationComposeKeys {
@@ -92,6 +110,10 @@ final class TranslationPanelModel {
     composeMode = .translate
     history = TranslationHistoryList()
     usageText = nil
+    // 閉じる前のコピーの知らせを、開き直したときに残さない
+    copiedDismissal?.cancel()
+    copiedDismissal = nil
+    showsCopied = false
   }
 }
 
@@ -128,22 +150,30 @@ enum TranslationComposeMode: Hashable, Sendable {
 }
 
 /// 翻訳ウィンドウの下の入力欄の Enter の動き（TRN-13・16）。
-/// 「Enter キーで送信」がオンなら Enter で送り Shift+Enter で改行、オフなら Enter で改行し Shift+Enter で送る
+/// 「Enter キーで送信」がオンなら Enter で送り Shift+Enter で改行、オフなら Enter・Shift+Enter で改行し Ctrl+Enter で送る。
+/// どちらでも ⌘Enter・⌃Enter で送る
 struct TranslationComposeKeys: Hashable, Sendable {
   /// 送る修飾キー（空なら Enter だけ）
   let submit: NSEvent.ModifierFlags
   /// 改行する修飾キー
   let newline: NSEvent.ModifierFlags
+  /// 設定によらず送る修飾キー（⌘Enter・⌃Enter）
+  let extraSubmit: [NSEvent.ModifierFlags] = [.command, .control]
+  /// `newline` のほかに改行する修飾キー（オフのときの Shift+Enter）
+  let extraNewline: [NSEvent.ModifierFlags]
 
   init(sendsOnEnter: Bool) {
-    submit = sendsOnEnter ? [] : .shift
+    submit = sendsOnEnter ? [] : .control
     newline = sendsOnEnter ? .shift : []
+    extraNewline = sendsOnEnter ? [] : [.shift]
   }
 
   /// 送るキーの表記（ボタンのヘルプ・案内に使う）
-  var submitLabel: String { submit.isEmpty ? "Enter" : "Shift+Enter" }
+  var submitLabel: String { submit.isEmpty ? "Enter" : "Ctrl+Enter" }
   /// 改行するキーの表記
   var newlineLabel: String { newline.isEmpty ? "Enter" : "Shift+Enter" }
+  /// 送るキーをすべて並べた表記（ボタンのヘルプに使う）
+  var submitKeysLabel: String { "\(submitLabel)・⌘Enter" }
 
   func hash(into hasher: inout Hasher) {
     hasher.combine(submit.rawValue)

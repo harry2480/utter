@@ -77,6 +77,27 @@ struct TranslationAdjustOptionsTests {
     #expect(!back.system.contains("訳し方の方針"))
   }
 
+  @Test("多義語は文脈から意味を選ぶ指示を、翻訳と言い直しに入れ（直訳・自然とも）、戻し訳・わかりやすくには入れない")
+  func wordSenseRulesOnlyForTranslateAndAdjust() {
+    for style in [TranslationStyle.literal, .natural] {
+      let system = builder.build(request(style: style)).system
+      #expect(system.contains("訳語の選び方:"))
+      #expect(system.contains("辞書の最初の訳語に決めず"))
+    }
+    let literal = builder.build(request(style: .literal)).system
+    #expect(literal.contains("語の意味は文脈から選ぶ"))
+    #expect(!literal.contains("語彙にできるだけ沿って"))
+
+    let previous = [TranslationCandidate(tone: .natural, text: "明日の会議で会いましょう。")]
+    let adjust = builder.build(
+      request(kind: .adjust(previous: previous, adjustment: .shorter)))
+    #expect(adjust.system.contains("訳語の選び方:"))
+    let back = builder.build(request(kind: .backTranslate(previous[0])))
+    #expect(!back.system.contains("訳語の選び方:"))
+    let simplify = builder.build(request(kind: .simplify(previous[0])))
+    #expect(!simplify.system.contains("訳語の選び方:"))
+  }
+
   // MARK: ヨミガナ
 
   @Test("TRN-16: 訳す先が日本語のときだけ、トーンごとのヨミガナの区切りと書き方を求め、応答の上限を足す")

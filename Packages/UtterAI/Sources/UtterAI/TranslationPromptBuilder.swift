@@ -40,6 +40,7 @@ public struct TranslationPromptBuilder: Sendable {
       system.append("原文（\(source)）を\(target)に訳す。")
       system.append(Self.toneRules(request.tones))
       system.append(Self.styleRules(request.translationStyle))
+      system.append(Self.wordSenseRules)
       if case .adjust(let previous, let adjustment) = request.kind {
         system.append(Self.adjustRules(nonce: nonce, adjustment: adjustment))
         user +=
@@ -187,11 +188,20 @@ extension TranslationPromptBuilder {
   static func styleRules(_ style: TranslationStyle) -> String {
     switch style {
     case .literal:
-      "訳し方の方針: 直訳。どのトーンの訳案も、原文の構造・語順・語彙にできるだけ沿って訳す。トーンごとの言葉づかいの違いは保つ。"
+      "訳し方の方針: 直訳。どのトーンの訳案も、原文の構造・語順にできるだけ沿い、原文の語にできるだけ1語ずつ対応させて訳す。語の意味は文脈から選ぶ。トーンごとの言葉づかいの違いは保つ。"
     case .natural:
       "訳し方の方針: 自然。どのトーンの訳案も、意味を変えずに、訳す先の言語として自然な言い回しを優先する。トーンごとの言葉づかいの違いは保つ。"
     }
   }
+
+  /// 訳語の選び方。多義語は辞書の最初の訳語に決めず、原文全体と文の種類から意味を選ばせる
+  /// （例: 告知文の "Holiday offer" を「休暇」と訳さない）。直訳・自然のどちらのスタイルでも入れ、戻し訳・わかりやすくには入れない
+  static let wordSenseRules = """
+    訳語の選び方:
+    - 複数の意味を持つ語は、辞書の最初の訳語に決めず、原文全体の内容と文の種類（告知・宣伝、UI の文言、通知、会話、技術文書など）から、その文での意味を選んで訳す
+    - 訳す先の言語で定着した外来語・カタカナ語（日本語なら「ホリデー」「キャンペーン」「プラン」など）は、そのほうが意味が正しく伝わるときは使ってよい
+    - 製品名・サービス名・プラン名などの固有の名前は、原文の表記のまま残す。ボタンやメニューの一般的な語（設定・共有など）は訳す
+    """
 
   /// ヨミガナ（TRN-16）の書き方。訳案ごとに、その訳案の読みをひらがなで書かせる
   static func readingRules(nonce: String, tones: [TranslationTone]) -> String {
