@@ -57,7 +57,7 @@ struct TranslationAdjustPanel: View {
       Toggle(isOn: binding(\.sendsOnEnter)) {
         VStack(alignment: .leading, spacing: 2) {
           Text("Enterキーで送信").font(.callout.weight(.bold))
-          Text(options.sendsOnEnter ? "Shift + Enterで改行" : "Enterで改行・Shift + Enterで送信")
+          Text(options.sendsOnEnter ? "Shift + Enterで改行" : "Enterで改行・Ctrl + Enterで送信")
             .font(.caption)
             .foregroundStyle(UtterTheme.translationSecondaryText)
         }

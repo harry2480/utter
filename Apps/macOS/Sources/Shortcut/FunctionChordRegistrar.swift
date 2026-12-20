@@ -97,7 +97,7 @@ final class FunctionChordRegistrar: FunctionChordRegistering {
     if tap == nil {
       guard
         let made = tapFactory.makeTap(
-          mode: .filter, events: [.keyDown, .keyUp], enabled: true,
+          mode: .filter, purpose: .functionChord, events: [.keyDown, .keyUp], enabled: true,
           handler: { [weak self] event in self?.receive(event) ?? true },
           onDisabled: { [weak self] in self?.tapDisabled() })
       else { return .failure(.tapCreationFailed) }

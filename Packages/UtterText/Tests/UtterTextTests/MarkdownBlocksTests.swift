@@ -71,4 +71,89 @@ struct MarkdownBlocksTests {
       MarkdownBlocks.parse("- a\r\n- b")
         == [.bullet(depth: 0, text: "a"), .bullet(depth: 0, text: "b")])
   }
+
+  @Test("表は見出しの行・区切りの行・本文の行を分け、列の寄せを読む。前後の段落とは分ける")
+  func table() {
+    let text = """
+      前の段落
+      | 名前 | 説明 | 数 |
+      |:---|:---:|---:|
+      | `a\\|b` | **太字** | 1 |
+      | 足りない |
+      後の段落
+      """
+    #expect(
+      MarkdownBlocks.parse(text) == [
+        .paragraph("前の段落"),
+        .table(
+          MarkdownTable(
+            header: ["名前", "説明", "数"], alignments: [.leading, .center, .trailing],
+            rows: [["`a|b`", "**太字**", "1"], ["足りない", "", ""]])),
+        .paragraph("後の段落"),
+      ])
+  }
+
+  @Test("表: セルの中の行内コードの | では分けない。\\| は | にする。最後の | がなくても読む")
+  func tableCells() {
+    #expect(MarkdownBlocks.tableCells("| `x | y` | z |") == ["`x | y`", "z"])
+    #expect(MarkdownBlocks.tableCells("| a \\| b | c") == ["a | b", "c"])
+    #expect(MarkdownBlocks.tableCells("a | b") == ["a", "b"])
+    #expect(MarkdownBlocks.tableCells("a b") == nil)
+    #expect(MarkdownBlocks.tableCells("`a | b`") == nil)
+    // 2個の「`」で囲んだコードの中の | でも分けない
+    #expect(MarkdownBlocks.tableCells("| ``x | y`` | z |") == ["``x | y``", "z"])
+    // 閉じない「`」はただの文字として扱い、後ろの | で分ける
+    #expect(MarkdownBlocks.tableCells("| it`s | b |") == ["it`s", "b"])
+  }
+
+  @Test("表: 区切りの行がまだ届いていない・列の数が合わないときは表にしない")
+  func incompleteTable() {
+    #expect(MarkdownBlocks.parse("| a | b |") == [.paragraph("| a | b |")])
+    #expect(
+      MarkdownBlocks.parse("| a | b |\n|---|") == [.paragraph("| a | b |\n|---|")])
+    #expect(
+      MarkdownBlocks.parse("| a | b |\n|---|---|")
+        == [.table(MarkdownTable(header: ["a", "b"], alignments: [.leading, .leading], rows: []))])
+  }
+
+  @Test("表: コードの囲みの中の | の行は表にしない")
+  func tableInsideCode() {
+    #expect(
+      MarkdownBlocks.parse("```\n| a | b |\n|---|---|\n```") == [.code("| a | b |\n|---|---|")])
+  }
+
+  @Test("表: 先頭の | がない表も表にする")
+  func tableWithoutLeadingPipe() {
+    #expect(
+      MarkdownBlocks.parse("A | B\n--- | ---:\nx | y")
+        == [
+          .table(
+            MarkdownTable(
+              header: ["A", "B"], alignments: [.leading, .trailing], rows: [["x", "y"]]))
+        ])
+  }
+
+  @Test("表: 区切りの行は、先頭の :・続く -・末尾の : の順のときだけ区切りとみなす")
+  func tableAlignmentOrder() {
+    #expect(
+      MarkdownBlocks.tableAlignments("| :---: | --- | ---: |") == [.center, .leading, .trailing])
+    #expect(MarkdownBlocks.tableAlignments("|-:-|---|") == nil)
+    #expect(MarkdownBlocks.tableAlignments("| -- -- | --- |") == nil)
+    #expect(MarkdownBlocks.tableAlignments("| ::- | --- |") == nil)
+    #expect(MarkdownBlocks.tableAlignments("| : | --- |") == nil)
+  }
+
+  @Test("表: 先頭の | がない見出し・コードの囲みは表にせず、表の本文もその行で終える")
+  func otherBlocksWinOverTable() {
+    #expect(MarkdownBlocks.parse("# 次 | 説明\n--- | ---").first == .heading(level: 1, text: "次 | 説明"))
+    #expect(MarkdownBlocks.parse("~~~ | shell\n--- | ---") == [.code("--- | ---")])
+    #expect(
+      MarkdownBlocks.parse("A | B\n--- | ---\nx | y\n# 次 | 説明")
+        == [
+          .table(
+            MarkdownTable(
+              header: ["A", "B"], alignments: [.leading, .leading], rows: [["x", "y"]])),
+          .heading(level: 1, text: "次 | 説明"),
+        ])
+  }
 }

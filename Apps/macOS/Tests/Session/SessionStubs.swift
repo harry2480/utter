@@ -308,10 +308,16 @@ final class GatedMicrophoneAccess: MicrophoneAccess {
   }
 }
 
-/// 条件が満たされるまで待つ。非同期の処理（録音の開始・認識・挿入）が進むのを待つために使う
+/// 条件が満たされるまで、最長 `timeout` 待つ。非同期の処理（録音の開始・認識・挿入）が進むのを待つために使う。
+///
+/// 待つ長さは回数でなく時刻で数える。ビルドの直後などで Mac が重いと、1ミリ秒の眠りが大きく延びるうえ、
+/// 処理そのものも遅れるため、回数で数えると上限に届いて落ちることがあった。
+/// 満たされればすぐ戻るため、上限を長くしても通るテストは遅くならない（満たされないことを確かめるには `stays` を使う）
 @MainActor
-func eventually(_ condition: () -> Bool) async -> Bool {
-  for _ in 0..<2_000 {
+func eventually(timeout: Duration = .seconds(10), _ condition: () -> Bool) async -> Bool {
+  let clock = ContinuousClock()
+  let deadline = clock.now.advanced(by: timeout)
+  while clock.now < deadline {
     if condition() { return true }
     try? await Task.sleep(for: .milliseconds(1))
   }
