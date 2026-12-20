@@ -122,6 +122,169 @@ struct ClaudeStreamingTests {
     #expect(json["max_tokens"] as? Int == 512)
   }
 
+  static func fetchBody(_ result: String, texts: [String] = ["要約"]) -> String {
+    sse(
+      [
+        messageStart,
+        #"{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srvtoolu_1","name":"web_fetch","input":{}}}"#,
+        #"{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"url\":\"https://example.com\"}"}}"#,
+        #"{"type":"content_block_stop","index":0}"#,
+        #"{"type":"content_block_start","index":1,"content_block":{"type":"web_fetch_tool_result","tool_use_id":"srvtoolu_1","content":\#(result)}}"#,
+        #"{"type":"content_block_stop","index":1}"#,
+        #"{"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}"#,
+      ] + texts.map(textDelta) + [messageDelta("end_turn"), messageStop])
+  }
+
+  static let fetchedResult =
+    #"{"type":"web_fetch_result","url":"https://example.com","content":{"type":"document","source":{"type":"text","media_type":"text/plain","data":"ページの本文"}}}"#
+
+  private var fetchRequest: AIMessagesRequest {
+    AIMessagesRequest(
+      system: "読む", messages: [.init(role: .user, content: "https://example.com")],
+      webFetch: AIWebFetch(maxContentTokens: 1_000))
+  }
+
+  @Test("TRN-19: web fetch を1回だけ、利用者の入力の URL だけに使える形で渡す")
+  func sendsWebFetchTool() async throws {
+    let transport = StubTransport(.response(status: 200, body: Self.fetchBody(Self.fetchedResult)))
+
+    _ = await collect(provider(transport).stream(fetchRequest))
+
+    let body = try #require(transport.requests.withLock { $0.first?.httpBody })
+    let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+    let tools = try #require(json["tools"] as? [[String: Any]])
+    #expect(tools.count == 1)
+    #expect(tools.first?["type"] as? String == "web_fetch_20250910")
+    #expect(tools.first?["name"] as? String == "web_fetch")
+    #expect(tools.first?["max_uses"] as? Int == 1)
+    #expect(tools.first?["max_content_tokens"] as? Int == 1_000)
+    let sources = try #require(tools.first?["url_sources"] as? [String: [String: String]])
+    #expect(sources["user_input"]?["type"] == "all")
+    #expect(sources["client_tool_results"]?["type"] == "none")
+    #expect(sources["server_tool_results"]?["type"] == "none")
+  }
+
+  @Test("TRN-19: 道具を渡さない送信には tools を付けない")
+  func omitsToolsWithoutWebFetch() async throws {
+    let transport = StubTransport(.response(status: 200, body: Self.body(["a"])))
+
+    _ = await collect(provider(transport).stream(request))
+
+    let body = try #require(transport.requests.withLock { $0.first?.httpBody })
+    let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+    #expect(json["tools"] == nil)
+  }
+
+  @Test("TRN-19: ページを読めたら、道具の区切りは読み飛ばして本文だけを返す")
+  func streamsTextAfterFetch() async throws {
+    let transport = StubTransport(.response(status: 200, body: Self.fetchBody(Self.fetchedResult)))
+
+    let events = await collect(provider(transport).stream(fetchRequest))
+
+    #expect(events.contains(.text("要約")))
+    #expect(!events.contains(.text("ページの本文")))
+    #expect(events.last == .finished(TokenUsage(inputTokens: 25, outputTokens: 15)))
+  }
+
+  @Test(
+    "TRN-19: ページを読めなかったら、本文があっても読めなかった理由の失敗にする",
+    arguments: [
+      ("url_not_accessible", AIWebFetchFailure.notAccessible),
+      ("url_not_allowed", .notAllowed), ("url_not_in_prior_context", .notAllowed),
+      ("unsupported_content_type", .unsupportedContent), ("content_too_large", .unsupportedContent),
+      ("unavailable", .unavailable), ("too_many_requests", .unavailable),
+    ])
+  func fetchErrors(_ code: String, _ expected: AIWebFetchFailure) async throws {
+    let result = #"{"type":"web_fetch_tool_result_error","error_code":"\#(code)"}"#
+    let transport = StubTransport(
+      .response(status: 200, body: Self.fetchBody(result, texts: ["読めませんでした"])))
+
+    let events = await collect(provider(transport).stream(fetchRequest))
+
+    #expect(events.last == .failed(.pageUnavailable(expected)))
+  }
+
+  @Test("TRN-19: ページを読む前の本文は流さず、読んだ後の本文の区切りの間に改行を入れて区切りの行を行の先頭から始める")
+  func separatesTextBlocks() async throws {
+    let body = Self.sse([
+      Self.messageStart,
+      #"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+      Self.textDelta(#"読みます。\n@@N:natural\n先走った要約"#),
+      #"{"type":"content_block_stop","index":0}"#,
+      #"{"type":"content_block_start","index":1,"content_block":{"type":"web_fetch_tool_result","tool_use_id":"srvtoolu_1","content":\#(Self.fetchedResult)}}"#,
+      #"{"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}"#,
+      Self.textDelta("読みました。"),
+      #"{"type":"content_block_stop","index":2}"#,
+      #"{"type":"content_block_start","index":3,"content_block":{"type":"text","text":""}}"#,
+      Self.textDelta("@@N:natural"), Self.messageDelta("end_turn"), Self.messageStop,
+    ])
+    let transport = StubTransport(.response(status: 200, body: body))
+
+    let events = await collect(provider(transport).stream(fetchRequest))
+
+    let texts = events.compactMap { event -> String? in
+      if case .text(let text) = event { text } else { nil }
+    }
+    #expect(texts.joined() == "読みました。\n@@N:natural")
+    // ページを読んだ結果が届いたら、最初の断片の時間切れを止めるよう、空の本文を進んでいる印として返す
+    #expect(texts.first == "")
+    #expect(events.last == .finished(TokenUsage(inputTokens: 25, outputTokens: 15)))
+  }
+
+  @Test("TRN-19: 結果の区切りの中身がない・形が違うときは、読めなかった側に倒す")
+  func malformedFetchResult() async throws {
+    let missing = Self.fetchBody("null")
+    let unknown = Self.fetchBody(#"{"type":"something_new"}"#)
+    let array = Self.fetchBody("[]")
+    let string = Self.fetchBody(#""broken""#)
+    for body in [missing, unknown, array, string] {
+      let transport = StubTransport(.response(status: 200, body: body))
+      let events = await collect(provider(transport).stream(fetchRequest))
+      #expect(events.last == .failed(.pageUnavailable(.unavailable)))
+    }
+  }
+
+  @Test("TRN-19: 読めなかった後の本文は流さない。読めた後に2回目の失敗が届いても読めたまま")
+  func textAfterFailureIsHidden() async throws {
+    let failed = #"{"type":"web_fetch_tool_result_error","error_code":"url_not_accessible"}"#
+    let transport = StubTransport(
+      .response(status: 200, body: Self.fetchBody(failed, texts: ["推測の要約"])))
+    let events = await collect(provider(transport).stream(fetchRequest))
+    #expect(!events.contains(.text("推測の要約")))
+
+    let twice = Self.sse([
+      Self.messageStart,
+      #"{"type":"content_block_start","index":0,"content_block":{"type":"web_fetch_tool_result","tool_use_id":"a","content":\#(Self.fetchedResult)}}"#,
+      #"{"type":"content_block_start","index":1,"content_block":{"type":"web_fetch_tool_result","tool_use_id":"b","content":{"type":"web_fetch_tool_result_error","error_code":"max_uses_exceeded"}}}"#,
+      #"{"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}"#,
+      Self.textDelta("要約"), Self.messageDelta("end_turn"), Self.messageStop,
+    ])
+    let second = await collect(
+      provider(StubTransport(.response(status: 200, body: twice))).stream(fetchRequest))
+    #expect(second.contains(.text("要約")))
+    #expect(second.last == .finished(TokenUsage(inputTokens: 25, outputTokens: 15)))
+  }
+
+  @Test("TRN-19: ページを読みに行かずに答えたら、読めなかった失敗にする")
+  func notFetched() async throws {
+    let transport = StubTransport(.response(status: 200, body: Self.body(["推測の要約"])))
+
+    let events = await collect(provider(transport).stream(fetchRequest))
+
+    #expect(events.last == .failed(.pageUnavailable(.notFetched)))
+  }
+
+  @Test("TRN-19: 一時停止（pause_turn）は続きを送らず失敗にする")
+  func pauseTurnFails() async throws {
+    let transport = StubTransport(
+      .response(status: 200, body: Self.body(["途中"], stopReason: "pause_turn")))
+
+    let events = await collect(provider(transport).stream(fetchRequest))
+
+    #expect(events.last == .failed(.provider(.invalidResponse)))
+    #expect(transport.requests.withLock { $0.count } == 1)
+  }
+
   @Test("AI-01: 既存の整形の送信には stream を付けない")
   func refinementDoesNotStream() throws {
     let urlRequest = try provider(StubTransport(.cancellation)).makeURLRequest(

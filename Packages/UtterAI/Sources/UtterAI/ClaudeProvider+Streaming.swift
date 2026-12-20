@@ -40,13 +40,14 @@ extension ClaudeProvider: AIStreamingProvider {
           messages: request.messages.map { .init(role: $0.role.rawValue, content: $0.content) },
           outputConfig: configuration.effort.map { .init(effort: $0) },
           thinking: .lightest(model: configuration.model, effort: configuration.effort),
-          stream: true),
+          stream: true, tools: request.webFetch.map { [WebFetchTool($0)] }),
         apiKey: try resolveAPIKey())
     } catch {
       return .failed(.provider(error))
     }
     do throws(AIProviderError) {
-      return try await receive(urlRequest, over: streamingTransport, yield: yield)
+      return try await receive(
+        urlRequest, readsPage: request.webFetch != nil, over: streamingTransport, yield: yield)
     } catch {
       return .failed(.provider(error))
     }
@@ -54,7 +55,8 @@ extension ClaudeProvider: AIStreamingProvider {
 
   /// 送信部の型を開いて送り、ストリームを読む
   private func receive<Transport: HTTPStreamingTransport>(
-    _ request: URLRequest, over transport: Transport, yield: (AIStreamEvent) -> Void
+    _ request: URLRequest, readsPage: Bool, over transport: Transport,
+    yield: (AIStreamEvent) -> Void
   ) async throws(AIProviderError) -> AIStreamEvent {
     let bytes: Transport.Bytes
     let response: HTTPURLResponse
@@ -81,7 +83,13 @@ extension ClaudeProvider: AIStreamingProvider {
       throw .invalidResponse
     }
 
-    var stream = MessagesStream()
+    var stream = MessagesStream(readsPage: readsPage)
+    // 途中で失敗したときも、どこまで進んでいたか（ページを読めたか・使用量）を残す
+    func logFailure(_ reason: String) {
+      AILog.response.notice(
+        "Claude の応答が途中で失敗しました: 理由=\(reason, privacy: .public) \(stream.logSummary, privacy: .public)"
+      )
+    }
     while true {
       if Task.isCancelled { throw .cancelled }
       let line: Data?
@@ -91,23 +99,34 @@ extension ClaudeProvider: AIStreamingProvider {
         switch error {
         case .exceeded:
           // 受信量の上限を超えた。残りは受信しない
+          logFailure("受信量の上限")
           throw .invalidResponse
         case .transport(let error):
           if Task.isCancelled { throw .cancelled }
+          logFailure("通信")
           throw AIProviderError(transportError: error)
         }
       }
       guard let line else {
         // `message_stop` が届く前に切れた
+        logFailure("終わりの前に切れた")
         throw .networkUnavailable
       }
-      switch try stream.consume(line) {
+      let step: MessagesStream.Step?
+      do throws(AIProviderError) {
+        step = try stream.consume(line)
+      } catch {
+        logFailure("出来事 \(AILog.label(error))")
+        throw error
+      }
+      switch step {
       case .none:
         continue
       case .event(let event):
         if Task.isCancelled { throw .cancelled }
         yield(event)
       case .ending(let event):
+        AILog.response.notice("Claude の応答が終わりました: \(stream.logSummary, privacy: .public)")
         return event
       }
     }
@@ -125,6 +144,32 @@ extension ClaudeProvider {
       case event(AIStreamEvent)
       /// 終わりの出来事（`finished`・`failed`）
       case ending(AIStreamEvent)
+    }
+
+    /// ページを読ませた送信か（URL 翻訳, TRN-19）。読めなかったら、応答の本文は使わずに失敗にする
+    let readsPage: Bool
+    /// 読ませたページの結果。読みに行っていなければ `nil`
+    private var fetch: FetchOutcome?
+    /// ページを読んだ後に始まった本文の区切り（text ブロック）の数
+    private var textBlocks = 0
+    /// 使わずに捨てた本文（ページを読む前・読めなかった後）の文字数（ログ用。本文は持たない）
+    private var droppedCharacters = 0
+    /// ページを読めなかったときに届いた、送信先のエラーの種類（ログ用）
+    private var fetchErrorCode: String?
+    /// ストリームの途中で届いたエラーの種類（ログ用。overloaded_error など）
+    private var streamErrorType: String?
+    /// 形を読めずに読み飛ばした区切りの始まり（content_block_start）の数（ログ用）
+    private var unreadableBlocks = 0
+    /// ページを読む道具の結果の区切りの数（ログ用）
+    private var fetchResultBlocks = 0
+
+    enum FetchOutcome: Hashable {
+      case fetched
+      case failed(AIWebFetchFailure)
+    }
+
+    init(readsPage: Bool = false) {
+      self.readsPage = readsPage
     }
 
     /// `message_start` を受け取ったか。Claude の出来事の列は必ず `message_start` で始まる
@@ -163,8 +208,12 @@ extension ClaudeProvider {
         // 開始より前の本文・終わりは、不完全な応答として成功にしない
         guard started else { throw .invalidResponse }
         return try consumeStarted(type, payload: payload)
+      case "content_block_start" where readsPage:
+        guard started else { throw .invalidResponse }
+        return consumeBlockStart(payload)
       case "error":
         let type = (try? JSONDecoder().decode(ErrorResponse.self, from: payload))?.error.type
+        streamErrorType = type
         throw ClaudeProvider.mapStreamErrorType(type)
       default:
         // ping・content_block_start・content_block_stop などの途中経過
@@ -183,6 +232,12 @@ extension ClaudeProvider {
         guard delta.type == "text_delta" else { return nil }
         // text_delta なのに本文がないのは形の崩れとして、成功にしない
         guard let text = delta.text else { throw .invalidResponse }
+        // ページを読む前の本文（前置き・先走って書いた区切りの行）と、読めなかった後の本文（推測・断りの文）は、
+        // 訳案として画面に流さず、解析にも使わない（TRN-19）
+        if readsPage, fetch != .fetched {
+          droppedCharacters += text.count
+          return nil
+        }
         return text.isEmpty ? nil : .event(.text(text))
       case "message_delta":
         let event = try Self.decode(MessageDelta.self, from: payload)
@@ -203,18 +258,81 @@ extension ClaudeProvider {
       }
     }
 
+    /// ページを読んだ結果の区切り（`web_fetch_tool_result`）を読む。ページの本文は読まない。
+    /// 1回でも読めていれば読めたとする（`max_uses` は 1 のため、ふつうは1回だけ）。
+    /// 読んだ後の本文の区切りが2つ以上に分かれたときは、2つ目以降の前に改行を返し、区切りの行が行の先頭から始まるようにする。
+    /// 読む前の本文の区切りは使わないため数えない
+    private mutating func consumeBlockStart(_ payload: Data) -> Step? {
+      guard
+        let block = try? JSONDecoder().decode(ContentBlockStart.self, from: payload).contentBlock
+      else {
+        unreadableBlocks += 1
+        return nil
+      }
+      if block.type == "text" {
+        guard fetch == .fetched else { return nil }
+        defer { textBlocks += 1 }
+        return textBlocks > 0 ? .event(.text("\n")) : nil
+      }
+      guard block.type == "web_fetch_tool_result" else { return nil }
+      fetchResultBlocks += 1
+      // 読めたと分かる形（web_fetch_result）のときだけ読めたとする。形が違う・中身がないときは読めなかった側に倒す
+      // （読めなかったときの推測の本文を使わない）
+      switch block.content?.type {
+      case "web_fetch_result":
+        fetch = .fetched
+      case "web_fetch_tool_result_error":
+        if fetch != .fetched {
+          fetch = .failed(AIWebFetchFailure(errorCode: block.content?.errorCode))
+          fetchErrorCode = block.content?.errorCode
+        }
+      default:
+        if fetch != .fetched { fetch = .failed(.unavailable) }
+      }
+      // ページを読んだ結果が届いたことを、応答が進んでいる印として返す。読む前の本文は捨てるため、これがないと
+      // ページの取得と読んだ後の書き始めの両方を「最初の断片まで」の上限で待つことになる。空の本文は表示にも解析にも影響しない
+      return .event(.text(""))
+    }
+
+    /// ログに出す応答の終わりの要約。終わり方・ページを読んだ結果・捨てた本文の文字数・使用量だけで、本文は出さない
+    var logSummary: String {
+      var parts = ["終わり方=\(AILog.token(stopReason, known: AILog.knownStopReasons))"]
+      if let streamErrorType { parts.append("ストリームのエラー=\(AILog.token(streamErrorType))") }
+      if readsPage {
+        let page =
+          switch fetch {
+          case .fetched?: "読めた"
+          case .failed(let failure)?:
+            "読めなかった(\(failure), \(AILog.token(fetchErrorCode, known: AILog.knownWebFetchErrorCodes)))"
+          case nil: "読みに行かなかった"
+          }
+        parts.append("ページ=\(page)")
+        parts.append("結果の区切り=\(fetchResultBlocks)")
+        if unreadableBlocks > 0 { parts.append("読めなかった区切り=\(unreadableBlocks)") }
+        parts.append("本文の区切り=\(textBlocks)")
+        parts.append("使わなかった本文=\(droppedCharacters)文字")
+      }
+      parts.append("入力=\(inputTokens ?? -1) 出力=\(outputTokens ?? -1)")
+      return parts.joined(separator: " ")
+    }
+
     /// `message_stop` が届いたときの終わりの出来事
     private var ending: AIStreamEvent {
       switch stopReason {
       case "end_turn", "stop_sequence":
-        .finished(usage)
+        // ページを読めなかったときの本文（読めなかった説明など）は使わない
+        if readsPage, fetch != .fetched {
+          if case .failed(let failure) = fetch { return .failed(.pageUnavailable(failure)) }
+          return .failed(.pageUnavailable(.notFetched))
+        }
+        return .finished(usage)
       case "max_tokens":
-        .failed(.truncated)
+        return .failed(.truncated)
       case "refusal":
-        .failed(.refused)
+        return .failed(.refused)
       default:
-        // 道具の呼び出しなど、この送信では起きないはずの終わり方
-        .failed(.provider(.invalidResponse))
+        // 道具の呼び出し・一時停止（pause_turn）など、この送信では扱わない終わり方。続きを送り直さない（AI-04）
+        return .failed(.provider(.invalidResponse))
       }
     }
 
@@ -275,6 +393,41 @@ private struct MessageStart: Decodable {
   }
 
   let message: Message
+}
+
+private struct ContentBlockStart: Decodable {
+  struct Block: Decodable {
+    struct Content: Decodable {
+      let type: String?
+      let errorCode: String?
+
+      enum CodingKeys: String, CodingKey {
+        case type
+        case errorCode = "error_code"
+      }
+    }
+
+    let type: String
+    let content: Content?
+
+    enum CodingKeys: String, CodingKey {
+      case type
+      case content
+    }
+
+    init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      type = try container.decode(String.self, forKey: .type)
+      // 中身の形が崩れていても区切り自体は読む（取得結果が届いたことを、読めなかった側として数えるため）
+      content = try? container.decodeIfPresent(Content.self, forKey: .content)
+    }
+  }
+
+  let contentBlock: Block
+
+  enum CodingKeys: String, CodingKey {
+    case contentBlock = "content_block"
+  }
 }
 
 private struct ContentBlockDelta: Decodable {
