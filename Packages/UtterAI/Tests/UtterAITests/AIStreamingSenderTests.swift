@@ -399,7 +399,7 @@ struct AIStreamingSenderTests {
     #expect(await budgetGuard.ledger.spent(in: october) == 51)
   }
 
-  @Test("TRN-19, AI-05: 見込みが小さくても、途中で終わったページの送信は読める本文の上限の分を入力に足して確定する")
+  @Test("TRN-19, AI-05: 見込みが小さくても、途中で終わったページの送信は読める本文の上限と読み直しの分を入力に足して確定する")
   func pageReadingFailureAddsContentLimit() async throws {
     let budgetGuard = try makeGuard()
     let stub = StubAIStreamingProvider.failing(
@@ -414,8 +414,8 @@ struct AIStreamingSenderTests {
         page, as: transmission, consent: { [granted] in granted },
         budget: budget(budgetGuard, input: 5), sensitivity: { .allowedInput }))
 
-    // 入力は届いた 12 + 読める本文の上限 10、出力は見込みの 30
-    #expect(await budgetGuard.ledger.spent(in: october) == 52)
+    // 入力は届いた 12 の2回分（ページを読んだ後の読み直し）+ 読める本文の上限 10、出力は見込みの 30
+    #expect(await budgetGuard.ledger.spent(in: october) == 64)
   }
 
   @Test("TRN-19, AI-05: ページを読めなかった応答は、生成を終えて知らせた使用量で確定する")

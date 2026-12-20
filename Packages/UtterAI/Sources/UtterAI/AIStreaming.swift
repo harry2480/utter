@@ -164,6 +164,7 @@ public protocol AIStreamingProvider: Sendable {
 ///   止めたときは届いた使用量で確定する（ASK-05）。
 ///   時間切れ・途中の失敗では、出力がどこまで課金されたか分からないため、入力は届いた使用量、
 ///   出力は見込み（`RefinementBudget.expectedUsage`）以上で確定する。少なめに数えない（AI-05）。
+///   ページを読ませる送信（TRN-19）が途中で終わったときは、入力も読んだ本文と読み直しの分を足して多めに数える。
 ///   どの終わり方でも確定か取り消しを1回だけ行い、二重に数えない
 /// - 時間切れは「最初の断片まで」と「全体」で分ける
 /// - 失敗しても送り直さず、別の送信先へ切り替えない（AI-04）
@@ -392,16 +393,19 @@ public struct AIStreamingSender: Sendable {
 
   /// 予約を終わり方に応じて1回だけ確定または取り消す（AI-05）
   /// - Parameter webFetch: ページを読ませた送信（TRN-19）の設定。途中で終わったときの入力は、最初に届いた使用量に
-  ///   読んだページの本文が入っていないため、見込み以上で数える（AI-05）
+  ///   読んだページの本文と、ページを読んだ後に生成し直すときの読み直しの分が入っていないため、多めに数える（AI-05）
   private static func settle(
     _ reservation: BudgetReservation, in budget: RefinementBudget, for ending: Ending,
     usage: TokenUsage?, webFetch: AIWebFetch? = nil
   ) async -> RecordedEstimatedCost? {
     // 途中で終わったページの送信は、読んだページの本文の分が使用量に届いていないことがある
     let partialInput: (TokenUsage) -> Int = {
-      // 呼び出し側の見込みに頼らず、読める本文の上限を足した分と見込みの大きいほうで数える
+      // 送信先はページを読んだ後、最初の入力を読み直して生成し直す。呼び出し側の見込みに頼らず、
+      // 最初の入力の2回分と読める本文の上限を足した分と、見込みの大きいほうで数える。
+      // 本文を含む累計が届いてから終わったときは多めに数えるが、少なめには数えない
       guard let webFetch else { return $0.inputTokens }
-      return max($0.inputTokens + webFetch.maxContentTokens, budget.expectedUsage.inputTokens)
+      return max(
+        $0.inputTokens * 2 + webFetch.maxContentTokens, budget.expectedUsage.inputTokens)
     }
     switch ending {
     case .finished(let finalUsage):
