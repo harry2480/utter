@@ -234,21 +234,24 @@ struct TranslationHistoryDeleteTests {
     #expect(lastList?.items.map(\.id) == [id])
   }
 
-  @Test("TRN-12: 同じ更新時刻の件を消せなかったときも、保存層の並び（消す前の前後）に戻す")
-  func failedDeleteKeepsTieOrder() async {
-    let first = Self.entry("Second written.")
-    let second = Self.entry("First written.")
-    history.seed(second)
-    history.seed(first)
+  @Test("TRN-12: 同じ更新時刻の件を続けて消し、どれも消せなかったときも、保存層の並びに戻す")
+  func failedDeletesKeepTieOrder() async {
+    let a = Self.entry("A")
+    let b = Self.entry("B")
+    let c = Self.entry("C")
+    history.seed(c)
+    history.seed(b)
+    history.seed(a)
     let coordinator = coordinator()
     coordinator.openWindow()
     await coordinator.waitForHistory()
 
     history.removeSucceeds = false
     history.entriesSucceed = false
-    coordinator.deleteHistory(first.id)
+    coordinator.deleteHistory(b.id)
+    coordinator.deleteHistory(a.id)
     await coordinator.waitForHistory()
-    #expect(lastList?.items.map(\.id) == [first.id, second.id])
+    #expect(lastList?.items.map(\.id) == [a.id, b.id, c.id])
   }
 
   @Test("TRN-12: 消せずに戻した後で全部消したら、読み直しに失敗しても一覧を空にする")
@@ -269,5 +272,29 @@ struct TranslationHistoryDeleteTests {
     coordinator.reloadHistory()
     await coordinator.waitForHistory()
     #expect(lastList?.items.isEmpty == true)
+  }
+
+  @Test("TRN-12・17: 回答の途中で開いている件を消し、消せなかったときは、届いた回答を保存して残す")
+  func failedDeleteKeepsDeliveredAnswer() async {
+    let coordinator = coordinator()
+    #expect(coordinator.begin() == nil)
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    let id = coordinator.activeHistoryIDForTesting ?? UUID()
+    sender.keepsFollowUpOpen = true
+    sender.followUpEvents = { _ in [.partial("途中まで")] }
+    #expect(coordinator.askFollowUp("もう少し詳しく"))
+    for _ in 0..<200 where coordinator.content?.followUps.last?.answer != "途中まで" {
+      await Task.yield()
+    }
+
+    history.removeSucceeds = false
+    coordinator.deleteHistory(id)
+    sender.openFollowUpStream?.finish()
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    #expect(history.stored.first?.followUps == [.init(question: "もう少し詳しく", answer: "途中まで")])
+    #expect(lastList?.items.map(\.id) == [id])
   }
 }

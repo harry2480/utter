@@ -100,6 +100,8 @@ final class TranslationCoordinator {
   private var historyWritesRequested = 0
   /// 左の一覧で消した履歴（TRN-12）。積んであった・後から来る同じ件の書き込みを断り、消した件を生き返らせない
   private var deletedHistoryIDs: Set<UUID> = []
+  /// 最後に読めた一覧での並び（TRN-12）。同じ更新時刻の行は保存層が書き込み順で並べるため、消せずに戻す位置に使う
+  private var historyOrder: [UUID: Int] = [:]
   private var historyWritesFinished = 0
   /// 一覧（`historyEntries`）を読み始めた時点で書き込みを終えていた数
   private var historyEntriesReflectsWrites = 0
@@ -438,19 +440,18 @@ final class TranslationCoordinator {
   /// （消せなかったときに、保存した新しい版を失わない）。消した件は、この後の保存でも積まない
   func deleteHistory(_ id: UUID) {
     guard isWindowOpen else { return }
-    deletedHistoryIDs.insert(id)
-    let removedIndex = historyEntries.firstIndex { $0.id == id }
-    let removed = removedIndex.map { historyEntries[$0] }
-    // 同じ更新時刻の行は保存層が書き込み順で並べるため、戻すときは消す前に後ろにあった行の前に入れる
-    let following = Set(removedIndex.map { historyEntries[($0 + 1)...].map(\.id) } ?? [])
+    let removed = historyEntries.first { $0.id == id }
     let deleteGeneration = history.currentGeneration()
     if pendingHistoryOpen?.id == id { pendingHistoryOpen = nil }
     if active?.historyID == id {
       // 書き込みを待って開こうとしていた別の件は、空の状態にした後も待ち続ける
       let pendingID = pendingHistoryOpen?.id
+      // 消す印を付ける前に空の状態にする。回答の途中なら届いた分の保存を積み、その後に削除を積む
+      // （消せなかったときに、届いた回答を失わない）
       startNew()
       if let pendingID { pendingHistoryOpen = (pendingID, generation) }
     }
+    deletedHistoryIDs.insert(id)
     historyEntries.removeAll { $0.id == id }
     showHistoryList()
     let previous = historyWrite
@@ -466,10 +467,12 @@ final class TranslationCoordinator {
         if let entry = removed, history.currentGeneration() == deleteGeneration,
           !historyEntries.contains(where: { $0.id == id })
         {
+          // 同じ更新時刻の中では、最後に読めた一覧での前後に従う（読んだ後に書いた行は前に来る）
+          let rank = { (id: UUID) in self.historyOrder[id] ?? -1 }
           let index =
             historyEntries.firstIndex {
               $0.updatedAt < entry.updatedAt
-                || ($0.updatedAt == entry.updatedAt && following.contains($0.id))
+                || ($0.updatedAt == entry.updatedAt && rank($0.id) > rank(entry.id))
             } ?? historyEntries.count
           historyEntries.insert(entry, at: index)
           showHistoryList()
@@ -502,6 +505,8 @@ final class TranslationCoordinator {
       }
       // 削除を保存層に書く前に読んだ一覧でも、消した件を戻さない
       historyEntries = entries.filter { !deletedHistoryIDs.contains($0.id) }
+      historyOrder = Dictionary(
+        entries.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
       historyEntriesGeneration = loadGeneration
       historyEntriesReflectsWrites = reflectsWrites
       showHistoryList()
