@@ -103,8 +103,8 @@ struct ClaudeStreamingTests {
     #expect(json["stream"] as? Bool == true)
     #expect(json["model"] as? String == "test-model")
     #expect(json["max_tokens"] as? Int == 100)
-    // 書き始める前に考えさせない（最初の文字までの時間を縮める）
-    #expect((json["thinking"] as? [String: String]) == ["type": "disabled"])
+    // 受け付ける値のわからないモデルには thinking を送らない（400 を避ける）
+    #expect(json["thinking"] == nil)
     #expect(json["system"] as? String == "訳す")
     let messages = try #require(json["messages"] as? [[String: String]])
     #expect(messages.map { $0["role"] } == ["user", "assistant", "user"])

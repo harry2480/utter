@@ -189,7 +189,8 @@ public struct ClaudeProvider: AIProvider, AIEditProvider, AIComposeProvider {
         maxTokens: configuration.maxTokens,
         system: prompt.system,
         messages: [.init(role: "user", content: prompt.user)],
-        outputConfig: configuration.effort.map { .init(effort: $0) }),
+        outputConfig: configuration.effort.map { .init(effort: $0) },
+        thinking: .lightest(model: configuration.model, effort: configuration.effort)),
       apiKey: apiKey)
   }
 
@@ -297,11 +298,38 @@ struct MessagesRequest: Encodable {
   }
 
   /// 書き始める前に考えるか（`thinking`）。Claude Haiku 5.5 などは指定がないと自動で考えてから書き始め、
-  /// 最初の文字まで数秒以上かかる。整形・翻訳・質問は考えなくても足りる作業のため、すべての送信で止める
-  struct Thinking: Encodable {
+  /// 最初の文字まで数秒以上かかる。整形・翻訳・質問は考えなくても足りる作業のため、モデルが受け付ける範囲で止める
+  struct Thinking: Encodable, Equatable {
     let type: String
 
     static let disabled = Thinking(type: "disabled")
+    /// 書き始める前の考えだけを止める（Claude Sonnet 5.5 の最も軽い設定）
+    static let betweenTools = Thinking(type: "between_tools")
+
+    /// モデルと effort で受け付けられる、最も考えない設定。受け付ける値がない・わからないモデルでは `nil`（送らない）。
+    /// 受け付けない値を送ると 400 になるため、公式の表で確かめたモデルだけに送る
+    static func lightest(model: String, effort: String?) -> Thinking? {
+      // `xhigh`・`max` では、止める設定はどのモデルでも 400 になる
+      let lowEffort = effort.map { ["low", "medium", "high"].contains($0) } ?? true
+      switch baseModelID(model) {
+      case "claude-haiku-5-5", "claude-opus-5":
+        return lowEffort ? .disabled : nil
+      case "claude-sonnet-5":
+        return .disabled
+      case "claude-sonnet-5-5":
+        return lowEffort ? .betweenTools : nil
+      default:
+        // Opus 5.5・Fable などは止められない。Claude 4 系は送らなくても考えない
+        return nil
+      }
+    }
+
+    /// 末尾の日付（`-20261001` など）を除いたモデル名
+    private static func baseModelID(_ model: String) -> Substring {
+      guard let dash = model.lastIndex(of: "-") else { return model[...] }
+      let suffix = model[model.index(after: dash)...]
+      return suffix.count == 8 && suffix.allSatisfy(\.isNumber) ? model[..<dash] : model[...]
+    }
   }
 
   let model: String
@@ -309,8 +337,8 @@ struct MessagesRequest: Encodable {
   let system: String
   let messages: [Message]
   let outputConfig: OutputConfig?
-  /// 考えるのを止める。モデルの既定（自動で考える）に任せない
-  var thinking: Thinking = .disabled
+  /// 考えるのを止める設定（`Thinking.lightest`）。`nil` なら送らず、モデルの既定に任せる
+  var thinking: Thinking? = nil
   /// 届いた順に受け取るとき（#436）だけ `true`。`nil` なら送らない
   var stream: Bool? = nil
 
