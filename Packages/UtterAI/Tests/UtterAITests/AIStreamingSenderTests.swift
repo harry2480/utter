@@ -442,13 +442,16 @@ struct AIStreamingSenderTests {
     #expect(await budgetGuard.ledger.spent(in: october) == 13)
   }
 
-  @Test("TRN-19: ページを読ませる送信は、最初の断片までを長く待つ。全体の上限は超えない")
+  @Test("TRN-19: ページを読ませる送信は、最初の断片まで・全体ともに長く待つ（全文訳は長い）")
   func pageReadingTimeouts() throws {
     let page = AIStreamingSender.Timeouts.default.forPageReading
     #expect(page.firstChunk == AIStreamingSender.Timeouts.pageReadingFirstChunk)
-    #expect(page.total == AIStreamingSender.Timeouts.default.total)
+    #expect(page.total == AIStreamingSender.Timeouts.pageReadingTotal)
     let short = try timeouts(firstChunk: .seconds(1), total: .seconds(5)).forPageReading
-    #expect(short.firstChunk == .seconds(5))
+    #expect(short.firstChunk == AIStreamingSender.Timeouts.pageReadingFirstChunk)
+    #expect(short.total == AIStreamingSender.Timeouts.pageReadingTotal)
+    let long = try timeouts(firstChunk: .seconds(1), total: .seconds(900)).forPageReading
+    #expect(long.total == .seconds(900))
   }
 
   /// 条件が成り立つまで待つ（最大 2 秒）
