@@ -13,6 +13,25 @@ extension View {
       .background(UtterTheme.windowSurface)
       .background(DarkWindowAppearance())
   }
+
+  /// 本体ウィンドウに翻訳の画面を出すときのルートに付ける。翻訳の画面の色はシステムの外観に従うため（TRN-14）、
+  /// `utterWindowRoot()` でダークにしたウィンドウの外観をシステムの外観に戻す。ほかの画面へ移ると、そちらのルートがダークに戻す
+  func utterSystemAppearanceWindowRoot() -> some View {
+    background(SystemWindowAppearance())
+  }
+}
+
+/// 入っているウィンドウの外観をシステムの外観に戻す（TRN-14）
+private struct SystemWindowAppearance: NSViewRepresentable {
+  func makeNSView(context: Context) -> NSView { SystemAppearanceView() }
+  func updateNSView(_ nsView: NSView, context: Context) {}
+
+  private final class SystemAppearanceView: NSView {
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      window?.appearance = nil
+    }
+  }
 }
 
 /// 入っているウィンドウの外観だけをダークにする（#306）。他のウィンドウ・メニュー・HUD には影響しない

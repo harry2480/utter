@@ -1,4 +1,5 @@
 import Observation
+import SwiftUI
 
 /// 翻訳をショートカット・メニュー・本体ウィンドウから始める・閉じる（TRN-01・14, #441）。
 ///
@@ -14,6 +15,8 @@ final class TranslationController {
   private(set) var isOpen = false
   /// 元に戻せる置き換えがあるか（メニューの表示に使う）
   private(set) var canUndo = false
+  /// 本体ウィンドウの「翻訳」の画面に出す中身（TRN-14）。組み立てで翻訳ウィンドウにつなぐ
+  @ObservationIgnored var mainWindowContent: (@MainActor () -> AnyView)?
 
   init(
     coordinator: TranslationCoordinator, arbiter: PanelFeatureArbiter,
@@ -92,6 +95,27 @@ final class TranslationController {
     }
     coordinator.openWindow()
     refresh()
+  }
+
+  /// 本体ウィンドウで「翻訳」の画面を出したとき（TRN-14）。翻訳を本体ウィンドウの中に出す。
+  /// 翻訳ウィンドウで開いていれば中身ごと移し、開いていなければ空の状態で開く。
+  /// 録音・Edit Mode・気軽に聞くの間は開かずに通知して `false`（本体ウィンドウはホームへ戻す）
+  /// - Parameter leave: 本体ウィンドウの中で閉じたとき（Esc・設定へ移るなど）にホームへ戻す
+  func showInMainWindow(leave: @escaping @MainActor () -> Void) -> Bool {
+    presenter.attachToMainWindow(leave: leave)
+    if !coordinator.isOpen { openWindow() }
+    guard coordinator.isOpen else {
+      _ = presenter.detachFromMainWindow()
+      return false
+    }
+    return true
+  }
+
+  /// 本体ウィンドウの「翻訳」の画面から離れたとき（アプリに戻る・ほかの画面・ウィンドウを閉じる, TRN-14）。
+  /// 本体ウィンドウの中に出していたら閉じる（翻訳ウィンドウへ移したあとなら何もしない）
+  func leaveMainWindow() {
+    guard presenter.detachFromMainWindow() else { return }
+    coordinator.close()
   }
 
   /// 直前の置き換えを元に戻す（メニュー・パネル）

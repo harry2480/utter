@@ -102,7 +102,7 @@ final class FeatureShortcut {
     guard next != assignment else { return status }
     assignment = next
     unregister()
-    status = register(next)
+    setStatus(register(next))
     return status
   }
 
@@ -135,11 +135,11 @@ final class FeatureShortcut {
     case .unavailable(_, .chordUnavailable(.permissionMissing)),
       .unavailable(_, .chordUnavailable(.tapCreationFailed)):
       unregister()
-      status = register(assignment)
+      setStatus(register(assignment))
     case .active(let shortcut) where chordRegistration != nil:
       guard !chordRegistrar.isPermissionGranted else { return }
       unregister()
-      status = .unavailable(shortcut, .chordUnavailable(.permissionMissing))
+      setStatus(.unavailable(shortcut, .chordUnavailable(.permissionMissing)))
     default:
       return
     }
@@ -148,6 +148,18 @@ final class FeatureShortcut {
   /// メニューに出す文言。未割り当てなら `nil`
   var statusText: String? {
     status.text(label: label)
+  }
+
+  /// 状態を置き換え、変わったときだけ診断ログに残す（登録の成否・使えない理由。キーは出さない, `ShortcutLog`）
+  private func setStatus(_ next: FeatureShortcutStatus) {
+    guard next != status else { return }
+    status = next
+    let message = ShortcutLogMessage.featureShortcut(bindingID: bindingID, status: next)
+    if case .unavailable = next {
+      ShortcutLog.error(message)
+    } else {
+      ShortcutLog.notice(message)
+    }
   }
 
   private func register(_ assignment: Assignment) -> FeatureShortcutStatus {
