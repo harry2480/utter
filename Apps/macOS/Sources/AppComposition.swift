@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import OSLog
 import Observation
+import SwiftUI
 import UtterAI
 import UtterCore
 import UtterPersistence
@@ -341,6 +342,9 @@ final class AppComposition {
     let controller = TranslationController(
       coordinator: coordinator, arbiter: arbiter, presenter: window)
     window.onClose = { [weak coordinator] in coordinator?.close() }
+    controller.mainWindowContent = { [weak window] in
+      window?.mainWindowView() ?? AnyView(EmptyView())
+    }
     window.actions = TranslationPanelActions(
       translateText: { [weak coordinator] in coordinator?.translateTyped($0) ?? false },
       translateEditedSource: { [weak coordinator] in

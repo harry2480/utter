@@ -80,6 +80,10 @@ final class TranslationWindow: TranslationPresenting {
   private let model = TranslationPanelModel()
   private var panel: InteractivePanel?
   private var noticePanel: NSPanel?
+  /// 本体ウィンドウの中に出している間の、閉じたときにホームへ戻す操作（TRN-14）。`nil` なら翻訳ウィンドウに出す
+  private var mainWindowLeave: (@MainActor () -> Void)?
+  /// 本体ウィンドウが前面で操作を受けているか（本体ウィンドウの中に出している間だけ使う）
+  private var isMainWindowActive = false
   private var noticeDismissal: Task<Void, Never>?
 
   static let noticeDuration: Duration = .seconds(4)
@@ -125,7 +129,53 @@ final class TranslationWindow: TranslationPresenting {
     model.adjustOptions = options
   }
 
-  private func presentIfNeeded() {
+  /// 本体ウィンドウの中に出しているか
+  private var isInMainWindow: Bool { mainWindowLeave != nil }
+
+  func attachToMainWindow(leave: @escaping @MainActor () -> Void) {
+    mainWindowLeave = leave
+    // 翻訳ウィンドウで開いていれば、中身を外さずに本体ウィンドウへ移す
+    guard let panel else { return }
+    panel.onClose = nil
+    self.panel = nil
+    panel.close()
+  }
+
+  func detachFromMainWindow() -> Bool {
+    defer { mainWindowLeave = nil }
+    return mainWindowLeave != nil
+  }
+
+  /// 本体ウィンドウの「翻訳」の画面に出す中身（TRN-14）。翻訳ウィンドウと同じ状態を出し、
+  /// 透明なタイトルバーの余白は取らない（本体ウィンドウのツールバーに「アプリに戻る」を置く）
+  func mainWindowView() -> AnyView {
+    AnyView(
+      TranslationWindowView(
+        model: model, actions: actions ?? Self.inactiveActions, reservesTitleBar: false
+      )
+      .modifier(
+        MainWindowActivity { [weak self] in self?.isMainWindowActive = $0 }
+      )
+      .onExitCommand { [weak self] in
+        self?.escape(close: { self?.actions?.close() })
+      })
+  }
+
+  /// Esc を押したとき。続きの質問の回答の途中なら止めるだけ、調整パネルを開いている間は閉じるだけ、
+  /// 状況を打っている間は入力をやめるだけ、質問を打つ欄にしていれば訳す欄に戻すだけにし、どれでもなければ閉じる
+  private func escape(close: () -> Void) {
+    if model.content?.isAnsweringFollowUp == true {
+      actions?.stopFollowUp()
+      return
+    }
+    if !model.cancelSituationEditing() { close() }
+  }
+
+  /// - Parameter resetsEditing: 状況の入力・調整パネルを閉じてから開くか。本体ウィンドウから中身を移すときは、
+  ///   打ちかけの状況を続けられるよう閉じない（TRN-14）
+  private func presentIfNeeded(resetsEditing: Bool = true) {
+    // 本体ウィンドウの中に出している間は、翻訳ウィンドウを開かない
+    if isInMainWindow { return }
     if let panel, panel.isVisible { return }
     let panel = InteractivePanel(title: "utter — 翻訳")
     panel.onClose = { [weak self] in
@@ -136,15 +186,12 @@ final class TranslationWindow: TranslationPresenting {
     // ウィンドウは Esc を SwiftUI より先に受けるため、続きの質問の回答の途中なら止めるだけ、調整パネルを開いている間は閉じるだけ、
     // 状況を打っている間は入力をやめるだけ、質問を打つ欄にしていれば訳す欄に戻すだけにする（日本語入力の変換中の Esc はパネルが渡す）
     panel.onEscape = { [weak self, weak panel] in
-      guard let self else { return }
-      if model.content?.isAnsweringFollowUp == true {
-        actions?.stopFollowUp()
-        return
-      }
-      if !model.cancelSituationEditing() { panel?.close() }
+      self?.escape(close: { panel?.close() })
     }
-    model.isEditingSituation = false
-    model.isAdjustPanelOpen = false
+    if resetsEditing {
+      model.isEditingSituation = false
+      model.isAdjustPanelOpen = false
+    }
     self.panel = panel
     panel.present(
       TranslationWindowView(model: model, actions: actions ?? Self.inactiveActions),
@@ -152,15 +199,36 @@ final class TranslationWindow: TranslationPresenting {
   }
 
   func bringPanelToFront() -> Bool {
-    panel?.bringToFront() ?? false
+    if let leave = mainWindowLeave {
+      // 本体ウィンドウの中に出している間に、ほかのアプリで選んだ文を訳した。置き換え先のアプリを前面のままにするため、
+      // 本体ウィンドウ（アプリを前面にする）ではなく翻訳ウィンドウへ中身を移す。本体ウィンドウはホームへ戻す
+      mainWindowLeave = nil
+      leave()
+      presentIfNeeded(resetsEditing: false)
+      return true
+    }
+    return panel?.bringToFront() ?? false
   }
 
   var isPanelLowered: Bool {
-    panel.map { $0.isVisible && $0.isLowered } ?? false
+    // 本体ウィンドウの中に出している間は、本体ウィンドウが前面にないときを「後ろへ下がっている」とみなす
+    if isInMainWindow { return !isMainWindowActive }
+    return panel.map { $0.isVisible && $0.isLowered } ?? false
   }
 
   func dismissPanel() {
-    guard let panel else { return }
+    if let leave = mainWindowLeave {
+      // 本体ウィンドウの中に出していた。中身を外してホームへ戻す
+      mainWindowLeave = nil
+      model.reset()
+      leave()
+      return
+    }
+    guard let panel else {
+      // 本体ウィンドウの中に出すのをやめたあとに閉じたときも、中身を外す
+      model.reset()
+      return
+    }
     // 閉じる操作から呼ばれたときに、もう一度 `onClose` を呼ばない
     panel.onClose = nil
     self.panel = nil
@@ -230,5 +298,15 @@ final class TranslationWindow: TranslationPresenting {
     panel.becomesKeyOnlyIfNeeded = true
     panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
     return panel
+  }
+}
+
+/// 本体ウィンドウが前面で操作を受けているかを知らせる（TRN-14）
+private struct MainWindowActivity: ViewModifier {
+  let changed: (Bool) -> Void
+  @Environment(\.appearsActive) private var appearsActive
+
+  func body(content: Content) -> some View {
+    content.onChange(of: appearsActive, initial: true) { _, active in changed(active) }
   }
 }

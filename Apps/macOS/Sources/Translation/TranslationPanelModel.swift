@@ -17,6 +17,11 @@ final class TranslationPanelModel {
   var isComposing = false
   /// 左の履歴の一覧（TRN-12）
   var history = TranslationHistoryList()
+  /// 下の入力欄に打っている文・「@」で入力中の状況・原文のカードで直している文。画面（翻訳ウィンドウと本体ウィンドウ）を
+  /// 移しても打ちかけの文が消えないよう、画面ではなくここに持つ（TRN-14）
+  var composeDraft = ""
+  var situationDraft = ""
+  var sourceDraft = ""
   /// 今月の推定費用。出せなければ `nil`（出さない）
   var usageText: String?
   /// 空の状態で、次に打った文を訳す先
@@ -110,6 +115,9 @@ final class TranslationPanelModel {
     composeMode = .translate
     history = TranslationHistoryList()
     usageText = nil
+    composeDraft = ""
+    situationDraft = ""
+    sourceDraft = ""
     // 閉じる前のコピーの知らせを、開き直したときに残さない
     copiedDismissal?.cancel()
     copiedDismissal = nil

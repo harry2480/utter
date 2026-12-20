@@ -2,14 +2,12 @@ import SwiftUI
 
 /// 本体ウィンドウの「翻訳」の画面（TRN-14）。
 ///
-/// 翻訳は別のウィンドウ（翻訳ウィンドウ）で行うため、ここは案内と、翻訳ウィンドウを開くボタンだけを置く
-/// （サイドバーで選んだだけでは開かない。開いた窓が本体ウィンドウの上に重なって驚かせないため）。
-/// ここから開いた翻訳ウィンドウは翻訳のない空の状態で、下の入力欄に打って訳せる（選択は読まない）。
-/// 翻訳をオフにしている間は、開くボタンの代わりに設定への案内を出す
+/// 翻訳を使う設定なら、本体ウィンドウの中をサイドバーごと翻訳の画面にするため（`TranslationMainWindowScreen`）、
+/// ここは翻訳をオフにしている間の設定への案内と、設定でオンにした直後に翻訳の画面を出すボタンだけを置く
 struct TranslationEntryScreen: View {
   /// 翻訳を使う設定か。画面を出すたびに保存済みの設定を読む
   let isEnabled: () -> Bool
-  /// 翻訳ウィンドウを開く
+  /// 翻訳の画面を出す（保存済みの設定を読み直させる）
   let openWindow: () -> Void
   /// 設定の「翻訳」タブを出す
   let openSettings: () -> Void
@@ -19,9 +17,9 @@ struct TranslationEntryScreen: View {
   var body: some View {
     VStack(alignment: .leading, spacing: UtterSpacing.medium) {
       UtterCard {
-        UtterSettingRow(title: "翻訳ウィンドウ", detail: state.message) {
+        UtterSettingRow(title: "翻訳", detail: state.message) {
           if state.canOpenWindow {
-            Button("翻訳ウィンドウを開く", action: openWindow)
+            Button("翻訳を開く", action: openWindow)
               .keyboardShortcut(.defaultAction)
           } else {
             Button("設定で開く", action: openSettings)

@@ -71,6 +71,20 @@ struct TranslationPanelModelTests {
     #expect(model.takeKeptDraft() == nil)
   }
 
+  @Test("TRN-14: 打ちかけの文はモデルに持ち（画面を移しても残る）、閉じて空にすると消す")
+  func keepsDraftsInModel() {
+    let model = TranslationPanelModel()
+    model.composeDraft = "打ちかけ"
+    model.situationDraft = "取引先へのメール"
+    model.sourceDraft = "直しかけ"
+
+    model.reset()
+
+    #expect(model.composeDraft.isEmpty)
+    #expect(model.situationDraft.isEmpty)
+    #expect(model.sourceDraft.isEmpty)
+  }
+
   @Test("コピーしたら「コピーしました」を出し、しばらくすると消す")
   func announcesCopied() async throws {
     let model = TranslationPanelModel()

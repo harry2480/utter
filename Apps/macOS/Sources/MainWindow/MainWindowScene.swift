@@ -3,7 +3,7 @@ import UtterAI
 import UtterPersistence
 
 /// 本体ウィンドウ（WIN-01, #306）。ホーム・辞書・スタイル・翻訳・ペット・設定をサイドバーで切り替える。
-/// 「翻訳」は翻訳ウィンドウ（別のウィンドウ）への入口（TRN-14）。
+/// 「翻訳」は、本体ウィンドウの中をサイドバーごと翻訳の画面にする（TRN-14）。左上の「アプリに戻る」でホームへ戻る。
 ///
 /// 起動時・前回の状態の復元では開かない（メニューバー常駐のアプリのため。メニューの「utter を開く」で開く, #307）。
 /// 各画面の中身は #313（ホーム）・#314（辞書）・#316（スタイル）・#319（ペット）・#324（設定）
@@ -26,7 +26,7 @@ struct MainWindowScene: Scene {
   ///   - activation: 本体ウィンドウを開いている間だけ Dock と ⌘Tab に出す（#326）
   ///   - settings: 設定画面の状態一式。「設定」に出す（#324）。スタイル画面から「アプリ別の設定」を開くときにもタブを使う（#316）
   ///   - dictionary: 辞書の編集の状態（#314）
-  ///   - translation: 翻訳の流れ。「翻訳」の画面から翻訳ウィンドウを開く（TRN-14）
+  ///   - translation: 翻訳の流れ。「翻訳」の画面で、本体ウィンドウの中に出す（TRN-14）
   ///   - home: ホームの文字数・最近の入力の読み込みと録音ショートカット（#313, #328）
   init(
     navigation: MainWindowNavigation, activation: MainWindowActivation,
@@ -51,7 +51,7 @@ struct MainWindowScene: Scene {
     Window("utter", id: Self.windowID) {
       MainWindowView(
         navigation: navigation, pet: pet, style: style, settings: settings, dictionary: dictionary,
-        home: home, openTranslation: { [translation] in translation.openWindow() }
+        home: home, translation: translation
       )
       // ウィンドウを閉じると中身が消えるので、開閉をここで知らせる（最小化では消えない）
       .onAppear { activation.windowOpened(Self.windowID) }
@@ -77,10 +77,26 @@ struct MainWindowView: View {
   let settings: SettingsModels
   let dictionary: DictionaryEditorModel
   let home: HomeScreenModels
-  /// 翻訳ウィンドウを開く（TRN-14）
-  let openTranslation: () -> Void
+  /// 翻訳の流れ。「翻訳」の画面で本体ウィンドウの中に出す（TRN-14）。`nil`（プレビュー）なら出さずに案内だけにする
+  let translation: TranslationController?
+  /// 翻訳を使う設定を読み直させる。設定でオンにしたあと「翻訳を開く」を押したときに増やす
+  @State private var settingsReload = 0
 
   var body: some View {
+    let _ = settingsReload
+    // 翻訳を使う設定なら、「翻訳」ではサイドバーごと翻訳の画面にする（TRN-14）。使わない設定なら、設定への案内を出す
+    if navigation.selection == .translation, let translation,
+      AppSettingsStore(defaults: .standard).load().translationEnabled
+    {
+      TranslationMainWindowScreen(translation: translation, navigation: navigation)
+        .frame(minWidth: 880, minHeight: 600)
+        .utterSystemAppearanceWindowRoot()
+    } else {
+      splitView
+    }
+  }
+
+  private var splitView: some View {
     // 最小の幅は、ペット画面の状態の切り替え（6つ）が省略されずに収まる幅（#319）
     NavigationSplitView {
       MainWindowSidebar(navigation: navigation)
@@ -88,7 +104,8 @@ struct MainWindowView: View {
     } detail: {
       MainWindowDetail(
         navigation: navigation, pet: pet, style: style, settings: settings, dictionary: dictionary,
-        home: home, openTranslation: openTranslation)
+        home: home,
+        openTranslation: { settingsReload += 1 })
     }
     .frame(minWidth: 720, minHeight: 420)
     .utterWindowRoot()
@@ -125,6 +142,7 @@ private struct MainWindowDetail: View {
   let settings: SettingsModels
   let dictionary: DictionaryEditorModel
   let home: HomeScreenModels
+  /// 「翻訳」の画面を出す（翻訳を使う設定にしたあと）
   let openTranslation: () -> Void
 
   private var route: MainWindowRoute { navigation.selection }
@@ -221,7 +239,38 @@ struct OpenSettingsButton: View {
       usage: HomeScreenModel(calendar: .current) { .notRecording },
       recentInputs: HomeRecentInputsModel(calendar: .current) { .historyDisabled },
       shortcutStatus: { .unassigned }),
-    openTranslation: {}
+    translation: nil
   )
   .frame(width: 820, height: 560)
+}
+
+/// 本体ウィンドウの「翻訳」の画面（TRN-14）。サイドバーごと翻訳の画面にし、ツールバーの左（信号ボタンの右）に
+/// 「アプリに戻る」を置く。翻訳ウィンドウと同じ状態を出し、離れたら（戻る・ウィンドウを閉じる）閉じて中身を外す
+private struct TranslationMainWindowScreen: View {
+  let translation: TranslationController
+  let navigation: MainWindowNavigation
+
+  var body: some View {
+    (translation.mainWindowContent?() ?? AnyView(EmptyView()))
+      .toolbar {
+        ToolbarItem(placement: .navigation) {
+          Button {
+            navigation.show(.home)
+          } label: {
+            Label("アプリに戻る", systemImage: "chevron.left")
+              .labelStyle(.titleAndIcon)
+          }
+          .help("翻訳を閉じて、ホームに戻る")
+        }
+      }
+      .navigationTitle("utter")
+      .navigationSubtitle(MainWindowRoute.translation.title)
+      .onAppear {
+        // 録音・Edit Mode・気軽に聞くの間は開かずに通知するため、ホームへ戻す
+        if !translation.showInMainWindow(leave: { navigation.show(.home) }) {
+          navigation.show(.home)
+        }
+      }
+      .onDisappear { translation.leaveMainWindow() }
+  }
 }

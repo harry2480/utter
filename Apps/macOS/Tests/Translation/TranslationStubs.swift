@@ -161,6 +161,13 @@ final class StubTranslationPresenter: TranslationPresenting {
   }
   func endEditing() { events.append(.endEditing) }
   func dismissPanel() { events.append(.dismiss) }
+  /// 本体ウィンドウの中に出しているか（TRN-14）
+  private(set) var isInMainWindow = false
+  func attachToMainWindow(leave: @escaping @MainActor () -> Void) { isInMainWindow = true }
+  func detachFromMainWindow() -> Bool {
+    defer { isInMainWindow = false }
+    return isInMainWindow
+  }
   func showNotice(_ notice: TranslationNotice) { events.append(.notice(notice)) }
   func showFallback(text: String, cause: SelectionReplacementFailure) {
     events.append(.fallback(text, cause))

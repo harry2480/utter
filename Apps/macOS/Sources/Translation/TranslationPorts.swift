@@ -714,6 +714,16 @@ protocol TranslationPresenting: AnyObject {
   func showFallback(text: String, cause: SelectionReplacementFailure)
   /// クリップボードへコピーする。コピーできたら `true`
   func copy(_ text: String) -> Bool
+  /// 翻訳を本体ウィンドウの「翻訳」の画面の中に出す（TRN-14）。翻訳ウィンドウで開いていれば、中身を外さずに移す。
+  /// 出している間に閉じたら（Esc・設定へ移るなど）、中身を外して `leave` を呼ぶ（本体ウィンドウはホームへ戻る）
+  func attachToMainWindow(leave: @escaping @MainActor () -> Void)
+  /// 本体ウィンドウの中に出すのをやめる。出していたら `true`（中身は外さない。呼んだ側が閉じる）
+  func detachFromMainWindow() -> Bool
+}
+
+extension TranslationPresenting {
+  func attachToMainWindow(leave: @escaping @MainActor () -> Void) {}
+  func detachFromMainWindow() -> Bool { false }
 }
 
 /// `TranslationCoordinator.replace()` の結果。本文は含めない

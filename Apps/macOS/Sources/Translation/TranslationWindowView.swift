@@ -25,20 +25,31 @@ import UtterText
 struct TranslationWindowView: View {
   let model: TranslationPanelModel
   let actions: TranslationPanelActions
+  /// 透明なタイトルバーの分の余白を上に取るか。本体ウィンドウの中に出すときは取らない（TRN-14）
+  var reservesTitleBar = true
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @FocusState private var focused: Bool
-  /// 入力中の状況
-  @State private var situationDraft = ""
-  /// 下の入力欄に打っている文
-  @State private var composeDraft = ""
+  /// 入力中の状況（画面を移しても残るよう、モデルに持つ）
+  private var situationDraft: String {
+    get { model.situationDraft }
+    nonmutating set { model.situationDraft = newValue }
+  }
+  /// 下の入力欄に打っている文（画面を移しても残るよう、モデルに持つ）
+  private var composeDraft: String {
+    get { model.composeDraft }
+    nonmutating set { model.composeDraft = newValue }
+  }
   /// 開く動きを済ませたか
   @State private var appeared = false
   /// 下の入力欄の高さ。調整パネルをそのすぐ上に開くのに使う
   @State private var composeBarHeight: CGFloat = 92
   /// 原文を全部見せているか。訳す文が変わるたびに畳む
   @State private var sourceExpanded = false
-  /// 原文のカードで直している文
-  @State private var sourceDraft = ""
+  /// 原文のカードで直している文（画面を移しても残るよう、モデルに持つ）
+  private var sourceDraft: String {
+    get { model.sourceDraft }
+    nonmutating set { model.sourceDraft = newValue }
+  }
   /// 結果が見えている範囲より下に続いているか。続いているときだけ「↓」を出す
   @State private var hasMoreBelow = false
 
@@ -62,10 +73,13 @@ struct TranslationWindowView: View {
         .frame(width: 1)
         .accessibilityHidden(true)
       VStack(spacing: 0) {
-        // 透明なタイトルバーの分の余白。閉じるボタンは置かない（Esc で閉じる。ほかの窓を押すと後ろへ回る）
-        Color.clear
-          .frame(height: 28)
-          .accessibilityHidden(true)
+        // 透明なタイトルバーの分の余白（翻訳ウィンドウのときだけ）。閉じるボタンは置かない（Esc で閉じる。ほかの窓を押すと後ろへ回る）。
+        // 本体ウィンドウの中に出すときはタイトルバーがない
+        if reservesTitleBar {
+          Color.clear
+            .frame(height: 28)
+            .accessibilityHidden(true)
+        }
         ScrollViewReader { proxy in
           ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -355,7 +369,7 @@ struct TranslationWindowView: View {
       .padding(.top, 2)
       VStack(alignment: .leading, spacing: 12) {
         AskQuestionFieldView(
-          text: $composeDraft, placeholder: "好きな言語で入力…", isEnabled: true,
+          text: Bindable(model).composeDraft, placeholder: "好きな言語で入力…", isEnabled: true,
           accessibilityLabel: "翻訳する文", allowsNewline: true,
           newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
           extraSubmitModifiers: model.composeKeys.extraSubmit,
@@ -521,7 +535,7 @@ struct TranslationWindowView: View {
   private var sourceEditor: some View {
     VStack(alignment: .leading, spacing: 8) {
       AskQuestionFieldView(
-        text: $sourceDraft, placeholder: "原文", isEnabled: true,
+        text: Bindable(model).sourceDraft, placeholder: "原文", isEnabled: true,
         accessibilityLabel: "原文を直す", allowsNewline: true,
         newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
         extraSubmitModifiers: model.composeKeys.extraSubmit,
@@ -698,7 +712,7 @@ struct TranslationWindowView: View {
           .accessibilityHidden(true)
         // 日本語入力の変換の確定の Enter で決めないよう、聞くパネルと同じ入力欄（未確定の文字がある間の Enter は確定に使う）を使う
         AskQuestionFieldView(
-          text: $situationDraft, placeholder: "相手・場面（例：取引先へのメール）", isEnabled: true,
+          text: Bindable(model).situationDraft, placeholder: "相手・場面（例：取引先へのメール）", isEnabled: true,
           accessibilityLabel: "状況", allowsNewline: false,
           // 改行しない欄も、設定によらず ⌘Enter・⌃Enter で決める（Enter でも決める, TRN-16）
           newlineModifier: .shift, extraSubmitModifiers: model.composeKeys.extraSubmit,
@@ -778,7 +792,7 @@ struct TranslationWindowView: View {
       HStack(alignment: .bottom, spacing: 10) {
         adjustButton()
         AskQuestionFieldView(
-          text: $composeDraft, placeholder: mode.placeholder, isEnabled: true,
+          text: Bindable(model).composeDraft, placeholder: mode.placeholder, isEnabled: true,
           accessibilityLabel: mode.placeholder, allowsNewline: true,
           newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
           extraSubmitModifiers: model.composeKeys.extraSubmit,
