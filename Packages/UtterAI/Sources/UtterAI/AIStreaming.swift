@@ -27,11 +27,54 @@ public struct AIMessagesRequest: Hashable, Sendable {
   public let messages: [Message]
   /// 応答の最大トークン数。`nil` なら送信先の設定（`ClaudeProvider.Configuration.maxTokens`）を使う
   public let maxTokens: Int?
+  /// 送信先にページを読ませる道具（URL 翻訳, TRN-19）。`nil` なら道具を渡さない
+  public let webFetch: AIWebFetch?
 
-  public init(system: String, messages: [Message], maxTokens: Int? = nil) {
+  public init(
+    system: String, messages: [Message], maxTokens: Int? = nil, webFetch: AIWebFetch? = nil
+  ) {
     self.system = system
     self.messages = messages
     self.maxTokens = maxTokens
+    self.webFetch = webFetch
+  }
+}
+
+/// 送信先の側でページを読ませる道具（Claude の web fetch, URL 翻訳 TRN-19）の設定。
+///
+/// 読めるのは利用者のメッセージに書いた URL だけで、1回の送信で1回だけ読む。読んだ本文は `maxContentTokens` までにする
+public struct AIWebFetch: Hashable, Sendable {
+  /// 読んだ本文の上限（トークン）。超える分は送信先が切り捨てる
+  public let maxContentTokens: Int
+
+  /// - Parameter maxContentTokens: 負の値は 0 にする（予算で少なめに数えないため）
+  public init(maxContentTokens: Int) {
+    self.maxContentTokens = max(0, maxContentTokens)
+  }
+}
+
+/// ページを読めなかった理由（URL 翻訳, TRN-19）。URL・本文は持たない
+public enum AIWebFetchFailure: Hashable, Sendable {
+  /// 送信先がページを読みに行かなかった
+  case notFetched
+  /// ページを開けなかった（HTTP の失敗など）
+  case notAccessible
+  /// 読むことを許されない URL（社内の住所・robots.txt・形の崩れた URL など）
+  case notAllowed
+  /// 読めない種類・大きさのページ
+  case unsupportedContent
+  /// 送信先の混雑・内部の失敗
+  case unavailable
+
+  /// 送信先の `error_code` を対応づける
+  init(errorCode: String?) {
+    switch errorCode {
+    case "url_not_accessible": self = .notAccessible
+    case "url_not_allowed", "url_not_in_prior_context", "invalid_tool_input", "url_too_long":
+      self = .notAllowed
+    case "unsupported_content_type", "content_too_large": self = .unsupportedContent
+    default: self = .unavailable
+    }
   }
 }
 
@@ -47,7 +90,7 @@ extension AIMessagesRequest.Message: CustomStringConvertible, CustomReflectable 
 
 extension AIMessagesRequest: CustomStringConvertible, CustomReflectable {
   public var description: String {
-    "AIMessagesRequest(messages: \(messages.count), maxTokens: \(maxTokens.map(String.init) ?? "nil"))"
+    "AIMessagesRequest(messages: \(messages.count), maxTokens: \(maxTokens.map(String.init) ?? "nil"), webFetch: \(webFetch != nil))"
   }
 
   public var customMirror: Mirror {
@@ -57,7 +100,7 @@ extension AIMessagesRequest: CustomStringConvertible, CustomReflectable {
 
 /// 届いた順に返す出来事（#436）。`finished` か `failed` で終わり、その後は何も返さない。
 public enum AIStreamEvent: Hashable, Sendable {
-  /// 本文の断片
+  /// 本文の断片。ページを読ませる送信（TRN-19）では、ページを読み終えた進み具合の印として空の文字列が来ることがある
   case text(String)
   /// ここまでに分かったトークン使用量（累計）。送信先が知らせるたびに返す
   case usage(TokenUsage)
@@ -98,6 +141,8 @@ public enum AIStreamFailure: Error, Hashable, Sendable {
   case truncated
   /// 送信先が応答を拒否した
   case refused
+  /// 送信先がページを読めなかった（URL 翻訳, TRN-19）。応答は生成され、課金されている
+  case pageUnavailable(AIWebFetchFailure)
 }
 
 /// 応答を届いた順に返す送信先の口（#436）。本番は `ClaudeProvider`、テストは `StubAIStreamingProvider`。
@@ -120,6 +165,7 @@ public protocol AIStreamingProvider: Sendable {
 ///   止めたときは届いた使用量で確定する（ASK-05）。
 ///   時間切れ・途中の失敗では、出力がどこまで課金されたか分からないため、入力は届いた使用量、
 ///   出力は見込み（`RefinementBudget.expectedUsage`）以上で確定する。少なめに数えない（AI-05）。
+///   ページを読ませる送信（TRN-19）が途中で終わったときは、入力も読んだ本文と読み直しの分を足して多めに数える。
 ///   どの終わり方でも確定か取り消しを1回だけ行い、二重に数えない
 /// - 時間切れは「最初の断片まで」と「全体」で分ける
 /// - 失敗しても送り直さず、別の送信先へ切り替えない（AI-04）
@@ -145,6 +191,16 @@ public struct AIStreamingSender: Sendable {
       self.firstChunk = firstChunk
       self.total = total
     }
+
+    /// ページを読ませる送信（TRN-19）の待ち時間。最初の断片までを、全体の上限を超えない範囲で
+    /// `pageReadingFirstChunk` 以上にする（ページの取得と読み込みの時間を見込む）
+    public var forPageReading: Timeouts {
+      Timeouts(
+        uncheckedFirstChunk: min(total, max(firstChunk, Self.pageReadingFirstChunk)), total: total)
+    }
+
+    /// ページを読ませる送信で、最初の断片まで待つ時間の下限
+    public static let pageReadingFirstChunk: Duration = .seconds(60)
   }
 
   public let provider: any AIStreamingProvider
@@ -203,11 +259,15 @@ public struct AIStreamingSender: Sendable {
     continuation: AsyncStream<AIStreamEvent>.Continuation
   ) async {
     if Task.isCancelled { return }
+    let purpose = AILog.label(transmission)
     guard transmission.cloudAIProvider == provider.destination else {
+      AILog.send.notice("送りませんでした: 用途=\(purpose, privacy: .public) 理由=destinationMismatch")
       continuation.yield(.failed(.destinationMismatch))
       return
     }
     if let failure = refusal(transmission, consent: consent, sensitivity: sensitivity) {
+      AILog.send.notice(
+        "送りませんでした: 用途=\(purpose, privacy: .public) 理由=\(AILog.label(failure), privacy: .public)")
       continuation.yield(.failed(failure))
       return
     }
@@ -218,6 +278,9 @@ public struct AIStreamingSender: Sendable {
       case .success(let reserved):
         reservation = reserved
       case .failure(let error):
+        AILog.send.notice(
+          "送りませんでした: 用途=\(purpose, privacy: .public) 理由=予算 \(AILog.label(error), privacy: .public)"
+        )
         continuation.yield(.failed(.provider(error)))
         return
       }
@@ -226,6 +289,9 @@ public struct AIStreamingSender: Sendable {
     }
     // 送る直前に同意と入力先を確かめ直す。予算を使わないときも確かめる
     if let failure = refusal(transmission, consent: consent, sensitivity: sensitivity) {
+      AILog.send.notice(
+        "送る直前にやめました: 用途=\(purpose, privacy: .public) 理由=\(AILog.label(failure), privacy: .public)"
+      )
       if let budget, let reservation {
         await budget.guard.cancel(reservation)
       }
@@ -235,15 +301,29 @@ public struct AIStreamingSender: Sendable {
       return
     }
 
-    let progress = StreamProgress()
+    let readsPage = request.webFetch != nil
+    AILog.send.notice(
+      "送ります: 用途=\(purpose, privacy: .public) ページを読む=\(readsPage, privacy: .public) 予算=\(budget != nil, privacy: .public)"
+    )
+    let clock = ContinuousClock()
+    let progress = StreamProgress(startedAt: clock.now)
+    // ページを読ませる送信（TRN-19）は、ページの取得と読み込みの後に最初の本文が届くため、最初の断片までを長く待つ
+    let timeouts = readsPage ? timeouts.forPageReading : timeouts
     let ending = await receive(
       request, from: provider, timeouts: timeouts, progress: progress, continuation: continuation)
     let usage = progress.usage
     let result = ending ?? (Task.isCancelled ? .stopped : .failed(.provider(.networkUnavailable)))
+    let firstChunk = progress.firstChunkAt.map {
+      "\(AILog.milliseconds($0 - progress.startedAt))ms"
+    }
+    AILog.send.notice(
+      "送信を終えました: 用途=\(purpose, privacy: .public) 結果=\(result.logLabel, privacy: .public) 最初の断片まで=\(firstChunk ?? "届かず", privacy: .public) 全体=\(AILog.milliseconds(clock.now - progress.startedAt), privacy: .public)ms 入力=\(usage?.inputTokens ?? -1, privacy: .public) 出力=\(usage?.outputTokens ?? -1, privacy: .public)"
+    )
 
     var recordedCost: RecordedEstimatedCost?
     if let budget, let reservation {
-      recordedCost = await settle(reservation, in: budget, for: result, usage: usage)
+      recordedCost = await settle(
+        reservation, in: budget, for: result, usage: usage, webFetch: request.webFetch)
     }
     let isCallerCancelled = Task.isCancelled
     didSend(
@@ -313,14 +393,28 @@ public struct AIStreamingSender: Sendable {
   }
 
   /// 予約を終わり方に応じて1回だけ確定または取り消す（AI-05）
+  /// - Parameter webFetch: ページを読ませた送信（TRN-19）の設定。途中で終わったときの入力は、最初に届いた使用量に
+  ///   読んだページの本文と、ページを読んだ後に生成し直すときの読み直しの分が入っていないため、多めに数える（AI-05）
   private static func settle(
     _ reservation: BudgetReservation, in budget: RefinementBudget, for ending: Ending,
-    usage: TokenUsage?
+    usage: TokenUsage?, webFetch: AIWebFetch? = nil
   ) async -> RecordedEstimatedCost? {
+    // 途中で終わったページの送信は、読んだページの本文の分が使用量に届いていないことがある
+    let partialInput: (TokenUsage) -> Int = {
+      // 送信先はページを読んだ後、最初の入力を読み直して生成し直す。呼び出し側の見込みに頼らず、
+      // 最初の入力の2回分と読める本文の上限を足した分と、見込みの大きいほうで数える。
+      // 本文を含む累計が届いてから終わったときは多めに数えるが、少なめには数えない
+      guard let webFetch else { return $0.inputTokens }
+      // あふれるときは Int.max にする（予約の確定の前に止まらないように）
+      let (doubled, doubledOverflow) = $0.inputTokens.multipliedReportingOverflow(by: 2)
+      let (reread, sumOverflow) = doubled.addingReportingOverflow(webFetch.maxContentTokens)
+      return max(
+        doubledOverflow || sumOverflow ? Int.max : reread, budget.expectedUsage.inputTokens)
+    }
     switch ending {
     case .finished(let finalUsage):
       return await budget.guard.settle(reservation, actualUsage: finalUsage ?? usage)
-    case .failed(.truncated), .failed(.refused):
+    case .failed(.truncated), .failed(.refused), .failed(.pageUnavailable):
       // 送信先が終わりまで生成し、使用量を知らせた
       return await budget.guard.settle(reservation, actualUsage: usage)
     case .failed(.provider(let error)) where error.isUnbilled:
@@ -328,12 +422,15 @@ public struct AIStreamingSender: Sendable {
       return nil
     case .stopped:
       // 利用者が止めた。届いた使用量で確定する（ASK-05）。使用量が届く前に止めたときは、予約の扱い（settle の既定）に任せる
-      return await budget.guard.settle(reservation, actualUsage: usage)
+      let stopped = usage.map {
+        TokenUsage(inputTokens: partialInput($0), outputTokens: $0.outputTokens)
+      }
+      return await budget.guard.settle(reservation, actualUsage: stopped)
     case .failed, .timedOut:
       // 出力がどこまで課金されたか分からない。入力は届いた使用量、出力は見込み以上で数える
       let conservative = usage.map {
         TokenUsage(
-          inputTokens: $0.inputTokens,
+          inputTokens: partialInput($0),
           outputTokens: max($0.outputTokens, budget.expectedUsage.outputTokens))
       }
       return await budget.guard.settle(reservation, actualUsage: conservative)
@@ -371,6 +468,16 @@ public struct AIStreamingSender: Sendable {
       }
     }
 
+    /// ログに出す終わり方（case 名だけ）
+    var logLabel: String {
+      switch self {
+      case .finished: "finished"
+      case .failed(let failure): "failed(\(AILog.label(failure)))"
+      case .timedOut: "timedOut"
+      case .stopped: "stopped"
+      }
+    }
+
     func reportedUsage(_ usage: TokenUsage?) -> TokenUsage? {
       if case .finished(let finalUsage) = self { return finalUsage ?? usage }
       return usage
@@ -381,17 +488,25 @@ public struct AIStreamingSender: Sendable {
 /// 受け取りの進み具合。受け取る Task と時間切れを見張る Task で共有する
 private final class StreamProgress: Sendable {
   private struct State {
-    var hasFirstChunk = false
+    var firstChunkAt: ContinuousClock.Instant?
     var usage: TokenUsage?
   }
 
+  /// 送り始めた時刻（ログに出す経過時間の起点）
+  let startedAt: ContinuousClock.Instant
   private let state = Mutex(State())
 
-  var hasFirstChunk: Bool { state.withLock { $0.hasFirstChunk } }
+  init(startedAt: ContinuousClock.Instant) {
+    self.startedAt = startedAt
+  }
+
+  var hasFirstChunk: Bool { state.withLock { $0.firstChunkAt != nil } }
+  /// 最初の本文の断片が届いた時刻
+  var firstChunkAt: ContinuousClock.Instant? { state.withLock { $0.firstChunkAt } }
   var usage: TokenUsage? { state.withLock { $0.usage } }
 
   func markFirstChunk() {
-    state.withLock { $0.hasFirstChunk = true }
+    state.withLock { if $0.firstChunkAt == nil { $0.firstChunkAt = .now } }
   }
 
   func update(_ usage: TokenUsage) {

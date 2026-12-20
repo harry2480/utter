@@ -355,6 +355,102 @@ struct AIStreamingSenderTests {
     try await waitUntil { stub.stoppedCount == 1 }
   }
 
+  @Test("TRN-19, AI-05: ページを読ませる送信が途中で失敗したら、入力も見込み以上で確定する（読んだ本文の分を少なめに数えない）")
+  func pageReadingFailureSettlesExpectedInput() async throws {
+    let budgetGuard = try makeGuard()
+    let stub = StubAIStreamingProvider.failing(
+      after: ["途中"], with: .provider(.networkUnavailable),
+      usage: TokenUsage(inputTokens: 12, outputTokens: 1))
+    let page = AIMessagesRequest(
+      system: "s", messages: [.init(role: .user, content: "https://example.com")],
+      webFetch: AIWebFetch(maxContentTokens: 10))
+
+    _ = await collect(
+      AIStreamingSender(provider: stub).send(
+        page, as: transmission, consent: { [granted] in granted },
+        budget: budget(budgetGuard, input: 50), sensitivity: { .allowedInput }))
+
+    // 入力は見込みの 50、出力は見込みの 30
+    #expect(await budgetGuard.ledger.spent(in: october) == 80)
+  }
+
+  @Test("TRN-19, AI-05: ページを読ませる送信を止めたら、入力は見込み以上、出力は届いた使用量で確定する")
+  func pageReadingStopSettlesExpectedInput() async throws {
+    let budgetGuard = try makeGuard()
+    let stub = StubAIStreamingProvider(
+      steps: [
+        .event(.usage(TokenUsage(inputTokens: 12, outputTokens: 1))), .event(.text("a")), .hang,
+      ])
+    let page = AIMessagesRequest(
+      system: "s", messages: [.init(role: .user, content: "https://example.com")],
+      webFetch: AIWebFetch(maxContentTokens: 10))
+    let (reports, reported) = AsyncStream.makeStream(of: CloudSendReport.self)
+
+    for await event in AIStreamingSender(provider: stub).send(
+      page, as: transmission, consent: { [granted] in granted },
+      budget: budget(budgetGuard, input: 50), sensitivity: { .allowedInput },
+      didSend: { reported.yield($0) })
+    where event == .text("a") {
+      break
+    }
+
+    var iterator = reports.makeAsyncIterator()
+    _ = try #require(await iterator.next())
+    #expect(await budgetGuard.ledger.spent(in: october) == 51)
+  }
+
+  @Test("TRN-19, AI-05: 見込みが小さくても、途中で終わったページの送信は読める本文の上限と読み直しの分を入力に足して確定する")
+  func pageReadingFailureAddsContentLimit() async throws {
+    let budgetGuard = try makeGuard()
+    let stub = StubAIStreamingProvider.failing(
+      after: ["途中"], with: .provider(.networkUnavailable),
+      usage: TokenUsage(inputTokens: 12, outputTokens: 1))
+    let page = AIMessagesRequest(
+      system: "s", messages: [.init(role: .user, content: "https://example.com")],
+      webFetch: AIWebFetch(maxContentTokens: 10))
+
+    _ = await collect(
+      AIStreamingSender(provider: stub).send(
+        page, as: transmission, consent: { [granted] in granted },
+        budget: budget(budgetGuard, input: 5), sensitivity: { .allowedInput }))
+
+    // 入力は届いた 12 の2回分（ページを読んだ後の読み直し）+ 読める本文の上限 10、出力は見込みの 30
+    #expect(await budgetGuard.ledger.spent(in: october) == 64)
+  }
+
+  @Test("TRN-19, AI-05: 読む本文の上限に負の値を渡したら 0 にする（少なめに数えない）")
+  func webFetchClampsNegativeLimit() {
+    #expect(AIWebFetch(maxContentTokens: -20).maxContentTokens == 0)
+    #expect(AIWebFetch(maxContentTokens: 10).maxContentTokens == 10)
+  }
+
+  @Test("TRN-19, AI-05: ページを読めなかった応答は、生成を終えて知らせた使用量で確定する")
+  func pageUnavailableSettlesReportedUsage() async throws {
+    let budgetGuard = try makeGuard()
+    let stub = StubAIStreamingProvider.failing(
+      after: [], with: .pageUnavailable(.notAccessible),
+      usage: TokenUsage(inputTokens: 12, outputTokens: 1))
+    let page = AIMessagesRequest(
+      system: "s", messages: [.init(role: .user, content: "https://example.com")],
+      webFetch: AIWebFetch(maxContentTokens: 10))
+
+    _ = await collect(
+      AIStreamingSender(provider: stub).send(
+        page, as: transmission, consent: { [granted] in granted },
+        budget: budget(budgetGuard, input: 50), sensitivity: { .allowedInput }))
+
+    #expect(await budgetGuard.ledger.spent(in: october) == 13)
+  }
+
+  @Test("TRN-19: ページを読ませる送信は、最初の断片までを長く待つ。全体の上限は超えない")
+  func pageReadingTimeouts() throws {
+    let page = AIStreamingSender.Timeouts.default.forPageReading
+    #expect(page.firstChunk == AIStreamingSender.Timeouts.pageReadingFirstChunk)
+    #expect(page.total == AIStreamingSender.Timeouts.default.total)
+    let short = try timeouts(firstChunk: .seconds(1), total: .seconds(5)).forPageReading
+    #expect(short.firstChunk == .seconds(5))
+  }
+
   /// 条件が成り立つまで待つ（最大 2 秒）
   private func waitUntil(_ condition: @Sendable () -> Bool) async throws {
     for _ in 0..<200 {
