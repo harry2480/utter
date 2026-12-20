@@ -233,4 +233,41 @@ struct TranslationHistoryDeleteTests {
     #expect(history.stored.map(\.id) == [id])
     #expect(lastList?.items.map(\.id) == [id])
   }
+
+  @Test("TRN-12: 同じ更新時刻の件を消せなかったときも、保存層の並び（消す前の前後）に戻す")
+  func failedDeleteKeepsTieOrder() async {
+    let first = Self.entry("Second written.")
+    let second = Self.entry("First written.")
+    history.seed(second)
+    history.seed(first)
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    await coordinator.waitForHistory()
+
+    history.removeSucceeds = false
+    history.entriesSucceed = false
+    coordinator.deleteHistory(first.id)
+    await coordinator.waitForHistory()
+    #expect(lastList?.items.map(\.id) == [first.id, second.id])
+  }
+
+  @Test("TRN-12: 消せずに戻した後で全部消したら、読み直しに失敗しても一覧を空にする")
+  func removeAllAfterRestoreClearsListOnFailedLoad() async throws {
+    let entry = Self.entry("Restored then removed all.")
+    history.seed(entry)
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    await coordinator.waitForHistory()
+
+    history.removeSucceeds = false
+    history.entriesSucceed = false
+    coordinator.deleteHistory(entry.id)
+    await coordinator.waitForHistory()
+    #expect(lastList?.items.map(\.id) == [entry.id])
+
+    try history.removeAll()
+    coordinator.reloadHistory()
+    await coordinator.waitForHistory()
+    #expect(lastList?.items.isEmpty == true)
+  }
 }

@@ -439,7 +439,10 @@ final class TranslationCoordinator {
   func deleteHistory(_ id: UUID) {
     guard isWindowOpen else { return }
     deletedHistoryIDs.insert(id)
-    let removed = historyEntries.first { $0.id == id }
+    let removedIndex = historyEntries.firstIndex { $0.id == id }
+    let removed = removedIndex.map { historyEntries[$0] }
+    // 同じ更新時刻の行は保存層が書き込み順で並べるため、戻すときは消す前に後ろにあった行の前に入れる
+    let following = Set(removedIndex.map { historyEntries[($0 + 1)...].map(\.id) } ?? [])
     let deleteGeneration = history.currentGeneration()
     if pendingHistoryOpen?.id == id { pendingHistoryOpen = nil }
     if active?.historyID == id {
@@ -464,7 +467,10 @@ final class TranslationCoordinator {
           !historyEntries.contains(where: { $0.id == id })
         {
           let index =
-            historyEntries.firstIndex { $0.updatedAt < entry.updatedAt } ?? historyEntries.count
+            historyEntries.firstIndex {
+              $0.updatedAt < entry.updatedAt
+                || ($0.updatedAt == entry.updatedAt && following.contains($0.id))
+            } ?? historyEntries.count
           historyEntries.insert(entry, at: index)
           showHistoryList()
         }
@@ -486,8 +492,14 @@ final class TranslationCoordinator {
     historyLoad = Task { [weak self] in
       let loaded = history.isEnabled ? await history.entries() : []
       guard let self, number == historyLoadNumber, isWindowOpen, !Task.isCancelled else { return }
-      // 読めなければ、いまの一覧（消せずに戻した件を含む）をそのまま残す
-      guard let entries = loaded else { return }
+      guard let entries = loaded else {
+        // 読めなければ、いまの一覧（消せずに戻した件を含む）を残す。読んだ後に全部消していれば空にする
+        if historyEntriesGeneration != history.currentGeneration() {
+          historyEntries = []
+          showHistoryList()
+        }
+        return
+      }
       // 削除を保存層に書く前に読んだ一覧でも、消した件を戻さない
       historyEntries = entries.filter { !deletedHistoryIDs.contains($0.id) }
       historyEntriesGeneration = loadGeneration
