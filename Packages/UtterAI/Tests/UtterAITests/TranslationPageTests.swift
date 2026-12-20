@@ -152,6 +152,14 @@ struct TranslationPageTests {
     #expect(!prompt.user.contains("other.example.com"))
   }
 
+  @Test("TRN-19: 全文訳を求め、語の訳はページの分野で一般的な言い方にそろえさせる")
+  func promptAsksFullTranslationInDomainTerms() {
+    let system = builder.build(request()).system
+    #expect(system.contains("省略・要約・言い換えをせず"))
+    #expect(system.contains("ページの分野"))
+    #expect(system.contains("1行目は「# 」"))
+  }
+
   @Test("TRN-19: 前置きに似た語句で書き出す要約も訳案にする")
   func acceptsSummaryStartingWithPreambleLikePhrase() async {
     let events = await collect(
