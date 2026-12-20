@@ -15,9 +15,10 @@ public struct TranslationPageLink: Hashable, Sendable {
   /// リンク1つだけの文ならリンクにする。そうでなければ `nil`（ふつうの翻訳にする）
   public init?(_ text: String) {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, trimmed.count <= Self.maxLength,
-      !trimmed.contains(where: { $0.isWhitespace }),
+    guard !trimmed.isEmpty, !trimmed.contains(where: { $0.isWhitespace }),
       let components = URLComponents(string: trimmed),
+      // 上限は Claude の側で数える、日本語などを % で表した後の長さで確かめる
+      let encoded = components.string, encoded.count <= Self.maxLength,
       let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
       components.user == nil, components.password == nil,
       let host = components.host?.lowercased(), Self.isPublicHost(host)
@@ -28,7 +29,9 @@ public struct TranslationPageLink: Hashable, Sendable {
   /// 外から読める名前か。社内の住所は `false`
   static func isPublicHost(_ host: String) -> Bool {
     let host = host.hasSuffix(".") ? String(host.dropLast()) : host
-    guard !host.isEmpty else { return false }
+    // 空の区切りがある名前（localhost.. など）は送らない
+    guard !host.isEmpty, !host.split(separator: ".", omittingEmptySubsequences: false).contains("")
+    else { return false }
     // IPv6 の住所（[::1] など）は送らない
     if host.contains(":") { return false }
     if let octets = ipv4Octets(host) { return isPublicIPv4(octets) }

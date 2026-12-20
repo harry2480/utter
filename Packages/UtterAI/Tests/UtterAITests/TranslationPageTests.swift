@@ -55,6 +55,10 @@ struct TranslationPageTests {
       "http://0x7f.0.0.1/", "http://0177.0.0.1/", "https://nas.tailnet-1234.ts.net/",
       "http://wiki.corp/", "http://router.home/", "http://portal.intranet/",
       "http://host.localdomain/", "http://100.64.0.1/", "http://224.0.0.1/",
+      "http://localhost./", "http://localhost../", "http://printer.local../",
+      "http://127.0.0.1./", "http://2130706433/", "http://0X7F000001/", "http://%6c%6fcalhost/",
+      "http://[fd00::1]/", "http://[::ffff:127.0.0.1]/",
+      "https://ja.wikipedia.org/wiki/" + String(repeating: "漢", count: 80),
     ])
   func rejectsNonLinks(_ text: String) {
     #expect(TranslationPageLink(text) == nil)
