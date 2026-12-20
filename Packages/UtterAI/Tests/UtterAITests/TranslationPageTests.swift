@@ -67,7 +67,7 @@ struct TranslationPageTests {
   }
 
   @Test(
-    "TRN-19: https:// のない書き方も、www. で始まるか、よく使われるトップレベルドメインならリンクにし、https:// を付けて送る",
+    "TRN-19: https:// のない書き方も、www. で始まるか、よく使われるトップレベルドメインか、パスが続く名前ならリンクにし、https:// を付けて送る",
     arguments: [
       ("example.com", "https://example.com"),
       (" github.com/apple/swift \n", "https://github.com/apple/swift"),
@@ -75,6 +75,8 @@ struct TranslationPageTests {
       ("news.example.co.jp/x", "https://news.example.co.jp/x"),
       ("www.example.shop", "https://www.example.shop"),
       ("Example.COM/Path", "https://Example.COM/Path"),
+      ("example.com/?next=https://example.org", "https://example.com/?next=https://example.org"),
+      ("blog.example.museum/post", "https://blog.example.museum/post"),
     ])
   func acceptsSchemelessLinks(_ text: String, _ url: String) {
     #expect(TranslationPageLink(text)?.url == url)
@@ -86,6 +88,7 @@ struct TranslationPageTests {
       "README.md", "Node.js", "main.go", "script.sh", "lib.rs", "app.py", "e.g.", "U.S.",
       "config.json", "user@example.com", "localhost:8080", "192.168.1.10/admin", "printer.local",
       "intranet/page", "www.local", "1.5", "v2.0", "example.com と", "example",
+      "docs/readme.md", "src/app.swift/x", "example.museum", "ftp://example.com/a",
     ])
   func rejectsSchemelessNonLinks(_ text: String) {
     #expect(TranslationPageLink(text) == nil)

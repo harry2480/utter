@@ -20,7 +20,8 @@ public struct TranslationPageLink: Hashable, Sendable {
   public init?(_ text: String) {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty, !trimmed.contains(where: { $0.isWhitespace }) else { return nil }
-    let hasScheme = trimmed.contains("://")
+    // 先頭が「スキーム://」のときだけ書いてあるとみなす（クエリの中の別の URL では判定しない）
+    let hasScheme = trimmed.range(of: #"^[A-Za-z][A-Za-z0-9+.\-]*://"#, options: .regularExpression) != nil
     let candidate = hasScheme ? trimmed : "https://" + trimmed
     guard let components = URLComponents(string: candidate),
       // 上限は Claude の側で数える、日本語などを % で表した後の長さで確かめる
@@ -28,18 +29,32 @@ public struct TranslationPageLink: Hashable, Sendable {
       let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
       components.user == nil, components.password == nil,
       let host = components.host?.lowercased(), Self.isPublicHost(host),
-      hasScheme || Self.looksLikeSchemelessHost(host)
+      hasScheme || Self.looksLikeSchemelessHost(host, hasPath: !components.path.isEmpty)
     else { return nil }
     url = candidate
   }
 
-  /// `https://` のない書き方をリンクとみなす名前か。`www.` で始まるか、よく使われるトップレベルドメインで終わる
-  static func looksLikeSchemelessHost(_ host: String) -> Bool {
+  /// `https://` のない書き方をリンクとみなす名前か。`www.` で始まるか、よく使われるトップレベルドメインで終わるか、
+  /// パスが続く（ファイルの拡張子でない）名前
+  static func looksLikeSchemelessHost(_ host: String, hasPath: Bool = false) -> Bool {
     let host = host.hasSuffix(".") ? String(host.dropLast()) : host
     if host.hasPrefix("www."), host.split(separator: ".").count >= 3 { return true }
-    guard let last = host.split(separator: ".").last else { return false }
-    return schemelessTopLevelDomains.contains(String(last))
+    guard let last = host.split(separator: ".").last.map(String.init) else { return false }
+    if schemelessTopLevelDomains.contains(last) { return true }
+    // パスが続けば、知らないトップレベルドメインでもリンクとみなす（ファイルの拡張子は除く）
+    return hasPath && last.count >= 2 && last.allSatisfy { $0.isASCII && $0.isLetter }
+      && !fileExtensions.contains(last)
   }
+
+  /// パスが続いてもリンクとみなさない、ファイルの拡張子・コードの書き方
+  static let fileExtensions: Set<String> = [
+    "md", "markdown", "txt", "js", "mjs", "cjs", "ts", "tsx", "jsx", "json", "yml", "yaml", "toml",
+    "xml", "html", "htm", "css", "scss", "swift", "m", "h", "c", "cc", "cpp", "hpp", "rs", "go",
+    "py", "rb", "php", "java", "kt", "kts", "sh", "zsh", "bash", "lock", "log", "csv", "pdf", "png",
+    "jpg", "jpeg", "gif", "svg", "webp", "zip", "gz", "tar", "dmg", "pkg", "exe", "dll", "so",
+    "plist", "xcconfig", "pbxproj", "storyboard", "xib", "env", "ini", "cfg", "conf", "sql", "db",
+    "vue", "svelte", "dart", "lua", "pl", "r", "scala", "ex", "exs", "erl", "hs", "ml", "fs",
+  ]
 
   /// `https://` のない書き方でリンクとみなすトップレベルドメイン。
   /// ファイルの拡張子・コードと重なるもの（md・js・sh・go・rs・py・me・in・so など）は入れない
