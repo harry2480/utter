@@ -74,5 +74,8 @@ enum AILog {
     "context_length_exceeded", "server_error", "invalid_prompt", "invalid_value",
     "content_filter", "unsupported_country_region_territory", "billing_hard_limit_reached",
     "account_deactivated", "usage_limit_reached", "token_expired", "server_is_overloaded",
+    // ChatGPT のサインイン（OAuth のトークンエンドポイント）
+    "invalid_grant", "invalid_client", "invalid_refresh_token", "refresh_token_expired",
+    "refresh_token_invalidated", "refresh_token_reused",
   ]
 }

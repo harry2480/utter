@@ -11,6 +11,11 @@ struct AILogTests {
     #expect(AILog.token("overloaded_error") == "overloaded_error")
     #expect(AILog.token("rate_limit_exceeded") == "rate_limit_exceeded")
     #expect(AILog.token("customer_secret_123") == "不明")
+    // ChatGPT のサインインのトークンエンドポイントが返す種類も、本文から読んで知っている種類だけを残す
+    let refreshError = Data(#"{"error":{"code":"token_expired"}}"#.utf8)
+    #expect(AILog.token(OpenAIAuthClient.tokenErrorCode(refreshError)) == "token_expired")
+    let unknown = Data(#"{"error":"customer_secret_123"}"#.utf8)
+    #expect(AILog.token(OpenAIAuthClient.tokenErrorCode(unknown)) == "不明")
     #expect(AILog.token("Bad Request: 秘密 <x>") == "不明")
     #expect(AILog.token("秘密の本文") == "不明")
     #expect(AILog.token(nil) == "なし")
