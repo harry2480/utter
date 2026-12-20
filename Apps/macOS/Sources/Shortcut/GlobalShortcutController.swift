@@ -38,11 +38,28 @@ final class GlobalShortcutController {
   private var escapeTap: (any KeyEventTap)?
   private var escapeFilter: EscapeCaptureFilter?
 
+  /// 変わったときだけ診断ログに残す（登録の成否・使えない理由。キーは出さない, `ShortcutLog`）
   private(set) var status: GlobalShortcutStatus = .unassigned {
-    didSet { if status != oldValue { onStatusChange?() } }
+    didSet {
+      guard status != oldValue else { return }
+      Self.log(ShortcutLogMessage.recordingShortcut(status), failed: status.isUnavailable)
+      onStatusChange?()
+    }
   }
   private(set) var escapeStatus: EscapeCaptureStatus = .off {
-    didSet { if escapeStatus != oldValue { onStatusChange?() } }
+    didSet {
+      guard escapeStatus != oldValue else { return }
+      Self.log(ShortcutLogMessage.escapeCapture(escapeStatus), failed: escapeStatus.isUnavailable)
+      onStatusChange?()
+    }
+  }
+
+  private static func log(_ message: ShortcutLogLine, failed: Bool) {
+    if failed {
+      ShortcutLog.error(message)
+    } else {
+      ShortcutLog.notice(message)
+    }
   }
   /// `status` か `escapeStatus` が変わったときに呼ぶ（権限の取り消しなど、操作によらない変化を含む）
   var onStatusChange: (() -> Void)?
@@ -447,6 +464,13 @@ enum GlobalShortcutUnavailableReason: Hashable, Sendable {
   case functionPushToTalk
 }
 
+extension GlobalShortcutStatus {
+  var isUnavailable: Bool {
+    if case .unavailable = self { return true }
+    return false
+  }
+}
+
 /// セッション中の Esc 捕捉の状態（REC-01）。
 enum EscapeCaptureStatus: Hashable, Sendable {
   /// 使わない（capability が無効、ショートカットが登録されていない、または設定で Esc でのキャンセルをオフにした）
@@ -455,6 +479,13 @@ enum EscapeCaptureStatus: Hashable, Sendable {
   case ready
   /// 使えない
   case unavailable(EventTapUnavailableReason)
+}
+
+extension EscapeCaptureStatus {
+  var isUnavailable: Bool {
+    if case .unavailable = self { return true }
+    return false
+  }
 }
 
 enum EventTapUnavailableReason: Hashable, Sendable {
