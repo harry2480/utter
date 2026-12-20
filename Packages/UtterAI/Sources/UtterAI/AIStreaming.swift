@@ -192,8 +192,8 @@ public struct AIStreamingSender: Sendable {
       self.total = total
     }
 
-    /// ページを読ませる送信（TRN-19）の待ち時間。最初の断片までを、全体の上限を超えない範囲で
-    /// `pageReadingFirstChunk` 以上にする（ページの取得と読み込みの時間を見込む）
+    /// ページを読ませる送信（TRN-19）の待ち時間。全体は `pageReadingTotal` 以上（全文訳は長い）、最初の断片までは
+    /// 全体の上限を超えない範囲で `pageReadingFirstChunk` 以上にする（ページの取得と読み込みの時間を見込む）
     public var forPageReading: Timeouts {
       let total = max(total, Self.pageReadingTotal)
       return Timeouts(

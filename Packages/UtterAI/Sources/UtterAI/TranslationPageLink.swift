@@ -29,7 +29,10 @@ public struct TranslationPageLink: Hashable, Sendable {
       let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
       components.user == nil, components.password == nil,
       let host = components.host?.lowercased(), Self.isPublicHost(host),
-      hasScheme || Self.looksLikeSchemelessHost(host, hasPath: !components.path.isEmpty)
+      // `https://` のない書き方は ASCII の名前だけ（空白のない日本語の文の「…は example.com」を取り違えない）
+      hasScheme
+        || (host.allSatisfy(\.isASCII)
+          && Self.looksLikeSchemelessHost(host, hasPath: !components.path.isEmpty))
     else { return nil }
     url = candidate
   }
@@ -54,12 +57,13 @@ public struct TranslationPageLink: Hashable, Sendable {
     "jpg", "jpeg", "gif", "svg", "webp", "zip", "gz", "tar", "dmg", "pkg", "exe", "dll", "so",
     "plist", "xcconfig", "pbxproj", "storyboard", "xib", "env", "ini", "cfg", "conf", "sql", "db",
     "vue", "svelte", "dart", "lua", "pl", "r", "scala", "ex", "exs", "erl", "hs", "ml", "fs",
+    "config", "resolved", "app", "ai",
   ]
 
   /// `https://` のない書き方でリンクとみなすトップレベルドメイン。
-  /// ファイルの拡張子・コードと重なるもの（md・js・sh・go・rs・py・me・in・so など）は入れない
+  /// ファイルの拡張子・コード・アプリ名と重なるもの（md・js・sh・go・rs・py・me・in・so・app・ai など）は入れない
   static let schemelessTopLevelDomains: Set<String> = [
-    "com", "net", "org", "edu", "gov", "io", "dev", "app", "ai", "co", "jp", "info", "biz",
+    "com", "net", "org", "edu", "gov", "io", "dev", "co", "jp", "info", "biz",
     "xyz", "tech", "news", "blog", "page", "site", "cloud", "tv", "gg", "us", "uk", "de", "fr",
     "cn", "kr", "tw", "ca", "au", "eu", "nz",
   ]

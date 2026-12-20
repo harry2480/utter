@@ -94,6 +94,8 @@ public struct TranslationRouter: TranslationSending {
             switch event {
             case .text(let text):
               parser.append(text)
+              // 全文訳は長いため、届くたびに全体を分け直さず、行が書き終わったときだけ途中の訳案を作る
+              if request.kind == .readPage, !text.contains("\n") { continue }
               let draft = Self.parse(parser, final: false, for: request).draft
               if Self.announces(draft, after: lastDraft) {
                 lastDraft = draft
@@ -121,7 +123,10 @@ public struct TranslationRouter: TranslationSending {
             case .failed(.truncated) where request.kind == .readPage:
               // URL 翻訳（TRN-19）の全文訳が応答の上限に達した。届いた分を途中までの訳として出す
               let parsed = Self.parse(parser, final: true, for: request)
-              guard let text = parsed.text(of: .tone(.natural)), !text.isEmpty else {
+              // 区切りのない返事は、途中までの訳として出さない
+              guard !Self.isPageReply(parser, for: request),
+                let text = parsed.text(of: .tone(.natural)), !text.isEmpty
+              else {
                 continuation.yield(.failed(.stream(.truncated)))
                 return
               }
@@ -185,12 +190,15 @@ public struct TranslationRouter: TranslationSending {
     return parsed.pageSummary(final: final)
   }
 
-  /// URL 翻訳で、区切りの行を一度も書かなかった応答か（全文訳を断った・聞き返したなど）
+  /// URL 翻訳で、区切りの行を一度も書かず、題名の行からも書き始めなかった応答か（全文訳を断った・聞き返したなど）
   static func isPageReply(_ parser: TranslationStreamParser, for request: TranslationRequest)
     -> Bool
   {
     guard request.kind == .readPage else { return false }
-    return !parser.parse(final: true).sections.contains { $0.section == .tone(.natural) }
+    let parsed = parser.parse(final: true)
+    guard !parsed.sections.contains(where: { $0.section == .tone(.natural) }) else { return false }
+    // 区切りの行を書き忘れても、題名の行（「# 」）から書いた応答は訳として扱う
+    return !TranslationStreamParser.trimmed(parsed.leading).hasPrefix("# ")
   }
 
   /// 使えなかった応答の理由と形を残す（本文は出さない）

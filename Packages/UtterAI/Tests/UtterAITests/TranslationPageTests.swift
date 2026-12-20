@@ -89,6 +89,8 @@ struct TranslationPageTests {
       "config.json", "user@example.com", "localhost:8080", "192.168.1.10/admin", "printer.local",
       "intranet/page", "www.local", "1.5", "v2.0", "example.com と", "example",
       "docs/readme.md", "src/app.swift/x", "example.museum", "ftp://example.com/a",
+      "サイトはexample.com", "公式はopenai.com/blog", "Xcode.app", "logo.ai", "app.config/x",
+      "Package.resolved/x",
     ])
   func rejectsSchemelessNonLinks(_ text: String) {
     #expect(TranslationPageLink(text) == nil)
@@ -246,7 +248,7 @@ struct TranslationPageTests {
     #expect(result.keyPhrases.isEmpty)
   }
 
-  @Test("TRN-19: 区切りの行を書き忘れた応答は、読んだ後の本文全体を返事として出す")
+  @Test("TRN-19: 区切りの行を書き忘れても題名の行から書いた応答は、返事の注記を付けずに訳として出す")
   func acceptsSummaryWithoutMarker() async {
     let events = await collect(
       StubAIStreamingProvider.chunks(["# 題名\n\n要約です。\n"]), request())
@@ -255,7 +257,14 @@ struct TranslationPageTests {
       return
     }
     #expect(result.candidates == [.init(tone: .natural, text: "# 題名\n\n要約です。")])
-    #expect(result.note == TranslationPageLimits.replyNote)
+    #expect(result.note == nil)
+  }
+
+  @Test("TRN-19: 区切りの行のない返事が応答の上限で切れたら、途中までの訳にせず失敗にする")
+  func truncatedReplyFails() async {
+    let events = await collect(
+      StubAIStreamingProvider.failing(after: ["このページは長いため、"], with: .truncated), request())
+    #expect(events.last == .failed(.stream(.truncated)))
   }
 
   @Test("TRN-19: 区切りの行が2回ある訳は、後の区切りの本文を訳案にする")
