@@ -20,6 +20,10 @@ struct AskQuestionFieldView: NSViewRepresentable {
   var newlineModifier: NSEvent.ModifierFlags = .command
   /// 送る修飾キー。既定は修飾キーなし（Enter）。翻訳ウィンドウの下の入力欄で「Enter キーで送信」がオフなら Shift
   var submitModifier: NSEvent.ModifierFlags = []
+  /// `submitModifier` のほかに送る修飾キー。翻訳ウィンドウでは、設定によらず ⌘Enter・⌃Enter でも送る
+  var extraSubmitModifiers: [NSEvent.ModifierFlags] = []
+  /// `newlineModifier` のほかに改行する修飾キー
+  var extraNewlineModifiers: [NSEvent.ModifierFlags] = []
   /// 表示されたらすぐフォーカスを移すか
   var focusesOnAppear = true
   /// 値が変わるたびにフォーカスを移す（翻訳ウィンドウの「あたらしく翻訳」）。`nil` なら使わない
@@ -74,6 +78,8 @@ struct AskQuestionFieldView: NSViewRepresentable {
     textView.allowsNewline = allowsNewline
     textView.newlineModifier = newlineModifier
     textView.submitModifier = submitModifier
+    textView.extraSubmitModifiers = extraSubmitModifiers
+    textView.extraNewlineModifiers = extraNewlineModifiers
     textView.onSubmit = { context.coordinator.parent.onSubmit() }
     textView.onHistory = { context.coordinator.parent.onHistory() }
     textView.onFocusChange = { context.coordinator.parent.onFocusChange($0) }
@@ -119,6 +125,8 @@ final class AskQuestionTextView: NSTextView {
   var allowsNewline = true
   var newlineModifier: NSEvent.ModifierFlags = .command
   var submitModifier: NSEvent.ModifierFlags = []
+  var extraSubmitModifiers: [NSEvent.ModifierFlags] = []
+  var extraNewlineModifiers: [NSEvent.ModifierFlags] = []
 
   override func becomeFirstResponder() -> Bool {
     let became = super.becomeFirstResponder()
@@ -139,11 +147,15 @@ final class AskQuestionTextView: NSTextView {
     if hasMarkedText() {
       super.keyDown(with: event)
     } else if keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter {
-      if modifiers == newlineModifier {
+      switch AskReturnKey.action(
+        modifiers: modifiers, newline: newlineModifier, submit: submitModifier,
+        extraSubmit: extraSubmitModifiers, extraNewline: extraNewlineModifiers)
+      {
+      case .newline:
         if allowsNewline { insertNewlineIgnoringFieldEditor(nil) }
-      } else if modifiers == submitModifier {
+      case .submit:
         onSubmit?()
-      } else {
+      case .passThrough:
         super.keyDown(with: event)
       }
     } else if keyCode == kVK_UpArrow, modifiers == .command {

@@ -11,12 +11,14 @@ protocol KeyEventTapFactory: AnyObject {
   /// タップを作成する。権限がない等で作成できなければ `nil`。
   ///
   /// - Parameters:
+  ///   - purpose: 何のためのタップか（診断ログで区別する。動作は変えない）
   ///   - events: 受け取るイベントの種類
   ///   - enabled: 作成直後に有効にするか
   ///   - handler: イベントごとに呼ぶ。`true` で通し、`false` で止める（`listen` では止められない）
   ///   - onDisabled: OS がタップを無効化したとき（タイムアウト・利用者の入力）に呼ぶ。再有効化は呼び出し側が行う
   func makeTap(
     mode: KeyEventTapMode,
+    purpose: KeyEventTapPurpose,
     events: Set<KeyTapEventKind>,
     enabled: Bool,
     handler: @escaping @MainActor (KeyTapEvent) -> Bool,
@@ -45,6 +47,16 @@ enum KeyEventTapMode: Hashable, Sendable {
     case .filter: .accessibility
     }
   }
+}
+
+/// イベントタップの用途。同じ種類（defaultTap）のタップが複数あるため、診断ログ（`ShortcutLog`）で区別する。
+enum KeyEventTapPurpose: Hashable, Sendable {
+  /// 録音の修飾キー単独（Fn 単独など）の検出（listenOnly）
+  case modifierOnly
+  /// 録音〜整形中の Esc の捕捉（defaultTap。待機中は止めておく）
+  case escapeCapture
+  /// 機能の Fn＋キー（defaultTap）
+  case functionChord
 }
 
 /// イベントタップに必要な権限（PERM-01, PERM-02）。

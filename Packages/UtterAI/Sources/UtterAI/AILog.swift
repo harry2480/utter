@@ -56,13 +56,38 @@ enum AILog {
     Int((duration / .milliseconds(1)).rounded())
   }
 
-  /// 送信先が返した種類の文字列（エラーの種類・終わり方など）を、英小文字・数字・`_` だけの40文字までにする。
-  /// 想定外の文字列が来ても、そのまま残さない
-  static func token(_ value: String?) -> String {
+  /// 送信先が返したエラーの種類の文字列を、知っている種類ならそのまま、それ以外は「不明」にする。
+  /// 種類の文字列は相手が自由に決められるため、想定外の文字列（利用者の情報を含みうる）は残さない
+  static func token(_ value: String?, known: Set<String> = knownErrorCodes) -> String {
     guard let value, !value.isEmpty else { return "なし" }
-    let allowed = value.unicodeScalars.prefix(40).filter {
-      ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "_"
-    }
-    return allowed.isEmpty ? "不明" : String(String.UnicodeScalarView(allowed))
+    return known.contains(value) ? value : "不明"
   }
+
+  /// ログに残してよい応答の終わり方（Claude の `stop_reason`）
+  static let knownStopReasons: Set<String> = [
+    "end_turn", "stop_sequence", "max_tokens", "refusal", "pause_turn", "tool_use",
+  ]
+
+  /// ログに残してよいページの取得の失敗の種類（Claude の web fetch の `error_code`）
+  static let knownWebFetchErrorCodes: Set<String> = [
+    "invalid_tool_input", "url_too_long", "url_not_allowed", "url_not_in_prior_context",
+    "url_not_accessible", "too_many_requests", "unsupported_content_type", "content_too_large",
+    "max_uses_exceeded", "unavailable",
+  ]
+
+  /// ログに残してよいエラーの種類（Claude の `error.type`、OpenAI・ChatGPT の `error.code`・`error.type`）
+  static let knownErrorCodes: Set<String> = [
+    // Claude
+    "invalid_request_error", "authentication_error", "permission_error", "not_found_error",
+    "request_too_large", "rate_limit_error", "api_error", "overloaded_error", "billing_error",
+    "timeout_error",
+    // OpenAI・ChatGPT
+    "invalid_api_key", "insufficient_quota", "rate_limit_exceeded", "model_not_found",
+    "context_length_exceeded", "server_error", "invalid_prompt", "invalid_value",
+    "content_filter", "unsupported_country_region_territory", "billing_hard_limit_reached",
+    "account_deactivated", "usage_limit_reached", "token_expired", "server_is_overloaded",
+    // ChatGPT のサインイン（OAuth のトークンエンドポイント）
+    "invalid_grant", "invalid_client", "invalid_refresh_token", "refresh_token_expired",
+    "refresh_token_invalidated", "refresh_token_reused",
+  ]
 }

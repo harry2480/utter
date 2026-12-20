@@ -103,6 +103,8 @@ struct ClaudeStreamingTests {
     #expect(json["stream"] as? Bool == true)
     #expect(json["model"] as? String == "test-model")
     #expect(json["max_tokens"] as? Int == 100)
+    // 受け付ける値のわからないモデルには thinking を送らない（400 を避ける）
+    #expect(json["thinking"] == nil)
     #expect(json["system"] as? String == "訳す")
     let messages = try #require(json["messages"] as? [[String: String]])
     #expect(messages.map { $0["role"] } == ["user", "assistant", "user"])
@@ -233,7 +235,9 @@ struct ClaudeStreamingTests {
   func malformedFetchResult() async throws {
     let missing = Self.fetchBody("null")
     let unknown = Self.fetchBody(#"{"type":"something_new"}"#)
-    for body in [missing, unknown] {
+    let array = Self.fetchBody("[]")
+    let string = Self.fetchBody(#""broken""#)
+    for body in [missing, unknown, array, string] {
       let transport = StubTransport(.response(status: 200, body: body))
       let events = await collect(provider(transport).stream(fetchRequest))
       #expect(events.last == .failed(.pageUnavailable(.unavailable)))
