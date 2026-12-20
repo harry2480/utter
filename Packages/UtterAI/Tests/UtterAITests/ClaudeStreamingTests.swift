@@ -235,7 +235,9 @@ struct ClaudeStreamingTests {
   func malformedFetchResult() async throws {
     let missing = Self.fetchBody("null")
     let unknown = Self.fetchBody(#"{"type":"something_new"}"#)
-    for body in [missing, unknown] {
+    let array = Self.fetchBody("[]")
+    let string = Self.fetchBody(#""broken""#)
+    for body in [missing, unknown, array, string] {
       let transport = StubTransport(.response(status: 200, body: body))
       let events = await collect(provider(transport).stream(fetchRequest))
       #expect(events.last == .failed(.pageUnavailable(.unavailable)))

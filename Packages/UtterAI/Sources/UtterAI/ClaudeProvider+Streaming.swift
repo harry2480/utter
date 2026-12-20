@@ -409,6 +409,18 @@ private struct ContentBlockStart: Decodable {
 
     let type: String
     let content: Content?
+
+    enum CodingKeys: String, CodingKey {
+      case type
+      case content
+    }
+
+    init(from decoder: any Decoder) throws {
+      let container = try decoder.container(keyedBy: CodingKeys.self)
+      type = try container.decode(String.self, forKey: .type)
+      // 中身の形が崩れていても区切り自体は読む（取得結果が届いたことを、読めなかった側として数えるため）
+      content = try? container.decodeIfPresent(Content.self, forKey: .content)
+    }
   }
 
   let contentBlock: Block
