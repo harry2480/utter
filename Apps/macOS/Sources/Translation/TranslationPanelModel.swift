@@ -150,22 +150,30 @@ enum TranslationComposeMode: Hashable, Sendable {
 }
 
 /// 翻訳ウィンドウの下の入力欄の Enter の動き（TRN-13・16）。
-/// 「Enter キーで送信」がオンなら Enter で送り Shift+Enter で改行、オフなら Enter で改行し Shift+Enter で送る
+/// 「Enter キーで送信」がオンなら Enter で送り Shift+Enter で改行、オフなら Enter・Shift+Enter で改行し Ctrl+Enter で送る。
+/// どちらでも ⌘Enter・⌃Enter で送る
 struct TranslationComposeKeys: Hashable, Sendable {
   /// 送る修飾キー（空なら Enter だけ）
   let submit: NSEvent.ModifierFlags
   /// 改行する修飾キー
   let newline: NSEvent.ModifierFlags
+  /// 設定によらず送る修飾キー（⌘Enter・⌃Enter）
+  let extraSubmit: [NSEvent.ModifierFlags] = [.command, .control]
+  /// `newline` のほかに改行する修飾キー（オフのときの Shift+Enter）
+  let extraNewline: [NSEvent.ModifierFlags]
 
   init(sendsOnEnter: Bool) {
-    submit = sendsOnEnter ? [] : .shift
+    submit = sendsOnEnter ? [] : .control
     newline = sendsOnEnter ? .shift : []
+    extraNewline = sendsOnEnter ? [] : [.shift]
   }
 
   /// 送るキーの表記（ボタンのヘルプ・案内に使う）
-  var submitLabel: String { submit.isEmpty ? "Enter" : "Shift+Enter" }
+  var submitLabel: String { submit.isEmpty ? "Enter" : "Ctrl+Enter" }
   /// 改行するキーの表記
   var newlineLabel: String { newline.isEmpty ? "Enter" : "Shift+Enter" }
+  /// 送るキーをすべて並べた表記（ボタンのヘルプに使う）
+  var submitKeysLabel: String { "\(submitLabel)・⌘Enter" }
 
   func hash(into hasher: inout Hasher) {
     hasher.combine(submit.rawValue)
