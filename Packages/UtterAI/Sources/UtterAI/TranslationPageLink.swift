@@ -2,11 +2,15 @@ import Foundation
 
 /// URL 翻訳（TRN-19）で読ませるリンク。選んだ・打った文がリンク1つだけのときに作れる。
 ///
+/// `https://` のない書き方（`example.com/a`・`www.example.com`）もリンクにし、`https://` を付けて送る。
+/// ただしファイル名・コードの書き方（`README.md`・`Node.js`）と取り違えないよう、`www.` で始まるか、
+/// よく使われるトップレベルドメイン（`schemelessTopLevelDomains`）で終わる名前だけにする。
+///
 /// Claude が自分の側でページを読みに行くため、この Mac からページへは接続しない。
 /// 社内の住所（localhost・プライベートアドレス・`.local`・ドットのない名前）と、利用者名・パスワードを含むリンクは
 /// 送らない（社内のページの URL や認証情報を外へ出さない）
 public struct TranslationPageLink: Hashable, Sendable {
-  /// 送るリンク（前後の空白を除いたもの）
+  /// 送るリンク（前後の空白を除き、`https://` のない書き方なら `https://` を付けたもの）
   public let url: String
 
   /// Claude の web fetch が読める URL の長さの上限
@@ -15,16 +19,35 @@ public struct TranslationPageLink: Hashable, Sendable {
   /// リンク1つだけの文ならリンクにする。そうでなければ `nil`（ふつうの翻訳にする）
   public init?(_ text: String) {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, !trimmed.contains(where: { $0.isWhitespace }),
-      let components = URLComponents(string: trimmed),
+    guard !trimmed.isEmpty, !trimmed.contains(where: { $0.isWhitespace }) else { return nil }
+    let hasScheme = trimmed.contains("://")
+    let candidate = hasScheme ? trimmed : "https://" + trimmed
+    guard let components = URLComponents(string: candidate),
       // 上限は Claude の側で数える、日本語などを % で表した後の長さで確かめる
       let encoded = components.string, encoded.count <= Self.maxLength,
       let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
       components.user == nil, components.password == nil,
-      let host = components.host?.lowercased(), Self.isPublicHost(host)
+      let host = components.host?.lowercased(), Self.isPublicHost(host),
+      hasScheme || Self.looksLikeSchemelessHost(host)
     else { return nil }
-    url = trimmed
+    url = candidate
   }
+
+  /// `https://` のない書き方をリンクとみなす名前か。`www.` で始まるか、よく使われるトップレベルドメインで終わる
+  static func looksLikeSchemelessHost(_ host: String) -> Bool {
+    let host = host.hasSuffix(".") ? String(host.dropLast()) : host
+    if host.hasPrefix("www."), host.split(separator: ".").count >= 3 { return true }
+    guard let last = host.split(separator: ".").last else { return false }
+    return schemelessTopLevelDomains.contains(String(last))
+  }
+
+  /// `https://` のない書き方でリンクとみなすトップレベルドメイン。
+  /// ファイルの拡張子・コードと重なるもの（md・js・sh・go・rs・py・me・in・so など）は入れない
+  static let schemelessTopLevelDomains: Set<String> = [
+    "com", "net", "org", "edu", "gov", "io", "dev", "app", "ai", "co", "jp", "info", "biz",
+    "xyz", "tech", "news", "blog", "page", "site", "cloud", "tv", "gg", "us", "uk", "de", "fr",
+    "cn", "kr", "tw", "ca", "au", "eu", "nz",
+  ]
 
   /// 外から読める名前か。社内の住所は `false`
   static func isPublicHost(_ host: String) -> Bool {

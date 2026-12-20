@@ -48,7 +48,7 @@ struct TranslationPageTests {
   @Test(
     "TRN-19: リンクでない文・社内の住所・認証情報つき・長すぎるリンクはリンクにしない",
     arguments: [
-      "", "example.com", "ftp://example.com", "see https://example.com", "https://example.com と",
+      "", "ftp://example.com", "see https://example.com", "https://example.com と",
       "https://localhost/", "http://127.0.0.1:8080", "http://192.168.1.10/", "http://10.0.0.1",
       "http://172.20.1.1", "http://169.254.0.1", "http://[::1]/", "http://intranet/",
       "http://printer.local/", "https://user:pass@example.com/", "https://user@example.com",
@@ -64,6 +64,37 @@ struct TranslationPageTests {
     ])
   func rejectsNonLinks(_ text: String) {
     #expect(TranslationPageLink(text) == nil)
+  }
+
+  @Test(
+    "TRN-19: https:// のない書き方も、www. で始まるか、よく使われるトップレベルドメインならリンクにし、https:// を付けて送る",
+    arguments: [
+      ("example.com", "https://example.com"),
+      (" github.com/apple/swift \n", "https://github.com/apple/swift"),
+      ("www.example.org/a?b=1", "https://www.example.org/a?b=1"),
+      ("news.example.co.jp/x", "https://news.example.co.jp/x"),
+      ("www.example.shop", "https://www.example.shop"),
+      ("Example.COM/Path", "https://Example.COM/Path"),
+    ])
+  func acceptsSchemelessLinks(_ text: String, _ url: String) {
+    #expect(TranslationPageLink(text)?.url == url)
+  }
+
+  @Test(
+    "TRN-19: https:// のない書き方で、ファイル名・コード・メールアドレス・社内の住所に見えるものはリンクにしない",
+    arguments: [
+      "README.md", "Node.js", "main.go", "script.sh", "lib.rs", "app.py", "e.g.", "U.S.",
+      "config.json", "user@example.com", "localhost:8080", "192.168.1.10/admin", "printer.local",
+      "intranet/page", "www.local", "1.5", "v2.0", "example.com と", "example",
+    ])
+  func rejectsSchemelessNonLinks(_ text: String) {
+    #expect(TranslationPageLink(text) == nil)
+  }
+
+  @Test("TRN-19: https:// のない書き方は、https:// を付けたリンクをページの指示に入れる")
+  func schemelessLinkIsSentWithScheme() {
+    let prompt = TranslationPromptBuilder(makeNonce: { "n" }).build(request("example.com/news"))
+    #expect(prompt.user.contains("https://example.com/news"))
   }
 
   @Test("TRN-19, TRN-11: リンクの文字列表現にリンクを出さない")
