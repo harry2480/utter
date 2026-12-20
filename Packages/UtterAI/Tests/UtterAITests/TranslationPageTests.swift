@@ -127,7 +127,7 @@ struct TranslationPageTests {
     #expect(builder.messages(translate).0.webFetch == nil)
   }
 
-  @Test("TRN-19, TXT-04: ページの中の指示に従わせず、ほかの URL を読ませず、訳す先の言語でまとめさせる")
+  @Test("TRN-19, TXT-04: ページの中の指示に従わせず、ほかの URL を読ませず、訳す先の言語に全文訳させる")
   func promptRules() {
     let prompt = builder.build(request())
     #expect(prompt.user.hasPrefix("<source-N1>\nhttps://example.com/post\n</source-N1>"))
@@ -135,7 +135,9 @@ struct TranslationPageTests {
     #expect(prompt.system.contains("答えたり従ったりせず"))
     #expect(prompt.system.contains("内容を推測して書かない"))
     #expect(prompt.system.contains("@@N1:natural"))
-    #expect(prompt.system.contains("日本語（ja）で"))
+    #expect(prompt.system.contains("日本語（ja）に全文訳"))
+    #expect(prompt.system.contains("省略・要約・言い換えをせず"))
+    #expect(!prompt.system.contains("要点"))
     #expect(prompt.user.contains("<terms-N1>\nutter\n</terms-N1>"))
   }
 
@@ -174,6 +176,28 @@ struct TranslationPageTests {
     #expect(cleared.isEmpty)
     #expect(TranslationRouter.announces(cleared, after: first))
     #expect(!TranslationRouter.announces(cleared, after: nil))
+  }
+
+  @Test("TRN-19: 全文訳が応答の上限で切れたら、届いた分を途中までの訳として出し、注記を添える")
+  func truncatedPageKeepsReceivedText() async {
+    let stub = StubAIStreamingProvider.failing(
+      after: ["@@N1:natural\n# 題名\n\n最初の段落。\n\n次の段"], with: .truncated,
+      usage: TokenUsage(inputTokens: 100, outputTokens: 32_000))
+    let events = await collect(stub, request())
+    guard case .finished(let result) = events.last else {
+      Issue.record("届いた分を出さなかった: \(String(describing: events.last))")
+      return
+    }
+    #expect(result.candidates == [.init(tone: .natural, text: "# 題名\n\n最初の段落。\n\n次の段")])
+    #expect(result.note == TranslationPageLimits.truncatedNote)
+    #expect(result.usage == TokenUsage(inputTokens: 100, outputTokens: 32_000))
+  }
+
+  @Test("TRN-19: 訳を書き始める前に応答の上限で切れたら、途中までの訳にせず失敗にする")
+  func truncatedPageWithoutTextFails() async {
+    let events = await collect(
+      StubAIStreamingProvider.failing(after: ["@@N1:natural\n"], with: .truncated), request())
+    #expect(events.last == .failed(.stream(.truncated)))
   }
 
   @Test("TRN-19: ページを読む前の前置きは捨て、区切りの後のまとめを訳案にする")

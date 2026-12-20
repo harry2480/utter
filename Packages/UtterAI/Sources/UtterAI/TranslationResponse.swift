@@ -297,9 +297,9 @@ public struct TranslationValidator: Sendable {
       // 戻し訳でも、訳案の URL・コードは変えずに残す
       if !Self.keepsProtectedSpans(of: candidate.text, in: text) { return .protectedSpanChanged }
     case .readPage:
-      // ページの要約は言い換えて書くため、原文（リンク）を残すことは求めない
+      // 原文はリンクでページの本文ではないため、原文（リンク）を残すことは求めない
       guard let text = parsed.text(of: .tone(.natural)) else { return .missingCandidate(.natural) }
-      // 区切りの前の前置きは捨てているため、要約の書き出しの語句では弾かない
+      // 区切りの前の前置きは捨てているため、訳の書き出しの語句では弾かない
       if text.isEmpty { return .empty }
     case .simplify(let candidate):
       guard let text = parsed.text(of: .plain) else { return .malformed }

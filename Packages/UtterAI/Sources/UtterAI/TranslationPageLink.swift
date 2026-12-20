@@ -106,9 +106,12 @@ extension TranslationPageLink: CustomStringConvertible, CustomReflectable {
 /// URL 翻訳（TRN-19）の上限
 public enum TranslationPageLimits {
   /// 読んだページの本文の上限（トークン）。超える分は Claude の側で切り捨てる
-  public static let maxContentTokens = 20_000
-  /// 応答（題名・要約・要点・用語）の上限のトークン数
-  public static let maxOutputTokens = 3_000
+  public static let maxContentTokens = 30_000
+  /// 応答（ページ本文の全文訳）の上限のトークン数。超えたら、届いた分を途中までの訳として出す
+  public static let maxOutputTokens = 32_000
+  /// 応答の上限に達して途中で切れた訳に添える注記
+  public static let truncatedNote = "長いページのため、途中までの訳です。"
+
   /// ページを読ませる送信で、入力に足して見込むトークン数（道具の説明・道具の呼び出しの分）。
   /// 少なめに見積もらないよう多めにする（AI-05）
   public static let toolInputAllowance = 3_000

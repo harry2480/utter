@@ -77,7 +77,7 @@ public struct TranslationRequest: Hashable, Sendable {
     case backTranslate(TranslationCandidate)
     /// わかりやすく（TRN-18）。訳案を、訳す先の言語のまま、その分野に詳しくない人にもわかるように書き直す
     case simplify(TranslationCandidate)
-    /// URL 翻訳（TRN-19）。原文はリンク1つで、Claude がそのページを読み、題名・要約・要点・用語を訳す先の言語で書く。
+    /// URL 翻訳（TRN-19）。原文はリンク1つで、Claude がそのページを読み、本文を訳す先の言語に全文訳する。
     /// 本文は自然のトーンの訳案（`natural`）として返す
     case readPage
 

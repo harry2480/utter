@@ -195,9 +195,13 @@ public struct AIStreamingSender: Sendable {
     /// ページを読ませる送信（TRN-19）の待ち時間。最初の断片までを、全体の上限を超えない範囲で
     /// `pageReadingFirstChunk` 以上にする（ページの取得と読み込みの時間を見込む）
     public var forPageReading: Timeouts {
-      Timeouts(
+      let total = max(total, Self.pageReadingTotal)
+      return Timeouts(
         uncheckedFirstChunk: min(total, max(firstChunk, Self.pageReadingFirstChunk)), total: total)
     }
+
+    /// ページを読ませる送信で、全体を待つ時間の下限（ページ本文の全文訳は長い）
+    public static let pageReadingTotal: Duration = .seconds(600)
 
     /// ページを読ませる送信で、最初の断片まで待つ時間の下限
     public static let pageReadingFirstChunk: Duration = .seconds(60)

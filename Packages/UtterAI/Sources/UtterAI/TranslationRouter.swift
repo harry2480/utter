@@ -111,6 +111,21 @@ public struct TranslationRouter: TranslationSending {
                   .finished(Self.result(parsed, for: request, usage: usage, validator: validator)))
               }
               return
+            case .failed(.truncated) where request.kind == .readPage:
+              // URL 翻訳（TRN-19）の全文訳が応答の上限に達した。届いた分を途中までの訳として出す
+              let parsed = Self.parse(parser, final: true, for: request)
+              guard let text = parsed.text(of: .tone(.natural)), !text.isEmpty else {
+                continuation.yield(.failed(.stream(.truncated)))
+                return
+              }
+              AILog.response.notice("ページの訳が応答の上限で切れました: 届いた分=\(text.count, privacy: .public)文字")
+              continuation.yield(
+                .finished(
+                  TranslationResult(
+                    candidates: [TranslationCandidate(tone: .natural, text: text)],
+                    note: TranslationPageLimits.truncatedNote, backTranslation: nil,
+                    usage: lastUsage)))
+              return
             case .failed(.truncated)
             where Self.salvagesTruncation(parser, for: request):
               // 訳案・解説は届き終え、最後のヨミガナ・キーフレーズ（その区切りの行を含む）の途中で打ち切られた。
@@ -146,7 +161,7 @@ public struct TranslationRouter: TranslationSending {
     draft != last && (!draft.isEmpty || last != nil)
   }
 
-  /// 届いた分を分ける。URL 翻訳（TRN-19）では、区切りの行の書き忘れ・重複があっても要約を使えるようにそろえる
+  /// 届いた分を分ける。URL 翻訳（TRN-19）では、区切りの行の書き忘れ・重複があっても訳を使えるようにそろえる
   static func parse(_ parser: TranslationStreamParser, final: Bool, for request: TranslationRequest)
     -> ParsedTranslation
   {
@@ -157,7 +172,7 @@ public struct TranslationRouter: TranslationSending {
     if final, markers != 1 {
       // 区切りの行の書き忘れ・重複を補った。次に使えなかったときに形を追えるよう残す
       AILog.response.notice(
-        "ページの要約の区切りの行を補いました: 要約の区切り=\(markers, privacy: .public)回 \(parsed.logShape, privacy: .public)"
+        "ページの訳の区切りの行を補いました: 訳の区切り=\(markers, privacy: .public)回 \(parsed.logShape, privacy: .public)"
       )
     }
     return parsed.pageSummary(final: final)
