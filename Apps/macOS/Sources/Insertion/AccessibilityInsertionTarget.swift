@@ -154,80 +154,105 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
     guard let element = registry.element(for: target) else { return .noDocument }
     // 応答の遅いアプリでメインスレッドを止め続けないよう、探して読むまでの全体の時間を限る
     let deadline = ContinuousClock.now + Self.documentSearchBudget
-    let areas = webAreas(around: element, until: deadline)
-    guard !areas.isEmpty else { return .noDocument }
-    for area in areas {
-      guard ContinuousClock.now < deadline else { break }
-      if let text = selectedText(inWebArea: area), !text.isEmpty { return .text(text) }
+    var foundArea = false
+    var text: String?
+    // 本文を見つけたらその場で選択を読む（残りの探索で時間を使い切っても、見つけた本文の選択を読めるように）
+    forEachWebArea(around: element, until: deadline) { area in
+      foundArea = true
+      guard let selected = selectedText(inWebArea: area, until: deadline), !selected.isEmpty
+      else { return false }
+      text = selected
+      return true
     }
-    return .empty
+    if let text { return .text(text) }
+    return foundArea ? .empty : .noDocument
   }
 
-  /// 入力欄を含む Web の本文（`AXWebArea`）。近いものから並べる。
+  /// 入力欄を含む Web の本文（`AXWebArea`）を近いものから順に `visit` に渡す。`visit` が `true` を返したらやめる。
   /// アプリの要素そのものを入力対象にした Electron 製のアプリは親をたどれないため、フォーカス中のウインドウの中から探す
-  private func webAreas(around element: Element, until deadline: ContinuousClock.Instant)
-    -> [AXUIElement]
-  {
-    var areas: [AXUIElement] = []
+  private func forEachWebArea(
+    around element: Element, until deadline: ContinuousClock.Instant,
+    _ visit: (AXUIElement) -> Bool
+  ) {
+    var visited = 0
     if !element.isApplicationLevel {
       var current = element.element
       for _ in 0..<Self.ancestorLimit {
-        guard ContinuousClock.now < deadline else { break }
-        if string(current, Attribute.role) == Attribute.webAreaRole { areas.append(current) }
-        guard let parent = copy(current, Attribute.parent),
+        guard limit(current, until: deadline) else { return }
+        if string(current, Attribute.role) == Attribute.webAreaRole {
+          visited += 1
+          if visit(current) || visited >= Self.webAreaLimit { return }
+        }
+        guard limit(current, until: deadline),
+          let parent = copy(current, Attribute.parent),
           CFGetTypeID(parent) == AXUIElementGetTypeID()
         else { break }
         current = unsafeDowncast(parent, to: AXUIElement.self)
-        AXUIElementSetMessagingTimeout(current, Self.messagingTimeout)
       }
     }
-    if areas.isEmpty, ContinuousClock.now < deadline {
-      let app = AXUIElementCreateApplication(element.pid)
-      AXUIElementSetMessagingTimeout(app, Self.messagingTimeout)
-      if let window = copy(app, Attribute.focusedWindow),
-        CFGetTypeID(window) == AXUIElementGetTypeID()
-      {
-        areas = webAreas(below: unsafeDowncast(window, to: AXUIElement.self), until: deadline)
-      }
-    }
-    return areas
+    guard visited == 0 else { return }
+    let app = AXUIElementCreateApplication(element.pid)
+    guard limit(app, until: deadline), let window = copy(app, Attribute.focusedWindow),
+      CFGetTypeID(window) == AXUIElementGetTypeID()
+    else { return }
+    forEachWebArea(below: unsafeDowncast(window, to: AXUIElement.self), until: deadline, visit)
   }
 
-  /// ウインドウの下を浅いほうから探して、`AXWebArea` を集める。応答の遅いアプリで止まり続けないよう、調べる要素の数を限る
-  private func webAreas(below root: AXUIElement, until deadline: ContinuousClock.Instant)
-    -> [AXUIElement]
-  {
-    var areas: [AXUIElement] = []
+  /// ウインドウの下を浅いほうから探して、見つけた `AXWebArea` を `visit` に渡す。
+  /// 応答の遅いアプリで止まり続けないよう、調べる要素の数を限る
+  private func forEachWebArea(
+    below root: AXUIElement, until deadline: ContinuousClock.Instant,
+    _ visit: (AXUIElement) -> Bool
+  ) {
     var queue = [root]
-    var visited = 0
-    while !queue.isEmpty, visited < Self.descendantLimit, areas.count < Self.webAreaLimit,
-      ContinuousClock.now < deadline
-    {
+    var checked = 0
+    var areas = 0
+    while !queue.isEmpty, checked < Self.descendantLimit, areas < Self.webAreaLimit {
       let current = queue.removeFirst()
-      visited += 1
-      AXUIElementSetMessagingTimeout(current, Self.messagingTimeout)
+      checked += 1
+      guard limit(current, until: deadline) else { return }
       if string(current, Attribute.role) == Attribute.webAreaRole {
         // 本文の中までは探さない（中の要素は多い）
-        areas.append(current)
+        areas += 1
+        if visit(current) { return }
         continue
       }
+      guard limit(current, until: deadline) else { return }
       if let children = copy(current, Attribute.children) as? [AXUIElement] {
         queue.append(contentsOf: children)
       }
     }
-    return areas
   }
 
-  /// `AXWebArea` で選択中のテキスト。`AXSelectedText` で読めなければ、選択の位置（`AXSelectedTextMarkerRange`）から読む
-  private func selectedText(inWebArea area: AXUIElement) -> String? {
-    if let text = string(area, Attribute.selectedText), !text.isEmpty { return text }
-    guard let range = copy(area, Attribute.selectedTextMarkerRange) else { return nil }
+  /// `AXWebArea` で選択中のテキスト。`AXSelectedText` で読めなければ、選択の位置（`AXSelectedTextMarkerRange`）から読む。
+  /// 締切を過ぎてから読めた文は使わない
+  private func selectedText(inWebArea area: AXUIElement, until deadline: ContinuousClock.Instant)
+    -> String?
+  {
+    guard limit(area, until: deadline) else { return nil }
+    if let text = string(area, Attribute.selectedText), !text.isEmpty {
+      return ContinuousClock.now < deadline ? text : nil
+    }
+    guard limit(area, until: deadline), let range = copy(area, Attribute.selectedTextMarkerRange),
+      limit(area, until: deadline)
+    else { return nil }
     var value: CFTypeRef?
     guard
       AXUIElementCopyParameterizedAttributeValue(
-        area, Attribute.stringForTextMarkerRange as CFString, range, &value) == .success
+        area, Attribute.stringForTextMarkerRange as CFString, range, &value) == .success,
+      ContinuousClock.now < deadline
     else { return nil }
     return value as? String
+  }
+
+  /// 次の問い合わせの待ち時間を、締切までの残り時間以下にする。締切を過ぎていれば `false`
+  private func limit(_ element: AXUIElement, until deadline: ContinuousClock.Instant) -> Bool {
+    let remaining = deadline - ContinuousClock.now
+    guard remaining > .zero else { return false }
+    let seconds =
+      Double(remaining.components.seconds) + Double(remaining.components.attoseconds) / 1e18
+    AXUIElementSetMessagingTimeout(element, min(Self.messagingTimeout, Float(seconds)))
+    return true
   }
 
   /// 入力欄から親をたどる段数の上限
