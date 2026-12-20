@@ -296,13 +296,14 @@ extension ClaudeProvider {
 
     /// ログに出す応答の終わりの要約。終わり方・ページを読んだ結果・捨てた本文の文字数・使用量だけで、本文は出さない
     var logSummary: String {
-      var parts = ["終わり方=\(AILog.token(stopReason))"]
+      var parts = ["終わり方=\(AILog.token(stopReason, known: AILog.knownStopReasons))"]
       if let streamErrorType { parts.append("ストリームのエラー=\(AILog.token(streamErrorType))") }
       if readsPage {
         let page =
           switch fetch {
           case .fetched?: "読めた"
-          case .failed(let failure)?: "読めなかった(\(failure), \(AILog.token(fetchErrorCode)))"
+          case .failed(let failure)?:
+            "読めなかった(\(failure), \(AILog.token(fetchErrorCode, known: AILog.knownWebFetchErrorCodes)))"
           case nil: "読みに行かなかった"
           }
         parts.append("ページ=\(page)")

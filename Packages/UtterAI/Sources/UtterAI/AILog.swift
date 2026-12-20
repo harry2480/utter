@@ -58,10 +58,22 @@ enum AILog {
 
   /// 送信先が返したエラーの種類の文字列を、知っている種類ならそのまま、それ以外は「不明」にする。
   /// 種類の文字列は相手が自由に決められるため、想定外の文字列（利用者の情報を含みうる）は残さない
-  static func token(_ value: String?) -> String {
+  static func token(_ value: String?, known: Set<String> = knownErrorCodes) -> String {
     guard let value, !value.isEmpty else { return "なし" }
-    return knownErrorCodes.contains(value) ? value : "不明"
+    return known.contains(value) ? value : "不明"
   }
+
+  /// ログに残してよい応答の終わり方（Claude の `stop_reason`）
+  static let knownStopReasons: Set<String> = [
+    "end_turn", "stop_sequence", "max_tokens", "refusal", "pause_turn", "tool_use",
+  ]
+
+  /// ログに残してよいページの取得の失敗の種類（Claude の web fetch の `error_code`）
+  static let knownWebFetchErrorCodes: Set<String> = [
+    "invalid_tool_input", "url_too_long", "url_not_allowed", "url_not_in_prior_context",
+    "url_not_accessible", "too_many_requests", "unsupported_content_type", "content_too_large",
+    "max_uses_exceeded", "unavailable",
+  ]
 
   /// ログに残してよいエラーの種類（Claude の `error.type`、OpenAI・ChatGPT の `error.code`・`error.type`）
   static let knownErrorCodes: Set<String> = [
