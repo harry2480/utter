@@ -21,7 +21,8 @@ public struct TranslationPageLink: Hashable, Sendable {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty, !trimmed.contains(where: { $0.isWhitespace }) else { return nil }
     // 先頭が「スキーム://」のときだけ書いてあるとみなす（クエリの中の別の URL では判定しない）
-    let hasScheme = trimmed.range(of: #"^[A-Za-z][A-Za-z0-9+.\-]*://"#, options: .regularExpression) != nil
+    let hasScheme =
+      trimmed.range(of: #"^[A-Za-z][A-Za-z0-9+.\-]*://"#, options: .regularExpression) != nil
     let candidate = hasScheme ? trimmed : "https://" + trimmed
     guard let components = URLComponents(string: candidate),
       // 上限は Claude の側で数える、日本語などを % で表した後の長さで確かめる
