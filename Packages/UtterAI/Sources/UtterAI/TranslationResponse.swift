@@ -55,6 +55,13 @@ public struct TranslationResult: Hashable, Sendable {
     self.readings = readings
     self.usage = usage
   }
+
+  /// 注記だけを差し替えた結果
+  func replacingNote(_ note: String?) -> TranslationResult {
+    TranslationResult(
+      candidates: candidates, note: note, backTranslation: backTranslation, plain: plain,
+      keyPhrases: keyPhrases, readings: readings, usage: usage)
+  }
 }
 
 /// 区切りの行で分けた応答。`TranslationStreamParser` が作る

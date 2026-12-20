@@ -107,8 +107,15 @@ public struct TranslationRouter: TranslationSending {
                 Self.logRejected(failure, parser: parser, request: request)
                 continuation.yield(.failed(.validation(failure)))
               } else {
-                continuation.yield(
-                  .finished(Self.result(parsed, for: request, usage: usage, validator: validator)))
+                var result = Self.result(parsed, for: request, usage: usage, validator: validator)
+                if Self.isPageReply(parser, for: request) {
+                  // 区切りの行を一度も書かなかった。訳ではなく返事として出す（本文の文字数だけを残す）
+                  AILog.response.notice(
+                    "ページの訳の区切りの行がなかったため、返事として出します: 本文=\(parser.buffer.count, privacy: .public)文字"
+                  )
+                  result = result.replacingNote(TranslationPageLimits.replyNote)
+                }
+                continuation.yield(.finished(result))
               }
               return
             case .failed(.truncated) where request.kind == .readPage:
@@ -176,6 +183,14 @@ public struct TranslationRouter: TranslationSending {
       )
     }
     return parsed.pageSummary(final: final)
+  }
+
+  /// URL 翻訳で、区切りの行を一度も書かなかった応答か（全文訳を断った・聞き返したなど）
+  static func isPageReply(_ parser: TranslationStreamParser, for request: TranslationRequest)
+    -> Bool
+  {
+    guard request.kind == .readPage else { return false }
+    return !parser.parse(final: true).sections.contains { $0.section == .tone(.natural) }
   }
 
   /// 使えなかった応答の理由と形を残す（本文は出さない）

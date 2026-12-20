@@ -193,6 +193,27 @@ struct TranslationPageTests {
     #expect(result.usage == TokenUsage(inputTokens: 100, outputTokens: 32_000))
   }
 
+  @Test("TRN-19: 区切りの行を一度も書かなかった応答は、訳ではなく返事の注記を付けて出す")
+  func replyWithoutMarker() async {
+    let events = await collect(
+      StubAIStreamingProvider.chunks(["このページは全文を訳せません。\n\n代わりに要約できます。"]), request())
+    guard case .finished(let result) = events.last else {
+      Issue.record("返事を出さなかった: \(String(describing: events.last))")
+      return
+    }
+    #expect(result.note == TranslationPageLimits.replyNote)
+    #expect(result.candidates.first?.text.contains("全文を訳せません") == true)
+
+    // 区切りの行があれば、ふつうの訳
+    let translated = await collect(
+      StubAIStreamingProvider.chunks(["@@N1:natural\n# 題名\n\n本文。"]), request())
+    guard case .finished(let normal) = translated.last else {
+      Issue.record("訳を出さなかった")
+      return
+    }
+    #expect(normal.note == nil)
+  }
+
   @Test("TRN-19: 訳を書き始める前に応答の上限で切れたら、途中までの訳にせず失敗にする")
   func truncatedPageWithoutTextFails() async {
     let events = await collect(

@@ -111,6 +111,9 @@ public enum TranslationPageLimits {
   public static let maxOutputTokens = 32_000
   /// 応答の上限に達して途中で切れた訳に添える注記
   public static let truncatedNote = "長いページのため、途中までの訳です。"
+  /// 区切りの行を一度も書かずに返した応答（全文訳を断った・聞き返したなど）に添える注記。
+  /// この注記の付いた結果は、ページの訳ではなく Claude からの返事として出す
+  public static let replyNote = "Claude はページを訳さず、この返事を返しました。"
 
   /// ページを読ませる送信で、入力に足して見込むトークン数（道具の説明・道具の呼び出しの分）。
   /// 少なめに見積もらないよう多めにする（AI-05）
