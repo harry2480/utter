@@ -240,8 +240,10 @@ enum ShortcutLogMessage {
     setting.modifierKey == nil ? kindName(setting.combination) : "修飾キー単独"
   }
 
+  /// 通常のキーがない割当（登録を断られた修飾キー単独・Fn 単独など）は、修飾キーの種類によらず「修飾キー単独」にする
   private static func kindName(_ combination: KeyCombination) -> String {
-    combination.modifiers.contains(.function) ? "Fn＋キー" : "キー組み合わせ"
+    if combination.isModifierOnly { return "修飾キー単独" }
+    return combination.modifiers.contains(.function) ? "Fn＋キー" : "キー組み合わせ"
   }
 
   private static func reasonCode(_ reason: GlobalShortcutUnavailableReason) -> String {
@@ -250,7 +252,8 @@ enum ShortcutLogMessage {
     case .unsupported: "RegisterEventHotKey で扱えない組み合わせ"
     case .registrationFailed(let failure): reasonCode(failure)
     case .eventTapUnavailable(let reason): reasonCode(reason)
-    case .functionPushToTalk: "Fn 単独の Push-to-talk"
+    // どのキーかが分からないよう、キーの名前を出さない
+    case .functionPushToTalk: "この割当は Push-to-talk で使えない"
     }
   }
 

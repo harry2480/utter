@@ -115,6 +115,31 @@ struct ShortcutLogTests {
     #expect(failed.contains("イベントタップを作成できない"))
   }
 
+  @Test("Push-to-talk で使えない割当の理由にも、どのキーかは出さない")
+  func recordingFunctionPushToTalk() {
+    let setting = GlobalShortcutSetting(modifierKey: .function, mode: .pushToTalk)
+    let message = ShortcutLogMessage.recordingShortcut(.unavailable(setting, .functionPushToTalk))
+    #expect(message.contains("Push-to-talk で使えない"))
+    #expect(!message.text.lowercased().contains("fn"))
+  }
+
+  @Test("通常のキーがない割当は、登録できなくても修飾キー単独として出す")
+  func keylessCombinationIsModifierOnly() throws {
+    let option = try #require(KeyCombination(modifierOnly: [.option]))
+    let recording = ShortcutLogMessage.recordingShortcut(
+      .unavailable(
+        GlobalShortcutSetting(combination: option, mode: .toggle),
+        .registrationFailed(.rejected(-9878))))
+    #expect(recording.contains("修飾キー単独"))
+    #expect(!recording.contains("キー組み合わせ"))
+
+    let function = try #require(KeyCombination(modifierOnly: [.function]))
+    let feature = ShortcutLogMessage.featureShortcut(
+      bindingID: "translate", status: .unavailable(function, .sameAsRecording))
+    #expect(feature.contains("修飾キー単独"))
+    #expect(!feature.contains("Fn＋キー"))
+  }
+
   @Test("通常のキー組み合わせの録音ショートカットは、登録の失敗の OSStatus を出し、キーは出さない")
   func recordingCombination() throws {
     let d = try #require(ShortcutKey(rawValue: "d"))
