@@ -39,6 +39,7 @@ extension ClaudeProvider: AIStreamingProvider {
           system: request.system,
           messages: request.messages.map { .init(role: $0.role.rawValue, content: $0.content) },
           outputConfig: configuration.effort.map { .init(effort: $0) },
+          thinking: .lightest(model: configuration.model, effort: configuration.effort),
           stream: true),
         apiKey: try resolveAPIKey())
     } catch {
