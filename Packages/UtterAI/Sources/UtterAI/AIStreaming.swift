@@ -47,8 +47,9 @@ public struct AIWebFetch: Hashable, Sendable {
   /// 読んだ本文の上限（トークン）。超える分は送信先が切り捨てる
   public let maxContentTokens: Int
 
+  /// - Parameter maxContentTokens: 負の値は 0 にする（予算で少なめに数えないため）
   public init(maxContentTokens: Int) {
-    self.maxContentTokens = maxContentTokens
+    self.maxContentTokens = max(0, maxContentTokens)
   }
 }
 
@@ -404,8 +405,11 @@ public struct AIStreamingSender: Sendable {
       // 最初の入力の2回分と読める本文の上限を足した分と、見込みの大きいほうで数える。
       // 本文を含む累計が届いてから終わったときは多めに数えるが、少なめには数えない
       guard let webFetch else { return $0.inputTokens }
+      // あふれるときは Int.max にする（予約の確定の前に止まらないように）
+      let (doubled, doubledOverflow) = $0.inputTokens.multipliedReportingOverflow(by: 2)
+      let (reread, sumOverflow) = doubled.addingReportingOverflow(webFetch.maxContentTokens)
       return max(
-        $0.inputTokens * 2 + webFetch.maxContentTokens, budget.expectedUsage.inputTokens)
+        doubledOverflow || sumOverflow ? Int.max : reread, budget.expectedUsage.inputTokens)
     }
     switch ending {
     case .finished(let finalUsage):

@@ -418,6 +418,12 @@ struct AIStreamingSenderTests {
     #expect(await budgetGuard.ledger.spent(in: october) == 64)
   }
 
+  @Test("TRN-19, AI-05: 読む本文の上限に負の値を渡したら 0 にする（少なめに数えない）")
+  func webFetchClampsNegativeLimit() {
+    #expect(AIWebFetch(maxContentTokens: -20).maxContentTokens == 0)
+    #expect(AIWebFetch(maxContentTokens: 10).maxContentTokens == 10)
+  }
+
   @Test("TRN-19, AI-05: ページを読めなかった応答は、生成を終えて知らせた使用量で確定する")
   func pageUnavailableSettlesReportedUsage() async throws {
     let budgetGuard = try makeGuard()
