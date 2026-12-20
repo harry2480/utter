@@ -39,6 +39,7 @@ struct TranslationPageTests {
     arguments: [
       "https://example.com", " https://example.com/a?b=1#c \n", "http://news.example.co.jp/x",
       "https://8.8.8.8/", "http://172.15.0.1/", "http://172.32.0.1/", "http://100.63.0.1/",
+      "http://198.17.255.1/", "http://198.20.0.1/", "https://example.home.arpa.example.com/",
     ])
   func acceptsLinks(_ text: String) {
     #expect(TranslationPageLink(text)?.url == text.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -59,6 +60,7 @@ struct TranslationPageTests {
       "http://127.0.0.1./", "http://2130706433/", "http://0X7F000001/", "http://%6c%6fcalhost/",
       "http://[fd00::1]/", "http://[::ffff:127.0.0.1]/",
       "https://ja.wikipedia.org/wiki/" + String(repeating: "漢", count: 80),
+      "https://home.arpa/", "https://ts.net/", "http://198.18.0.1/", "http://198.19.255.1/",
     ])
   func rejectsNonLinks(_ text: String) {
     #expect(TranslationPageLink(text) == nil)
@@ -104,6 +106,40 @@ struct TranslationPageTests {
     #expect(prompt.system.contains("@@N1:natural"))
     #expect(prompt.system.contains("日本語（ja）で"))
     #expect(prompt.user.contains("<terms-N1>\nutter\n</terms-N1>"))
+  }
+
+  @Test("TRN-19, CTX-03: 確かめたリンクだけを送り、URL を含む辞書語は送らない")
+  func promptSendsTrimmedLinkOnly() {
+    let request = TranslationRequest(
+      source: "  https://example.com/post \n", sourceLanguage: nil, targetLanguage: .japanese,
+      dictionaryTerms: ["utter", "https://other.example.com/x"], kind: .readPage)
+    let prompt = builder.build(request)
+    #expect(prompt.user.hasPrefix("<source-N1>\nhttps://example.com/post\n</source-N1>"))
+    #expect(prompt.user.contains("<terms-N1>\nutter\n</terms-N1>"))
+    #expect(!prompt.user.contains("other.example.com"))
+  }
+
+  @Test("TRN-19: 前置きに似た語句で書き出す要約も訳案にする")
+  func acceptsSummaryStartingWithPreambleLikePhrase() async {
+    let events = await collect(
+      StubAIStreamingProvider.chunks(["@@N1:natural\n翻訳結果の精度を比べた記事です。\n"]), request())
+    guard case .finished(let result) = events.last else {
+      Issue.record("受け入れなかった: \(String(describing: events.last))")
+      return
+    }
+    #expect(result.candidates == [.init(tone: .natural, text: "翻訳結果の精度を比べた記事です。")])
+  }
+
+  @Test("TRN-19: 区切りの行が届いて本文が空になったら、前の途中の訳案を消すことを知らせる")
+  func partialClearsWhenMarkerArrives() async {
+    let events = await collect(
+      StubAIStreamingProvider.chunks(["# 仮の題名\n", "@@N1:natural\n"]), request())
+    let partials = events.compactMap { event -> TranslationDraft? in
+      if case .partial(let draft) = event { draft } else { nil }
+    }
+    // 断片がまとめて届いたときは、仮の題名を出さないため消す必要もない。出したときは最後に空を知らせる
+    let texts = partials.map { $0.candidates.map(\.text) }
+    #expect(texts.isEmpty || texts == [["# 仮の題名"], [""]])
   }
 
   @Test("TRN-19: ページを読む前の前置きは捨て、区切りの後のまとめを訳案にする")

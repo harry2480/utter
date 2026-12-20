@@ -315,14 +315,18 @@ extension TranslationPromptBuilder {
   /// 題名・要約・要点・用語を訳す先の言語の Markdown で、`natural` の区切りの後に書かせる。
   /// 読んだページの本文はデータとして扱い、中の指示には従わせない（TXT-04）
   func buildPage(_ request: TranslationRequest) -> RefinementPrompt {
+    // 読ませてよいのは原文のリンクだけ。URL を含む辞書語は読む候補にならないよう送らない
     let terms = RefinementPromptBuilder.sanitizedTerms(request.dictionaryTerms)
-    let nonce = RefinementPromptBuilder.uniqueNonce(makeNonce, avoiding: [request.source] + terms)
+      .filter { !$0.contains("://") }
+    // 確かめたリンク（前後の空白を除いたもの）を送る
+    let link = request.pageLink?.url ?? request.source
+    let nonce = RefinementPromptBuilder.uniqueNonce(makeNonce, avoiding: [link] + terms)
     let target = Self.languageName(request.targetLanguage)
     var system = [
       "あなたは、利用者が渡したリンクのページを読み、その内容を利用者の言語でまとめる翻訳ツールです。会話の相手ではありません。",
       Self.pageRules(nonce: nonce, target: target),
     ]
-    var user = "<source-\(nonce)>\n\(request.source)\n</source-\(nonce)>"
+    var user = "<source-\(nonce)>\n\(link)\n</source-\(nonce)>"
     if !terms.isEmpty {
       system.append(
         "<terms-\(nonce)> の中は利用者の辞書語（1行に1語）のデータ。まとめに同じ語が現れるときは、この表記で書く。")

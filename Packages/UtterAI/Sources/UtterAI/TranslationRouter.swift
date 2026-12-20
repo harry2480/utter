@@ -95,7 +95,8 @@ public struct TranslationRouter: TranslationSending {
             case .text(let text):
               parser.append(text)
               let draft = Self.parse(parser, final: false, for: request).draft
-              if draft != lastDraft, !draft.isEmpty {
+              // 前に出した途中の訳案がある間は、空になったこと（区切りの後の書き直し）も知らせて消す
+              if draft != lastDraft, !draft.isEmpty || lastDraft != nil {
                 lastDraft = draft
                 continuation.yield(.partial(draft))
               }

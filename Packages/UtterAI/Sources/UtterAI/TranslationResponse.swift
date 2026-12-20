@@ -299,8 +299,8 @@ public struct TranslationValidator: Sendable {
     case .readPage:
       // ページの要約は言い換えて書くため、原文（リンク）を残すことは求めない
       guard let text = parsed.text(of: .tone(.natural)) else { return .missingCandidate(.natural) }
+      // 区切りの前の前置きは捨てているため、要約の書き出しの語句では弾かない
       if text.isEmpty { return .empty }
-      if containsAddedPhrase(text, source: source) { return .preamble }
     case .simplify(let candidate):
       guard let text = parsed.text(of: .plain) else { return .malformed }
       if text.isEmpty { return .empty }

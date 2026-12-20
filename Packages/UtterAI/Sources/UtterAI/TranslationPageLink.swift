@@ -45,7 +45,9 @@ public struct TranslationPageLink: Hashable, Sendable {
       ".home.arpa", ".corp",
       ".test", ".ts.net",
     ]
-    return host != "localhost" && !privateSuffixes.contains { host.hasSuffix($0) }
+    // 名前そのもの（home.arpa など）と、その下の名前の両方を送らない
+    return host != "localhost"
+      && !privateSuffixes.contains { host.hasSuffix($0) || host == String($0.dropFirst()) }
   }
 
   private static func ipv4Octets(_ host: String) -> [Int]? {
@@ -64,7 +66,7 @@ public struct TranslationPageLink: Hashable, Sendable {
   private static func isPublicIPv4(_ octets: [Int]) -> Bool {
     switch (octets[0], octets[1]) {
     case (0, _), (10, _), (127, _), (169, 254), (192, 168): false
-    case (172, 16...31), (100, 64...127): false
+    case (172, 16...31), (100, 64...127), (198, 18...19): false
     case (224...255, _): false
     default: true
     }
