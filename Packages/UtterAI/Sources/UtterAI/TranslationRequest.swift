@@ -15,7 +15,7 @@ public enum TranslationTone: String, Hashable, Sendable, CaseIterable, Codable {
 
 /// 翻訳スタイル（TRN-16）。トーン（訳案ごとの言葉づかい）とは別に、すべての訳案に共通する訳し方の方針
 public enum TranslationStyle: String, Hashable, Sendable, CaseIterable {
-  /// 直訳。原文の構造・語順・語彙に沿う
+  /// 直訳。原文の構造・語順に沿い、語はできるだけ1語ずつ対応させる（語の意味は文脈から選ぶ）
   case literal
   /// 自然。訳す先の言語として自然な言い回しを優先する
   case natural

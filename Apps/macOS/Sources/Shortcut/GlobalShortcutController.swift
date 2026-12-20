@@ -252,6 +252,7 @@ final class GlobalShortcutController {
     guard
       let tap = tapFactory.makeTap(
         mode: .listen,
+        purpose: .modifierOnly,
         events: detector.observedEvents,
         enabled: true,
         handler: { [weak self] event in
@@ -328,6 +329,7 @@ final class GlobalShortcutController {
     guard
       let tap = tapFactory.makeTap(
         mode: .filter,
+        purpose: .escapeCapture,
         events: [.keyDown, .keyUp],
         // 待機中はタップを無効にし、他アプリの Esc 操作を見ない（REC-01）
         enabled: filter.needsTap(capturing: capturesEscapeNow),

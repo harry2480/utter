@@ -134,6 +134,7 @@ struct FunctionChordTests {
       isRecordingShortcut: { recording.isOn })
     _ = try registrar.register(spec("fn+j"), onPress: { pressed += 1 }).get()
     let tap = try #require(taps.live(.filter))
+    #expect(taps.requestedPurposes == [.functionChord])
     #expect(tap.send(keyDown(kVK_ANSI_J)) == true)
     #expect(tap.send(keyUp(kVK_ANSI_J)) == true)
     #expect(pressed == 0)

@@ -15,6 +15,8 @@ struct TranslationPanelActions {
   var startNew: () -> Void
   /// 履歴を開き直す（TRN-12）
   var openHistory: (UUID) -> Void
+  /// 履歴を1件消す（TRN-12）
+  var deleteHistory: (UUID) -> Void = { _ in }
   var select: (TranslationTone) -> Void
   var selectNext: () -> Void
   var copy: () -> Void
@@ -67,7 +69,7 @@ struct TranslationPanelActions {
 final class TranslationWindow: TranslationPresenting {
   /// ウィンドウの操作。組み立てで `TranslationController` につなぐ
   var actions: TranslationPanelActions?
-  /// ウィンドウを Esc・閉じるボタンで閉じたときに呼ぶ
+  /// ウィンドウを Esc で閉じたときに呼ぶ
   var onClose: (() -> Void)?
 
   /// ウィンドウの大きさ（画面の案の 960×680）。画面が小さければ収まるまで縮める
@@ -198,7 +200,9 @@ final class TranslationWindow: TranslationPresenting {
       item.setData(Data(), forType: NSPasteboard.PasteboardType(marker))
     }
     pasteboard.clearContents()
-    return pasteboard.writeObjects([item])
+    let copied = pasteboard.writeObjects([item])
+    if copied { model.announceCopied() }
+    return copied
   }
 
   private static let inactiveActions = TranslationPanelActions(
