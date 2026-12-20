@@ -105,16 +105,16 @@ struct ParsedTranslation: Hashable, Sendable {
       "区切り=[\(names.joined(separator: ", "))] 区切りより前=\(TranslationStreamParser.trimmed(leading).count)文字 重複=\(hasDuplicate)"
   }
 
-  /// URL 翻訳（TRN-19）の応答を、要約の区切り（`natural`）1つにそろえる。
+  /// URL 翻訳（TRN-19）の応答を、訳の区切り（`natural`）1つにそろえる。
   ///
-  /// ページを読んで書く応答は、区切りの行を書き忘れる・2回書くことがあるため、まとめは捨てずに使う。
-  /// - 要約の区切りが2回以上あれば、後のもの（読んだ後に書き直したもの）を使う。書き終えた応答では空の区切りは飛ばす
-  /// - 区切りの行がなければ、区切りより前の本文（ページを読んだ後に書いた本文だけが届く）を要約として使う
-  /// ほかの区切りは求めていないため使わない。`final` でなければ、要約を書いている途中として扱う
+  /// ページを読んで書く応答は、区切りの行を書き忘れる・2回書くことがあるため、訳は捨てずに使う。
+  /// - 訳の区切りが2回以上あれば、後のもの（読んだ後に書き直したもの）を使う。書き終えた応答では空の区切りは飛ばす
+  /// - 区切りの行がなければ、区切りより前の本文（ページを読んだ後に書いた本文だけが届く）を訳として使う
+  /// ほかの区切りは求めていないため使わない。`final` でなければ、訳を書いている途中として扱う
   func pageSummary(final: Bool) -> ParsedTranslation {
     var result = ParsedTranslation()
     let summary = TranslationSection.tone(.natural)
-    // 書き終えた応答では、最後に区切りの行だけを書き足したときに要約を捨てないよう、空でない最後の要約を使い、
+    // 書き終えた応答では、最後に区切りの行だけを書き足したときに訳を捨てないよう、空でない最後の訳を使い、
     // 区切りがどれも空なら区切りより前の本文を使う。途中では最後の区切りが書き始め（まだ空）のことがあるため、最後のものを使う
     let markers = sections.filter { $0.section == summary }
     let hasLeading = !leading.allSatisfy(\.isWhitespace)
@@ -126,7 +126,7 @@ struct ParsedTranslation: Hashable, Sendable {
       result.sections = [(summary, TranslationStreamParser.trimmed(leading))]
       result.inProgress = final ? nil : summary
     } else if let empty = markers.last {
-      // 区切りの行だけで本文がない（空の要約として検証で落とす）
+      // 区切りの行だけで本文がない（空の訳として検証で落とす）
       result.sections = [(summary, empty.text)]
     }
     return result

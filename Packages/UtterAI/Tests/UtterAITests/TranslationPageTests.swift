@@ -160,7 +160,7 @@ struct TranslationPageTests {
     #expect(system.contains("1行目は「# 」"))
   }
 
-  @Test("TRN-19: 前置きに似た語句で書き出す要約も訳案にする")
+  @Test("TRN-19: 前置きに似た語句で書き出す訳も訳案にする")
   func acceptsSummaryStartingWithPreambleLikePhrase() async {
     let events = await collect(
       StubAIStreamingProvider.chunks(["@@N1:natural\n翻訳結果の精度を比べた記事です。\n"]), request())
@@ -229,7 +229,7 @@ struct TranslationPageTests {
     #expect(events.last == .failed(.stream(.truncated)))
   }
 
-  @Test("TRN-19: ページを読む前の前置きは捨て、区切りの後のまとめを訳案にする")
+  @Test("TRN-19: ページを読む前の前置きは捨て、区切りの後の訳を訳案にする")
   func acceptsSummary() async {
     let stub = StubAIStreamingProvider.chunks([
       "ページを読みます。\n@@N1:natural\n# 題名\n\n要約です。\n\n## 要点\n- 点\n"
@@ -243,7 +243,7 @@ struct TranslationPageTests {
     #expect(result.keyPhrases.isEmpty)
   }
 
-  @Test("TRN-19: 区切りの行を書き忘れたまとめは、読んだ後の本文全体を訳案にする")
+  @Test("TRN-19: 区切りの行を書き忘れた応答は、読んだ後の本文全体を返事として出す")
   func acceptsSummaryWithoutMarker() async {
     let events = await collect(
       StubAIStreamingProvider.chunks(["# 題名\n\n要約です。\n"]), request())
@@ -252,9 +252,10 @@ struct TranslationPageTests {
       return
     }
     #expect(result.candidates == [.init(tone: .natural, text: "# 題名\n\n要約です。")])
+    #expect(result.note == TranslationPageLimits.replyNote)
   }
 
-  @Test("TRN-19: 区切りの行が2回あるまとめは、後の区切りの本文を訳案にする")
+  @Test("TRN-19: 区切りの行が2回ある訳は、後の区切りの本文を訳案にする")
   func acceptsDuplicatedMarker() async {
     let events = await collect(
       StubAIStreamingProvider.chunks(["@@N1:natural\n\n@@N1:natural\n# 題名\n\n要約です。\n"]),
@@ -266,7 +267,7 @@ struct TranslationPageTests {
     #expect(result.candidates == [.init(tone: .natural, text: "# 題名\n\n要約です。")])
   }
 
-  @Test("TRN-19: 最後に区切りの行だけを書き足したまとめも、書き終えた要約を訳案にする")
+  @Test("TRN-19: 最後に区切りの行だけを書き足した訳も、書き終えた訳を訳案にする")
   func acceptsTrailingEmptyMarker() async {
     for body in ["@@N1:natural\n# 題名\n\n要約です。\n@@N1:natural\n", "# 題名\n\n要約です。\n@@N1:natural\n"] {
       let events = await collect(StubAIStreamingProvider.chunks([body]), request())
@@ -278,7 +279,7 @@ struct TranslationPageTests {
     }
   }
 
-  @Test("TRN-19: 区切りの行のないまとめも、書いている途中から訳案として見せる")
+  @Test("TRN-19: 区切りの行のない訳も、書いている途中から訳案として見せる")
   func showsSummaryInProgressWithoutMarker() {
     var parser = TranslationStreamParser(nonce: "N1")
     parser.append("# 題名\n")
@@ -292,7 +293,7 @@ struct TranslationPageTests {
     #expect(rewritten.inProgress == nil)
   }
 
-  @Test("TRN-19: 空のまとめは使わない。読めなかった失敗はそのまま返す")
+  @Test("TRN-19: 空の訳は使わない。読めなかった失敗はそのまま返す")
   func rejectsEmptySummary() async {
     let blank = await collect(StubAIStreamingProvider.chunks(["\n  \n"]), request())
     #expect(blank.last == .failed(.validation(.missingCandidate(.natural))))
