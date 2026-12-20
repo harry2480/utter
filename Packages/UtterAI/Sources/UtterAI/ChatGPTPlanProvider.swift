@@ -176,6 +176,8 @@ public struct ChatGPTPlanProvider: AIProvider {
       // ストリームが始まる前の本文は `{"detail": "..."}` のこともあり、code がなくてもよい（S7）
       let body = try? await lines.readAll()
       let detail = body.flatMap { try? JSONDecoder().decode(ResponsesErrorResponse.self, from: $0) }
+      AILog.httpFailure(
+        "chatgpt", status: response.statusCode, code: detail?.error.code ?? detail?.error.type)
       throw ChatGPTPlanFailure.classify(
         status: response.statusCode, code: detail?.error.code ?? detail?.error.type)
     }
@@ -265,6 +267,7 @@ struct PlanResponsesStream {
       throw ChatGPTPlanFailure.classifyStreamFailure(code: code)
     case "error":
       let code = (try? JSONDecoder().decode(ErrorEvent.self, from: payload))?.code
+      AILog.response.notice("ChatGPT のストリームにエラーが届きました: 種類=\(AILog.token(code), privacy: .public)")
       throw ChatGPTPlanFailure.classifyStreamFailure(code: code)
     default:
       // response.created・response.output_item.added などの途中経過
@@ -429,6 +432,9 @@ public struct ChatGPTModelCatalog: Sendable {
     }
     guard response.statusCode == 200 else {
       let detail = try? JSONDecoder().decode(ResponsesErrorResponse.self, from: data)
+      AILog.httpFailure(
+        "chatgpt-models", status: response.statusCode,
+        code: detail?.error.code ?? detail?.error.type)
       let failure = ChatGPTPlanFailure.classify(
         status: response.statusCode, code: detail?.error.code ?? detail?.error.type)
       throw failure.providerError

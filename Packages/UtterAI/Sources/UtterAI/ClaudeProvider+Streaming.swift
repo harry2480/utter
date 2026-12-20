@@ -72,10 +72,12 @@ extension ClaudeProvider: AIStreamingProvider {
       let body = try? await lines.readAll()
       let type = body.flatMap { try? JSONDecoder().decode(ErrorResponse.self, from: $0) }?.error
         .type
+      AILog.httpFailure("claude", status: response.statusCode, code: type)
       throw Self.mapStatus(response.statusCode, errorType: type)
     }
     let contentType = response.value(forHTTPHeaderField: "content-type")?.lowercased() ?? ""
     guard contentType.hasPrefix("text/event-stream") else {
+      AILog.response.notice("Claude の応答がストリームの形ではありませんでした")
       throw .invalidResponse
     }
 

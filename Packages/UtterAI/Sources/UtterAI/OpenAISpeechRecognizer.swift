@@ -360,6 +360,7 @@ public struct OpenAISpeechRecognizer: SpeechRecognizer {
       // エラー本文が上限を超えたり途中で切れたりしても、HTTP ステータスで対応づける
       let code = body.flatMap { try? JSONDecoder().decode(ResponsesErrorResponse.self, from: $0) }?
         .error
+      AILog.httpFailure("openai-stt", status: response.statusCode, code: code?.code ?? code?.type)
       throw OpenAIProvider.mapStatus(response.statusCode, errorCode: code?.code ?? code?.type)
     }
     if let failure {

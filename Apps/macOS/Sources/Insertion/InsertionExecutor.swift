@@ -43,6 +43,11 @@ struct InsertionReport: Hashable, Sendable {
   /// 入力欄が取れない Electron 製のアプリで、アプリそのものを入力対象にしてクリップボード経由で入れたか。
   /// このときは入力欄の中身を読めないため、読み戻しで確かめられない（INS-05）
   var isApplicationLevelTarget = false
+
+  /// ログに出す挿入の結果（区分だけで、本文は出さない）
+  var logSummary: String {
+    "挿入を終えました: 結果=\(AppLog.label(outcome)) 試した経路=\(attempts.map { AppLog.label($0) }) クリップボードの復元=\(clipboardRestore.map { AppLog.label($0) } ?? "なし") アプリ単位=\(isApplicationLevelTarget)"
+  }
 }
 
 /// 挿入の待ち時間。既定値は AXInsertionProbe の既定値と同じで、Phase 0（#41）の実機結果で見直す。

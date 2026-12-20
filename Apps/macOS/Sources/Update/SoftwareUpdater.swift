@@ -24,7 +24,7 @@ final class SoftwareUpdater {
   @ObservationIgnored private let controller: SPUStandardUpdaterController?
   @ObservationIgnored private let delegate = NoSystemProfileDelegate()
   @ObservationIgnored private var observations: [NSKeyValueObservation] = []
-  @ObservationIgnored private let logger = Logger(subsystem: "utter.mac", category: "update")
+  @ObservationIgnored private let logger = AppLog.update
 
   init(infoDictionary: [String: Any]) {
     do {

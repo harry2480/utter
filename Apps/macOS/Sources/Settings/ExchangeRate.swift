@@ -92,7 +92,7 @@ final class ExchangeRateRefresher {
   /// レートがまだないときに、取れなかった後で取り直すまでの間隔
   static let retryInterval: Duration = .seconds(10 * 60)
 
-  private static let logger = Logger(subsystem: "com.harry2480.utter", category: "ExchangeRate")
+  private static let logger = AppLog.settings
 
   private let store: AppSettingsStore
   private let source: any ExchangeRateSource

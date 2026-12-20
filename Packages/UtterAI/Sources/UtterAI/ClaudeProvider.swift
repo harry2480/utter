@@ -227,6 +227,7 @@ extension ClaudeProvider {
   {
     guard (200..<300).contains(response.statusCode) else {
       let type = try? JSONDecoder().decode(ErrorResponse.self, from: data).error.type
+      AILog.httpFailure("claude", status: response.statusCode, code: type)
       throw mapStatus(response.statusCode, errorType: type)
     }
     guard let message = try? JSONDecoder().decode(MessagesResponse.self, from: data) else {

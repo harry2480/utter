@@ -113,6 +113,8 @@ public struct OpenAIAuthClient: ChatGPTAuthClient {
       ])
     let (data, response) = try await send(request)
     guard response.statusCode == 200 else {
+      AILog.httpFailure(
+        "chatgpt-signin", status: response.statusCode, code: Self.tokenErrorCode(data))
       throw Self.mapTokenError(status: response.statusCode, body: data, isRefresh: false)
     }
     return try Self.decodeTokens(data)
@@ -131,6 +133,8 @@ public struct OpenAIAuthClient: ChatGPTAuthClient {
       ])
     let (data, response) = try await send(request)
     guard response.statusCode == 200 else {
+      AILog.httpFailure(
+        "chatgpt-refresh", status: response.statusCode, code: Self.tokenErrorCode(data))
       throw Self.mapTokenError(status: response.statusCode, body: data, isRefresh: true)
     }
     return try Self.decodeTokens(data)
@@ -234,8 +238,13 @@ public struct OpenAIAuthClient: ChatGPTAuthClient {
   ///
   /// エラー本文の形は出典に書かれていないため、OAuth 2.0（RFC 6749 5.2節）の `{"error": "<code>"}` と、
   /// API の形の `{"error": {"code": "<code>"}}` の両方を読む（仮置き。実際の応答で確認する）
+  /// トークンエンドポイントのエラー本文の種類（ログには `AILog.token` で知っている種類だけを残す）
+  static func tokenErrorCode(_ body: Data) -> String? {
+    (try? JSONDecoder().decode(TokenErrorBody.self, from: body))?.code
+  }
+
   static func mapTokenError(status: Int, body: Data, isRefresh: Bool) -> ChatGPTSignInError {
-    let code = (try? JSONDecoder().decode(TokenErrorBody.self, from: body))?.code
+    let code = tokenErrorCode(body)
     if let code {
       if isRefresh, unusableRefreshTokenCodes.contains(code) {
         return .refreshTokenUnusable

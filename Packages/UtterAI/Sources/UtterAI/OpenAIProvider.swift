@@ -177,6 +177,7 @@ public struct OpenAIProvider: AIProvider {
       let body = try? await lines.readAll()
       let code = body.flatMap { try? JSONDecoder().decode(ResponsesErrorResponse.self, from: $0) }?
         .error
+      AILog.httpFailure("openai", status: response.statusCode, code: code?.code ?? code?.type)
       throw Self.mapStatus(response.statusCode, errorCode: code?.code ?? code?.type)
     }
     let contentType = response.value(forHTTPHeaderField: "content-type")?.lowercased() ?? ""
@@ -273,6 +274,7 @@ extension OpenAIProvider {
         throw OpenAIProvider.mapStreamErrorCode(code)
       case "error":
         let code = (try? JSONDecoder().decode(ErrorEvent.self, from: payload))?.code
+        AILog.response.notice("OpenAI のストリームにエラーが届きました: 種類=\(AILog.token(code), privacy: .public)")
         throw OpenAIProvider.mapStreamErrorCode(code)
       default:
         // response.created・response.output_item.added などの途中経過

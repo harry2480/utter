@@ -47,7 +47,7 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
     var writableElement: AXUIElement? { isApplicationLevel ? nil : element }
   }
 
-  private static let logger = Logger(subsystem: "utter.mac", category: "insertion")
+  private static let logger = AppLog.insertion
   /// 最後にログへ残した、代わりの経路に進んだときのエラーコード
   private var loggedFallbackCodes: [Int32]?
   /// 許可がないことをログへ残したか（同じ状態の間は1回だけ残す）

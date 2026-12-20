@@ -152,6 +152,7 @@ final class EditModeCoordinator {
     // 読み戻しを待っている確定が、終わってから古い Edit を元に戻せる Edit として残さないようにする
     generation += 1
     if let failure = startEdit() {
+      AppLog.editMode.notice("Edit Mode を始められませんでした: 理由=\(AppLog.label(failure), privacy: .public)")
       presenter.showNotice(.couldNotStart(failure))
       return failure
     }
@@ -199,6 +200,9 @@ final class EditModeCoordinator {
     // 辞書を読む間にキャンセル・やり直しされていたら送らない
     guard active?.generation == edit.generation else { return .superseded }
     let request = EditRequest(transmission, instruction: instruction, dictionaryTerms: terms)
+    AppLog.editMode.notice(
+      "編集案を求めます: 指示=\(instruction.count, privacy: .public)文字 選択=\(edit.selection.text.count, privacy: .public)文字"
+    )
     // 送る直前に、選択範囲を読んだ入力欄と開始時の前面アプリで判定し直す（AC-12）
     let target = edit.selection.target
     let app = edit.selection.app
@@ -218,6 +222,7 @@ final class EditModeCoordinator {
     let outcome: EditOutcome
     switch result {
     case .unavailable(let reason):
+      AppLog.editMode.notice("編集案を求めませんでした: 理由=\(AppLog.label(reason), privacy: .public)")
       presenter.showNotice(.notSent(reason))
       return .notSent(reason)
     case .outcome(let value):
@@ -230,11 +235,13 @@ final class EditModeCoordinator {
       case .reviewing(let proposal) = current.session.state
     else { return .noActiveEdit }
     active = current
+    AppLog.editMode.notice("編集案を受け取りました")
     presenter.showProposal(proposal)
     return .proposed
   }
 
   private func notEdited(_ reason: EditFailureReason) -> EditSubmitResult {
+    AppLog.editMode.notice("編集案を得られませんでした: 理由=\(AppLog.label(reason), privacy: .public)")
     presenter.showNotice(.notEdited(reason))
     return .notEdited(reason)
   }

@@ -217,7 +217,11 @@ final class SelectionReplacer {
 
   /// フォーカス中の入力欄の選択範囲を読む。読む前に機密入力かを判定し、該当すれば読まない（7章）
   func capture() -> Result<CapturedSelection, SelectionCaptureFailure> {
-    focusedForReading().flatMap(readRange).flatMap(recorded)
+    let result = focusedForReading().flatMap(readRange).flatMap(recorded)
+    if case .failure(let failure) = result {
+      AppLog.insertion.notice("選択範囲を読めませんでした: 理由=\(AppLog.label(failure), privacy: .public)")
+    }
+    return result
   }
 
   /// `capture()` で読み、値や選択範囲を確かめられない入力欄（Web ページ・読み取り専用の文書など）なら、選択中のテキストだけを読む
@@ -231,9 +235,18 @@ final class SelectionReplacer {
     SelectionReading, SelectionCaptureFailure
   > {
     // 読めた入力欄だけを記録する（読めなければ前に記録した入力欄を手放さない）
-    readAllowingTextOnly(includingDocument: includingDocument).flatMap { reading in
+    let result = readAllowingTextOnly(includingDocument: includingDocument).flatMap { reading in
       recorded(reading.selection).map { _ in reading }
     }
+    switch result {
+    case .success(let reading):
+      AppLog.insertion.notice(
+        "選択範囲を読みました: 置き換えられる=\(reading.canReplace, privacy: .public) 文字数=\(reading.selection.text.count, privacy: .public)"
+      )
+    case .failure(let failure):
+      AppLog.insertion.notice("選択範囲を読めませんでした: 理由=\(AppLog.label(failure), privacy: .public)")
+    }
+    return result
   }
 
   private func readAllowingTextOnly(includingDocument: Bool) -> Result<
@@ -349,6 +362,22 @@ final class SelectionReplacer {
 
   /// `range` に `expected` があることを確かめてから、その範囲を `text` に置き換えて読み戻す。
   func replace(
+    in target: InsertionTargetID, app: String?, range: FieldSnapshot.Selection,
+    expected: String, with text: String
+  ) async -> Result<SelectionReplacement, SelectionReplacementFailure> {
+    let result = await performReplace(
+      in: target, app: app, range: range, expected: expected, with: text)
+    switch result {
+    case .success(let replacement):
+      AppLog.insertion.notice(
+        "選択範囲を置き換えました: 結果=\(AppLog.label(replacement.result), privacy: .public)")
+    case .failure(let failure):
+      AppLog.insertion.notice("選択範囲を置き換えられませんでした: 理由=\(AppLog.label(failure), privacy: .public)")
+    }
+    return result
+  }
+
+  private func performReplace(
     in target: InsertionTargetID, app: String?, range: FieldSnapshot.Selection,
     expected: String, with text: String
   ) async -> Result<SelectionReplacement, SelectionReplacementFailure> {
