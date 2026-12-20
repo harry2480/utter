@@ -260,11 +260,35 @@ struct TranslationPageTests {
     #expect(result.note == nil)
   }
 
-  @Test("TRN-19: 区切りの行のない返事が応答の上限で切れたら、途中までの訳にせず失敗にする")
-  func truncatedReplyFails() async {
+  @Test(
+    "TRN-19: 訳の本文のない返事が応答の上限で切れたら、途中までの訳にせず失敗にする",
+    arguments: ["このページは長いため、", "このページは訳せません。\n@@N1:natural\n"])
+  func truncatedReplyFails(_ body: String) async {
     let events = await collect(
-      StubAIStreamingProvider.failing(after: ["このページは長いため、"], with: .truncated), request())
+      StubAIStreamingProvider.failing(after: [body], with: .truncated), request())
     #expect(events.last == .failed(.stream(.truncated)))
+  }
+
+  @Test("TRN-19: 上限で切れた全文訳は、書きかけの区切りの行を訳に入れない")
+  func truncatedPageDropsPartialMarker() async {
+    let events = await collect(
+      StubAIStreamingProvider.failing(
+        after: ["@@N1:natural\n# 題名\n本文\n@@N1:nat"], with: .truncated), request())
+    guard case .finished(let result) = events.last else {
+      Issue.record("届いた分を出さなかった: \(String(describing: events.last))")
+      return
+    }
+    #expect(result.candidates == [.init(tone: .natural, text: "# 題名\n本文")])
+  }
+
+  @Test("TRN-19: 全文訳は、CR・LF のどちらでも行が書き終わったときだけ途中の訳案を作る")
+  func partialOnlyAfterLineEnds() {
+    #expect(TranslationRouter.parsesPartial(after: "本文\r", for: request()))
+    #expect(TranslationRouter.parsesPartial(after: "本文\n", for: request()))
+    #expect(!TranslationRouter.parsesPartial(after: "本文", for: request()))
+    let translate = TranslationRequest(
+      source: "hello", sourceLanguage: nil, targetLanguage: .japanese)
+    #expect(TranslationRouter.parsesPartial(after: "本文", for: translate))
   }
 
   @Test("TRN-19: 区切りの行が2回ある訳は、後の区切りの本文を訳案にする")
