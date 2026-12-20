@@ -113,8 +113,43 @@ struct ClaudeProviderTests {
     #expect(json["max_tokens"] as? Int == 512)
     #expect(json["system"] as? String == prompt.system)
     #expect(json["output_config"] == nil)
+    // 受け付ける値のわからないモデルには thinking を送らない（400 を避ける）
+    #expect(json["thinking"] == nil)
     let messages = try #require(json["messages"] as? [[String: String]])
     #expect(messages == [["role": "user", "content": prompt.user]])
+  }
+
+  @Test(
+    "AI-07: 考えるのを止める設定は、モデルと effort が受け付けるものだけを送る",
+    arguments: [
+      ("claude-haiku-5-5", nil, "disabled"),
+      ("claude-haiku-5-5", "high", "disabled"),
+      ("claude-haiku-5-5", "xhigh", nil),
+      ("claude-haiku-5-5-20261001", nil, "disabled"),
+      ("claude-sonnet-5-5", nil, "between_tools"),
+      ("claude-sonnet-5-5", "max", nil),
+      ("claude-sonnet-5", "max", "disabled"),
+      ("claude-opus-5", "medium", "disabled"),
+      ("claude-opus-5-5", nil, nil),
+      ("claude-fable-5-2", "low", nil),
+      ("claude-sonnet-4-6", nil, nil),
+      ("test-model", nil, nil),
+    ] as [(String, String?, String?)])
+  func lightestThinking(model: String, effort: String?, expected: String?) {
+    #expect(MessagesRequest.Thinking.lightest(model: model, effort: effort)?.type == expected)
+  }
+
+  @Test("AI-07: 既定の整形モデル（Claude Haiku 5.5）への送信では考えるのを止める")
+  func disablesThinkingForHaiku() async throws {
+    let transport = StubTransport(.response(status: 200, body: Self.successBody))
+    let haiku = ClaudeProvider(
+      apiKey: "sk-test-secret",
+      configuration: try ClaudeProvider.Configuration(model: "claude-haiku-5-5", maxTokens: 512),
+      transport: transport, promptBuilder: RefinementPromptBuilder(makeNonce: { "n0nce" }))
+    _ = try await haiku.refine(request)
+    let body = try #require(transport.requests.withLock { $0.first }?.httpBody)
+    let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+    #expect((json["thinking"] as? [String: String]) == ["type": "disabled"])
   }
 
   @Test("AI-07: effort を設定すると output_config で送る")

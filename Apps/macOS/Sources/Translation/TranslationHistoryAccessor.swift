@@ -47,10 +47,22 @@ final class TranslationHistoryAccessor: TranslationHistoryAccess {
     return skipped ?? nil
   }
 
-  func entries() async -> [TranslationHistoryEntry] {
-    guard isEnabled, let store = await store() else { return [] }
+  func entries() async -> [TranslationHistoryEntry]? {
+    guard isEnabled else { return [] }
+    guard let store = await store() else { return nil }
     let limit = Self.listLimit
-    return (try? await Task.detached { try store.entries(limit: limit) }.value) ?? []
+    return try? await Task.detached { try store.entries(limit: limit) }.value
+  }
+
+  func remove(_ id: UUID) async -> Bool {
+    guard let store = await store() else { return false }
+    // 消せなくても翻訳は続ける（呼び出し側が一覧に戻す）
+    do {
+      try await Task.detached { try store.remove(entry: id) }.value
+      return true
+    } catch {
+      return false
+    }
   }
 
   /// 左の一覧に出す件数の上限（保持期間で消えるまでの件数が多くても、一覧を重くしない）

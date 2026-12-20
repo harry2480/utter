@@ -4,14 +4,18 @@ final class StubKeyEventTapFactory: KeyEventTapFactory {
   /// `false` なら作成に失敗する
   var succeeds = true
   private(set) var created: [StubKeyEventTap] = []
+  /// 作成を求められた用途（失敗したものを含む、順に）
+  private(set) var requestedPurposes: [KeyEventTapPurpose] = []
 
   func makeTap(
     mode: KeyEventTapMode,
+    purpose: KeyEventTapPurpose,
     events: Set<KeyTapEventKind>,
     enabled: Bool,
     handler: @escaping @MainActor (KeyTapEvent) -> Bool,
     onDisabled: @escaping @MainActor () -> Void
   ) -> (any KeyEventTap)? {
+    requestedPurposes.append(purpose)
     guard succeeds else { return nil }
     let tap = StubKeyEventTap(
       mode: mode, events: events, isEnabled: enabled, handler: handler, onDisabled: onDisabled)

@@ -154,15 +154,18 @@ struct TranslationAdjustPanelFlowTests {
     #expect(presenter.adjustOptions.count == count)
   }
 
-  @Test("TRN-16: Enter キーで送信がオンなら Enter で送り Shift+Enter で改行、オフなら逆")
+  @Test(
+    "TRN-16: Enter キーで送信がオンなら Enter で送り Shift+Enter で改行、オフなら Enter・Shift+Enter で改行し Ctrl+Enter で送る")
   func composeKeys() {
     let on = TranslationComposeKeys(sendsOnEnter: true)
     #expect(on.submit == [])
     #expect(on.newline == .shift)
     #expect(on.submitLabel == "Enter")
     let off = TranslationComposeKeys(sendsOnEnter: false)
-    #expect(off.submit == .shift)
+    #expect(off.submit == .control)
     #expect(off.newline == [])
+    #expect(off.extraNewline == [.shift])
+    #expect(off.submitLabel == "Ctrl+Enter")
     #expect(off.newlineLabel == "Enter")
 
     let model = TranslationPanelModel()

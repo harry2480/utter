@@ -54,8 +54,11 @@ protocol TranslationHistoryAccess: AnyObject {
     _ entry: TranslationHistoryEntry, startDecision: SensitiveInputDecision,
     generation: InputHistoryRemovalGate.Generation
   ) async -> TranslationHistorySkipReason?
-  /// 最終更新の新しい順の履歴。無効・読めなければ空
-  func entries() async -> [TranslationHistoryEntry]
+  /// 最終更新の新しい順の履歴。無効なら空、読めなければ `nil`（読めなかったことと、1件もないことを分ける）
+  func entries() async -> [TranslationHistoryEntry]?
+  /// 履歴を1件消す（左の一覧から消す）。消せた（もともとなかったときを含む）なら `true`、書き込めなければ `false`
+  @discardableResult
+  func remove(_ id: UUID) async -> Bool
 }
 
 /// 履歴を残さない（テスト・組み立て前の既定）
@@ -69,7 +72,8 @@ final class DisabledTranslationHistory: TranslationHistoryAccess {
     _ entry: TranslationHistoryEntry, startDecision: SensitiveInputDecision,
     generation: InputHistoryRemovalGate.Generation
   ) async -> TranslationHistorySkipReason? { .disabled }
-  func entries() async -> [TranslationHistoryEntry] { [] }
+  func entries() async -> [TranslationHistoryEntry]? { [] }
+  func remove(_ id: UUID) async -> Bool { true }
 }
 
 /// 翻訳ウィンドウに出す今月の推定費用（AI-05・AI-08）。本番は `TranslationUsageReader`（月次予算・単価表がそろうときだけ）

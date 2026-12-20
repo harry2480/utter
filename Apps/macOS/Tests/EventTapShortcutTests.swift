@@ -38,6 +38,8 @@ struct EventTapShortcutTests {
     #expect(harness.controller.apply(target) == .active(target))
     #expect(harness.registrar.registered.isEmpty)
     let tap = try #require(harness.taps.live(.listen))
+    // 診断ログで区別する用途（Esc の捕捉はアクセシビリティの許可がないため作らない）
+    #expect(harness.taps.requestedPurposes == [.modifierOnly])
     // Toggle は他のキー・マウス操作を挟んだかを見る
     #expect(tap.events == [.flagsChanged, .keyDown, .keyUp, .pointer])
     #expect(tap.isEnabled)
@@ -212,6 +214,7 @@ struct EventTapShortcutTests {
     #expect(harness.controller.escapeStatus == .ready)
     let tap = try #require(harness.taps.live(.filter))
     #expect(tap.events == [.keyDown, .keyUp])
+    #expect(harness.taps.requestedPurposes == [.escapeCapture])
     // 待機中は他アプリの Esc 操作に干渉しない
     #expect(!tap.isEnabled)
 

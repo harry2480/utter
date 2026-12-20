@@ -15,7 +15,7 @@ description: Issue 群を1つずつ、計画 → 実装 → レビュー → Cod
 1. **前提を確かめる** — 前提の Issue がマージ済みかを確かめる。済んでいなければ、着手できる別の Issue へ進む
 2. **計画** — 完了条件・[docs/要件定義.md](../../../docs/要件定義.md)・[docs/アーキテクチャ.md](../../../docs/アーキテクチャ.md) を読み、変えるファイルとテストを決める
 3. **実装** — main からブランチ（`feature/…`）を切って実装する。テストの表示名には Issue 番号ではなく機能 ID を入れる（`ASK-08`・`TRN-03` など）。文書（アーキテクチャ・実機確認の手順）も同じブランチで直す
-4. **検証** — `scripts/verify.sh`（macOS だけの変更なら `scripts/verify.sh macos`）を回す。**通ったときだけコミット・push する**（手順5・6で直したときも同じ）
+4. **検証** — `scripts/verify.sh`（macOS だけの変更なら `scripts/verify.sh macos`）を回す。**通ったときだけコミット・push する**（手順5・6で直したときも同じ）。コミットしたら、下の「実機用ビルド」に従って `local/device-build` にも取り込む
 5. **レビュー** — 差分をレビューする（`review` スキル、または `code-reviewer` エージェント）。指摘を直して検証し直し、通ったらコミット・push する
 6. **Codex レビュー** — `codex review --base main`（未コミットの差分なら `codex review --uncommitted`）を回し、指摘を直して検証し直し、通ったらコミット・push する
 7. **PR** — 手順5・6の修正がすべて push 済みであることを `git status`・`git log origin/<ブランチ>..` で確かめてから、下の「CodeRabbit の枠の扱い」に従って PR を作る。本文は `Closes #<番号>`（実機確認が残る Issue は `Refs #<番号>`）とし、末尾にツールの署名を入れる
@@ -24,6 +24,8 @@ description: Issue 群を1つずつ、計画 → 実装 → レビュー → Cod
    - 直す前に、PR のブランチの作業場所に移る。`git worktree list` で PR のブランチを開いている worktree を探し、あればそこへ移る。なければ `git worktree add ../utter-<PR のブランチ> <PR のブランチ>` で作ってそこへ移る（今の Issue の作業には触れない）。どちらも `git branch --show-current` で PR のブランチにいることを確かめてから直す
    - **指摘のスレッドに日本語で返信する**（`gh api repos/<owner>/<repo>/pulls/<PR>/comments/<コメント id>/replies -f body=…`）。新しい会話（PR へのコメント）は立てない
    - 直さない指摘にも、理由を返信する
+   - 2回目以降のレビューで直すのは、CLAUDE.md の「CodeRabbit の指摘への対応」の3つ（プライバシーの規約違反・ビルドや CI の失敗・普通の使い方で起きる不具合）だけにする。それ以外のエッジケースは直さず、見送る理由をスレッドに日本語で返信して `@coderabbitai approve` を頼む
+   - 直した修正は `local/device-build` にも取り込む（PR の側だけを直すと、実機の版が PR より古くなる）
    - 直した後の再レビューは、枠が戻る時刻に `scripts/coderabbit-rereview.sh <PR> <時刻>` で依頼する
 9. **マージ** — CodeRabbit の Approve と CI の成功がそろったら（`@coderabbitai ignore` を付けた PR は CodeRabbit がレビューしないため、手順5・6のレビューの指摘を直し終えたうえで CI の成功だけを条件にする）、`scripts/merge-pr.sh <PR>` でマージする。続いて main を開いている作業場所（`git worktree list` で探す。ふつうはリポジトリの元のフォルダ）に移って `git pull` で最新にする（PR の worktree の中では main を開けない）。PR 用に作った worktree は `git worktree remove` で片付ける。Issue が閉じたかを確かめる
 10. **後続の取り込み** — 進めている後続の Issue のブランチに main を取り込み直し、検証し直す
@@ -56,6 +58,16 @@ description: Issue 群を1つずつ、計画 → 実装 → レビュー → Cod
   - 時刻の形式は `scripts/wait-until.sh` と同じ（`HH:MM`・`YYYY-MM-DDTHH:MM` はローカル時刻）
   - どちらも待ちが長いため、バックグラウンドで実行し、出力をファイルに残す
 - 待っている間は、ほかの Issue を進める。ただし、2つの PR で同じ枠を取り合わないよう、予約の時刻をずらす
+
+## 実機用ビルド（local/device-build）
+
+PR を順に出している間も、実機には実装をすべて終えた最新の状態を入れておく。PR のブランチは main から切り、実機は `local/device-build`（main に未マージのブランチをすべてマージした統合ブランチ。push しない）から入れる。
+
+- 実装をコミットしたら、そのブランチを `local/device-build` にもマージする。PR の作成や CodeRabbit の枠を待っている間に足した実装も同じ
+- レビュー（手順5・6・8）で直した修正も、`local/device-build` にマージし直す
+- 実機に入れるときは、1本の PR のブランチからではなく `local/device-build` からビルドする
+- すでに `local/device-build` にある実装を PR に分けて出すときも、ブランチは main から切り、載せる中身は `local/device-build` の最新の版から持ってくる（名前の合う古いブランチの版を使わない）。分けた PR のブランチを全部重ねた内容と `local/device-build` を `git diff` で比べ、抜けがあれば PR を出す前に利用者に伝える
+- PR がマージされたら、`local/device-build` を main から作り直し、未マージのブランチを取り込み直す
 
 ## レビューの待ち方
 
