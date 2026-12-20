@@ -197,6 +197,16 @@ struct AppSettingsTests {
     #expect(decoded.tones == ["natural"])
   }
 
+  @Test("TRN-19: ページを読む確認の済みは既定で済んでおらず、保存して読み戻せる。古い設定では済んでいない")
+  func pageReadingConfirmedRoundTrip() throws {
+    #expect(!AppSettings().translationPreferences.pageReadingConfirmed)
+    var settings = AppSettings()
+    settings.translationPreferences.pageReadingConfirmed = true
+    #expect(try roundTrip(settings).translationPreferences.pageReadingConfirmed)
+    let old = try decode(#"{"version": 2, "translationPreferences": {"defaultTarget": "ko"}}"#)
+    #expect(!old.translationPreferences.pageReadingConfirmed)
+  }
+
   @Test("TRN-16: 調整パネルの設定のない・読めない項目は、項目ごとに既定値で読む。高精度のモデル名は空なら既定に戻す")
   func translationAdjustPreferencesFallback() throws {
     let old = try decode(

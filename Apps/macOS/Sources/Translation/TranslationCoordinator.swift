@@ -787,7 +787,7 @@ final class TranslationCoordinator {
   private func receive(_ draft: TranslationDraft, _ kind: TranslationRequest.Kind, _ number: Int) {
     update(number) { content in
       switch kind {
-      case .translate:
+      case .translate, .readPage:
         content.candidates = draft.candidates
         content.inProgress = draft.inProgress
         content.note = draft.note
@@ -813,7 +813,7 @@ final class TranslationCoordinator {
     // ヨミガナは送ったときの表記（ひらがな・カタカナ）で出す
     let readings = result.readings.compactMapValues(reading.display)
     switch kind {
-    case .translate:
+    case .translate, .readPage:
       update(number) { content in
         content.candidates = result.candidates
         content.inProgress = nil
@@ -875,7 +875,7 @@ final class TranslationCoordinator {
   ) {
     guard isCurrent(number) else { return }
     switch kind {
-    case .translate:
+    case .translate, .readPage:
       // 失敗画面では訳案の行（止めるボタン）が隠れるので、出す前に読み上げを止める。
       stopSpeaking()
       update(number) { content in

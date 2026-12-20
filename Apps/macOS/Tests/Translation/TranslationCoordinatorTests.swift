@@ -774,7 +774,7 @@ struct TranslationCoordinatorTests {
   /// 言い直し・戻し訳の依頼に返す出来事。最初の翻訳は `answer(for:)`
   private static func followUp(_ request: TranslationRequest) -> [TranslationEvent] {
     switch request.kind {
-    case .translate:
+    case .translate, .readPage:
       answer(for: request)
     case .adjust:
       [

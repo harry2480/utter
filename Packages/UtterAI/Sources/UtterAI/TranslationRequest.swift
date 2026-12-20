@@ -77,6 +77,20 @@ public struct TranslationRequest: Hashable, Sendable {
     case backTranslate(TranslationCandidate)
     /// わかりやすく（TRN-18）。訳案を、訳す先の言語のまま、その分野に詳しくない人にもわかるように書き直す
     case simplify(TranslationCandidate)
+    /// URL 翻訳（TRN-19）。原文はリンク1つで、Claude がそのページを読み、題名・要約・要点・用語を訳す先の言語で書く。
+    /// 本文は自然のトーンの訳案（`natural`）として返す
+    case readPage
+
+    /// ログ・文字列表現に出す種類の名前。前の訳案などの本文は含めない
+    public var logName: String {
+      switch self {
+      case .translate: "translate"
+      case .adjust: "adjust"
+      case .backTranslate: "backTranslate"
+      case .simplify: "simplify"
+      case .readPage: "readPage"
+      }
+    }
   }
 
   /// 原文（選択テキスト）
@@ -115,7 +129,12 @@ public struct TranslationRequest: Hashable, Sendable {
     self.source = source
     self.sourceLanguage = sourceLanguage
     self.targetLanguage = targetLanguage
-    self.tones = tones
+    // URL 翻訳は自然のトーンの本文だけを返す。頼み方と応答の組み立てがずれないよう、指定によらず自然にする
+    if case .readPage = kind {
+      self.tones = [.natural]
+    } else {
+      self.tones = tones
+    }
     self.style = style
     self.dictionaryTerms = dictionaryTerms
     self.situation = situation
@@ -132,7 +151,7 @@ public struct TranslationRequest: Hashable, Sendable {
       self.includesReadings =
         includesReadings
         && TranslationLanguageCheck.isAlreadyInTarget(.language(.japanese), target: targetLanguage)
-    case .backTranslate, .simplify:
+    case .backTranslate, .simplify, .readPage:
       self.includesReadings = false
     }
   }
@@ -143,6 +162,10 @@ public struct TranslationRequest: Hashable, Sendable {
   /// 送れない依頼なら理由を返す（送る前に確かめ、送らない）
   public var issue: TranslationRequestIssue? {
     if source.allSatisfy(\.isWhitespace) { return .emptySource }
+    if case .readPage = kind {
+      // 状況・言語の判定は使わない。読めるリンクでなければ送らない
+      return pageLink == nil ? .invalidLink : nil
+    }
     if source.count > TranslationLimits.maxSourceCharacters { return .sourceTooLong }
     if let situation, situation.count > TranslationLimits.maxSituationCharacters {
       return .situationTooLong
@@ -158,8 +181,15 @@ public struct TranslationRequest: Hashable, Sendable {
     case .backTranslate(let candidate), .simplify(let candidate):
       if candidate.text.allSatisfy(\.isWhitespace) { return .emptyCandidate }
       if candidate.text.count > TranslationLimits.maxSourceCharacters { return .sourceTooLong }
+    case .readPage:
+      break
     }
     return nil
+  }
+
+  /// URL 翻訳（TRN-19）で読ませるリンク。原文がリンク1つだけでなければ `nil`
+  public var pageLink: TranslationPageLink? {
+    TranslationPageLink(source)
   }
 
   /// 端末で判定した原文の言語が、すでに訳す先の言語か（TRN-03）。判定できなかった（`nil`）ときは送ってよい
@@ -178,6 +208,7 @@ public struct TranslationRequest: Hashable, Sendable {
         + (includesKeyPhrases ? [.keyPhrases] : [])
     case .backTranslate: [.backTranslation]
     case .simplify: [.plain]
+    case .readPage: [.tone(.natural)]
     }
   }
 }
@@ -196,6 +227,8 @@ public enum TranslationRequestIssue: Hashable, Sendable {
   case noPreviousCandidates
   /// 戻し訳の訳案が空
   case emptyCandidate
+  /// URL 翻訳（TRN-19）の原文が、読めるリンク1つではない（社内の住所・長すぎるリンクなど）
+  case invalidLink
 }
 
 /// 応答の区切り
@@ -257,14 +290,7 @@ extension TranslationRequest: CustomStringConvertible, CustomReflectable {
       ])
   }
 
-  private var kindName: String {
-    switch kind {
-    case .translate: "translate"
-    case .adjust: "adjust"
-    case .backTranslate: "backTranslate"
-    case .simplify: "simplify"
-    }
-  }
+  private var kindName: String { kind.logName }
 }
 
 extension TranslationCandidate: CustomStringConvertible, CustomReflectable {
