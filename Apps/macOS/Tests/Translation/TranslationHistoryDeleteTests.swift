@@ -47,9 +47,11 @@ struct TranslationHistoryDeleteTests {
       now: { Date(timeIntervalSince1970: 1_800_000_000) })
   }
 
-  private static func entry(_ source: String) -> TranslationHistoryEntry {
+  private static func entry(_ source: String, at seconds: TimeInterval = 1_700_000_000)
+    -> TranslationHistoryEntry
+  {
     TranslationHistoryEntry(
-      createdAt: Date(timeIntervalSince1970: 1_700_000_000), source: source,
+      createdAt: Date(timeIntervalSince1970: seconds), source: source,
       sourceLanguage: "en", target: "ja", candidates: [.init(tone: "natural", text: "訳")],
       note: nil)
   }
@@ -106,7 +108,7 @@ struct TranslationHistoryDeleteTests {
     #expect(lastList?.items.isEmpty == true)
   }
 
-  @Test("TRN-12: 消すのも読み直すのも失敗したときも、消せなかった件を一覧に戻し、もう一度消せる")
+  @Test("TRN-12: 消すのも読み直すのも失敗したときも、消せなかった件を一覧に戻し、読めるようになれば開け、もう一度消せる")
   func failedDeleteAndLoadReturnsToList() async {
     let entry = Self.entry("Cannot remove or load.")
     history.seed(entry)
@@ -120,8 +122,13 @@ struct TranslationHistoryDeleteTests {
     await coordinator.waitForHistory()
     #expect(lastList?.items.map(\.id) == [entry.id])
 
-    history.removeSucceeds = true
+    // 読めるようになれば、押した件を読み直して開ける
     history.entriesSucceed = true
+    coordinator.openHistory(entry.id)
+    await coordinator.waitForHistory()
+    #expect(coordinator.content?.source == "Cannot remove or load.")
+
+    history.removeSucceeds = true
     coordinator.deleteHistory(entry.id)
     await coordinator.waitForHistory()
     #expect(history.stored.isEmpty)
@@ -189,5 +196,41 @@ struct TranslationHistoryDeleteTests {
 
     #expect(history.stored.isEmpty)
     #expect(history.removedIDs == [id])
+  }
+
+  @Test("TRN-12: 続けて消した件がどれも消せず読み直せなくても、更新の新しい順に戻す")
+  func failedDeletesKeepOrder() async {
+    let oldest = Self.entry("C", at: 1_700_000_000)
+    let middle = Self.entry("B", at: 1_700_000_100)
+    let newest = Self.entry("A", at: 1_700_000_200)
+    history.seed(oldest)
+    history.seed(middle)
+    history.seed(newest)
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    await coordinator.waitForHistory()
+
+    history.removeSucceeds = false
+    history.entriesSucceed = false
+    coordinator.deleteHistory(newest.id)
+    coordinator.deleteHistory(middle.id)
+    await coordinator.waitForHistory()
+    #expect(lastList?.items.map(\.id) == [newest.id, middle.id, oldest.id])
+  }
+
+  @Test("TRN-12: 消す前に積んでいた同じ件の保存は書き込み、消せなかったときはその版を残す")
+  func queuedWriteSurvivesFailedDelete() async {
+    history.pausesWrites = true
+    let coordinator = coordinator()
+    #expect(coordinator.begin() == nil)
+    await coordinator.waitForTranslation()
+    let id = coordinator.activeHistoryIDForTesting ?? UUID()
+    history.removeSucceeds = false
+    coordinator.deleteHistory(id)
+    history.resumeWrites()
+    await coordinator.waitForHistory()
+
+    #expect(history.stored.map(\.id) == [id])
+    #expect(lastList?.items.map(\.id) == [id])
   }
 }

@@ -391,6 +391,8 @@ final class TranslationCoordinator {
     // 保存を断られた・失敗したときは保存済みの行を出す。待つ間は今の画面のまま
     guard historyEntriesReflectsWrites >= historyWritesRequested else {
       pendingHistoryOpen = (id, generation)
+      // 書き込みは終わったのに一覧が古いまま（読み直しに失敗した後など）なら、押したときに読み直す
+      if historyWritesFinished >= historyWritesRequested { reloadHistory() }
       return
     }
     pendingHistoryOpen = nil
@@ -432,18 +434,17 @@ final class TranslationCoordinator {
 
   /// 左の一覧の履歴を1件消す（TRN-12）。開いている件なら、空の状態に戻す。
   ///
-  /// 削除は履歴への書き込みと同じ順に積み、先に積んだ同じ件の保存が後から書き込まれないようにする。
-  /// 消した件は、この後の保存（開いていた件の言い直しなど）でも書き込まない
+  /// 削除は履歴への書き込みと同じ順に積む。先に積んだ同じ件の保存は書き込ませ、その後で消す
+  /// （消せなかったときに、保存した新しい版を失わない）。消した件は、この後の保存でも積まない
   func deleteHistory(_ id: UUID) {
     guard isWindowOpen else { return }
     deletedHistoryIDs.insert(id)
-    let removed = historyEntries.firstIndex { $0.id == id }.map { ($0, historyEntries[$0]) }
+    let removed = historyEntries.first { $0.id == id }
     let deleteGeneration = history.currentGeneration()
     if pendingHistoryOpen?.id == id { pendingHistoryOpen = nil }
     if active?.historyID == id {
       // 書き込みを待って開こうとしていた別の件は、空の状態にした後も待ち続ける
       let pendingID = pendingHistoryOpen?.id
-      refusedHistoryIDs.insert(id)
       startNew()
       if let pendingID { pendingHistoryOpen = (pendingID, generation) }
     }
@@ -455,14 +456,16 @@ final class TranslationCoordinator {
     historyWrite = Task { [weak self] in
       await previous?.value
       let succeeded = await history.remove(id)
-      // 書き込めなければ消した印を外し、元の位置に戻す（消えたように見せたまま残さない。もう一度消せる）。
+      // 書き込めなければ消した印を外し、更新の新しい順の位置に戻す（消えたように見せたまま残さない。もう一度消せる）。
       // 読み直しに失敗しても戻したまま残る。読み直せたら保存層の一覧（期限切れ・全部消した後を含む）に従う
       if !succeeded, let self {
         deletedHistoryIDs.remove(id)
-        if let (index, entry) = removed, history.currentGeneration() == deleteGeneration,
+        if let entry = removed, history.currentGeneration() == deleteGeneration,
           !historyEntries.contains(where: { $0.id == id })
         {
-          historyEntries.insert(entry, at: min(index, historyEntries.count))
+          let index =
+            historyEntries.firstIndex { $0.updatedAt < entry.updatedAt } ?? historyEntries.count
+          historyEntries.insert(entry, at: index)
           showHistoryList()
         }
       }
@@ -574,10 +577,8 @@ final class TranslationCoordinator {
     historyWrite = Task { [weak self] in
       await previous?.value
       // 先に積んだ同じ翻訳の書き込みが履歴オフで断られていれば、後の書き込みもしない（オンに戻っていても）。
-      // 積んだ後に左の一覧で消した件も書き込まない
-      if self?.deletedHistoryIDs.contains(entry.id) == true
-        || self?.refusedHistoryIDs.contains(entry.id) == true
-      {
+      // 積んだ後に左の一覧で消した件は、後に積んだ削除が消す
+      if self?.refusedHistoryIDs.contains(entry.id) == true {
         self?.historyWritesFinished += 1
         self?.reloadHistory()
         return
