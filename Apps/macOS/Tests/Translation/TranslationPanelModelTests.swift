@@ -70,4 +70,45 @@ struct TranslationPanelModelTests {
     model.keepDraftForSettings("")
     #expect(model.takeKeptDraft() == nil)
   }
+
+  @Test("TRN-14: 打ちかけの文はモデルに持ち（画面を移しても残る）、閉じて空にすると消す")
+  func keepsDraftsInModel() {
+    let model = TranslationPanelModel()
+    model.composeDraft = "打ちかけ"
+    model.situationDraft = "取引先へのメール"
+    model.sourceDraft = "直しかけ"
+
+    model.reset()
+
+    #expect(model.composeDraft.isEmpty)
+    #expect(model.situationDraft.isEmpty)
+    #expect(model.sourceDraft.isEmpty)
+  }
+
+  @Test("コピーしたら「コピーしました」を出し、しばらくすると消す")
+  func announcesCopied() async throws {
+    let model = TranslationPanelModel()
+    #expect(!model.showsCopied)
+    model.announceCopied()
+    #expect(model.showsCopied)
+    try await Task.sleep(for: TranslationPanelModel.copiedDuration)
+    #expect(await eventually { !model.showsCopied })
+  }
+
+  @Test("出している間に続けてコピーしても、そのたびに読み上げのきっかけを増やす")
+  func countsEachCopy() {
+    let model = TranslationPanelModel()
+    model.announceCopied()
+    model.announceCopied()
+    #expect(model.showsCopied)
+    #expect(model.copiedCount == 2)
+  }
+
+  @Test("閉じて開き直したら、前のコピーの知らせを残さない")
+  func resetClearsCopied() {
+    let model = TranslationPanelModel()
+    model.announceCopied()
+    model.reset()
+    #expect(!model.showsCopied)
+  }
 }

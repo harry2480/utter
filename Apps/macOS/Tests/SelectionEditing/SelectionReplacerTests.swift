@@ -133,6 +133,17 @@ struct SelectionReplacerTests {
     #expect(replacer().captureAllowingTextOnly().failure == .targetMissing)
   }
 
+  @Test("TRN-02, ASK-03: 本文で選んだ文は、求めたとき（翻訳）だけ読む。気軽に聞くの既定では読まない")
+  func documentSelectionOnlyWhenRequested() throws {
+    field.selection = FieldSnapshot.Selection(location: 3, length: 0)
+    selectionField.document = .text("Selected in the page.")
+
+    #expect(replacer().captureAllowingTextOnly().failure == .noSelection)
+    let reading = try replacer().captureAllowingTextOnly(includingDocument: true).get()
+    #expect(reading.selection.text == "Selected in the page.")
+    #expect(!reading.canReplace)
+  }
+
   @Test("7章: パスワード欄・除外アプリでは、選択中の文だけの読み取りも読まない")
   func textOnlyIsNotReadFromSensitiveInput() {
     field.readable = false

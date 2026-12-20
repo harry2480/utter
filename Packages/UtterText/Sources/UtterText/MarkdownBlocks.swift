@@ -1,6 +1,6 @@
 import Foundation
 
-/// 表示のための Markdown のブロック（見出し・段落・箇条書き・番号つき・引用・コード・区切り線）。
+/// 表示のための Markdown のブロック（見出し・段落・箇条書き・番号つき・引用・コード・区切り線・表）。
 ///
 /// 訳案・解説・回答を画面に出すときに、行の単位でブロックに分けるだけに使う。強調・コード・リンクなどの
 /// 行の中の書式は表示する側（`AttributedString(markdown:)`）で解く。文の中身は変えず、コピーには元の文を使う。
@@ -20,6 +20,26 @@ public enum MarkdownBlock: Hashable, Sendable {
   case code(String)
   /// 区切り線（`---`・`***`・`___`）
   case rule
+  /// 表（GitHub の書き方。見出しの行・`|---|` の区切りの行・本文の行）。セルの中の書式は表示する側で解く
+  case table(MarkdownTable)
+}
+
+/// 表の中身。どの行も見出しと同じ列の数にそろえる（足りないセルは空、多いセルは捨てる）
+public struct MarkdownTable: Hashable, Sendable {
+  public enum Alignment: Hashable, Sendable {
+    case leading, center, trailing
+  }
+
+  public let header: [String]
+  public let alignments: [Alignment]
+  public let rows: [[String]]
+
+  public init(header: [String], alignments: [Alignment], rows: [[String]]) {
+    let count = header.count
+    self.header = header
+    self.alignments = (0..<count).map { $0 < alignments.count ? alignments[$0] : .leading }
+    self.rows = rows.map { row in (0..<count).map { $0 < row.count ? row[$0] : "" } }
+  }
 }
 
 public enum MarkdownBlocks {
@@ -42,9 +62,18 @@ public enum MarkdownBlocks {
     }
 
     let lines = text.replacingOccurrences(of: "\r\n", with: "\n").split(
-      separator: "\n", omittingEmptySubsequences: false)
-    for rawLine in lines {
-      let line = String(rawLine)
+      separator: "\n", omittingEmptySubsequences: false
+    ).map(String.init)
+    var index = 0
+    while index < lines.count {
+      let line = lines[index]
+      index += 1
+      if code == nil, let table = Self.table(at: index - 1, in: lines) {
+        flush()
+        blocks.append(.table(table.table))
+        index = table.next
+        continue
+      }
       if let open = code {
         if Self.isClosingFence(line, fence: open.fence) {
           blocks.append(.code(open.lines.joined(separator: "\n")))
@@ -167,6 +196,130 @@ public enum MarkdownBlocks {
     let text = afterDigits.dropFirst().trimmingCharacters(in: .whitespaces)
     guard !text.isEmpty else { return nil }
     return .numbered(depth: depth, number: number, text: text)
+  }
+
+  /// `start` の行から始まる表。見出しの行と区切りの行がそろったときだけ表にし、続く `|` の行を本文にする。
+  /// 届いている途中で区切りの行がまだないときは表にしない（段落のまま出し、届いたら表にする）
+  static func table(at start: Int, in lines: [String]) -> (table: MarkdownTable, next: Int)? {
+    guard start + 1 < lines.count, let header = tableCells(lines[start]),
+      let alignments = tableAlignments(lines[start + 1]), header.count == alignments.count
+    else { return nil }
+    var rows: [[String]] = []
+    var next = start + 2
+    while next < lines.count, let row = tableCells(lines[next]) {
+      rows.append(row)
+      next += 1
+    }
+    return (MarkdownTable(header: header, alignments: alignments, rows: rows), next)
+  }
+
+  /// 表の行のセル。区切りの `|` が1つ以上ある行を表の行とみなす（先頭の `|` はあってもなくてもよい）。
+  /// 行の中のコード・`\|` の中の `|` では分けない。
+  /// コードは同じ数の「`」で閉じられているときだけとみなす（閉じない「`」はただの文字）
+  static func tableCells(_ line: String) -> [String]? {
+    let trimmed = line.trimmingCharacters(in: .whitespaces)
+    let leadingPipe = trimmed.hasPrefix("|")
+    guard !trimmed.isEmpty, trimmed != "|" else { return nil }
+    // 先頭の | がない見出し・コードの囲み・区切り線・リスト・引用の行は、それぞれのブロックを優先する
+    // （表を始めるときも、表の本文を読み進めるときも、その行で表を終える）
+    if !leadingPipe, startsOtherBlock(line) { return nil }
+    let characters = Array(leadingPipe ? trimmed.dropFirst() : trimmed[...])
+    var splits = leadingPipe ? 1 : 0
+    var cells: [String] = []
+    var current = ""
+    var index = 0
+    var escaped = false
+    while index < characters.count {
+      let character = characters[index]
+      if escaped {
+        current.append(character)
+        escaped = false
+        index += 1
+        continue
+      }
+      switch character {
+      case "\\":
+        escaped = true
+        current.append(character)
+        index += 1
+      case "`":
+        let run = backtickRun(characters, at: index)
+        if let close = closingBacktickRun(characters, length: run, after: index + run) {
+          // コードの中の `|` では分けない
+          current.append(contentsOf: characters[index..<(close + run)])
+          index = close + run
+        } else {
+          current.append(contentsOf: characters[index..<(index + run)])
+          index += run
+        }
+      case "|":
+        cells.append(current.trimmingCharacters(in: .whitespaces))
+        current = ""
+        splits += 1
+        index += 1
+      default:
+        current.append(character)
+        index += 1
+      }
+    }
+    // `|` で区切られていない行は表の行ではない
+    guard splits > 0 else { return nil }
+    // 最後の `|` がない行も、残りを最後のセルにする
+    let rest = current.trimmingCharacters(in: .whitespaces)
+    if !rest.isEmpty { cells.append(rest) }
+    // `\|` は表示では `|` にする
+    cells = cells.map { $0.replacingOccurrences(of: "\\|", with: "|") }
+    return cells.isEmpty ? nil : cells
+  }
+
+  /// 表より優先するブロックの始まりの行か
+  private static func startsOtherBlock(_ line: String) -> Bool {
+    let trimmed = line.trimmingCharacters(in: .whitespaces)
+    return openingFence(trimmed) != nil || isRule(trimmed) || heading(trimmed) != nil
+      || listItem(line) != nil || quoteLine(trimmed) != nil
+  }
+
+  /// `index` から続く「`」の数
+  private static func backtickRun(_ characters: [Character], at index: Int) -> Int {
+    var end = index
+    while end < characters.count, characters[end] == "`" { end += 1 }
+    return end - index
+  }
+
+  /// `start` 以降で、ちょうど `length` 個続く「`」の始まり。なければ `nil`
+  private static func closingBacktickRun(_ characters: [Character], length: Int, after start: Int)
+    -> Int?
+  {
+    var index = start
+    while index < characters.count {
+      guard characters[index] == "`" else {
+        index += 1
+        continue
+      }
+      let run = backtickRun(characters, at: index)
+      if run == length { return index }
+      index += run
+    }
+    return nil
+  }
+
+  /// 区切りの行（`|---|:---:|---:|`）の列ごとの寄せ。区切りの行でなければ `nil`
+  static func tableAlignments(_ line: String) -> [MarkdownTable.Alignment]? {
+    guard let cells = tableCells(line) else { return nil }
+    var alignments: [MarkdownTable.Alignment] = []
+    for cell in cells {
+      // 先頭の「:」（なくてもよい）・続く「-」・末尾の「:」（なくてもよい）の順のときだけ区切りとみなす
+      let marks = cell.trimmingCharacters(in: .whitespaces)
+      var inner = Substring(marks)
+      if inner.hasPrefix(":") { inner = inner.dropFirst() }
+      if inner.hasSuffix(":") { inner = inner.dropLast() }
+      guard !inner.isEmpty, inner.allSatisfy({ $0 == "-" }) else { return nil }
+      let leading = marks.hasPrefix(":")
+      let trailing = marks.hasSuffix(":")
+      alignments.append(
+        leading && trailing ? .center : trailing ? .trailing : .leading)
+    }
+    return alignments
   }
 
   static func quoteLine(_ trimmed: String) -> String? {
