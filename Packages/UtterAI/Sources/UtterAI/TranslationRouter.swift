@@ -95,8 +95,7 @@ public struct TranslationRouter: TranslationSending {
             case .text(let text):
               parser.append(text)
               let draft = Self.parse(parser, final: false, for: request).draft
-              // 前に出した途中の訳案がある間は、空になったこと（区切りの後の書き直し）も知らせて消す
-              if draft != lastDraft, !draft.isEmpty || lastDraft != nil {
+              if Self.announces(draft, after: lastDraft) {
                 lastDraft = draft
                 continuation.yield(.partial(draft))
               }
@@ -140,6 +139,11 @@ public struct TranslationRouter: TranslationSending {
         }
         continuation.onTermination = { _ in task.cancel() }
       })
+  }
+
+  /// 途中の訳案を知らせるか。前に出した途中の訳案がある間は、空になったこと（区切りの後の書き直し）も知らせて消す
+  static func announces(_ draft: TranslationDraft, after last: TranslationDraft?) -> Bool {
+    draft != last && (!draft.isEmpty || last != nil)
   }
 
   /// 届いた分を分ける。URL 翻訳（TRN-19）では、区切りの行の書き忘れ・重複があっても要約を使えるようにそろえる

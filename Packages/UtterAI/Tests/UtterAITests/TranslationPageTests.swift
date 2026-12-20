@@ -131,15 +131,18 @@ struct TranslationPageTests {
   }
 
   @Test("TRN-19: 区切りの行が届いて本文が空になったら、前の途中の訳案を消すことを知らせる")
-  func partialClearsWhenMarkerArrives() async {
-    let events = await collect(
-      StubAIStreamingProvider.chunks(["# 仮の題名\n", "@@N1:natural\n"]), request())
-    let partials = events.compactMap { event -> TranslationDraft? in
-      if case .partial(let draft) = event { draft } else { nil }
-    }
-    // 断片がまとめて届いたときは、仮の題名を出さないため消す必要もない。出したときは最後に空を知らせる
-    let texts = partials.map { $0.candidates.map(\.text) }
-    #expect(texts.isEmpty || texts == [["# 仮の題名"], [""]])
+  func partialClearsWhenMarkerArrives() {
+    // 途中通知は最新の1つだけを残して間引くため、ストリームではなく届いた分ごとの判定を確かめる
+    var parser = TranslationStreamParser(nonce: Self.nonce)
+    parser.append("# 仮の題名\n")
+    let first = TranslationRouter.parse(parser, final: false, for: request()).draft
+    #expect(first.candidates.map(\.text) == ["# 仮の題名"])
+    #expect(TranslationRouter.announces(first, after: nil))
+    parser.append("@@N1:natural\n")
+    let cleared = TranslationRouter.parse(parser, final: false, for: request()).draft
+    #expect(cleared.isEmpty)
+    #expect(TranslationRouter.announces(cleared, after: first))
+    #expect(!TranslationRouter.announces(cleared, after: nil))
   }
 
   @Test("TRN-19: ページを読む前の前置きは捨て、区切りの後のまとめを訳案にする")
