@@ -171,7 +171,9 @@ final class TranslationWindow: TranslationPresenting {
     if !model.cancelSituationEditing() { close() }
   }
 
-  private func presentIfNeeded() {
+  /// - Parameter resetsEditing: 状況の入力・調整パネルを閉じてから開くか。本体ウィンドウから中身を移すときは、
+  ///   打ちかけの状況を続けられるよう閉じない（TRN-14）
+  private func presentIfNeeded(resetsEditing: Bool = true) {
     // 本体ウィンドウの中に出している間は、翻訳ウィンドウを開かない
     if isInMainWindow { return }
     if let panel, panel.isVisible { return }
@@ -186,8 +188,10 @@ final class TranslationWindow: TranslationPresenting {
     panel.onEscape = { [weak self, weak panel] in
       self?.escape(close: { panel?.close() })
     }
-    model.isEditingSituation = false
-    model.isAdjustPanelOpen = false
+    if resetsEditing {
+      model.isEditingSituation = false
+      model.isAdjustPanelOpen = false
+    }
     self.panel = panel
     panel.present(
       TranslationWindowView(model: model, actions: actions ?? Self.inactiveActions),
@@ -200,7 +204,7 @@ final class TranslationWindow: TranslationPresenting {
       // 本体ウィンドウ（アプリを前面にする）ではなく翻訳ウィンドウへ中身を移す。本体ウィンドウはホームへ戻す
       mainWindowLeave = nil
       leave()
-      presentIfNeeded()
+      presentIfNeeded(resetsEditing: false)
       return true
     }
     return panel?.bringToFront() ?? false

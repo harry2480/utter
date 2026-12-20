@@ -90,7 +90,7 @@ struct MainWindowView: View {
     {
       TranslationMainWindowScreen(translation: translation, navigation: navigation)
         .frame(minWidth: 880, minHeight: 600)
-        .utterWindowRoot()
+        .utterSystemAppearanceWindowRoot()
     } else {
       splitView
     }
