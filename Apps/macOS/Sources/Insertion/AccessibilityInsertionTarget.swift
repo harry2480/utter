@@ -29,6 +29,12 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
     static let selectedTextRange = "AXSelectedTextRange"
     static let secureTextFieldSubrole = "AXSecureTextField"
     static let boundsForRange = "AXBoundsForRange"
+    static let parent = "AXParent"
+    static let focusedWindow = "AXFocusedWindow"
+    static let children = "AXChildren"
+    static let webAreaRole = "AXWebArea"
+    static let selectedTextMarkerRange = "AXSelectedTextMarkerRange"
+    static let stringForTextMarkerRange = "AXStringForTextMarkerRange"
   }
 
   private struct Element {
@@ -143,6 +149,124 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
   func selectedText(of target: InsertionTargetID) -> String? {
     registry.element(for: target).flatMap { string($0.element, Attribute.selectedText) }
   }
+
+  func documentSelection(of target: InsertionTargetID) -> DocumentSelection {
+    guard let element = registry.element(for: target) else { return .noDocument }
+    // 応答の遅いアプリでメインスレッドを止め続けないよう、探して読むまでの全体の時間を限る
+    let deadline = ContinuousClock.now + Self.documentSearchBudget
+    // 待ち時間の設定は要素に残る。入力欄の要素は registry が持ち続けるため、探し終えたら元の待ち時間に戻す
+    defer { AXUIElementSetMessagingTimeout(element.element, Self.messagingTimeout) }
+    var foundArea = false
+    var text: String?
+    // 本文を見つけたらその場で選択を読む（残りの探索で時間を使い切っても、見つけた本文の選択を読めるように）
+    forEachWebArea(around: element, until: deadline) { area in
+      foundArea = true
+      // 空白だけの選択は使えないため、探すのをやめずに次の本文を調べる
+      guard let selected = selectedText(inWebArea: area, until: deadline),
+        !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      else { return false }
+      text = selected
+      return true
+    }
+    if let text { return .text(text) }
+    return foundArea ? .empty : .noDocument
+  }
+
+  /// 入力欄を含む Web の本文（`AXWebArea`）を近いものから順に `visit` に渡す。`visit` が `true` を返したらやめる。
+  /// アプリの要素そのものを入力対象にした Electron 製のアプリは親をたどれないため、フォーカス中のウインドウの中から探す
+  private func forEachWebArea(
+    around element: Element, until deadline: ContinuousClock.Instant,
+    _ visit: (AXUIElement) -> Bool
+  ) {
+    var visited = 0
+    if !element.isApplicationLevel {
+      var current = element.element
+      for _ in 0..<Self.ancestorLimit {
+        guard limit(current, until: deadline) else { return }
+        if string(current, Attribute.role) == Attribute.webAreaRole {
+          visited += 1
+          if visit(current) || visited >= Self.webAreaLimit { return }
+        }
+        guard limit(current, until: deadline),
+          let parent = copy(current, Attribute.parent),
+          CFGetTypeID(parent) == AXUIElementGetTypeID()
+        else { break }
+        current = unsafeDowncast(parent, to: AXUIElement.self)
+      }
+    }
+    guard visited == 0 else { return }
+    let app = AXUIElementCreateApplication(element.pid)
+    guard limit(app, until: deadline), let window = copy(app, Attribute.focusedWindow),
+      CFGetTypeID(window) == AXUIElementGetTypeID()
+    else { return }
+    forEachWebArea(below: unsafeDowncast(window, to: AXUIElement.self), until: deadline, visit)
+  }
+
+  /// ウインドウの下を浅いほうから探して、見つけた `AXWebArea` を `visit` に渡す。
+  /// 応答の遅いアプリで止まり続けないよう、調べる要素の数を限る
+  private func forEachWebArea(
+    below root: AXUIElement, until deadline: ContinuousClock.Instant,
+    _ visit: (AXUIElement) -> Bool
+  ) {
+    var queue = [root]
+    var checked = 0
+    var areas = 0
+    while !queue.isEmpty, checked < Self.descendantLimit, areas < Self.webAreaLimit {
+      let current = queue.removeFirst()
+      checked += 1
+      guard limit(current, until: deadline) else { return }
+      if string(current, Attribute.role) == Attribute.webAreaRole {
+        // 本文の中までは探さない（中の要素は多い）
+        areas += 1
+        if visit(current) { return }
+        continue
+      }
+      guard limit(current, until: deadline) else { return }
+      if let children = copy(current, Attribute.children) as? [AXUIElement] {
+        queue.append(contentsOf: children)
+      }
+    }
+  }
+
+  /// `AXWebArea` で選択中のテキスト。`AXSelectedText` で読めなければ、選択の位置（`AXSelectedTextMarkerRange`）から読む。
+  /// 締切を過ぎてから読めた文は使わない
+  private func selectedText(inWebArea area: AXUIElement, until deadline: ContinuousClock.Instant)
+    -> String?
+  {
+    guard limit(area, until: deadline) else { return nil }
+    if let text = string(area, Attribute.selectedText), !text.isEmpty {
+      return ContinuousClock.now < deadline ? text : nil
+    }
+    guard limit(area, until: deadline), let range = copy(area, Attribute.selectedTextMarkerRange),
+      limit(area, until: deadline)
+    else { return nil }
+    var value: CFTypeRef?
+    guard
+      AXUIElementCopyParameterizedAttributeValue(
+        area, Attribute.stringForTextMarkerRange as CFString, range, &value) == .success,
+      ContinuousClock.now < deadline
+    else { return nil }
+    return value as? String
+  }
+
+  /// 次の問い合わせの待ち時間を、締切までの残り時間以下にする。締切を過ぎていれば `false`
+  private func limit(_ element: AXUIElement, until deadline: ContinuousClock.Instant) -> Bool {
+    let remaining = deadline - ContinuousClock.now
+    guard remaining > .zero else { return false }
+    let seconds =
+      Double(remaining.components.seconds) + Double(remaining.components.attoseconds) / 1e18
+    AXUIElementSetMessagingTimeout(element, min(Self.messagingTimeout, Float(seconds)))
+    return true
+  }
+
+  /// 入力欄から親をたどる段数の上限
+  private static let ancestorLimit = 80
+  /// ウインドウの下で調べる要素の数の上限
+  private static let descendantLimit = 300
+  /// 集める `AXWebArea` の数の上限
+  private static let webAreaLimit = 4
+  /// 本文を探して選択中の文を読むまでの全体の時間の上限（超えたら探すのをやめ、読めなかったとする）
+  private static let documentSearchBudget: Duration = .milliseconds(500)
 
   func select(_ range: FieldSnapshot.Selection, in target: InsertionTargetID) -> Bool {
     guard let element = registry.element(for: target)?.writableElement,

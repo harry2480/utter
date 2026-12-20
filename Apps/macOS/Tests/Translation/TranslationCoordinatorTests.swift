@@ -122,6 +122,53 @@ struct TranslationCoordinatorTests {
     #expect(finished == 1)
   }
 
+  @Test("TRN-02: 入力欄の選択が空でも、入力欄を含む本文で選んだ文があれば、その文で訳す（Electron 製のチャットアプリ）。置き換えない")
+  func documentSelectionWithEmptyFieldSelection() async {
+    field.selection = FieldSnapshot.Selection(location: 0, length: 0)
+    selectionField.document = .text("Selected in the page.")
+    let coordinator = coordinator()
+    await translated(coordinator)
+
+    #expect(coordinator.content?.source == "Selected in the page.")
+    #expect(coordinator.content?.canReplace == false)
+    #expect(await coordinator.replace() == .noCandidate)
+    #expect(field.value == Self.value)
+  }
+
+  @Test("TRN-02: 入力欄の選択中の文を読めなくても、本文で選んだ文があれば訳す")
+  func documentSelectionWithUnreadableField() async {
+    field.readable = false
+    selectionField.selectedTextReadable = false
+    selectionField.document = .text("Selected in the page.")
+    let coordinator = coordinator()
+    await translated(coordinator)
+
+    #expect(coordinator.content?.source == "Selected in the page.")
+    #expect(coordinator.content?.canReplace == false)
+  }
+
+  @Test("TRN-02: 入力欄でも本文でも選んでいなければ（本文が空白だけを含む）、選択なしで始めない")
+  func noSelectionAnywhere() {
+    field.selection = FieldSnapshot.Selection(location: 0, length: 0)
+    let coordinator = coordinator()
+    #expect(coordinator.begin() == .noSelection)
+    selectionField.document = .empty
+    #expect(coordinator.begin() == .noSelection)
+    selectionField.document = .text("  \n")
+    #expect(coordinator.begin() == .noSelection)
+    #expect(sender.requests.isEmpty)
+  }
+
+  @Test("TRN-02: 入力欄で選んでいれば、本文の選択より入力欄を使う")
+  func fieldSelectionWinsOverDocument() async {
+    selectionField.document = .text("Selected in the page.")
+    let coordinator = coordinator()
+    await translated(coordinator)
+
+    #expect(coordinator.content?.source == "Thanks.")
+    #expect(coordinator.content?.canReplace == true)
+  }
+
   @Test("TRN-02: 入力欄で選んだ文は、これまでどおり置き換えられる")
   func editableSelectionCanReplace() async {
     let coordinator = coordinator()

@@ -201,7 +201,7 @@ final class TranslationCoordinator {
     // 引き継ぎのときは、値と選択範囲を確かめられる入力欄だけを使う（選択中の文だけを読む経路は使わない）
     let reading =
       handoff == nil
-      ? selection.captureAllowingTextOnly()
+      ? selection.captureAllowingTextOnly(includingDocument: true)
       : selection.capture().map { SelectionReading(selection: $0, canReplace: true) }
     switch reading {
     case .success(let value):
@@ -228,7 +228,7 @@ final class TranslationCoordinator {
   @discardableResult
   func beginInOpenWindow() -> SelectionCaptureFailure? {
     guard isWindowOpen else { return begin() }
-    switch selection.captureAllowingTextOnly() {
+    switch selection.captureAllowingTextOnly(includingDocument: true) {
     case .failure(let failure):
       return failure
     case .success(let value):
