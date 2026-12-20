@@ -154,12 +154,16 @@ final class AccessibilityInsertionTarget: InsertionTargetInspector, RealtimeDire
     guard let element = registry.element(for: target) else { return .noDocument }
     // 応答の遅いアプリでメインスレッドを止め続けないよう、探して読むまでの全体の時間を限る
     let deadline = ContinuousClock.now + Self.documentSearchBudget
+    // 待ち時間の設定は要素に残る。入力欄の要素は registry が持ち続けるため、探し終えたら元の待ち時間に戻す
+    defer { AXUIElementSetMessagingTimeout(element.element, Self.messagingTimeout) }
     var foundArea = false
     var text: String?
     // 本文を見つけたらその場で選択を読む（残りの探索で時間を使い切っても、見つけた本文の選択を読めるように）
     forEachWebArea(around: element, until: deadline) { area in
       foundArea = true
-      guard let selected = selectedText(inWebArea: area, until: deadline), !selected.isEmpty
+      // 空白だけの選択は使えないため、探すのをやめずに次の本文を調べる
+      guard let selected = selectedText(inWebArea: area, until: deadline),
+        !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       else { return false }
       text = selected
       return true
