@@ -73,7 +73,50 @@ struct MarkdownText: View {
         .frame(height: 1)
         .padding(.vertical, 2)
         .accessibilityHidden(true)
+    case .table(let table):
+      tableView(table)
     }
+  }
+
+  /// 表。見出しの行は太字にし、行の間に線を引く。セルの中の強調・コード・リンクは本文と同じく解く
+  private func tableView(_ table: MarkdownTable) -> some View {
+    Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 6) {
+      GridRow {
+        ForEach(Array(table.header.enumerated()), id: \.offset) { column, cell in
+          tableCell(cell, alignment: table.alignments[column]).fontWeight(.semibold)
+        }
+      }
+      Divider().gridCellUnsizedAxes(.horizontal)
+      ForEach(Array(table.rows.enumerated()), id: \.offset) { rowIndex, row in
+        GridRow {
+          ForEach(Array(row.enumerated()), id: \.offset) { column, cell in
+            tableCell(cell, alignment: table.alignments[column])
+          }
+        }
+        if rowIndex < table.rows.count - 1 {
+          Divider().gridCellUnsizedAxes(.horizontal)
+        }
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, 8)
+    .background(UtterTheme.translationCard, in: RoundedRectangle(cornerRadius: 8))
+  }
+
+  private func tableCell(_ text: String, alignment: MarkdownTable.Alignment) -> some View {
+    let frameAlignment: Alignment =
+      switch alignment {
+      case .leading: .leading
+      case .center: .center
+      case .trailing: .trailing
+      }
+    return Text(MarkdownInline.styled(text))
+      .font(.system(size: max(size - 1, 10)))
+      .lineSpacing(2)
+      .fixedSize(horizontal: false, vertical: true)
+      .frame(maxWidth: .infinity, alignment: frameAlignment)
+      .gridColumnAlignment(
+        alignment == .center ? .center : alignment == .trailing ? .trailing : .leading)
   }
 
   private func paragraph(_ text: String, font: Font? = nil) -> some View {

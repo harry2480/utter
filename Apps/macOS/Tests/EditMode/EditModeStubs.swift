@@ -19,6 +19,8 @@ final class StubEditField: EditFieldAccess {
   private(set) var selections: [FieldSnapshot.Selection] = []
   /// `kAXSelectedTextAttribute` を読んだ回数（読まないことを確かめる）
   private(set) var selectedTextReads = 0
+  /// 入力欄を含む文書（Web の本文）で選択中のテキスト。既定は文書の中にない入力欄
+  var document: DocumentSelection = .noDocument
 
   init(field: FakeTextField, target: InsertionTargetID, log: InsertionLog) {
     self.field = field
@@ -51,6 +53,10 @@ final class StubEditField: EditFieldAccess {
     }
     if let selectedTextOverride { return selectedTextOverride }
     return SelectionReplacer.text(in: field.value, at: selection)
+  }
+
+  func documentSelection(of target: InsertionTargetID) -> DocumentSelection {
+    target == self.target ? document : .noDocument
   }
 
   func select(_ range: FieldSnapshot.Selection, in target: InsertionTargetID) -> Bool {
