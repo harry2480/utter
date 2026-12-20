@@ -14,7 +14,7 @@ description: Issue 群を1つずつ、計画 → 実装 → レビュー → Cod
 
 1. **前提を確かめる** — 前提の Issue がマージ済みかを確かめる。済んでいなければ、着手できる別の Issue へ進む
 2. **計画** — 完了条件・[docs/要件定義.md](../../../docs/要件定義.md)・[docs/アーキテクチャ.md](../../../docs/アーキテクチャ.md) を読み、変えるファイルとテストを決める
-3. **実装** — main からブランチ（`feature/…`）を切って実装する。テストの表示名には Issue 番号ではなく機能 ID を入れる（`ASK-08`・`TRN-03` など）。文書（アーキテクチャ・実機確認の手順）も同じブランチで直す
+3. **実装** — main からブランチ（`feature/…`）を切って実装する（まだマージされていない前の作業に依存するときは、そのブランチから切る）。PR に出せる大きさ（テスト込み500行まで）の単位で切り、後から別のブランチに分け直さない。テストの表示名には Issue 番号ではなく機能 ID を入れる（`ASK-08`・`TRN-03` など）。文書（アーキテクチャ・実機確認の手順）も同じブランチで直す
 4. **検証** — `scripts/verify.sh`（macOS だけの変更なら `scripts/verify.sh macos`）を回す。**通ったときだけコミット・push する**（手順5・6で直したときも同じ）。コミットしたら、下の「実機用ビルド」に従って `local/device-build` にも取り込む
 5. **レビュー** — 差分をレビューする（`review` スキル、または `code-reviewer` エージェント）。指摘を直して検証し直し、通ったらコミット・push する
 6. **Codex レビュー** — `codex review --base main`（未コミットの差分なら `codex review --uncommitted`）を回し、指摘を直して検証し直し、通ったらコミット・push する
@@ -27,8 +27,8 @@ description: Issue 群を1つずつ、計画 → 実装 → レビュー → Cod
    - 2回目以降のレビューで直すのは、CLAUDE.md の「CodeRabbit の指摘への対応」の3つ（プライバシーの規約違反・ビルドや CI の失敗・普通の使い方で起きる不具合）だけにする。それ以外のエッジケースは直さず、見送る理由をスレッドに日本語で返信して `@coderabbitai approve` を頼む
    - 直した修正は `local/device-build` にも取り込む（PR の側だけを直すと、実機の版が PR より古くなる）
    - 直した後の再レビューは、枠が戻る時刻に `scripts/coderabbit-rereview.sh <PR> <時刻>` で依頼する
-9. **マージ** — CodeRabbit の Approve と CI の成功がそろったら（`@coderabbitai ignore` を付けた PR は CodeRabbit がレビューしないため、手順5・6のレビューの指摘を直し終えたうえで CI の成功だけを条件にする）、`scripts/merge-pr.sh <PR>` でマージする。続いて main を開いている作業場所（`git worktree list` で探す。ふつうはリポジトリの元のフォルダ）に移って `git pull` で最新にする（PR の worktree の中では main を開けない）。PR 用に作った worktree は `git worktree remove` で片付ける。Issue が閉じたかを確かめる
-10. **後続の取り込み** — 進めている後続の Issue のブランチに main を取り込み直し、検証し直す
+9. **マージ** — CodeRabbit の Approve と CI の成功がそろったら（`@coderabbitai ignore` を付けた PR は CodeRabbit がレビューしないため、手順5・6のレビューの指摘を直し終えたうえで CI の成功だけを条件にする）、`scripts/merge-pr.sh <PR>` でマージする。続いて main を開いている作業場所（`git worktree list` で探す。ふつうはリポジトリの元のフォルダ）に移って `git pull` で最新にする（PR の worktree の中では main を開けない）。PR 用に作った worktree は `git worktree remove` で片付ける。`local/device-build` にも main をマージする。Issue が閉じたかを確かめる
+10. **後続の取り込み** — 進めている後続の Issue のブランチに main をマージし直し（リベースしない）、検証し直す
 
 すべての Issue を終えたら、閉じた Issue・残った Issue と残る理由（実機確認など）をまとめて報告する。
 
@@ -61,13 +61,15 @@ description: Issue 群を1つずつ、計画 → 実装 → レビュー → Cod
 
 ## 実機用ビルド（local/device-build）
 
-PR を順に出している間も、実機には実装をすべて終えた最新の状態を入れておく。PR のブランチは main から切り、実機は `local/device-build`（main に未マージのブランチをすべてマージした統合ブランチ。push しない）から入れる。
+PR を順に出している間も、実機には実装をすべて終えた最新の状態を入れておく。そのために、**PR に出すブランチと、実機用ビルドに取り込むブランチを同じものにする**。実機は `local/device-build`（main に未マージのブランチをすべてマージした統合ブランチ。push しない）から入れる。
 
-- 実装をコミットしたら、そのブランチを `local/device-build` にもマージする。PR の作成や CodeRabbit の枠を待っている間に足した実装も同じ
-- レビュー（手順5・6・8）で直した修正も、`local/device-build` にマージし直す
+- 実装をコミットしたら、そのブランチをそのまま `local/device-build` にマージする。PR の作成や CodeRabbit の枠を待っている間に足した実装も同じ
+- PR は、`local/device-build` にマージしたのと同じブランチで出す。同じ変更を別のブランチに作り直さない（cherry-pick・中身の写し・分け直しをしない）。作り直したコミットにレビューの修正が入って main に入ると、`local/device-build` の元のコミットと競合する
+- レビュー（手順5・6・8）の修正も同じブランチにコミットし、`local/device-build` にマージし直す
+- `local/device-build` にマージしたブランチはリベースしない（コミットが作り直されて二重になる）。main の変更が要るときは main をブランチにマージする
 - 実機に入れるときは、1本の PR のブランチからではなく `local/device-build` からビルドする
-- すでに `local/device-build` にある実装を PR に分けて出すときも、ブランチは main から切り、載せる中身は `local/device-build` の最新の版から持ってくる（名前の合う古いブランチの版を使わない）。分けた PR のブランチを全部重ねた内容と `local/device-build` を `git diff` で比べ、抜けがあれば PR を出す前に利用者に伝える
-- PR がマージされたら、`local/device-build` を main から作り直し、未マージのブランチを取り込み直す
+- PR がマージされたら（`scripts/merge-pr.sh` はマージコミットで入れる）、`local/device-build` に main をマージする。同じコミットなので競合しない。作り直す必要はない
+- `local/device-build` に直接コミットしない（PR のブランチにない変更が実機にだけ残る）
 
 ## レビューの待ち方
 
