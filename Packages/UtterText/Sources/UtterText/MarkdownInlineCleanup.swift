@@ -34,12 +34,14 @@ public enum MarkdownInlineCleanup {
       codes.append(String(characters[index..<(close + run)]))
       index = close + run
     }
-    var result = simplifyOutsideCode(masked)
-    for (number, code) in codes.enumerated().reversed() {
-      result = result.replacingOccurrences(
-        of: "\(codeMarkOpen)\(number)\(codeMarkClose)", with: code)
+    // 目印は1回の走査で戻す（戻したコードの中にある目印と同じ文字は、展開し直さない）
+    return replacing(
+      "\(codeMarkOpen)([0-9]+)\(codeMarkClose)", in: simplifyOutsideCode(masked),
+      caseInsensitive: false
+    ) { groups in
+      guard let number = Int(groups[1]), codes.indices.contains(number) else { return groups[0] }
+      return codes[number]
     }
-    return result
   }
 
   /// 行の中のコードの目印（私用の文字。応答の文には出てこない）

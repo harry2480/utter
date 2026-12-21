@@ -49,6 +49,10 @@ struct MarkdownInlineCleanupTests {
     // 中身の前後のタブも記号の外に出す。中身に「`」があるコードは長い区切りで囲む
     #expect(MarkdownInlineCleanup.simplify("<b>\tx\t</b>") == "\t**x**\t")
     #expect(MarkdownInlineCleanup.simplify("<code>a`b</code>") == "`` a`b ``")
+    // コードの中に目印と同じ文字があっても、展開し直さずそのまま戻す
+    let marked = "`\u{E000}0\u{E001}` と `\u{E000}1\u{E001}` <b>x</b>"
+    #expect(
+      MarkdownInlineCleanup.simplify(marked) == "`\u{E000}0\u{E001}` と `\u{E000}1\u{E001}` **x**")
     // タグだけの行の判定は、小文字のタグだけ
     #expect(!MarkdownInlineCleanup.isTagOnlyLine("<P>"))
     #expect(MarkdownInlineCleanup.isTagOnlyLine("<p>"))
