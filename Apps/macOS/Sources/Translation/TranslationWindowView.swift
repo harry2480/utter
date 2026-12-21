@@ -628,7 +628,7 @@ struct TranslationWindowView: View {
           HStack {
             Spacer()
             PrimaryButton(title: "ページを読みに行く") { actions.confirmPageReading() }
-              .help("リンクを Claude に渡し、ページを読んでまとめます")
+              .help("リンクを Claude に渡し、ページを読んで全文訳します")
           }
         }
       }
@@ -673,8 +673,8 @@ struct TranslationWindowView: View {
   /// 訳案の上の見出し
   static func resultHeading(_ content: TranslationPanelContent) -> String {
     switch (content.isPage, content.phase == .finished) {
-    case (true, true): "ページをまとめました"
-    case (true, false): "ページをまとめています…"
+    case (true, true): "ページを訳しました"
+    case (true, false): "ページを訳しています…"
     case (false, true): "翻訳しました"
     case (false, false): "訳しています…"
     }
@@ -1092,7 +1092,7 @@ private struct TranslationResultCard: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      // URL 翻訳（TRN-19）のまとめは「わかりやすく」に書き直さないため、タブを出さない
+      // URL 翻訳（TRN-19）の訳は長いため「わかりやすく」に書き直さず、タブを出さない
       if !content.isPage { tabs }
       if showsPlain {
         plainBody
@@ -1107,7 +1107,7 @@ private struct TranslationResultCard: View {
           .padding(.bottom, 6)
           .accessibilityElement(children: .ignore)
           .accessibilityLabel(
-            content.isPage ? "ページのまとめ" : "訳案（\(TranslationMessage.name(of: shown.tone))）"
+            content.isPage ? "ページの訳" : "訳案（\(TranslationMessage.name(of: shown.tone))）"
           )
           .accessibilityValue(shown.text)
         // ヨミガナ（TRN-16）。表示するだけで、置き換え・コピー（Enter・⌘C）には入れない

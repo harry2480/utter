@@ -259,7 +259,7 @@ final class TranslationCoordinator {
       source: captured.text, sourceLanguage: sourceLanguage, target: target,
       canSpeak: !isPage && speaker.canSpeak(target),
       recentSituations: preferences.recentSituations)
-    // リンクのまとめでリンクを置き換えない（TRN-19）
+    // ページの訳でリンクを置き換えない（TRN-19）
     content.canReplace = canReplace && !isPage
     content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
     active = makeActive(
@@ -766,7 +766,7 @@ final class TranslationCoordinator {
     let tones: [TranslationTone] =
       if case .adjust(let previous, _) = kind { previous.map(\.tone) } else { [.natural] }
     // 状況は訳し方の指示のため、訳す・言い直す・わかりやすくするときだけ添える（戻し訳は直訳寄りに戻すだけ）
-    // URL 翻訳（TRN-19）はページをまとめるだけで、状況・文体・キーフレーズ・ヨミガナは使わない
+    // URL 翻訳（TRN-19）はページを全文訳するだけで、状況・文体・キーフレーズ・ヨミガナは使わない
     let isPage = kind == .readPage
     let situation: String? =
       switch kind {
@@ -1035,7 +1035,7 @@ final class TranslationCoordinator {
   func askFollowUp(_ text: String) -> Bool {
     // 履歴がオフの間に送った質問を含む会話は、オンに戻した後に回答が届いても保存しない
     if !history.isEnabled, let active { refusedHistoryIDs.insert(active.historyID) }
-    // URL 翻訳（TRN-19）のまとめには続きの質問を送らない
+    // URL 翻訳（TRN-19）の訳には続きの質問を送らない
     guard var translation = active, translation.content.canFollowUp, !translation.content.isPage
     else { return false }
     // 書き込みを待って開こうとしていた履歴は開かない（今の画面で質問した）

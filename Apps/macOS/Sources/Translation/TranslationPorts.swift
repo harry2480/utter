@@ -418,7 +418,7 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 履歴にも保存し、開き直すと出す
   var followUps: [TranslationFollowUpTurn] = []
 
-  /// URL 翻訳（TRN-19）か。原文がリンク1つだけなら、訳さずに Claude にそのページを読ませてまとめる。
+  /// URL 翻訳（TRN-19）か。原文がリンク1つだけなら、Claude にそのページを読ませて全文訳する。
   /// 言い直し・戻し訳・わかりやすく・読み上げ・状況（@）・置き換えは使わない
   var isPage: Bool {
     TranslationPageLink(source) != nil
@@ -435,7 +435,7 @@ struct TranslationPanelContent: Hashable, Sendable {
   }
 
   /// 続きの質問を送れるか。全体が届いた訳案があり、ほかに送っておらず、往復数の上限に達していないときだけ
-  /// URL 翻訳（TRN-19）では出さない（続きの質問ではページを読めず、まとめにないことを推測で足しやすいため）
+  /// URL 翻訳（TRN-19）では出さない（続きの質問ではページを読めず、訳にないことを推測で足しやすいため）
   var canAskFollowUp: Bool {
     !isPage && canFollowUp
       && followUps.filter(\.isExchange).count < TranslationFollowUpLimits.maxTurns
