@@ -34,6 +34,8 @@ struct AskQuestionFieldView: NSViewRepresentable {
   var onHistory: () -> Void = {}
   /// フォーカスを得た・失ったとき
   var onFocusChange: (Bool) -> Void = { _ in }
+  /// 画像の貼り付け・ドロップを受ける（翻訳ウィンドウの画像を翻訳, TRN-14）。受けたら `true`。`nil` なら画像を受けない
+  var onImage: (@MainActor (NSPasteboard) -> Bool)?
 
   func makeNSView(context: Context) -> NSScrollView {
     let textView = AskQuestionTextView()
@@ -83,6 +85,12 @@ struct AskQuestionFieldView: NSViewRepresentable {
     textView.onSubmit = { context.coordinator.parent.onSubmit() }
     textView.onHistory = { context.coordinator.parent.onHistory() }
     textView.onFocusChange = { context.coordinator.parent.onFocusChange($0) }
+    if onImage != nil {
+      textView.onImage = { context.coordinator.parent.onImage?($0) ?? false }
+      textView.registerForDraggedTypes([.fileURL, .png, .tiff])
+    } else {
+      textView.onImage = nil
+    }
     if let focusRequest, focusRequest != context.coordinator.focusRequest {
       context.coordinator.focusRequest = focusRequest
       DispatchQueue.main.async { textView.window?.makeFirstResponder(textView) }
@@ -116,6 +124,8 @@ final class AskQuestionTextView: NSTextView {
   var onSubmit: (() -> Void)?
   var onHistory: (() -> Void)?
   var onFocusChange: ((Bool) -> Void)?
+  /// 画像の貼り付け・ドロップを受ける。受けたら `true`（文字の貼り付けは通常どおり入れる）
+  var onImage: ((NSPasteboard) -> Bool)?
   var placeholder = "" {
     didSet {
       // 案内文が変わったら描き直す（空のときだけ案内文を描くため）
@@ -127,6 +137,45 @@ final class AskQuestionTextView: NSTextView {
   var submitModifier: NSEvent.ModifierFlags = []
   var extraSubmitModifiers: [NSEvent.ModifierFlags] = []
   var extraNewlineModifiers: [NSEvent.ModifierFlags] = []
+
+  /// 画像を受ける欄では、画像だけの貼り付け（クリップボードに撮ったスクリーンショットなど）でも「ペースト」を使えるようにする
+  override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+    onImage == nil ? super.readablePasteboardTypes : super.readablePasteboardTypes + [.png, .tiff]
+  }
+
+  override func paste(_ sender: Any?) {
+    if let onImage, onImage(.general) { return }
+    super.paste(sender)
+  }
+
+  override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+    if onImage != nil, Self.hasImage(sender.draggingPasteboard) { return .copy }
+    return super.draggingEntered(sender)
+  }
+
+  override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+    if onImage != nil, Self.hasImage(sender.draggingPasteboard) { return .copy }
+    return super.draggingUpdated(sender)
+  }
+
+  override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+    if let onImage, Self.hasImage(sender.draggingPasteboard), onImage(sender.draggingPasteboard) {
+      return true
+    }
+    return super.performDragOperation(sender)
+  }
+
+  /// 画像のファイルか、画像の中身が載っているか
+  private static func hasImage(_ pasteboard: NSPasteboard) -> Bool {
+    if let urls = pasteboard.readObjects(
+      forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
+      urls.contains(where: TranslationImageInput.isImageFile)
+    {
+      return true
+    }
+    return pasteboard.availableType(from: [.png, .tiff]) != nil
+      && pasteboard.string(forType: .string) == nil
+  }
 
   override func becomeFirstResponder() -> Bool {
     let became = super.becomeFirstResponder()

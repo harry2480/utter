@@ -11,6 +11,71 @@ final class TranslationPanelModel {
   var content: TranslationPanelContent?
   /// 「@」の状況の入力欄を出しているか（#442）。出している間の Esc はウィンドウを閉じず、入力をやめる
   var isEditingSituation = false
+  /// 画像を翻訳（TRN-14）で、画像から文字を読み取っている状態
+  var imageReadState: TranslationImageReadState = .idle
+  /// 画像の中の文字を読み取る（Mac の中だけで読み、画像は送らない）
+  @ObservationIgnored var imageReader: any TranslationImageTextReading = VisionImageTextReader()
+  /// 読み取りの番号。読み取っている間に別の画像を受けたら、前の結果は使わない
+  @ObservationIgnored private var imageReadNumber = 0
+
+  /// 画像の読み取りをやめる（閉じた・送った・空の状態にしたとき）。後から届いた文字は入力欄に足さず、案内も消す
+  func cancelImageRead() {
+    imageReadNumber += 1
+    imageReadState = .idle
+  }
+
+  /// 画像の読み取りを始める。受けたときに番号を取り、読み取りの途中の案内を出す（閉じたあとに届いた結果を使わないため）
+  func beginImageRead() -> Int {
+    imageReadNumber += 1
+    imageReadState = .reading
+    return imageReadNumber
+  }
+
+  /// 画像から文字を読み取る（TRN-14）。読み取れたら、読む順に改行でつないだ文を返す。
+  /// 読めなければ理由を出して `nil`。読み取った文字はログに出さない
+  func readImage(_ input: TranslationImageInput) async -> String? {
+    await readImage(input, number: beginImageRead())
+  }
+
+  /// `beginImageRead()` で取った番号の読み取りを進める。ファイルの読み込み・画像の変換は UI の外で行う
+  func readImage(_ input: TranslationImageInput, number: Int) async -> String? {
+    guard number == imageReadNumber else { return nil }
+    let loaded = await Task.detached { input.loaded() }.value
+    guard number == imageReadNumber else { return nil }
+    let data: Data
+    switch loaded {
+    case .image(let image):
+      data = image
+    case .tooLarge:
+      imageReadState = .problem(.tooLarge)
+      return nil
+    case .unreadable, .file, .tiff:
+      imageReadState = .problem(.unreadable)
+      return nil
+    }
+    let lines: [String]
+    do {
+      lines = try await imageReader.readLines(in: data)
+    } catch {
+      guard number == imageReadNumber else { return nil }
+      AppLog.translation.notice(
+        "画像を読み込めませんでした: \(AppLog.label(String(describing: type(of: error))), privacy: .public)")
+      imageReadState = .problem(.unreadable)
+      return nil
+    }
+    guard number == imageReadNumber else { return nil }
+    let text = lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+      .joined(separator: "\n")
+    guard !text.isEmpty else {
+      imageReadState = .problem(.noText)
+      return nil
+    }
+    AppLog.translation.notice(
+      "画像から文字を読み取りました: \(lines.count, privacy: .public)行 \(text.count, privacy: .public)文字")
+    imageReadState = .idle
+    return text
+  }
+
   /// 入力画面の「@」で選んだ文脈や訳し方（TRN-14・#442）。次に訳す文に添える。空の状態にするたびに外す
   var emptySituation: String?
   /// 入力画面の「@」の候補を開いているか。開いている間の Esc はウィンドウを閉じず、候補を閉じる
@@ -163,6 +228,8 @@ final class TranslationPanelModel {
     guard content?.canAskFollowUp == true else { return }
     isAdjustPanelOpen = false
     isEditingSituation = false
+    // 訳す欄で受けた画像の文字を、質問の欄に足さない
+    cancelImageRead()
     composeMode = .question
     composeFocusRequest += 1
   }
@@ -175,6 +242,8 @@ final class TranslationPanelModel {
     isEditingSource = false
     emptySituation = nil
     isPickingEmptySituation = false
+    // 読み取りの途中で閉じたら、後から届いた文字を入力欄に足さない
+    cancelImageRead()
     isComposing = false
     isAdjustPanelOpen = false
     composeMode = .translate

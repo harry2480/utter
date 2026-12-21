@@ -276,6 +276,8 @@ struct TranslationWindowView: View {
     }
     // 入力画面で本文の最後に「@」を打ち足したら、文脈や訳し方の候補を開く（TRN-14）
     .onChange(of: composeDraft) { old, new in
+      // 画像を読めなかった理由は、利用者が文を打ち始めたら消す
+      if case .problem = model.imageReadState { model.imageReadState = .idle }
       guard model.content == nil, new.dropLast() == old,
         new.hasSuffix("@") || new.hasSuffix("＠")
       else { return }
@@ -377,7 +379,7 @@ struct TranslationWindowView: View {
     VStack(alignment: .leading, spacing: 16) {
       emptyComposeBox
       HStack(spacing: 16) {
-        comingSoonTile(title: "画像を翻訳", systemImage: "photo", detail: "貼り付けやドラッグ & ドロップでも")
+        imageTile
         comingSoonTile(
           title: "会話を翻訳", systemImage: "bubble.left.and.bubble.right", detail: "メールや DM など、文章の会話を翻訳"
         )
@@ -420,9 +422,11 @@ struct TranslationWindowView: View {
           extraSubmitModifiers: model.composeKeys.extraSubmit,
           extraNewlineModifiers: model.composeKeys.extraNewline,
           focusRequest: model.composeFocusRequest, fontSize: 19,
-          onSubmit: submitCompose, onFocusChange: { model.isComposing = $0 }
+          onSubmit: submitCompose, onFocusChange: { model.isComposing = $0 },
+          onImage: receiveImage
         )
         .frame(maxHeight: .infinity)
+        imageReadStatus
         emptySituationRow
         let characters = composeDraft.trimmingCharacters(in: .whitespacesAndNewlines).count
         if characters > TranslationComposeMode.translate.maxCharacters {
@@ -551,6 +555,86 @@ struct TranslationWindowView: View {
       }
     }
     .font(.callout)
+  }
+
+  /// 画像を翻訳（TRN-14）の入口。押すと画像のファイルを選ぶ。入力欄への貼り付け・ドラッグ & ドロップでも受ける
+  private var imageTile: some View {
+    Button(action: chooseImageFile) {
+      VStack(alignment: .leading, spacing: 8) {
+        Label("画像を翻訳", systemImage: "photo")
+          .font(.body.weight(.bold))
+        Text("貼り付けやドラッグ & ドロップでも")
+          .font(.callout)
+          .foregroundStyle(UtterTheme.translationSecondaryText)
+      }
+      .padding(.horizontal, 16)
+      .padding(.vertical, 14)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .overlay(
+        RoundedRectangle(cornerRadius: 18).strokeBorder(
+          UtterTheme.translationStroke, lineWidth: 1.5)
+      )
+      .contentShape(RoundedRectangle(cornerRadius: 18))
+    }
+    .buttonStyle(.plain)
+    .disabled(model.imageReadState == .reading)
+    .help("画像の中の文字を Mac の中で読み取り、入力欄に入れます（画像は送りません）")
+    .accessibilityLabel("画像を翻訳")
+    .accessibilityHint("画像のファイルを選びます。入力欄への貼り付けやドラッグ & ドロップでも読み取れます")
+  }
+
+  /// 画像から文字を読み取っている間と、読み取れなかったときの案内
+  @ViewBuilder private var imageReadStatus: some View {
+    switch model.imageReadState {
+    case .idle:
+      EmptyView()
+    case .reading:
+      HStack(spacing: 8) {
+        ProgressView().controlSize(.small)
+        Text("画像から文字を読み取っています…")
+      }
+      .font(.callout)
+      .foregroundStyle(UtterTheme.translationSecondaryText)
+    case .problem(let problem):
+      Label(problem.message, systemImage: "exclamationmark.circle")
+        .font(.callout)
+        .foregroundStyle(UtterTheme.translationSecondaryText)
+    }
+  }
+
+  /// 画像のファイルを選ぶ
+  private func chooseImageFile() {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.image]
+    panel.allowsMultipleSelection = false
+    panel.canChooseDirectories = false
+    // 翻訳ウィンドウは手前に浮かせているため、選ぶ画面をその上に出す
+    panel.level = .modalPanel
+    panel.message = "文字を読み取る画像を選んでください（画像は Mac の中で読み、送りません）"
+    panel.begin { response in
+      guard response == .OK, let url = panel.url else { return }
+      Task { @MainActor in
+        readImage(.file(url))
+      }
+    }
+  }
+
+  /// 入力欄に貼り付け・ドロップした画像を受ける。画像でなければ `false`（文字の貼り付けとして入れる）
+  private func receiveImage(_ pasteboard: NSPasteboard) -> Bool {
+    guard let input = TranslationImageInput.from(pasteboard) else { return false }
+    readImage(input)
+    return true
+  }
+
+  /// 画像から文字を読み取り、入力欄の後ろに足す（送らない。読み違いを直してから訳せるようにする）
+  private func readImage(_ input: TranslationImageInput) {
+    // 受けたときに番号を取る（読み取りが始まる前に閉じても、後から届いた文字を足さない）
+    let number = model.beginImageRead()
+    Task { @MainActor in
+      guard let text = await model.readImage(input, number: number) else { return }
+      composeDraft = TranslationImageInput.appending(text, to: composeDraft)
+      model.composeFocusRequest += 1
+    }
   }
 
   /// まだ使えない入口の点線の枠（準備中）
@@ -965,6 +1049,8 @@ struct TranslationWindowView: View {
       } else if mode == .translate, TranslationPageLink(composeDraft) != nil {
         pageLinkHint
       }
+      // 訳したあとの入力欄に入れた画像も、読み取りの途中と読めない理由を出す（TRN-14）
+      if mode == .translate { imageReadStatus }
       HStack(alignment: .bottom, spacing: 10) {
         adjustButton()
         AskQuestionFieldView(
@@ -974,7 +1060,9 @@ struct TranslationWindowView: View {
           extraSubmitModifiers: model.composeKeys.extraSubmit,
           extraNewlineModifiers: model.composeKeys.extraNewline,
           focusesOnAppear: false, focusRequest: model.composeFocusRequest,
-          onSubmit: submitCompose, onFocusChange: { model.isComposing = $0 }
+          onSubmit: submitCompose, onFocusChange: { model.isComposing = $0 },
+          // 画像を翻訳（TRN-14）は訳す欄だけで受ける（質問を打つ欄では受けない）
+          onImage: mode == .translate ? receiveImage : nil
         )
         .frame(height: 64)
         Button(action: submitCompose) {
@@ -1049,6 +1137,8 @@ struct TranslationWindowView: View {
   private func submitProofread() {
     guard actions.proofreadText(composeDraft, model.emptySituation) else { return }
     composeDraft = ""
+    // 読み取りの途中に送ったら、後から読み取れた文字を次の入力欄に足さない
+    model.cancelImageRead()
     focused = true
   }
 
@@ -1064,6 +1154,8 @@ struct TranslationWindowView: View {
         }
       guard sent else { return }
       composeDraft = ""
+      // 読み取りの途中に送ったら、後から読み取れた文字を次の入力欄に足さない
+      model.cancelImageRead()
       // 訳案の操作（Tab・Enter でコピー）に移る
       focused = true
     case .question:
