@@ -110,18 +110,19 @@ struct TranslationImageTextTests {
     }
 
     func release() {
-      waiters.forEach { $0.resume() }
+      for waiter in waiters { waiter.resume() }
       waiters = []
     }
   }
 
   @Test("TRN-14: 読み取りの途中でウィンドウを閉じたら、後から読み取れた文字は入力欄に足さない")
-  func resetDiscardsPendingRead() async {
+  func resetDiscardsPendingRead() async throws {
     let model = TranslationPanelModel()
     let reader = GatedReader()
     model.imageReader = reader
     let read = Task { await model.readImage(.image(Data([1]))) }
     for _ in 0..<10_000 where await !reader.started { await Task.yield() }
+    try #require(await reader.started)
     #expect(model.imageReadState == .reading)
 
     model.reset()
