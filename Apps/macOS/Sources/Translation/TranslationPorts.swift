@@ -691,6 +691,8 @@ struct TranslationHistoryList: Hashable, Sendable {
   var items: [Item] = []
   /// いま開いている翻訳の履歴の件。開いていなければ `nil`
   var selectedID: UUID?
+  /// 直前に消した件を「元に戻す」で戻せるか
+  var canUndoDeletion = false
 }
 
 extension TranslationHistoryList: CustomStringConvertible, CustomReflectable {

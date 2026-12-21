@@ -17,6 +17,8 @@ struct TranslationPanelActions {
   var openHistory: (UUID) -> Void
   /// 履歴を1件消す（TRN-12）
   var deleteHistory: (UUID) -> Void = { _ in }
+  /// 直前に消した履歴を戻す（TRN-12）
+  var undoDeleteHistory: () -> Void = {}
   var select: (TranslationTone) -> Void
   var selectNext: () -> Void
   var copy: () -> Void

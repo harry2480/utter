@@ -14,7 +14,7 @@ import SwiftUI
 /// - 外（ほかのアプリの窓など）を押したら、ふつうの窓の高さに下げ、押した窓の後ろへ回す（閉じない）。
 ///   パネルを押すか `bringToFront()` で、また最前面に浮かべる。
 ///   ショートカット（fn+J など）で開いたときは utter が前面のアプリにならないため、前面のアプリの窓を押しても
-///   パネルはキー入力を外れた知らせ（`resignKey`）を受けない。そのため、ほかのアプリへの押下も見張って下げる
+///   パネルはキー入力を外れた知らせ（`resignKey`）を受けない。そのため、ほかのアプリへの押下も見張って下げる（`lowersOnOutsideClick`。気軽に聞くは見張らない）
 @MainActor
 final class InteractivePanel: NSPanel {
   /// 閉じたとき（Esc・閉じるボタン・`close()`）に1回呼ぶ
@@ -24,8 +24,11 @@ final class InteractivePanel: NSPanel {
   /// ほかのアプリへの押下の見張り（`NSEvent` のグローバルな監視）。出している間だけ置く。
   /// マウスの押下の監視にはアクセシビリティの許可は要らない。押した位置だけを使い、どのアプリを押したかは読まない
   private var outsideClickMonitor: Any?
+  /// ほかのアプリへの押下を見張って後ろへ回すか。気軽に聞くは、前面のアプリで文を選び直して添えるため、浮いたままにする
+  private let lowersOnOutsideClick: Bool
 
-  init(title: String) {
+  init(title: String, lowersOnOutsideClick: Bool = true) {
+    self.lowersOnOutsideClick = lowersOnOutsideClick
     super.init(
       contentRect: NSRect(x: 0, y: 0, width: 420, height: 160),
       styleMask: [.nonactivatingPanel, .titled, .closable, .fullSizeContentView],
@@ -63,8 +66,9 @@ final class InteractivePanel: NSPanel {
 
   override func resignKey() {
     super.resignKey()
-    // 閉じるときは下げない（閉じた後に開き直すと `present` で浮かべる）
-    guard isVisible else { return }
+    // 閉じるときは下げない（閉じた後に開き直すと `present` で浮かべる）。
+    // 気軽に聞くは、ほかのアプリへ切り替えて文を選び直す間も浮かべたままにする
+    guard isVisible, lowersOnOutsideClick else { return }
     level = Self.loweredLevel
   }
 
@@ -94,7 +98,7 @@ final class InteractivePanel: NSPanel {
   }
 
   private func startWatchingOutsideClicks() {
-    guard outsideClickMonitor == nil else { return }
+    guard lowersOnOutsideClick, outsideClickMonitor == nil else { return }
     // グローバルな監視は、ほかのアプリへ届く出来事だけを、メインスレッドで知らせる
     outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
       matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]

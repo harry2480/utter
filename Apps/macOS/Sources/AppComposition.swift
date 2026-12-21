@@ -353,6 +353,7 @@ final class AppComposition {
       startNew: { [weak coordinator] in coordinator?.startNew() },
       openHistory: { [weak coordinator] in coordinator?.openHistory($0) },
       deleteHistory: { [weak coordinator] in coordinator?.deleteHistory($0) },
+      undoDeleteHistory: { [weak coordinator] in coordinator?.undoDeleteHistory() },
       select: { [weak coordinator] in coordinator?.select($0) },
       selectNext: { [weak coordinator] in coordinator?.selectNext() },
       copy: { [weak coordinator] in

@@ -102,6 +102,14 @@ final class TranslationCoordinator {
   private var deletedHistoryIDs: Set<UUID> = []
   /// 最後に読めた一覧での並び（TRN-12）。同じ更新時刻の行は保存層が書き込み順で並べるため、消せずに戻す位置に使う
   private var historyOrder: [UUID: Int] = [:]
+  /// 消してから「元に戻す」を出しておく間
+  var historyUndoDelay: Duration = .seconds(5)
+  /// 直前に消した履歴の写しと、消したときの全削除の世代。「元に戻す」で書き直す
+  private var undoableDeletion:
+    (
+      entry: TranslationHistoryEntry, generation: InputHistoryRemovalGate.Generation,
+      expiry: Task<Void, Never>
+    )?
   private var historyWritesFinished = 0
   /// 一覧（`historyEntries`）を読み始めた時点で書き込みを終えていた数
   private var historyEntriesReflectsWrites = 0
@@ -447,11 +455,29 @@ final class TranslationCoordinator {
   /// 左の一覧の履歴を1件消す（TRN-12）。開いている件なら、空の状態に戻す。
   ///
   /// 削除は履歴への書き込みと同じ順に積む。先に積んだ同じ件の保存は書き込ませ、その後で消す
-  /// （消せなかったときに、保存した新しい版を失わない）。消した件は、この後の保存でも積まない
+  /// （消せなかったときに、保存した新しい版を失わない）。消した件は、この後の保存でも積まない。
+  /// 消してから `historyUndoDelay` の間は、消した件の写しを持ち、「元に戻す」で書き直せる
+  /// （保存層からはすぐ消すため、消した直後にアプリを終了しても戻らない）
   func deleteHistory(_ id: UUID) {
     guard isWindowOpen else { return }
+    // 前に消した件は、別の件を消したら元に戻せなくなる
+    undoableDeletion?.expiry.cancel()
+    undoableDeletion = nil
     let removed = historyEntries.first { $0.id == id }
     let deleteGeneration = history.currentGeneration()
+    // 「元に戻す」で書き直す写しと、その中身を読んだときの全削除の世代（全部消す前に読んだ写しは書き直させない）。
+    // 開いている件は、届いた回答を含む今の中身から作る。ただし、訳し終えていて、履歴に残してよいと判定され、
+    // 保存を断られていない件だけ（履歴をオフにしていた間の会話・途中までの訳案は書き直さない）。ほかは一覧の写しを使う
+    let current = active.flatMap {
+      translation -> (TranslationHistoryEntry, InputHistoryRemovalGate.Generation)? in
+      guard translation.historyID == id, translation.content.phase == .finished,
+        translation.startDecision.allowsHistory, !refusedHistoryIDs.contains(id),
+        let entry = historyEntry(of: translation)
+      else { return nil }
+      return (entry, translation.historyGeneration)
+    }
+    let undoSource =
+      current ?? historyEntriesGeneration.flatMap { generation in removed.map { ($0, generation) } }
     if pendingHistoryOpen?.id == id { pendingHistoryOpen = nil }
     if active?.historyID == id {
       // 書き込みを待って開こうとしていた別の件は、空の状態にした後も待ち続ける
@@ -463,6 +489,16 @@ final class TranslationCoordinator {
     }
     deletedHistoryIDs.insert(id)
     historyEntries.removeAll { $0.id == id }
+    if let (undoEntry, undoGeneration) = undoSource, undoGeneration == deleteGeneration {
+      let delay = historyUndoDelay
+      let expiry = Task { [weak self] in
+        try? await Task.sleep(for: delay)
+        guard !Task.isCancelled else { return }
+        self?.undoableDeletion = nil
+        self?.showHistoryList()
+      }
+      undoableDeletion = (undoEntry, undoGeneration, expiry)
+    }
     showHistoryList()
     let previous = historyWrite
     let history = history
@@ -474,6 +510,11 @@ final class TranslationCoordinator {
       // 読み直しに失敗しても戻したまま残る。読み直せたら保存層の一覧（期限切れ・全部消した後を含む）に従う
       if !succeeded, let self {
         deletedHistoryIDs.remove(id)
+        // 消せずに一覧へ戻すため、「元に戻す」は出さない
+        if undoableDeletion?.entry.id == id {
+          undoableDeletion?.expiry.cancel()
+          undoableDeletion = nil
+        }
         if let entry = removed, history.currentGeneration() == deleteGeneration,
           !historyEntries.contains(where: { $0.id == id })
         {
@@ -492,6 +533,41 @@ final class TranslationCoordinator {
       self?.reloadHistory()
     }
   }
+
+  /// 直前に消した履歴を書き直して一覧に戻す（消してから `historyUndoDelay` の間だけ）。
+  /// 消した後に設定画面で履歴を全部消した・履歴をオフにしたときは、保存層が書き直さない
+  func undoDeleteHistory() {
+    guard let undoable = undoableDeletion else { return }
+    undoable.expiry.cancel()
+    undoableDeletion = nil
+    // 消した後に全部消していれば、一覧にも戻さない
+    guard undoable.generation == history.currentGeneration() else {
+      showHistoryList()
+      return
+    }
+    let entry = undoable.entry
+    deletedHistoryIDs.remove(entry.id)
+    // 保存層は書き直した時刻で残すため、一覧でも先頭に戻す（読み直しで位置が跳ばない）
+    historyEntries.removeAll { $0.id == entry.id }
+    historyEntries.insert(entry, at: 0)
+    showHistoryList()
+    let previous = historyWrite
+    let history = history
+    let generation = undoable.generation
+    // 一度保存した件を書き直すだけのため、保存したときの判定（履歴に残してよい）を引き継ぐ
+    let decision = SensitiveInputPolicy().decide(
+      SensitiveInputContext(secureField: .off, secureEventInput: .off, app: Self.restoringApp))
+    historyWritesRequested += 1
+    historyWrite = Task { [weak self] in
+      await previous?.value
+      await history.record(entry, startDecision: decision, generation: generation)
+      self?.historyWritesFinished += 1
+      self?.reloadHistory()
+    }
+  }
+
+  /// 元に戻すときの判定に渡すアプリの名前（機密・除外の一覧を使わない判定のため、どのアプリとも照合しない）
+  private static let restoringApp = "utter.translation.history.restore"
 
   /// 設定画面で履歴を全部消した・設定が変わったときに、一覧を読み直す
   func reloadHistory() {
@@ -519,6 +595,11 @@ final class TranslationCoordinator {
         entries.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
       historyEntriesGeneration = loadGeneration
       historyEntriesReflectsWrites = reflectsWrites
+      // 消した後に全部消していれば、「元に戻す」は出さない
+      if let undoable = undoableDeletion, undoable.generation != loadGeneration {
+        undoable.expiry.cancel()
+        undoableDeletion = nil
+      }
       showHistoryList()
       // 書き込みを待っていた履歴を、読み直した一覧で開く
       if let pending = pendingHistoryOpen, pending.generation == generation,
@@ -549,7 +630,8 @@ final class TranslationCoordinator {
         },
         selectedID: active.flatMap { active in
           historyEntries.contains { $0.id == active.historyID } ? active.historyID : nil
-        }))
+        },
+        canUndoDeletion: undoableDeletion != nil))
   }
 
   /// 一覧の見出し。原文の最初の行を、長ければ切る
@@ -582,20 +664,7 @@ final class TranslationCoordinator {
       refusedHistoryIDs.insert(translation.historyID)
       return
     }
-    let candidates = translation.content.completedCandidates
-    guard !candidates.isEmpty else { return }
-    let entry = TranslationHistoryEntry(
-      id: translation.historyID, createdAt: translation.startedAt, updatedAt: now(),
-      source: translation.content.source,
-      sourceLanguage: translation.content.sourceLanguage?.rawValue,
-      target: translation.content.target.rawValue,
-      candidates: candidates.map { .init(tone: $0.tone.rawValue, text: $0.text) },
-      note: translation.content.note,
-      keyPhrases: translation.content.keyPhrases.map(\.historyEntry),
-      // 続きの質問は、回答の一部でも届いたものだけ残す（TRN-17）
-      followUps: translation.content.followUps.filter(\.isExchange).map {
-        .init(question: $0.question, answer: $0.answer)
-      })
+    guard let entry = historyEntry(of: translation) else { return }
     let previous = historyWrite
     let history = history
     let decision = translation.startDecision
@@ -616,6 +685,24 @@ final class TranslationCoordinator {
       self?.historyWritesFinished += 1
       self?.reloadHistory()
     }
+  }
+
+  /// 今の翻訳を履歴に保存する形にする。訳案が届いていなければ `nil`
+  private func historyEntry(of translation: ActiveTranslation) -> TranslationHistoryEntry? {
+    let candidates = translation.content.completedCandidates
+    guard !candidates.isEmpty else { return nil }
+    return TranslationHistoryEntry(
+      id: translation.historyID, createdAt: translation.startedAt, updatedAt: now(),
+      source: translation.content.source,
+      sourceLanguage: translation.content.sourceLanguage?.rawValue,
+      target: translation.content.target.rawValue,
+      candidates: candidates.map { .init(tone: $0.tone.rawValue, text: $0.text) },
+      note: translation.content.note,
+      keyPhrases: translation.content.keyPhrases.map(\.historyEntry),
+      // 続きの質問は、回答の一部でも届いたものだけ残す（TRN-17）
+      followUps: translation.content.followUps.filter(\.isExchange).map {
+        .init(question: $0.question, answer: $0.answer)
+      })
   }
 
   /// 履歴の保存・読み込み・使用量の読み込みが終わるまで待つ（テスト用）
@@ -1478,6 +1565,8 @@ final class TranslationCoordinator {
     stopTranslation()
     stopSpeaking()
     guard isWindowOpen else { return }
+    undoableDeletion?.expiry.cancel()
+    undoableDeletion = nil
     isWindowOpen = false
     active = nil
     historyLoad?.cancel()

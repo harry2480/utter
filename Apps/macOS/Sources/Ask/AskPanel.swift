@@ -66,7 +66,8 @@ final class AskPanel: AskPresenting {
   func showPanel(_ content: AskPanelContent) {
     model.content = content
     if let panel, panel.isVisible { return }
-    let panel = InteractivePanel(title: "utter — 聞く")
+    // 前面のアプリで文を選び直して「選択を添える」を押せるよう、ほかのアプリを押しても後ろへ回さない
+    let panel = InteractivePanel(title: "utter — 聞く", lowersOnOutsideClick: false)
     panel.onClose = { [weak self] in
       self?.model.content = nil
       self?.panel = nil
