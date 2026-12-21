@@ -1,4 +1,5 @@
 import Testing
+import UtterPersistence
 
 /// 翻訳パネルの Esc の扱い（#442）。パネルは Esc を SwiftUI より先に受けるため、状況を打っている間はモデルで入力をやめる
 @MainActor
@@ -180,5 +181,65 @@ struct TranslationPanelModelTests {
     model.reset()
     #expect(model.takeKeptDraft() == "打ちかけ")
     #expect(model.emptySituation == "やわらかく")
+  }
+
+  @Test("TRN-14: 文体はオンのときだけ添え、独自の指示を書いていれば選んだ文体より優先する")
+  func appliedWritingStyle() {
+    let model = TranslationPanelModel()
+    model.writingStyles = TranslationWritingStyleSettings(
+      isEnabled: false, selectedID: "builtin.polite")
+    #expect(model.appliedWritingStyle == nil)
+    model.writingStyles.isEnabled = true
+    #expect(model.appliedWritingStyle?.name == "丁寧")
+    model.isCustomInstructionOpen = true
+    model.customInstruction = "  子ども向けに  "
+    #expect(
+      model.appliedWritingStyle
+        == TranslationAppliedWritingStyle(name: "独自の指示", instruction: "子ども向けに"))
+    model.isCustomInstructionOpen = false
+    #expect(model.appliedWritingStyle?.name == "丁寧")
+
+    // 上限を超えた独自の指示は、選んだ文体に替えずに訳さない
+    model.isCustomInstructionOpen = true
+    model.customInstruction = String(
+      repeating: "あ", count: TranslationWritingStyle.maxInstructionCharacters + 1)
+    #expect(model.isCustomInstructionTooLong)
+    model.isCustomInstructionOpen = false
+    #expect(!model.isCustomInstructionTooLong)
+    // 名前・指示は文字列表現に出さない
+    let style = TranslationAppliedWritingStyle(name: "関西弁", instruction: "関西弁で")
+    #expect(!String(describing: style).contains("関西弁"))
+    #expect(
+      !String(describing: TranslationTypedOptions(situation: "上司へ", writingStyle: style)).contains(
+        "上司"))
+  }
+
+  @Test("TRN-14: 設定画面へ移るときは、開いていた独自の指示も預けて戻す")
+  func keepsCustomInstructionForSettings() {
+    let model = TranslationPanelModel()
+    model.isCustomInstructionOpen = true
+    model.customInstruction = "子ども向けに"
+    model.keepDraftForSettings("打ちかけ")
+    model.reset()
+    model.customInstruction = ""
+    model.isCustomInstructionOpen = false
+    #expect(model.takeKeptDraft() == "打ちかけ")
+    #expect(model.customInstruction == "子ども向けに")
+    #expect(model.isCustomInstructionOpen)
+  }
+
+  @Test("TRN-14: 独自の指示を「また使えるように保存」すると、指示の先頭から名前を付けて足し、選ぶ")
+  func savesCustomInstruction() {
+    let model = TranslationPanelModel()
+    model.customInstruction = "子どもに話しかけるように簡単な言葉を使って訳してください\n2行目"
+    let saved = model.savingCustomInstruction()
+    #expect(saved?.customStyles.count == 1)
+    #expect(saved?.customStyles.first?.name.count == TranslationWritingStyle.maxNameCharacters)
+    #expect(saved?.customStyles.first?.name.hasSuffix("…") == true)
+    #expect(saved?.selectedID == saved?.customStyles.first?.id)
+    #expect(TranslationPanelModel.styleName(from: "短い") == "短い")
+
+    model.customInstruction = "  "
+    #expect(model.savingCustomInstruction() == nil)
   }
 }

@@ -50,6 +50,10 @@ final class StubTranslationRequestSender: TranslationRequestSending {
     storedPreferences.pageReadingConfirmed = true
   }
 
+  func rememberWritingStyles(_ settings: TranslationWritingStyleSettings) {
+    storedPreferences.writingStyles = settings
+  }
+
   private(set) var rememberedAdjustOptions: [TranslationAdjustOptions] = []
 
   func rememberAdjustOptions(_ options: TranslationAdjustOptions) {
@@ -165,6 +169,10 @@ final class StubTranslationPresenter: TranslationPresenting {
   /// 出した調整パネルの値（TRN-16）。ほかの出来事の並びを変えないよう、別に記録する
   private(set) var adjustOptions: [TranslationAdjustOptions] = []
   func showAdjustOptions(_ options: TranslationAdjustOptions) { adjustOptions.append(options) }
+  private(set) var writingStyles: [TranslationWritingStyleSettings] = []
+  func showWritingStyles(_ settings: TranslationWritingStyleSettings) {
+    writingStyles.append(settings)
+  }
   /// `true` にすると、パネルが外を押して後ろへ下がっている扱いにする（`bringPanelToFront` で戻して `false` に戻す）
   var panelLowered = false
   var isPanelLowered: Bool { panelLowered }

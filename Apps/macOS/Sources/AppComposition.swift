@@ -350,9 +350,11 @@ final class AppComposition {
       translateEditedSource: { [weak coordinator] in
         coordinator?.translateEditedSource($0) ?? false
       },
-      translateTextInSituation: { [weak coordinator] in
-        coordinator?.translateTyped($0, situation: $1) ?? false
+      translateTypedText: { [weak coordinator] text, options in
+        coordinator?.translateTyped(
+          text, situation: options.situation, writingStyle: options.writingStyle) ?? false
       },
+      updateWritingStyles: { [weak coordinator] in coordinator?.setWritingStyles($0) },
       proofreadText: { [weak coordinator] in
         coordinator?.proofreadTyped($0, situation: $1) ?? false
       },

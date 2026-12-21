@@ -22,6 +22,8 @@ protocol TranslationRequestSending: AnyObject {
   func rememberKeyPhrasesExpanded(_ expanded: Bool)
   /// URL 翻訳（TRN-19）で、リンクのページを読ませることを確かめたと保存する。次からは確かめずに送る
   func rememberPageReadingConfirmed()
+  /// 文体を調整（TRN-14）のオン・オフ・選んだ文体・非表示・独自のスタイルを保存する
+  func rememberWritingStyles(_ settings: TranslationWritingStyleSettings)
   /// 調整パネルで選んだ値（AI モデル・翻訳スタイル・ヨミガナ・Enter で送信, TRN-16）を保存する。設定画面の翻訳タブと同じ値
   func rememberAdjustOptions(_ options: TranslationAdjustOptions)
   /// 送ってよい文脈（CTX-03）：前面アプリのスタイル区分（使わない設定なら `nil`）と辞書語
@@ -425,6 +427,9 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// URL 翻訳（TRN-19）の続きを訳している間の、前回までの訳。届いた続きはこの後につなげて出す。続きを訳していなければ `nil`
   var pageContinuationBase: String?
 
+  /// 入力画面の「文体を調整」で選んだ文体（TRN-14）。訳す・言い直すときに訳し方の指示として添える。選んでいなければ `nil`
+  var writingStyle: TranslationAppliedWritingStyle?
+
   /// 打った文を訳さずに添削しているか（TRN-14）。結果は自然のトーンの訳案として出し、直した所は解説に出す。
   /// 言い直し・戻し訳・わかりやすく・続きの質問は使わない。翻訳の履歴にも残さない
   var isProofread = false
@@ -765,6 +770,8 @@ protocol TranslationPresenting: AnyObject {
   func showAdjustOptions(_ options: TranslationAdjustOptions)
   /// 開いたままのウィンドウで別の選択の翻訳に替えたとき、前の翻訳の原文・状況の編集をやめる（TRN-14）
   func endEditing()
+  /// 文体を調整（TRN-14）の保存済みの状態を、入力画面と「文体を管理」に映す
+  func showWritingStyles(_ settings: TranslationWritingStyleSettings)
   /// ウィンドウを閉じる
   func dismissPanel()
   /// 外を押して後ろへ下がっているパネルを最前面に戻す。戻したら `true`（下がっていない・開いていなければ `false`）
@@ -785,6 +792,7 @@ protocol TranslationPresenting: AnyObject {
 }
 
 extension TranslationPresenting {
+  func showWritingStyles(_ settings: TranslationWritingStyleSettings) {}
   func attachToMainWindow(leave: @escaping @MainActor () -> Void) {}
   func detachFromMainWindow() -> Bool { false }
 }
@@ -826,5 +834,70 @@ extension TranslationPanelContent {
   var sourceToKeepForSettings: String? {
     guard sourceKind == .typed, phase != .finished else { return nil }
     return source
+  }
+}
+
+/// 翻訳に添える文体（TRN-14「文体を調整」）。保存した文体か、入力画面で書いた独自の指示
+struct TranslationAppliedWritingStyle: Hashable, Sendable {
+  /// 画面に出す名前
+  let name: String
+  /// 送る指示
+  let instruction: String
+  /// 訳す先が日本語のときだけ使うか
+  let japaneseOnly: Bool
+
+  init(name: String, instruction: String, japaneseOnly: Bool = false) {
+    self.name = name
+    self.instruction = instruction
+    self.japaneseOnly = japaneseOnly
+  }
+
+  init(_ style: TranslationWritingStyle) {
+    self.init(name: style.name, instruction: style.instruction, japaneseOnly: style.japaneseOnly)
+  }
+
+  /// この訳す先で使えるか。日本語のときだけ使う文体（関西弁など）は、訳す先が日本語のときだけ
+  func applies(to target: TextLanguage) -> Bool {
+    !japaneseOnly || target == .japanese
+  }
+}
+
+/// 文体の名前・指示は利用者が選んだ・書いた文のため、文字列表現・リフレクションでは長さだけを出す（TRN-11）
+extension TranslationAppliedWritingStyle: CustomStringConvertible, CustomReflectable {
+  var description: String {
+    "TranslationAppliedWritingStyle(nameLength: \(name.count), instructionLength: \(instruction.count), japaneseOnly: \(japaneseOnly))"
+  }
+
+  var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "nameLength": name.count, "instructionLength": instruction.count,
+        "japaneseOnly": japaneseOnly,
+      ])
+  }
+}
+
+/// 入力画面から打った文を訳すときに添えるもの（TRN-14）
+struct TranslationTypedOptions: Hashable, Sendable {
+  /// 「@」で選んだ文脈や訳し方
+  var situation: String?
+  /// 「文体を調整」で選んだ文体
+  var writingStyle: TranslationAppliedWritingStyle?
+}
+
+/// 文脈・文体は利用者が書いた文のため、文字列表現・リフレクションでは長さだけを出す（TRN-11）
+extension TranslationTypedOptions: CustomStringConvertible, CustomReflectable {
+  var description: String {
+    "TranslationTypedOptions(situationLength: \(situation?.count ?? 0), writingStyle: \(writingStyle.map(String.init(describing:)) ?? "nil"))"
+  }
+
+  var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "situationLength": situation?.count ?? 0,
+        "writingStyle": writingStyle.map(String.init(describing:)) ?? "nil",
+      ])
   }
 }
