@@ -225,6 +225,11 @@ struct TranslationWindowFlowTests {
     await coordinator.waitForTranslation()
     #expect(sender.requests.last?.writingStyle == "丁寧に書いて")
 
+    // 原文のカードで直して訳し直しても同じ文体を使う
+    #expect(coordinator.translateEditedSource("Thank you so much."))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.writingStyle == "丁寧に書いて")
+
     // 日本語のときだけ使う文体は、訳す先が日本語でなければ添えない（原文が英語なら訳す先は日本語）
     sender.storedPreferences.lastTarget = nil
     let kansai = TranslationAppliedWritingStyle(

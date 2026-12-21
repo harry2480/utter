@@ -135,6 +135,9 @@ final class TranslationWindow: TranslationPresenting {
       model.emptySituation = nil
       model.isPickingEmptySituation = false
       model.cancelImageRead()
+      // この翻訳だけの独自の指示は、次の翻訳に持ち越さない
+      model.customInstruction = ""
+      model.isCustomInstructionOpen = false
     }
     model.isEditingSituation = false
     model.isEditingSource = false

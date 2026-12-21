@@ -76,6 +76,7 @@ struct TranslationWritingStyleBar: View {
   private var customInstruction: some View {
     let instruction = model.customInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
     let isTooLong = instruction.count > TranslationWritingStyle.maxInstructionCharacters
+    let isFull = model.writingStyles.customStyles.count >= TranslationWritingStyle.maxCustomStyles
     return VStack(alignment: .leading, spacing: 6) {
       TextField(
         "例: 子どもに話しかけるように簡単な言葉を使って",
@@ -104,8 +105,11 @@ struct TranslationWritingStyleBar: View {
         .buttonStyle(.plain)
         .font(.caption.weight(.bold))
         .foregroundStyle(UtterTheme.translationAccent)
-        .disabled(instruction.isEmpty || isTooLong)
-        .help("この指示を独自のスタイルとして保存し、次から一覧で選べるようにします")
+        .disabled(instruction.isEmpty || isTooLong || isFull)
+        .help(
+          isFull
+            ? "独自のスタイルは\(TranslationWritingStyle.maxCustomStyles)件まで保存できます"
+            : "この指示を独自のスタイルとして保存し、次から一覧で選べるようにします")
       }
     }
   }

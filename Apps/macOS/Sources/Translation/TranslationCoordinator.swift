@@ -347,7 +347,8 @@ final class TranslationCoordinator {
     let editedFrom = active?.judgedSelection
     guard
       startTyped(
-        text, situation: nil, writingStyle: nil, proofreads: false,
+        // 直した原文も、添えていた文体で訳し直す（訳す先が日本語でなければ関西弁などは外す）
+        text, situation: nil, writingStyle: active?.content.writingStyle, proofreads: false,
         startDecision: editedFrom.map(decision(of:)))
     else { return false }
     active?.editedFrom = editedFrom
@@ -419,9 +420,7 @@ final class TranslationCoordinator {
     content.sourceKind = .typed
     content.isProofread = proofreads
     // 文体は訳すときだけ添える。日本語のときだけ使う文体（関西弁など）は、訳す先が日本語のときだけ（TRN-14）
-    if !isPage, !proofreads, let writingStyle,
-      !writingStyle.japaneseOnly || target == .japanese
-    {
+    if !isPage, !proofreads, let writingStyle, writingStyle.applies(to: target) {
       content.writingStyle = writingStyle
     }
     content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
@@ -990,7 +989,7 @@ final class TranslationCoordinator {
       pageContinuation: isPage ? translation.content.pageContinuationBase : nil,
       // 文体（TRN-14）は訳す・言い直すときだけ `TranslationRequest` が添える。日本語のときだけ使う文体は、訳す先が日本語のときだけ
       writingStyle: translation.content.writingStyle.flatMap {
-        !$0.japaneseOnly || translation.content.target == .japanese ? $0.instruction : nil
+        $0.applies(to: translation.content.target) ? $0.instruction : nil
       })
     let reading = preferences.reading
     if let issue = request.issue {

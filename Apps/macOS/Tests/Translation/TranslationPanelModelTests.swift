@@ -198,6 +198,20 @@ struct TranslationPanelModelTests {
         == TranslationAppliedWritingStyle(name: "独自の指示", instruction: "子ども向けに"))
     model.isCustomInstructionOpen = false
     #expect(model.appliedWritingStyle?.name == "丁寧")
+
+    // 上限を超えた独自の指示は、選んだ文体に替えずに訳さない
+    model.isCustomInstructionOpen = true
+    model.customInstruction = String(
+      repeating: "あ", count: TranslationWritingStyle.maxInstructionCharacters + 1)
+    #expect(model.isCustomInstructionTooLong)
+    model.isCustomInstructionOpen = false
+    #expect(!model.isCustomInstructionTooLong)
+    // 名前・指示は文字列表現に出さない
+    let style = TranslationAppliedWritingStyle(name: "関西弁", instruction: "関西弁で")
+    #expect(!String(describing: style).contains("関西弁"))
+    #expect(
+      !String(describing: TranslationTypedOptions(situation: "上司へ", writingStyle: style)).contains(
+        "上司"))
   }
 
   @Test("TRN-14: 独自の指示を「また使えるように保存」すると、指示の先頭から名前を付けて足し、選ぶ")

@@ -855,6 +855,27 @@ struct TranslationAppliedWritingStyle: Hashable, Sendable {
   init(_ style: TranslationWritingStyle) {
     self.init(name: style.name, instruction: style.instruction, japaneseOnly: style.japaneseOnly)
   }
+
+  /// この訳す先で使えるか。日本語のときだけ使う文体（関西弁など）は、訳す先が日本語のときだけ
+  func applies(to target: TextLanguage) -> Bool {
+    !japaneseOnly || target == .japanese
+  }
+}
+
+/// 文体の名前・指示は利用者が選んだ・書いた文のため、文字列表現・リフレクションでは長さだけを出す（TRN-11）
+extension TranslationAppliedWritingStyle: CustomStringConvertible, CustomReflectable {
+  var description: String {
+    "TranslationAppliedWritingStyle(nameLength: \(name.count), instructionLength: \(instruction.count), japaneseOnly: \(japaneseOnly))"
+  }
+
+  var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "nameLength": name.count, "instructionLength": instruction.count,
+        "japaneseOnly": japaneseOnly,
+      ])
+  }
 }
 
 /// 入力画面から打った文を訳すときに添えるもの（TRN-14）
@@ -863,4 +884,20 @@ struct TranslationTypedOptions: Hashable, Sendable {
   var situation: String?
   /// 「文体を調整」で選んだ文体
   var writingStyle: TranslationAppliedWritingStyle?
+}
+
+/// 文脈・文体は利用者が書いた文のため、文字列表現・リフレクションでは長さだけを出す（TRN-11）
+extension TranslationTypedOptions: CustomStringConvertible, CustomReflectable {
+  var description: String {
+    "TranslationTypedOptions(situationLength: \(situation?.count ?? 0), writingStyle: \(writingStyle.map(String.init(describing:)) ?? "nil"))"
+  }
+
+  var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "situationLength": situation?.count ?? 0,
+        "writingStyle": writingStyle.map(String.init(describing:)) ?? "nil",
+      ])
+  }
 }

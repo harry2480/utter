@@ -19,6 +19,13 @@ final class TranslationPanelModel {
   /// 独自の指示（保存していない、この翻訳だけの文体）
   var customInstruction = ""
 
+  /// 開いている独自の指示の欄の指示が、上限を超えているか（超えていれば訳さない）
+  var isCustomInstructionTooLong: Bool {
+    writingStyles.isEnabled && isCustomInstructionOpen
+      && customInstruction.trimmingCharacters(in: .whitespacesAndNewlines).count
+        > TranslationWritingStyle.maxInstructionCharacters
+  }
+
   /// 入力画面から訳すときに添える文体。「文体を調整」がオフなら `nil`。独自の指示を書いていれば、選んだ文体より優先する
   var appliedWritingStyle: TranslationAppliedWritingStyle? {
     guard writingStyles.isEnabled else { return nil }

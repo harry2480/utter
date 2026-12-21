@@ -118,7 +118,8 @@ struct TranslationWindowView: View {
                     openSettings: windowActions.openSettings)
                 }
                 situation(content)
-                if let style = content.writingStyle {
+                // 訳す先を変えて使えなくなった文体（関西弁など）は、送っていないため出さない
+                if let style = content.writingStyle, style.applies(to: content.target) {
                   appliedWritingStyleChip(style)
                 }
               } else {
@@ -1179,6 +1180,8 @@ struct TranslationWindowView: View {
     case .translate:
       // 入力画面で「@」の文脈を選んでいれば添える（訳したあとの入力欄では、訳案の「@」を使う）
       // 入力画面では「文体を調整」で選んだ文体も添える
+      // 独自の指示が上限を超えていれば、選んだ文体に黙って替えずに送らない（直せるよう打った文を残す）
+      if model.content == nil, model.isCustomInstructionTooLong { return }
       let sent =
         if model.content == nil {
           actions.translateTypedText(
