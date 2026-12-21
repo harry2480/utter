@@ -188,6 +188,8 @@ enum TranslationProblem: Hashable, Sendable {
   case pageUnavailable
   /// 通信・時間切れ・応答の検証などで訳案を得られなかった。手動の「もう一度」だけで送り直す（例外10, AI-04）
   case failed
+  /// 訳している途中に Esc を2回押して中断した。届いた分は捨て、履歴にも残さない（TRN-14）
+  case cancelled
 
   /// 開くと直せる設定。なければ `nil`
   var settingsDestination: PanelSettingsDestination? {
@@ -196,7 +198,7 @@ enum TranslationProblem: Hashable, Sendable {
     case .apiKeyNotSet, .apiKeyUnavailable, .apiKeyRejected: .apiKey
     case .budgetExceeded, .budgetUnavailable, .cloudUnavailable: .cloudCost
     case .sourceTooLong, .situationTooLong, .sensitiveInput, .questionTooLong,
-      .followUpLimitReached, .pageUnavailable, .failed:
+      .followUpLimitReached, .pageUnavailable, .failed, .cancelled:
       nil
     }
   }
@@ -204,7 +206,7 @@ enum TranslationProblem: Hashable, Sendable {
   /// 「もう一度」を出すか。設定を直さないと同じ結果になる理由と、同じ原文では送れない理由には出さない
   var canRetry: Bool {
     switch self {
-    case .failed, .budgetExceeded, .pageUnavailable: true
+    case .failed, .budgetExceeded, .pageUnavailable, .cancelled: true
     default: false
     }
   }
@@ -448,6 +450,11 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 言い直し・戻し訳を出せるか。URL 翻訳では出さない
   var canRephrase: Bool {
     !isPage && canFollowUp
+  }
+
+  /// 訳している途中で、Esc ×2 で中断できるか（TRN-14）。URL 翻訳の続きは、今の訳を残すため中断できない
+  var canCancelTranslation: Bool {
+    phase == .translating && pageContinuationBase == nil
   }
 
   /// 続きの質問の回答が届いている途中か

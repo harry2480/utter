@@ -834,6 +834,26 @@ final class TranslationCoordinator {
     startRequest(.readPage)
   }
 
+  /// 訳している途中で中断する（Esc ×2, TRN-14）。送信を止め、届いた分は捨てて履歴にも残さず、「もう一度」で送り直せる形にする
+  func cancelTranslation() {
+    guard var translation = active, translation.content.canCancelTranslation else { return }
+    stopTranslation()
+    stopSpeaking()
+    // 止めたあとに遅れて届いた分を出さない
+    requestNumber += 1
+    translation.content.candidates = []
+    translation.content.inProgress = nil
+    translation.content.note = nil
+    translation.content.keyPhrases = []
+    translation.content.readings = [:]
+    translation.content.selectedTone = nil
+    translation.content.plain = nil
+    translation.content.phase = .problem(.cancelled)
+    active = translation
+    presenter.showPanel(translation.content)
+    AppLog.translation.notice("翻訳を中断しました")
+  }
+
   /// 続きの訳を前回までの訳の後につなげる。続きが空なら前回までの訳のまま。
   /// 応答の上限は段落の途中で当たることが多いため、前回の訳が文の終わり（句点など）・行の区切りの記号で
   /// 終わっているときだけ段落を空ける。文の途中なら、英字どうしは空白1つで、ほかはそのままつなぐ

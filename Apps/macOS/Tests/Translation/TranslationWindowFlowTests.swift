@@ -181,6 +181,28 @@ struct TranslationWindowFlowTests {
     #expect(!presenter.dismissed)
   }
 
+  @Test("TRN-14: 打った文を訳している途中に中断したら、そのあと届いても履歴に残さない")
+  func cancelledTypedTranslationIsNotRecorded() async {
+    sender.keepsOpen = true
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    #expect(coordinator.translateTyped("Thank you."))
+    for _ in 0..<200 where sender.openStream == nil { await Task.yield() }
+
+    coordinator.cancelTranslation()
+    sender.openStream?.yield(
+      .finished(
+        TranslationResult(
+          candidates: [TranslationCandidate(tone: .natural, text: "ありがとう。")],
+          note: nil, backTranslation: nil, usage: nil)))
+    sender.openStream?.finish()
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    #expect(coordinator.content?.phase == .problem(.cancelled))
+    #expect(history.stored.isEmpty)
+  }
+
   // MARK: 打った文（TRN-13）
 
   @Test("TRN-13: 下の入力欄に打った文は前後の空白を除いて訳し、置き換えずにコピーだけ使える")

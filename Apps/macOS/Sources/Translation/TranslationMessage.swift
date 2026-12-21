@@ -169,6 +169,7 @@ enum TranslationMessage {
     case .pageUnavailable:
       "リンクのページを読めませんでした。公開されていないページ・ログインが要るページ・中身を JavaScript で表示するページなどは読めません。"
     case .failed: "訳案を取得できませんでした。"
+    case .cancelled: "翻訳を中断しました。届いた分は捨て、履歴にも残していません。"
     }
   }
 

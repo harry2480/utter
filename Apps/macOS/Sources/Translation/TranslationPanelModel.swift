@@ -37,6 +37,35 @@ final class TranslationPanelModel {
   private(set) var draftKeptForSettings: String?
   /// 下の入力欄を、別の文を訳す欄にするか、続きの質問を打つ欄にするか（TRN-17）
   var composeMode: TranslationComposeMode = .translate
+  /// 訳している途中に Esc を1回押して、中断の確認をしているか（TRN-14）。`cancelConfirmDuration` の間に
+  /// もう一度押すと中断する
+  private(set) var isCancelArmed = false
+  private var cancelDisarm: Task<Void, Never>?
+  static let cancelConfirmDuration: Duration = .seconds(2)
+
+  /// 訳している途中に Esc を押した。1回目は確認にして `false`、確認の間に2回目を押したら `true`（中断する）
+  func pressEscapeToCancel() -> Bool {
+    if isCancelArmed {
+      disarmCancel()
+      return true
+    }
+    isCancelArmed = true
+    cancelDisarm?.cancel()
+    cancelDisarm = Task { [weak self] in
+      try? await Task.sleep(for: Self.cancelConfirmDuration)
+      guard !Task.isCancelled else { return }
+      self?.isCancelArmed = false
+    }
+    return false
+  }
+
+  /// 中断の確認をやめる
+  func disarmCancel() {
+    cancelDisarm?.cancel()
+    cancelDisarm = nil
+    isCancelArmed = false
+  }
+
   /// 「コピーしました」を出しているか。コピーしてから `copiedDuration` の間だけ出す
   private(set) var showsCopied = false
   /// コピーできた回数。出している間に続けてコピーしても、そのたびに読み上げるきっかけにする

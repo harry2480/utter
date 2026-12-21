@@ -167,6 +167,16 @@ struct TranslationWindowView: View {
             }
           }
           .animation(motion(.easeOut(duration: 0.2)), value: hasMoreBelow)
+          // 訳している途中は、右下に中断の案内を出す。1回押したら、もう一度押すよう促す（TRN-14）
+          .overlay(alignment: .bottomTrailing) {
+            if model.content?.canCancelTranslation == true {
+              cancelHint
+                .padding([.trailing, .bottom], 16)
+                .transition(.opacity)
+            }
+          }
+          .animation(motion(.easeOut(duration: 0.2)), value: model.content?.canCancelTranslation)
+          .animation(motion(.easeOut(duration: 0.15)), value: model.isCancelArmed)
           // 質問を足した・回答が届いたら、いちばん新しいやり取りまで送る
           .onChange(of: model.content?.source) { _, _ in
             sourceExpanded = false
@@ -313,6 +323,32 @@ struct TranslationWindowView: View {
   private var acceptsCandidateKeys: Bool {
     model.content != nil && !model.isEditingSituation && !model.isEditingSource
       && !model.isComposing
+  }
+
+  /// 訳している途中の中断の案内（Esc ×2）
+  private var cancelHint: some View {
+    HStack(spacing: 8) {
+      Text(model.isCancelArmed ? "もう一度押すと中断" : "中断する")
+      Text("Esc")
+        .font(.system(.callout, design: .monospaced).weight(.semibold))
+        .padding(.horizontal, 6)
+        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(UtterTheme.translationStroke))
+      if !model.isCancelArmed { Text("×2") }
+    }
+    .font(.callout)
+    .foregroundStyle(
+      model.isCancelArmed ? UtterTheme.translationText : UtterTheme.translationSecondaryText
+    )
+    .padding(.horizontal, 14)
+    .padding(.vertical, 6)
+    .background(UtterTheme.translationCard, in: Capsule())
+    .overlay(
+      Capsule().strokeBorder(
+        model.isCancelArmed ? UtterTheme.translationAccent : UtterTheme.translationStroke)
+    )
+    .allowsHitTesting(false)
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel(model.isCancelArmed ? "もう一度 Esc を押すと中断します" : "Esc を2回押すと中断します")
   }
 
   /// 「↓」で送る先の印
