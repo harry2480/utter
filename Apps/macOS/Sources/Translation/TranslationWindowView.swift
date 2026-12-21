@@ -275,6 +275,13 @@ struct TranslationWindowView: View {
       composeDraft = restored
     }
     // 状況の入力欄で打っている間は、訳案の操作に使わない（Enter は状況を決める、⌘C は入力欄の文をコピーする）
+    // 入力画面で本文の最後に「@」を打ったら、文脈や訳し方の候補を開く（TRN-14）
+    .onChange(of: composeDraft) { old, new in
+      guard model.content == nil, new.count == old.count + 1,
+        new.hasSuffix("@") || new.hasSuffix("＠")
+      else { return }
+      model.isPickingEmptySituation = true
+    }
     .onChange(of: model.isEditingSituation) { _, isEditing in
       // Esc（ウィンドウが受ける）で入力をやめたときも、打ちかけの状況を捨てて訳案の操作に戻す
       guard !isEditing else { return }
@@ -415,18 +422,7 @@ struct TranslationWindowView: View {
           onSubmit: submitCompose, onFocusChange: { model.isComposing = $0 }
         )
         .frame(maxHeight: .infinity)
-        HStack(spacing: 8) {
-          Text("@")
-            .frame(width: 26, height: 26)
-            .overlay(
-              RoundedRectangle(cornerRadius: 7).strokeBorder(UtterTheme.translationStroke))
-          Text("文脈や訳し方を追加")
-        }
-        .font(.callout)
-        .foregroundStyle(UtterTheme.translationSecondaryText.opacity(0.7))
-        .help("準備中")
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("文脈や訳し方を追加（準備中）")
+        emptySituationRow
         let characters = composeDraft.trimmingCharacters(in: .whitespacesAndNewlines).count
         if characters > TranslationComposeMode.translate.maxCharacters {
           Text("訳す文は\(TranslationComposeMode.translate.maxCharacters)文字までです（いま\(characters)文字）。")
@@ -477,6 +473,67 @@ struct TranslationWindowView: View {
     .padding(12)
     .background(UtterTheme.translationCard, in: RoundedRectangle(cornerRadius: 26))
     .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(UtterTheme.translationStroke))
+  }
+
+  /// 入力画面の「@ 文脈や訳し方を追加」（TRN-14・#442）。押すと候補を開き、選んだ文脈は次に訳す文に添える
+  private var emptySituationRow: some View {
+    HStack(spacing: 8) {
+      Button {
+        model.isPickingEmptySituation.toggle()
+      } label: {
+        HStack(spacing: 8) {
+          Text("@")
+            .frame(width: 26, height: 26)
+            .overlay(
+              RoundedRectangle(cornerRadius: 7).strokeBorder(UtterTheme.translationStroke))
+          Text(model.emptySituation ?? "文脈や訳し方を追加")
+            .lineLimit(1)
+            .truncationMode(.tail)
+        }
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .foregroundStyle(
+        model.emptySituation == nil
+          ? UtterTheme.translationSecondaryText : UtterTheme.translationText
+      )
+      .help("文脈や訳し方を添えて訳す（本文の最後に @ と打っても開けます）")
+      .accessibilityLabel(
+        model.emptySituation.map { "文脈や訳し方: \($0)。押すと選び直せます" } ?? "文脈や訳し方を追加")
+      if model.emptySituation != nil {
+        Button {
+          model.emptySituation = nil
+        } label: {
+          Image(systemName: "xmark.circle.fill")
+            .foregroundStyle(UtterTheme.translationSecondaryText)
+        }
+        .buttonStyle(.plain)
+        .help("文脈や訳し方を外す")
+        .accessibilityLabel("文脈や訳し方を外す")
+      }
+    }
+    .font(.callout)
+    // 候補は「@」の行の上に開く
+    .overlay(alignment: .bottomLeading) {
+      if model.isPickingEmptySituation {
+        TranslationEmptySituationPicker(
+          selected: model.emptySituation,
+          pick: { situation in
+            model.emptySituation = situation
+            model.isPickingEmptySituation = false
+            // 本文の最後に打った「@」は、候補を開くための印なので外す
+            if composeDraft.hasSuffix("@") || composeDraft.hasSuffix("＠") {
+              composeDraft.removeLast()
+            }
+          },
+          close: { model.isPickingEmptySituation = false }
+        )
+        .offset(y: -34)
+        .transition(.opacity.combined(with: .offset(y: 6)))
+      }
+    }
+    .animation(motion(.easeOut(duration: 0.18)), value: model.isPickingEmptySituation)
+    .zIndex(1)
   }
 
   /// まだ使えない入口の点線の枠（準備中）
@@ -949,7 +1006,14 @@ struct TranslationWindowView: View {
   private func submitCompose() {
     switch model.composeMode {
     case .translate:
-      guard actions.translateText(composeDraft) else { return }
+      // 入力画面で「@」の文脈を選んでいれば添える（訳したあとの入力欄では、訳案の「@」を使う）
+      let sent =
+        if model.content == nil, let situation = model.emptySituation {
+          actions.translateTextInSituation(composeDraft, situation)
+        } else {
+          actions.translateText(composeDraft)
+        }
+      guard sent else { return }
       composeDraft = ""
       // 訳案の操作（Tab・Enter でコピー）に移る
       focused = true
@@ -1651,5 +1715,73 @@ private struct PrimaryButton: View {
         .contentShape(Capsule())
     }
     .buttonStyle(.plain)
+  }
+}
+
+/// 入力画面の「@」の候補（TRN-14・#442）。画面の案の候補と、自由に書く欄を並べる
+private struct TranslationEmptySituationPicker: View {
+  let selected: String?
+  let pick: (String) -> Void
+  let close: () -> Void
+  @State private var custom = ""
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      HStack {
+        Text("文脈や訳し方を追加")
+          .font(.caption.weight(.semibold))
+          .foregroundStyle(UtterTheme.translationSecondaryText)
+        Spacer()
+        Button("esc", action: close)
+          .buttonStyle(.plain)
+          .font(.system(.caption, design: .monospaced))
+          .padding(.horizontal, 6)
+          .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(UtterTheme.translationStroke))
+          .help("閉じる")
+          .accessibilityLabel("閉じる")
+      }
+      .padding(.horizontal, 8)
+      .padding(.bottom, 4)
+      ForEach(TranslationPanelModel.emptySituationPresets, id: \.self) { preset in
+        Button {
+          pick(preset)
+        } label: {
+          HStack(spacing: 8) {
+            Image(systemName: selected == preset ? "checkmark" : "at")
+              .font(.caption)
+              .frame(width: 14)
+              .foregroundStyle(UtterTheme.translationSecondaryText)
+            Text(preset)
+            Spacer(minLength: 0)
+          }
+          .padding(.horizontal, 8)
+          .frame(height: 28)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+      }
+      TextField("ほかの文脈や訳し方を書く（Enter で決める）", text: $custom)
+        .textFieldStyle(.plain)
+        .padding(.horizontal, 8)
+        .frame(height: 30)
+        .background(UtterTheme.translationRow, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.top, 4)
+        .onSubmit {
+          let text = custom.trimmingCharacters(in: .whitespacesAndNewlines)
+          guard !text.isEmpty, text.count <= TranslationLimits.maxSituationCharacters else {
+            return
+          }
+          pick(text)
+        }
+        .accessibilityLabel("ほかの文脈や訳し方")
+    }
+    .font(.callout)
+    .padding(10)
+    .frame(width: 300, alignment: .leading)
+    .background(UtterTheme.translationCard, in: RoundedRectangle(cornerRadius: 14))
+    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(UtterTheme.translationStroke))
+    .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("文脈や訳し方の候補")
   }
 }

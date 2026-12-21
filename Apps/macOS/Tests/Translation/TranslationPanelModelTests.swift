@@ -134,4 +134,13 @@ struct TranslationPanelModelTests {
     model.reset()
     #expect(!model.isCancelArmed)
   }
+
+  @Test("TRN-14: 入力画面の「@」の候補を開いている間の Esc は、候補を閉じるだけでウィンドウを閉じない")
+  func escapeClosesEmptySituationPicker() {
+    let model = TranslationPanelModel()
+    model.isPickingEmptySituation = true
+    #expect(model.cancelSituationEditing())
+    #expect(!model.isPickingEmptySituation)
+    #expect(!model.cancelSituationEditing())
+  }
 }

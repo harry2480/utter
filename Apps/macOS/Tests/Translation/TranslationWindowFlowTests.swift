@@ -207,6 +207,33 @@ struct TranslationWindowFlowTests {
     #expect(history.stored.isEmpty)
   }
 
+  @Test("TRN-14: 入力画面の「@」で選んだ文脈を添えて訳し、直近の状況に残す。上限を超えれば送らない")
+  func typedTranslationWithSituation() async {
+    let coordinator = coordinator()
+    coordinator.openWindow()
+
+    let tooLong = String(repeating: "あ", count: TranslationLimits.maxSituationCharacters + 1)
+    #expect(!coordinator.translateTyped("Thank you.", situation: tooLong))
+    #expect(sender.requests.isEmpty)
+
+    #expect(coordinator.translateTyped("Thank you.", situation: "  仕事のメールで "))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.first?.situation == "仕事のメールで")
+    #expect(coordinator.content?.situation == "仕事のメールで")
+    #expect(sender.storedPreferences.recentSituations.first == "仕事のメールで")
+  }
+
+  @Test("TRN-14・19: リンクを訳すときは「@」の文脈を使わない")
+  func pageTranslationIgnoresSituation() async {
+    sender.storedPreferences.pageReadingConfirmed = true
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    #expect(coordinator.translateTyped("https://example.com/a", situation: "仕事のメールで"))
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.situation == nil)
+    #expect(sender.storedPreferences.recentSituations.isEmpty)
+  }
+
   // MARK: 打った文（TRN-13）
 
   @Test("TRN-13: 下の入力欄に打った文は前後の空白を除いて訳し、置き換えずにコピーだけ使える")

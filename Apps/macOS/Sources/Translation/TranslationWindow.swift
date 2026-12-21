@@ -11,6 +11,8 @@ struct TranslationPanelActions {
   var translateText: (String) -> Bool
   /// 原文のカードで直した文を訳し直す（TRN-14）。元が選んだ文なら、元の入力欄とアプリで判定し直してから送る
   var translateEditedSource: (String) -> Bool
+  /// 入力画面で「@」の文脈を添えて訳す（TRN-14・#442）。送らなかったら `false`
+  var translateTextInSituation: (String, String) -> Bool = { _, _ in false }
   /// 「あたらしく翻訳」。空の状態にする（TRN-14）
   var startNew: () -> Void
   /// 履歴を開き直す（TRN-12）
@@ -121,6 +123,8 @@ final class TranslationWindow: TranslationPresenting {
 
   func showEmpty(target: TextLanguage) {
     model.content = nil
+    model.emptySituation = nil
+    model.isPickingEmptySituation = false
     model.isEditingSituation = false
     model.isEditingSource = false
     model.composeMode = .translate

@@ -344,7 +344,8 @@ final class TranslationCoordinator {
   @discardableResult
   func translateEditedSource(_ text: String) -> Bool {
     let editedFrom = active?.judgedSelection
-    guard translateTyped(text, startDecision: editedFrom.map(decision(of:))) else { return false }
+    guard translateTyped(text, situation: nil, startDecision: editedFrom.map(decision(of:)))
+    else { return false }
     active?.editedFrom = editedFrom
     return true
   }
@@ -357,15 +358,21 @@ final class TranslationCoordinator {
   /// 下の入力欄に打った文を訳す（TRN-13）。置き換え先がないため、コピーだけ使える。
   /// 送るたびに、選択の代わりに送る直前の前面で機密を判定する。空白だけなら何もせず `false`
   @discardableResult
-  func translateTyped(_ text: String) -> Bool {
-    translateTyped(text, startDecision: nil)
+  /// - Parameter situation: 入力画面の「@」で選んだ文脈や訳し方（TRN-14・#442）。リンク（URL 翻訳）では使わない
+  func translateTyped(_ text: String, situation: String? = nil) -> Bool {
+    translateTyped(text, situation: situation, startDecision: nil)
   }
 
   /// `startDecision` が `nil` なら、今の前面で判定した値を翻訳を始めたときの判定にする
-  private func translateTyped(_ text: String, startDecision: SensitiveInputDecision?) -> Bool {
+  private func translateTyped(
+    _ text: String, situation: String?, startDecision: SensitiveInputDecision?
+  ) -> Bool {
     guard isWindowOpen else { return false }
     let source = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !source.isEmpty else { return false }
+    let situation = situation?.trimmingCharacters(in: .whitespacesAndNewlines)
+    // 状況が上限を超えていれば送らない（入力画面で直せるよう、打った文も状況も残す）
+    if let situation, situation.count > TranslationLimits.maxSituationCharacters { return false }
     settleFollowUp(showsPanel: false)
     stopTranslation()
     stopSpeaking()
@@ -390,9 +397,16 @@ final class TranslationCoordinator {
     content.canReplace = false
     content.sourceKind = .typed
     content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
-    active = makeActive(
-      .typed, content: content,
-      startDecision: startDecision ?? selection.currentFocus().decision)
+    let startDecision = startDecision ?? selection.currentFocus().decision
+    if !isPage, let situation, !situation.isEmpty {
+      content.situation = situation
+      // 訳し直しの「@」と同じく、送れるときだけ直近の状況に残す
+      if startDecision.allowsCloudTransmission {
+        sender.rememberSituation(situation)
+        content.recentSituations = sender.preferences().recentSituations
+      }
+    }
+    active = makeActive(.typed, content: content, startDecision: startDecision)
     startTranslation()
     return true
   }

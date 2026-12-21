@@ -11,6 +11,16 @@ final class TranslationPanelModel {
   var content: TranslationPanelContent?
   /// 「@」の状況の入力欄を出しているか（#442）。出している間の Esc はウィンドウを閉じず、入力をやめる
   var isEditingSituation = false
+  /// 入力画面の「@」で選んだ文脈や訳し方（TRN-14・#442）。次に訳す文に添える。空の状態にするたびに外す
+  var emptySituation: String?
+  /// 入力画面の「@」の候補を開いているか。開いている間の Esc はウィンドウを閉じず、候補を閉じる
+  var isPickingEmptySituation = false
+  /// 入力画面の「@」の候補（画面の案の並び）
+  static let emptySituationPresets = [
+    "主語は「私」", "主語は「私たち」", "友達とのチャットで", "職場のチャットで", "仕事のメールで",
+    "ソフトウェア開発で", "顧客対応で", "先生との会話で", "問い合わせフォームで",
+  ]
+
   /// 原文のカードで原文を直しているか。直している間の Esc はウィンドウを閉じず、直すのをやめる
   var isEditingSource = false
   /// 下の入力欄にフォーカスがあるか（TRN-13）。打っている間は Tab・Enter・⌘C を訳案の操作に使わない
@@ -101,6 +111,10 @@ final class TranslationPanelModel {
       isEditingSituation = false
       return true
     }
+    if isPickingEmptySituation {
+      isPickingEmptySituation = false
+      return true
+    }
     if isEditingSource {
       isEditingSource = false
       return true
@@ -140,6 +154,8 @@ final class TranslationPanelModel {
     disarmCancel()
     isEditingSituation = false
     isEditingSource = false
+    emptySituation = nil
+    isPickingEmptySituation = false
     isComposing = false
     isAdjustPanelOpen = false
     composeMode = .translate
