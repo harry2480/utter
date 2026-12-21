@@ -74,7 +74,7 @@ struct TranslationPageFlowTests {
     #expect(sender.requests.map(\.kind) == [.readPage, .readPage])
   }
 
-  @Test("TRN-19: ページを読む依頼は、原文の言語を判定せず訳す先の既定で送り、状況・文体・キーフレーズ・ヨミガナを求めない")
+  @Test("TRN-19: ページを読む依頼は、原文の言語を判定せず訳す先の既定で送り、状況・文体・辞書語・キーフレーズ・ヨミガナを添えない")
   func pageRequestShape() async throws {
     sender.storedPreferences.pageReadingConfirmed = true
     sender.storedPreferences.defaultTarget = "ko"
@@ -91,6 +91,8 @@ struct TranslationPageFlowTests {
     #expect(request.targetLanguage == TextLanguage(rawValue: "ko"))
     #expect(request.situation == nil)
     #expect(request.style == nil)
+    // リンクだけを送り、辞書語も添えない
+    #expect(request.dictionaryTerms.isEmpty)
     #expect(!request.includesKeyPhrases)
     #expect(!request.includesReadings)
     #expect(coordinator.content?.canSpeak == false)

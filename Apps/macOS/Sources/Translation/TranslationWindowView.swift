@@ -1108,7 +1108,9 @@ private struct TranslationResultCard: View {
           .padding(.bottom, 6)
           .accessibilityElement(children: .ignore)
           .accessibilityLabel(
-            content.isPage ? "ページの訳" : "訳案（\(TranslationMessage.name(of: shown.tone))）"
+            content.isPageReply
+              ? "Claude からの返事"
+              : content.isPage ? "ページの訳" : "訳案（\(TranslationMessage.name(of: shown.tone))）"
           )
           .accessibilityValue(shown.text)
         // ヨミガナ（TRN-16）。表示するだけで、置き換え・コピー（Enter・⌘C）には入れない

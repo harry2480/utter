@@ -777,7 +777,8 @@ final class TranslationCoordinator {
       source: translation.content.source, sourceLanguage: translation.content.sourceLanguage,
       targetLanguage: translation.content.target, tones: tones,
       style: preferences.usesAppStyle && !isPage ? context.style : nil,
-      dictionaryTerms: context.dictionaryTerms, situation: situation, kind: kind,
+      // URL 翻訳ではリンクだけを送り、辞書語も添えない（TRN-19）
+      dictionaryTerms: isPage ? [] : context.dictionaryTerms, situation: situation, kind: kind,
       // 最初の翻訳だけで求める（言い直し・戻し訳では `TranslationRequest` が求めない）
       includesKeyPhrases: preferences.showsKeyPhrases && !isPage,
       // 調整パネルの値（TRN-16）は、送るときの保存済みの値を使う。ヨミガナは訳す先が日本語のときだけ `TranslationRequest` が求める
