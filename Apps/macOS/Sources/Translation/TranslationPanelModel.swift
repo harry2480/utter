@@ -24,26 +24,35 @@ final class TranslationPanelModel {
     imageReadState = .idle
   }
 
-  /// 読めない画像だった（選んだファイルを読み込めなかったなど）。読み取りの途中の結果は捨てて、理由を出す
-  func showImageUnreadable() {
+  /// 画像の読み取りを始める。受けたときに番号を取り、読み取りの途中の案内を出す（閉じたあとに届いた結果を使わないため）
+  func beginImageRead() -> Int {
     imageReadNumber += 1
-    imageReadState = .problem(.unreadable)
+    imageReadState = .reading
+    return imageReadNumber
   }
 
   /// 画像から文字を読み取る（TRN-14）。読み取れたら、読む順に改行でつないだ文を返す。
   /// 読めなければ理由を出して `nil`。読み取った文字はログに出さない
   func readImage(_ input: TranslationImageInput) async -> String? {
-    imageReadNumber += 1
-    let number = imageReadNumber
+    await readImage(input, number: beginImageRead())
+  }
+
+  /// `beginImageRead()` で取った番号の読み取りを進める。ファイルの読み込み・画像の変換は UI の外で行う
+  func readImage(_ input: TranslationImageInput, number: Int) async -> String? {
+    guard number == imageReadNumber else { return nil }
+    let loaded = await Task.detached { input.loaded() }.value
+    guard number == imageReadNumber else { return nil }
     let data: Data
-    switch input {
+    switch loaded {
+    case .image(let image):
+      data = image
     case .tooLarge:
       imageReadState = .problem(.tooLarge)
       return nil
-    case .image(let image):
-      data = image
+    case .unreadable, .file, .tiff:
+      imageReadState = .problem(.unreadable)
+      return nil
     }
-    imageReadState = .reading
     let lines: [String]
     do {
       lines = try await imageReader.readLines(in: data)
@@ -219,6 +228,8 @@ final class TranslationPanelModel {
     guard content?.canAskFollowUp == true else { return }
     isAdjustPanelOpen = false
     isEditingSituation = false
+    // 訳す欄で受けた画像の文字を、質問の欄に足さない
+    cancelImageRead()
     composeMode = .question
     composeFocusRequest += 1
   }

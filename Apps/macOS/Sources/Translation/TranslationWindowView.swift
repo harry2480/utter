@@ -614,7 +614,7 @@ struct TranslationWindowView: View {
     panel.begin { response in
       guard response == .OK, let url = panel.url else { return }
       Task { @MainActor in
-        readImage(TranslationImageInput.from(fileURL: url))
+        readImage(.file(url))
       }
     }
   }
@@ -627,13 +627,11 @@ struct TranslationWindowView: View {
   }
 
   /// 画像から文字を読み取り、入力欄の後ろに足す（送らない。読み違いを直してから訳せるようにする）
-  private func readImage(_ input: TranslationImageInput?) {
-    guard let input else {
-      model.showImageUnreadable()
-      return
-    }
+  private func readImage(_ input: TranslationImageInput) {
+    // 受けたときに番号を取る（読み取りが始まる前に閉じても、後から届いた文字を足さない）
+    let number = model.beginImageRead()
     Task { @MainActor in
-      guard let text = await model.readImage(input) else { return }
+      guard let text = await model.readImage(input, number: number) else { return }
       composeDraft = TranslationImageInput.appending(text, to: composeDraft)
       model.composeFocusRequest += 1
     }
@@ -1139,6 +1137,8 @@ struct TranslationWindowView: View {
   private func submitProofread() {
     guard actions.proofreadText(composeDraft, model.emptySituation) else { return }
     composeDraft = ""
+    // 読み取りの途中に送ったら、後から読み取れた文字を次の入力欄に足さない
+    model.cancelImageRead()
     focused = true
   }
 
