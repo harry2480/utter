@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import UtterAI
+import UtterPersistence
 import UtterText
 
 /// 翻訳ウィンドウに出す内容。ウィンドウを開いたまま中身だけを差し替える
@@ -11,6 +12,51 @@ final class TranslationPanelModel {
   var content: TranslationPanelContent?
   /// 「@」の状況の入力欄を出しているか（#442）。出している間の Esc はウィンドウを閉じず、入力をやめる
   var isEditingSituation = false
+  /// 文体を調整（TRN-14）の保存済みの状態
+  var writingStyles = TranslationWritingStyleSettings()
+  /// 入力画面の「＋」で開く独自の指示の欄を開いているか
+  var isCustomInstructionOpen = false
+  /// 独自の指示（保存していない、この翻訳だけの文体）
+  var customInstruction = ""
+
+  /// 開いている独自の指示の欄の指示が、上限を超えているか（超えていれば訳さない）
+  var isCustomInstructionTooLong: Bool {
+    writingStyles.isEnabled && isCustomInstructionOpen
+      && customInstruction.trimmingCharacters(in: .whitespacesAndNewlines).count
+        > TranslationWritingStyle.maxInstructionCharacters
+  }
+
+  /// 入力画面から訳すときに添える文体。「文体を調整」がオフなら `nil`。独自の指示を書いていれば、選んだ文体より優先する
+  var appliedWritingStyle: TranslationAppliedWritingStyle? {
+    guard writingStyles.isEnabled else { return nil }
+    let instruction = customInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+    if isCustomInstructionOpen, !instruction.isEmpty,
+      instruction.count <= TranslationWritingStyle.maxInstructionCharacters
+    {
+      return TranslationAppliedWritingStyle(name: "独自の指示", instruction: instruction)
+    }
+    return writingStyles.selectedStyle.map(TranslationAppliedWritingStyle.init)
+  }
+
+  /// 独自の指示を、また使えるように独自のスタイルとして保存する。名前は指示の先頭から付ける。保存した状態を返す（保存できなければ `nil`）
+  func savingCustomInstruction() -> TranslationWritingStyleSettings? {
+    let instruction = customInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+    var settings = writingStyles
+    let style = TranslationWritingStyle(
+      name: Self.styleName(from: instruction), instruction: instruction, color: .green)
+    guard settings.save(style) else { return nil }
+    settings.selectedID = style.id
+    return settings
+  }
+
+  /// 指示の先頭から、文体の名前を作る（1行目の先頭から、名前の上限まで）
+  static func styleName(from instruction: String) -> String {
+    let firstLine =
+      instruction.split(whereSeparator: \.isNewline).first.map(String.init) ?? instruction
+    let limit = TranslationWritingStyle.maxNameCharacters
+    return firstLine.count > limit ? String(firstLine.prefix(limit - 1)) + "…" : firstLine
+  }
+
   /// 画像を翻訳（TRN-14）で、画像から文字を読み取っている状態
   var imageReadState: TranslationImageReadState = .idle
   /// 画像の中の文字を読み取る（Mac の中だけで読み、画像は送らない）
@@ -114,6 +160,8 @@ final class TranslationPanelModel {
   private(set) var draftKeptForSettings: String?
   /// 預けた文に添える、入力画面の「@」の文脈や訳し方（TRN-14）
   private(set) var situationKeptForSettings: String?
+  /// 設定画面へ移る前に開いていた、この翻訳だけの独自の指示（TRN-14）。開き直したら欄ごと戻す
+  @ObservationIgnored private var customInstructionKeptForSettings: String?
   /// 下の入力欄を、別の文を訳す欄にするか、続きの質問を打つ欄にするか（TRN-17）
   var composeMode: TranslationComposeMode = .translate
   /// 訳している途中に Esc を1回押して、中断の確認をしているか（TRN-14）。`cancelConfirmDuration` の間に
@@ -208,6 +256,11 @@ final class TranslationPanelModel {
       draftKeptForSettings = content?.sourceToKeepForSettings
       situationKeptForSettings = draftKeptForSettings == nil ? nil : content?.situation
     }
+    // 独自の指示も預ける（開き直したときの「あたらしく翻訳」と同じ片づけで消さない）
+    customInstructionKeptForSettings =
+      draftKeptForSettings != nil && isCustomInstructionOpen
+        && !customInstruction.allSatisfy(\.isWhitespace)
+      ? customInstruction : nil
   }
 
   /// 預けた打ちかけの文を受け取る（ウィンドウを開いたとき）。受け取ったら手放す。
@@ -216,9 +269,16 @@ final class TranslationPanelModel {
     defer {
       draftKeptForSettings = nil
       situationKeptForSettings = nil
+      customInstructionKeptForSettings = nil
     }
     if draftKeptForSettings != nil, content == nil, let situation = situationKeptForSettings {
       emptySituation = situation
+    }
+    if draftKeptForSettings != nil, content == nil,
+      let instruction = customInstructionKeptForSettings
+    {
+      customInstruction = instruction
+      isCustomInstructionOpen = true
     }
     return draftKeptForSettings
   }

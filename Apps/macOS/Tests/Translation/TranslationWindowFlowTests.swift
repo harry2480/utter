@@ -208,6 +208,61 @@ struct TranslationWindowFlowTests {
     #expect(history.stored.isEmpty)
   }
 
+  @Test("TRN-14: 「文体を調整」で選んだ文体を、訳す・言い直すときの指示として添える。添削・日本語以外の訳す先の関西弁では添えない")
+  func typedTranslationWithWritingStyle() async {
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    #expect(presenter.writingStyles.last == TranslationWritingStyleSettings())
+
+    let polite = TranslationAppliedWritingStyle(name: "丁寧", instruction: "丁寧に書いて")
+    #expect(coordinator.translateTyped("Thank you.", writingStyle: polite))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.writingStyle == "丁寧に書いて")
+    #expect(coordinator.content?.writingStyle == polite)
+
+    // 訳す先を変えて訳し直しても同じ文体を使う
+    coordinator.chooseTarget(.korean)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.writingStyle == "丁寧に書いて")
+
+    // 原文のカードで直して訳し直しても同じ文体を使う
+    #expect(coordinator.translateEditedSource("Thank you so much."))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.writingStyle == "丁寧に書いて")
+
+    // 日本語のときだけ使う文体は、訳す先が日本語でなければ添えない（原文が英語なら訳す先は日本語）
+    sender.storedPreferences.lastTarget = nil
+    let kansai = TranslationAppliedWritingStyle(
+      name: "関西弁", instruction: "関西弁で", japaneseOnly: true)
+    #expect(coordinator.translateTyped("Thank you.", writingStyle: kansai))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.writingStyle == "関西弁で")
+    coordinator.chooseTarget(.korean)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.writingStyle == nil)
+    // 日本語へ訳し直せば、選んでいた文体をまた使う
+    coordinator.chooseTarget(.japanese)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.writingStyle == "関西弁で")
+
+    #expect(coordinator.proofreadTyped("I has a pen."))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.writingStyle == nil)
+    #expect(coordinator.content?.writingStyle == nil)
+  }
+
+  @Test("TRN-14: 文体の状態を保存し、入力画面に映す。送らない")
+  func savesWritingStyles() {
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    var settings = TranslationWritingStyleSettings(isEnabled: true, selectedID: "builtin.polite")
+    settings.setHidden(true, id: "builtin.casual")
+    coordinator.setWritingStyles(settings)
+    #expect(sender.storedPreferences.writingStyles == settings)
+    #expect(presenter.writingStyles.last == settings)
+    #expect(sender.requests.isEmpty)
+  }
+
   @Test("TRN-14: 「添削する」は打った文を同じ言語のまま添削として送り、結果を出す。翻訳の履歴には残さない")
   func proofreadsTypedText() async {
     sender.events = { _ in

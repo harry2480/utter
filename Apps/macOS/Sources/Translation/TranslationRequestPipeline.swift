@@ -110,6 +110,15 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     try? settingsStore.save(settings)
   }
 
+  func rememberWritingStyles(_ writingStyles: TranslationWritingStyleSettings) {
+    // ほかの画面の保存を上書きしないよう、保存の直前に最新を読む
+    var settings = settingsStore.load()
+    guard settings.translationPreferences.writingStyles != writingStyles else { return }
+    settings.translationPreferences.writingStyles = writingStyles
+    // 保存できなくても翻訳は続ける（次に開いたときに元の状態に戻るだけ）
+    try? settingsStore.save(settings)
+  }
+
   func rememberPageReadingConfirmed() {
     // ほかの画面の保存を上書きしないよう、保存の直前に最新を読む
     var settings = settingsStore.load()
