@@ -87,7 +87,7 @@ struct TranslationWindowView: View {
                 sourceCard(content)
                 result(content)
                 // 言い直し（TRN-06）。訳案が届き終わったら、訳案の下に並べる
-                if content.showsFollowUpSuggestions {
+                if content.showsFollowUpSuggestions, !content.isPage {
                   TranslationAdjustChipList(
                     isEnabled: content.canFollowUp, adjust: actions.adjust,
                     startEditingSituation: { startEditingSituation(nil) }
@@ -300,7 +300,9 @@ struct TranslationWindowView: View {
     }
     .onKeyPress(characters: ["@", "＠"], phases: .down) { press in
       let modifiers = press.modifiers.subtracting(.capsLock)
-      guard modifiers.isEmpty || modifiers == .shift, acceptsCandidateKeys else {
+      guard modifiers.isEmpty || modifiers == .shift, acceptsCandidateKeys,
+        model.content?.isPage != true
+      else {
         return .ignored
       }
       startEditingSituation(nil)
@@ -395,6 +397,8 @@ struct TranslationWindowView: View {
           Text("訳す文は\(TranslationComposeMode.translate.maxCharacters)文字までです（いま\(characters)文字）。")
             .font(.callout)
             .foregroundStyle(UtterTheme.translationSecondaryText)
+        } else if TranslationPageLink(composeDraft) != nil {
+          pageLinkHint
         }
         HStack(spacing: 10) {
           adjustButton(bottomPadding: 0)
@@ -467,16 +471,23 @@ struct TranslationWindowView: View {
   private func sourceCard(_ content: TranslationPanelContent) -> some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 8) {
-        Text(TranslationMessage.sourceLanguageName(content.sourceLanguage))
-          .font(.callout)
-          .padding(.horizontal, 12)
-          .frame(height: 28)
-          .overlay(
-            Capsule().strokeBorder(
-              UtterTheme.translationStroke, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-          )
-          .accessibilityLabel("原文の言語")
-          .accessibilityValue(TranslationMessage.sourceLanguageName(content.sourceLanguage))
+        Group {
+          if content.isPage {
+            Label("リンク", systemImage: "link")
+          } else {
+            Text(TranslationMessage.sourceLanguageName(content.sourceLanguage))
+          }
+        }
+        .font(.callout)
+        .padding(.horizontal, 12)
+        .frame(height: 28)
+        .overlay(
+          Capsule().strokeBorder(
+            UtterTheme.translationStroke, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        )
+        .accessibilityLabel(content.isPage ? "原文" : "原文の言語")
+        .accessibilityValue(
+          content.isPage ? "リンク" : TranslationMessage.sourceLanguageName(content.sourceLanguage))
         Image(systemName: "arrow.right")
           .foregroundStyle(UtterTheme.translationSecondaryText)
           .accessibilityLabel("から")
@@ -513,7 +524,9 @@ struct TranslationWindowView: View {
         .animation(motion(.easeOut(duration: 0.2)), value: sourceExpanded)
         HStack(spacing: 4) {
           IconButton(systemName: "doc.on.doc", title: "原文をコピー") { actions.copySource() }
-          IconButton(systemName: "square.and.pencil", title: "原文を直して訳し直す") {
+          IconButton(
+            systemName: "square.and.pencil", title: content.isPage ? "リンクを直して読み直す" : "原文を直して訳し直す"
+          ) {
             sourceDraft = content.source
             model.isEditingSource = true
           }
@@ -583,7 +596,8 @@ struct TranslationWindowView: View {
 
   /// 原文の出どころの案内。置き換えられないときは、コピーして使うことを伝える
   static func sourceKindNote(_ content: TranslationPanelContent) -> String {
-    switch content.sourceKind {
+    if content.isPage { return "Claude がリンクのページを読んでまとめます。まとめはコピーして使います" }
+    return switch content.sourceKind {
     case .typed: "打った文の訳はコピーして使います"
     case .history: "履歴の訳はコピーして使います"
     case .selection: content.canReplace ? "" : "置き換えられない場所のため、コピーして使います"
@@ -599,6 +613,24 @@ struct TranslationWindowView: View {
       messageCard {
         Text("この文はすでに\(TranslationMessage.name(of: content.target))です。別の言語を選ぶと訳します。")
           .fixedSize(horizontal: false, vertical: true)
+      }
+    case .confirmingPage:
+      messageCard {
+        VStack(alignment: .leading, spacing: 10) {
+          Label("リンクのページを読みに行きます", systemImage: "link")
+            .font(.headline)
+          Text(TranslationMessage.pageReadingConfirmation)
+            .fixedSize(horizontal: false, vertical: true)
+          Text("確かめるのは初めての1回だけです。同意の画面の「翻訳」に、リンクを送ることも含まれます。")
+            .font(.caption)
+            .foregroundStyle(UtterTheme.translationSecondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+          HStack {
+            Spacer()
+            PrimaryButton(title: "ページを読みに行く") { actions.confirmPageReading() }
+              .help("リンクを Claude に渡し、ページを読んでまとめます")
+          }
+        }
       }
     case .problem(let problem):
       messageCard {
@@ -619,13 +651,13 @@ struct TranslationWindowView: View {
       }
     case .translating, .finished:
       if content.candidates.isEmpty {
-        loading
+        loading(content)
           .transition(.opacity)
       } else {
         VStack(alignment: .leading, spacing: 10) {
           HStack(spacing: 10) {
             AppMark(size: 28)
-            Text(content.phase == .finished ? "翻訳しました" : "訳しています…")
+            Text(Self.resultHeading(content))
               .font(.callout)
               .foregroundStyle(UtterTheme.translationSecondaryText)
           }
@@ -638,18 +670,29 @@ struct TranslationWindowView: View {
     }
   }
 
+  /// 訳案の上の見出し
+  static func resultHeading(_ content: TranslationPanelContent) -> String {
+    switch (content.isPage, content.phase == .finished) {
+    case (true, true): "ページをまとめました"
+    case (true, false): "ページをまとめています…"
+    case (false, true): "翻訳しました"
+    case (false, false): "訳しています…"
+    }
+  }
+
   /// 読み込み中（点が順に弾む）
-  private var loading: some View {
-    HStack(spacing: 12) {
+  private func loading(_ content: TranslationPanelContent) -> some View {
+    let text = content.isPage ? "ページを読んでいます…" : "訳しています…"
+    return HStack(spacing: 12) {
       AppMark(size: 30)
       BouncingDots(animated: !reduceMotion)
-      Text("訳しています…")
+      Text(text)
         .font(.callout)
         .foregroundStyle(UtterTheme.translationSecondaryText)
     }
     .padding(6)
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("訳しています")
+    .accessibilityLabel(text)
   }
 
   private func messageCard(@ViewBuilder _ body: () -> some View) -> some View {
@@ -662,9 +705,11 @@ struct TranslationWindowView: View {
   /// キーの案内
   private func hints(_ content: TranslationPanelContent) -> some View {
     Text(
-      content.canReplace && content.resultTab == .translation
-        ? "Enter: 置き換え　⌘C: コピー　@: 状況を足す　Esc: 閉じる"
-        : "Enter・⌘C: コピー　@: 状況を足す　Esc: 閉じる"
+      content.isPage
+        ? "Enter・⌘C: コピー　Esc: 閉じる"
+        : content.canReplace && content.resultTab == .translation
+          ? "Enter: 置き換え　⌘C: コピー　@: 状況を足す　Esc: 閉じる"
+          : "Enter・⌘C: コピー　@: 状況を足す　Esc: 閉じる"
     )
     .font(.caption)
     .foregroundStyle(UtterTheme.translationSecondaryText)
@@ -773,6 +818,13 @@ struct TranslationWindowView: View {
 
   // MARK: - 下の入力欄
 
+  /// 入力欄にリンクだけを打ったときの案内（TRN-19）
+  private var pageLinkHint: some View {
+    Label(TranslationMessage.pageLinkHint, systemImage: "link")
+      .font(.callout)
+      .foregroundStyle(UtterTheme.translationSecondaryText)
+  }
+
   /// 別の文を打って訳す入力欄（TRN-13）。送る・改行するキーは「Enter キーで送信」の設定による（TRN-16）。
   /// 「追加で質問する」の後は、いまの翻訳について続きの質問を打つ欄になる（TRN-17）
   private var composeBar: some View {
@@ -788,6 +840,8 @@ struct TranslationWindowView: View {
         )
         .font(.callout)
         .foregroundStyle(UtterTheme.translationSecondaryText)
+      } else if mode == .translate, TranslationPageLink(composeDraft) != nil {
+        pageLinkHint
       }
       HStack(alignment: .bottom, spacing: 10) {
         adjustButton()
@@ -1038,7 +1092,8 @@ private struct TranslationResultCard: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      tabs
+      // URL 翻訳（TRN-19）のまとめは「わかりやすく」に書き直さないため、タブを出さない
+      if !content.isPage { tabs }
       if showsPlain {
         plainBody
           .padding(.horizontal, 20)
@@ -1051,7 +1106,9 @@ private struct TranslationResultCard: View {
           .padding(.top, 12)
           .padding(.bottom, 6)
           .accessibilityElement(children: .ignore)
-          .accessibilityLabel("訳案（\(TranslationMessage.name(of: shown.tone))）")
+          .accessibilityLabel(
+            content.isPage ? "ページのまとめ" : "訳案（\(TranslationMessage.name(of: shown.tone))）"
+          )
           .accessibilityValue(shown.text)
         // ヨミガナ（TRN-16）。表示するだけで、置き換え・コピー（Enter・⌘C）には入れない
         if let reading = content.readings[shown.tone], shown.tone != content.inProgress {
@@ -1186,7 +1243,7 @@ private struct TranslationResultCard: View {
           ) { actions.speak(shown.tone) }
         }
         Spacer()
-        if content.phase == .finished, let shown {
+        if content.phase == .finished, !content.isPage, let shown {
           let isShowing = content.backTranslation?.tone == shown.tone
           OutlineButton(
             title: isShowing ? "戻し訳を隠す" : "戻して確認", systemImage: "arrow.uturn.backward"

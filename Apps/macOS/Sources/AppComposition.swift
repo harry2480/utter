@@ -370,6 +370,7 @@ final class AppComposition {
         Task { await controller.undo() }
       },
       retry: { [weak coordinator] in coordinator?.retry() },
+      confirmPageReading: { [weak coordinator] in coordinator?.confirmPageReading() },
       chooseTarget: { [weak coordinator] in coordinator?.chooseTarget($0) },
       speak: { [weak coordinator] in coordinator?.toggleSpeech($0) },
       adjust: { [weak coordinator] in coordinator?.adjust($0) },

@@ -247,15 +247,20 @@ final class TranslationCoordinator {
 
   /// 読んだ選択で翻訳を始める。ウィンドウが閉じていれば開く
   private func startSelection(_ captured: CapturedSelection, canReplace: Bool) {
+    let isPage = TranslationPageLink(captured.text) != nil
     let detected = detector.detect(captured.text)
     let sourceLanguage: TextLanguage? =
-      if case .language(let language) = detected { language } else { nil }
+      if !isPage, case .language(let language) = detected { language } else { nil }
     let preferences = sender.preferences()
-    let target = Self.initialTarget(for: detected, preferences: preferences)
+    let target =
+      isPage
+      ? Self.pageTarget(preferences) : Self.initialTarget(for: detected, preferences: preferences)
     var content = TranslationPanelContent(
       source: captured.text, sourceLanguage: sourceLanguage, target: target,
-      canSpeak: speaker.canSpeak(target), recentSituations: preferences.recentSituations)
-    content.canReplace = canReplace
+      canSpeak: !isPage && speaker.canSpeak(target),
+      recentSituations: preferences.recentSituations)
+    // リンクのまとめでリンクを置き換えない（TRN-19）
+    content.canReplace = canReplace && !isPage
     content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
     active = makeActive(
       .selection(captured), content: content,
@@ -355,18 +360,23 @@ final class TranslationCoordinator {
     stopTranslation()
     stopSpeaking()
     generation += 1
+    let isPage = TranslationPageLink(source) != nil
     let detected = detector.detect(source)
     let sourceLanguage: TextLanguage? =
-      if case .language(let language) = detected { language } else { nil }
+      if !isPage, case .language(let language) = detected { language } else { nil }
     let preferences = sender.preferences()
     // 空のウィンドウで訳す先を選んでいれば、それを優先する。選んでいなければ原文の言語から決める
+    // （リンクは原文の言語がないため、訳す先の既定にする, TRN-19）
     let target =
       (active == nil ? chosenEmptyTarget : nil)
-      ?? Self.initialTarget(for: detected, preferences: preferences)
+      ?? (isPage
+        ? Self.pageTarget(preferences)
+        : Self.initialTarget(for: detected, preferences: preferences))
     chosenEmptyTarget = nil
     var content = TranslationPanelContent(
       source: source, sourceLanguage: sourceLanguage, target: target,
-      canSpeak: speaker.canSpeak(target), recentSituations: preferences.recentSituations)
+      canSpeak: !isPage && speaker.canSpeak(target),
+      recentSituations: preferences.recentSituations)
     content.canReplace = false
     content.sourceKind = .typed
     content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
@@ -413,7 +423,7 @@ final class TranslationCoordinator {
       target: target, candidates: candidates, note: entry.note,
       selectedTone: candidates.first?.tone,
       phase: candidates.isEmpty ? .problem(.failed) : .finished,
-      canSpeak: speaker.canSpeak(target),
+      canSpeak: TranslationPageLink(entry.source) == nil && speaker.canSpeak(target),
       recentSituations: preferences.recentSituations)
     content.canReplace = false
     content.sourceKind = .history
@@ -626,6 +636,12 @@ final class TranslationCoordinator {
     }
   }
 
+  /// URL 翻訳（TRN-19）の訳す先。パネルで直前に選んだ言語があればそれを、なければ訳す先の既定
+  /// （日本語以外の原文の訳す先）にする。リンクには原文の言語がないため、原文の言語では決めない
+  static func pageTarget(_ preferences: TranslationPreferences) -> TextLanguage {
+    TextLanguage(rawValue: preferences.lastTarget ?? preferences.defaultTarget)
+  }
+
   /// 訳す先の初期値。パネルで直前に選んだ言語があればそれを使う。原文がその言語なら、原文の言語で決める
   /// （日本語なら「日本語を選んだときの訳す先」、ほかは「訳す先の既定」）
   static func initialTarget(
@@ -657,7 +673,7 @@ final class TranslationCoordinator {
     }
     sender.rememberTarget(language)
     translation.content.target = language
-    translation.content.canSpeak = speaker.canSpeak(language)
+    translation.content.canSpeak = !translation.content.isPage && speaker.canSpeak(language)
     active = translation
     startTranslation()
   }
@@ -671,7 +687,8 @@ final class TranslationCoordinator {
   }
 
   /// 前の送信を止め、訳案を消して送る
-  private func startTranslation() {
+  /// - Parameter pageConfirmed: URL 翻訳（TRN-19）の初めての確認を、いま済ませたか。確認の保存に失敗しても、この1回は送る
+  private func startTranslation(pageConfirmed: Bool = false) {
     guard var translation = active else { return }
     stopTranslation()
     stopSpeaking()
@@ -692,9 +709,26 @@ final class TranslationCoordinator {
     // 訳し直した訳案は、同じトーンでも置き換えられるようにする。元に戻す先（`committed`）は残す
     translation.content.replacedTone = nil
     candidateGeneration += 1
+    // リンクのページを読ませるのを初めて使うときは、確かめるまで送らない（TRN-19）
+    if translation.content.isPage, !pageConfirmed, !sender.preferences().pageReadingConfirmed {
+      translation.content.phase = .confirmingPage
+      // 確かめている間に前の送信の書き込みを待って開こうとしていた履歴は開かない
+      pendingHistoryOpen = nil
+      requestNumber += 1
+      active = translation
+      presenter.showPanel(translation.content)
+      return
+    }
     active = translation
     presenter.showPanel(translation.content)
-    startRequest(.translate)
+    startRequest(translation.content.isPage ? .readPage : .translate)
+  }
+
+  /// URL 翻訳（TRN-19）の初めての確認で「読みに行く」を選んだ。次からは確かめずに送り、この1回を送る
+  func confirmPageReading() {
+    guard let translation = active, translation.content.phase == .confirmingPage else { return }
+    sender.rememberPageReadingConfirmed()
+    startTranslation(pageConfirmed: true)
   }
 
   /// 前の送信を止めて、新しい番号で1回送る
@@ -732,18 +766,23 @@ final class TranslationCoordinator {
     let tones: [TranslationTone] =
       if case .adjust(let previous, _) = kind { previous.map(\.tone) } else { [.natural] }
     // 状況は訳し方の指示のため、訳す・言い直す・わかりやすくするときだけ添える（戻し訳は直訳寄りに戻すだけ）
+    // URL 翻訳（TRN-19）はページをまとめるだけで、状況・文体・キーフレーズ・ヨミガナは使わない
+    let isPage = kind == .readPage
     let situation: String? =
-      if case .backTranslate = kind { nil } else { translation.content.situation }
+      switch kind {
+      case .backTranslate, .readPage: nil
+      default: translation.content.situation
+      }
     let request = TranslationRequest(
       source: translation.content.source, sourceLanguage: translation.content.sourceLanguage,
       targetLanguage: translation.content.target, tones: tones,
-      style: preferences.usesAppStyle ? context.style : nil,
+      style: preferences.usesAppStyle && !isPage ? context.style : nil,
       dictionaryTerms: context.dictionaryTerms, situation: situation, kind: kind,
       // 最初の翻訳だけで求める（言い直し・戻し訳では `TranslationRequest` が求めない）
-      includesKeyPhrases: preferences.showsKeyPhrases,
+      includesKeyPhrases: preferences.showsKeyPhrases && !isPage,
       // 調整パネルの値（TRN-16）は、送るときの保存済みの値を使う。ヨミガナは訳す先が日本語のときだけ `TranslationRequest` が求める
       translationStyle: TranslationStyle(preferences.style),
-      includesReadings: preferences.reading != .hidden)
+      includesReadings: preferences.reading != .hidden && !isPage)
     let reading = preferences.reading
     if let issue = request.issue {
       fail(number, kind, TranslationProblem(.request(issue)))
@@ -926,7 +965,7 @@ final class TranslationCoordinator {
   /// チップで言い直す（TRN-06）。前の訳案を材料に1回だけ送り、届き終わるまで前の訳案を残す（そこから置き換え・コピーできる）。
   /// 失敗しても送り直さない（チップを押し直すのが「もう一度」, TRN-07）
   func adjust(_ adjustment: TranslationAdjustment) {
-    guard var translation = active, translation.content.canFollowUp else { return }
+    guard var translation = active, translation.content.canRephrase else { return }
     let previous = translation.content.completedCandidates
     translation.content.adjustment = TranslationAdjustmentState(adjustment: adjustment)
     translation.content.backTranslation = nil
@@ -948,7 +987,7 @@ final class TranslationCoordinator {
       presenter.showPanel(translation.content)
       return
     }
-    guard translation.content.canFollowUp,
+    guard translation.content.canRephrase,
       let candidate = translation.content.completedCandidates.first(where: { $0.tone == tone })
     else { return }
     translation.content.backTranslation = TranslationBackTranslationState(tone: tone)
@@ -996,7 +1035,9 @@ final class TranslationCoordinator {
   func askFollowUp(_ text: String) -> Bool {
     // 履歴がオフの間に送った質問を含む会話は、オンに戻した後に回答が届いても保存しない
     if !history.isEnabled, let active { refusedHistoryIDs.insert(active.historyID) }
-    guard var translation = active, translation.content.canFollowUp else { return false }
+    // URL 翻訳（TRN-19）のまとめには続きの質問を送らない
+    guard var translation = active, translation.content.canFollowUp, !translation.content.isPage
+    else { return false }
     // 書き込みを待って開こうとしていた履歴は開かない（今の画面で質問した）
     pendingHistoryOpen = nil
     let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1140,7 +1181,8 @@ final class TranslationCoordinator {
   /// 送るのは1回だけで、同意・予算・機密は送るときに確かめる（TRN-07）
   @discardableResult
   func applySituation(_ text: String) -> Bool {
-    guard var translation = active else { return false }
+    // URL 翻訳（TRN-19）では状況を使わない
+    guard var translation = active, !translation.content.isPage else { return false }
     let situation = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !situation.isEmpty else {
       clearSituation()

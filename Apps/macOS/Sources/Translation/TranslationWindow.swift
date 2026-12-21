@@ -25,6 +25,8 @@ struct TranslationPanelActions {
   var replace: () -> Void
   var undo: () -> Void
   var retry: () -> Void
+  /// URL 翻訳（TRN-19）の初めての確認で「読みに行く」を選んだ
+  var confirmPageReading: () -> Void = {}
   var chooseTarget: (TextLanguage) -> Void
   /// 訳案を読み上げる・読み上げを止める（#443）
   var speak: (TranslationTone) -> Void
