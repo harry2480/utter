@@ -10,6 +10,9 @@ struct MarkdownText: View {
   /// 本文の文字の大きさ。見出しはこれより少し大きくする
   var size: CGFloat = 13
   var lineSpacing: CGFloat = 3
+  /// 引用の入れ子の深さ。`maxQuoteDepth` を超えた引用の中は分け直さず、文のまま出す（深い引用で読み直しを重ねない）
+  var quoteDepth = 0
+  static let maxQuoteDepth = 3
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -54,8 +57,17 @@ struct MarkdownText: View {
           .fill(UtterTheme.translationStroke)
           .frame(width: 3)
           .accessibilityHidden(true)
-        paragraph(text)
-          .foregroundStyle(UtterTheme.translationSecondaryText)
+        // 引用の中も箇条書き・見出しなどに分けて出す（`> - 項目`）。深すぎる引用は文のまま出す
+        Group {
+          if quoteDepth < Self.maxQuoteDepth {
+            AnyView(
+              MarkdownText(
+                text: text, size: size, lineSpacing: lineSpacing, quoteDepth: quoteDepth + 1))
+          } else {
+            Text(text).font(.system(size: size)).lineSpacing(lineSpacing)
+          }
+        }
+        .foregroundStyle(UtterTheme.translationSecondaryText)
       }
       .fixedSize(horizontal: false, vertical: true)
     case .code(let code):
@@ -75,6 +87,17 @@ struct MarkdownText: View {
         .accessibilityHidden(true)
     case .table(let table):
       tableView(table)
+    case .footnote(let label, let text):
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        Text("[\(label)]")
+          .monospacedDigit()
+        Text(MarkdownInline.styled(text))
+          .lineSpacing(2)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .font(.system(size: max(size - 2, 10)))
+      .foregroundStyle(UtterTheme.translationSecondaryText)
     }
   }
 

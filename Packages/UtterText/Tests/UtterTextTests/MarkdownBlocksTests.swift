@@ -156,4 +156,71 @@ struct MarkdownBlocksTests {
           .heading(level: 1, text: "次 | 説明"),
         ])
   }
+
+  @Test("箇条書きの項目の続きの行は項目につなぐ。空行の後は字下げした行だけつなぎ、字下げのない行は段落にする")
+  func listContinuation() {
+    let text = """
+      - 1つめの項目
+        続きの行
+      すぐ後の字下げのない行
+      2. 番号の項目
+
+         空行の後の字下げした段落
+      - 次の項目
+
+      ふつうの段落
+      """
+    #expect(
+      MarkdownBlocks.parse(text) == [
+        .bullet(depth: 0, text: "1つめの項目\n続きの行\nすぐ後の字下げのない行"),
+        .numbered(depth: 0, number: 2, text: "番号の項目\n\n空行の後の字下げした段落"),
+        .bullet(depth: 0, text: "次の項目"),
+        .paragraph("ふつうの段落"),
+      ])
+  }
+
+  @Test("引用の中は > を除いた Markdown のまま持ち、分け直すと箇条書きになる")
+  func quoteWithList() {
+    let blocks = MarkdownBlocks.parse("> 前置き\n> - 項目1\n> - 項目2")
+    #expect(blocks == [.quote("前置き\n- 項目1\n- 項目2")])
+    // 引用の中の字下げは残し、入れ子の箇条書きの深さを保つ
+    #expect(MarkdownBlocks.parse("> - a\n>   - b") == [.quote("- a\n  - b")])
+    #expect(
+      MarkdownBlocks.parse("- a\n  - b")
+        == [.bullet(depth: 0, text: "a"), .bullet(depth: 1, text: "b")])
+    #expect(
+      MarkdownBlocks.parse("前置き\n- 項目1\n- 項目2")
+        == [.paragraph("前置き"), .bullet(depth: 0, text: "項目1"), .bullet(depth: 0, text: "項目2")])
+  }
+
+  @Test("脚注の定義を分ける。HTML のタグだけの行は空行にし、<hr> は区切り線にする")
+  func footnotesAndTags() {
+    let text = """
+      本文[^1]
+      <details>
+      <summary>補足</summary>
+      </details>
+      <hr>
+      [^1]: 脚注の本文
+      """
+    #expect(
+      MarkdownBlocks.parse(text) == [
+        .paragraph("本文[^1]"),
+        .paragraph("<summary>補足</summary>"),
+        .rule,
+        .footnote(label: "1", text: "脚注の本文"),
+      ])
+  }
+
+  @Test("箇条書きのすぐ後の表の後ろの行は、表より前の項目につなげない")
+  func tableAfterListItem() {
+    let table = MarkdownTable(
+      header: ["a", "b"], alignments: [.leading, .leading], rows: [["1", "2"]])
+    #expect(
+      MarkdownBlocks.parse("- 項目\n| a | b |\n|---|---|\n| 1 | 2 |\n次の段落")
+        == [.bullet(depth: 0, text: "項目"), .table(table), .paragraph("次の段落")])
+    #expect(
+      MarkdownBlocks.parse("- 項目\n\n  | a | b |\n  |---|---|\n  | 1 | 2 |\n\n  字下げの続き")
+        == [.bullet(depth: 0, text: "項目"), .table(table), .paragraph("字下げの続き")])
+  }
 }
