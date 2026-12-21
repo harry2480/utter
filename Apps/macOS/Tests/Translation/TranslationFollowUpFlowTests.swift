@@ -493,6 +493,31 @@ struct TranslationFollowUpFlowTests {
     #expect(history.stored.first?.followUps.map(\.question) == ["最初"])
   }
 
+  @Test("TRN-12・17: 履歴をオフにした間の会話は、オンに戻してから消して元に戻しても書き直さない")
+  func historyOffConversationIsNotRestoredByUndo() async {
+    let coordinator = coordinator()
+    await translated(coordinator)
+    #expect(coordinator.askFollowUp("最初"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    let id = coordinator.activeHistoryIDForTesting ?? UUID()
+
+    history.isEnabled = false
+    #expect(coordinator.askFollowUp("オフの間"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    history.isEnabled = true
+    coordinator.historySettingsChanged()
+    await coordinator.waitForHistory()
+
+    coordinator.deleteHistory(id)
+    await coordinator.waitForHistory()
+    coordinator.undoDeleteHistory()
+    await coordinator.waitForHistory()
+    // 一覧にあった保存済みの版（オフにする前の会話）だけを書き直す
+    #expect(history.stored.first?.followUps.map(\.question) == ["最初"])
+  }
+
   @Test("TRN-12・17: 書き込みを待って別の件を開く間に訳し直しを始めたら、その件を開かず訳し直しを続ける")
   func retranslatingWhileWaitingCancelsPendingOpen() async {
     let coordinator = coordinator()

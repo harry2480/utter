@@ -349,6 +349,40 @@ struct TranslationHistoryDeleteTests {
     #expect(history.stored.first?.followUps == [.init(question: "もう少し詳しく", answer: "途中まで")])
   }
 
+  @Test("TRN-12: 全部消した後、一覧を読み直す前に古い行を消しても、元に戻せない。消した後に全部消したら「元に戻す」を消す")
+  func undoRespectsRemoveAll() async throws {
+    let stale = Self.entry("Stale.")
+    history.seed(stale)
+    let coordinator = coordinator(undoDelay: .seconds(60))
+    coordinator.openWindow()
+    await coordinator.waitForHistory()
+
+    // 全部消した後に、読み直す前の一覧に残った行を消す
+    try history.removeAll()
+    coordinator.deleteHistory(stale.id)
+    #expect(lastList?.canUndoDeletion == false)
+    coordinator.undoDeleteHistory()
+    await coordinator.waitForHistory()
+    #expect(history.stored.isEmpty)
+
+    // 消した後に全部消して読み直すと、「元に戻す」を消し、押しても一覧に戻さない
+    let fresh = Self.entry("Fresh.")
+    history.seed(fresh)
+    coordinator.reloadHistory()
+    await coordinator.waitForHistory()
+    coordinator.deleteHistory(fresh.id)
+    #expect(lastList?.canUndoDeletion == true)
+    await coordinator.waitForHistory()
+    try history.removeAll()
+    coordinator.reloadHistory()
+    await coordinator.waitForHistory()
+    #expect(lastList?.canUndoDeletion == false)
+    coordinator.undoDeleteHistory()
+    #expect(lastList?.items.isEmpty == true)
+    await coordinator.waitForHistory()
+    #expect(history.stored.isEmpty)
+  }
+
   @Test("TRN-12: 消せずに一覧へ戻した件には「元に戻す」を出さない")
   func failedDeleteHidesUndo() async {
     let entry = Self.entry("Cannot remove.")

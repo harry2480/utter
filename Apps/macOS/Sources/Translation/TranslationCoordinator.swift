@@ -464,10 +464,20 @@ final class TranslationCoordinator {
     undoableDeletion?.expiry.cancel()
     undoableDeletion = nil
     let removed = historyEntries.first { $0.id == id }
-    // 「元に戻す」で書き直す写し。開いている件は、届いた回答を含む今の中身から作る（一覧の古い写しで上書きしない）
-    let undoEntry =
-      active.flatMap { $0.historyID == id ? historyEntry(of: $0) : nil } ?? removed
     let deleteGeneration = history.currentGeneration()
+    // 「元に戻す」で書き直す写しと、その中身を読んだときの全削除の世代（全部消す前に読んだ写しは書き直させない）。
+    // 開いている件は、届いた回答を含む今の中身から作る。ただし、訳し終えていて、履歴に残してよいと判定され、
+    // 保存を断られていない件だけ（履歴をオフにしていた間の会話・途中までの訳案は書き直さない）。ほかは一覧の写しを使う
+    let current = active.flatMap {
+      translation -> (TranslationHistoryEntry, InputHistoryRemovalGate.Generation)? in
+      guard translation.historyID == id, translation.content.phase == .finished,
+        translation.startDecision.allowsHistory, !refusedHistoryIDs.contains(id),
+        let entry = historyEntry(of: translation)
+      else { return nil }
+      return (entry, translation.historyGeneration)
+    }
+    let undoSource =
+      current ?? historyEntriesGeneration.flatMap { generation in removed.map { ($0, generation) } }
     if pendingHistoryOpen?.id == id { pendingHistoryOpen = nil }
     if active?.historyID == id {
       // 書き込みを待って開こうとしていた別の件は、空の状態にした後も待ち続ける
@@ -479,7 +489,7 @@ final class TranslationCoordinator {
     }
     deletedHistoryIDs.insert(id)
     historyEntries.removeAll { $0.id == id }
-    if let undoEntry {
+    if let (undoEntry, undoGeneration) = undoSource, undoGeneration == deleteGeneration {
       let delay = historyUndoDelay
       let expiry = Task { [weak self] in
         try? await Task.sleep(for: delay)
@@ -487,7 +497,7 @@ final class TranslationCoordinator {
         self?.undoableDeletion = nil
         self?.showHistoryList()
       }
-      undoableDeletion = (undoEntry, deleteGeneration, expiry)
+      undoableDeletion = (undoEntry, undoGeneration, expiry)
     }
     showHistoryList()
     let previous = historyWrite
@@ -530,6 +540,11 @@ final class TranslationCoordinator {
     guard let undoable = undoableDeletion else { return }
     undoable.expiry.cancel()
     undoableDeletion = nil
+    // 消した後に全部消していれば、一覧にも戻さない
+    guard undoable.generation == history.currentGeneration() else {
+      showHistoryList()
+      return
+    }
     let entry = undoable.entry
     deletedHistoryIDs.remove(entry.id)
     // 保存層は書き直した時刻で残すため、一覧でも先頭に戻す（読み直しで位置が跳ばない）
@@ -580,6 +595,11 @@ final class TranslationCoordinator {
         entries.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
       historyEntriesGeneration = loadGeneration
       historyEntriesReflectsWrites = reflectsWrites
+      // 消した後に全部消していれば、「元に戻す」は出さない
+      if let undoable = undoableDeletion, undoable.generation != loadGeneration {
+        undoable.expiry.cancel()
+        undoableDeletion = nil
+      }
       showHistoryList()
       // 書き込みを待っていた履歴を、読み直した一覧で開く
       if let pending = pendingHistoryOpen, pending.generation == generation,
