@@ -314,6 +314,12 @@ public struct TranslationValidator: Sendable {
       // 区切りの前の前置きは捨てているため、訳の書き出しの語句では弾かない。
       // 続きを訳すときは、続きがない（区切りの行だけ）のも答えのうち（空の訳として返し、表示する側で終わりにする）
       if text.isEmpty { return request.pageContinuation == nil ? .empty : nil }
+    case .proofread:
+      // 直す所がなければ原文のまま返すため、原文と同じでもよい
+      guard let text = parsed.text(of: .tone(.natural)) else { return .missingCandidate(.natural) }
+      if text.isEmpty { return .empty }
+      if containsAddedPhrase(text, source: source) { return .preamble }
+      if !Self.keepsProtectedSpans(of: request.source, in: text) { return .protectedSpanChanged }
     case .simplify(let candidate):
       guard let text = parsed.text(of: .plain) else { return .malformed }
       if text.isEmpty { return .empty }

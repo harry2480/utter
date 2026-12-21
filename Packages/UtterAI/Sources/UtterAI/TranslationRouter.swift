@@ -249,7 +249,7 @@ public struct TranslationRouter: TranslationSending {
     validator: TranslationValidator, unfinished: TranslationSection? = nil
   ) -> TranslationResult {
     switch request.kind {
-    case .translate, .adjust, .readPage:
+    case .translate, .adjust, .readPage, .proofread:
       TranslationResult(
         candidates: request.tones.compactMap { tone in
           parsed.text(of: .tone(tone)).map { TranslationCandidate(tone: tone, text: $0) }

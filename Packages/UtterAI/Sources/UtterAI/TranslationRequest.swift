@@ -80,6 +80,9 @@ public struct TranslationRequest: Hashable, Sendable {
     /// URL 翻訳（TRN-19）。原文はリンク1つで、Claude がそのページを読み、本文を訳す先の言語に全文訳する。
     /// 本文は自然のトーンの訳案（`natural`）として返す
     case readPage
+    /// 添削（TRN-14）。原文を訳さず、同じ言語のまま誤字・文法・不自然な言い回しを直す。
+    /// 直した文は自然のトーンの訳案（`natural`）として、直した所は解説として返す
+    case proofread
 
     /// ログ・文字列表現に出す種類の名前。前の訳案などの本文は含めない
     public var logName: String {
@@ -89,6 +92,7 @@ public struct TranslationRequest: Hashable, Sendable {
       case .backTranslate: "backTranslate"
       case .simplify: "simplify"
       case .readPage: "readPage"
+      case .proofread: "proofread"
       }
     }
   }
@@ -155,7 +159,7 @@ public struct TranslationRequest: Hashable, Sendable {
       self.includesReadings =
         includesReadings
         && TranslationLanguageCheck.isAlreadyInTarget(.language(.japanese), target: targetLanguage)
-    case .backTranslate, .simplify, .readPage:
+    case .backTranslate, .simplify, .readPage, .proofread:
       self.includesReadings = false
     }
     if case .readPage = kind, let pageContinuation,
@@ -196,7 +200,8 @@ public struct TranslationRequest: Hashable, Sendable {
     case .backTranslate(let candidate), .simplify(let candidate):
       if candidate.text.allSatisfy(\.isWhitespace) { return .emptyCandidate }
       if candidate.text.count > TranslationLimits.maxSourceCharacters { return .sourceTooLong }
-    case .readPage:
+    case .readPage, .proofread:
+      // 添削は同じ言語のまま直すため、訳す先の言語と同じでも送る
       break
     }
     return nil
@@ -224,6 +229,7 @@ public struct TranslationRequest: Hashable, Sendable {
     case .backTranslate: [.backTranslation]
     case .simplify: [.plain]
     case .readPage: [.tone(.natural)]
+    case .proofread: [.tone(.natural), .note]
     }
   }
 }

@@ -425,6 +425,15 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// URL 翻訳（TRN-19）の続きを訳している間の、前回までの訳。届いた続きはこの後につなげて出す。続きを訳していなければ `nil`
   var pageContinuationBase: String?
 
+  /// 打った文を訳さずに添削しているか（TRN-14）。結果は自然のトーンの訳案として出し、直した所は解説に出す。
+  /// 言い直し・戻し訳・わかりやすく・続きの質問は使わない。翻訳の履歴にも残さない
+  var isProofread = false
+
+  /// 訳案をもとにした追いの操作（言い直し・戻し訳・わかりやすく・続きの質問）を使わない結果か。URL 翻訳と添削
+  var isFixedResult: Bool {
+    isPage || isProofread
+  }
+
   /// URL 翻訳（TRN-19）か。原文がリンク1つだけなら、Claude にそのページを読ませて全文訳する。
   /// 言い直し・戻し訳・わかりやすく・読み上げ・状況（@）・置き換えは使わない
   var isPage: Bool {
@@ -452,7 +461,7 @@ struct TranslationPanelContent: Hashable, Sendable {
 
   /// 言い直し・戻し訳を出せるか。URL 翻訳では出さない
   var canRephrase: Bool {
-    !isPage && canFollowUp
+    !isFixedResult && canFollowUp
   }
 
   /// 訳している途中で、Esc ×2 で中断できるか（TRN-14）。URL 翻訳の続きは、今の訳を残すため中断できない
@@ -468,13 +477,13 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 続きの質問を送れるか。全体が届いた訳案があり、ほかに送っておらず、往復数の上限に達していないときだけ
   /// URL 翻訳（TRN-19）では出さない（続きの質問ではページを読めず、訳にないことを推測で足しやすいため）
   var canAskFollowUp: Bool {
-    !isPage && canFollowUp
+    !isFixedResult && canFollowUp
       && followUps.filter(\.isExchange).count < TranslationFollowUpLimits.maxTurns
   }
 
   /// 続きの質問の候補を出すか。訳案が届き終わったときだけ（送っている間は押せないだけで出しておく）
   var showsFollowUpSuggestions: Bool {
-    !isPage && phase == .finished && !completedCandidates.isEmpty
+    !isFixedResult && phase == .finished && !completedCandidates.isEmpty
   }
 
   /// 続きの質問の候補
@@ -523,7 +532,7 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 「わかりやすく」のタブを押せるか。届き終わった訳案があり、選んでいる訳案のわかりやすくを出しているか、
   /// ほかに送っていないときだけ（押すと送り直す場合に、送っている途中の別の送信を止めない, TRN-07）
   var canShowPlain: Bool {
-    guard !isPage, phase == .finished, let selectedCandidate else { return false }
+    guard !isFixedResult, phase == .finished, let selectedCandidate else { return false }
     let showsSelected =
       plain.map { $0.problem == nil && $0.tone == selectedCandidate.tone } ?? false
     return showsSelected || !isSending
