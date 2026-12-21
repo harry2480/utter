@@ -862,6 +862,9 @@ final class TranslationCoordinator {
     stopTranslation()
     requestNumber += 1
     let number = requestNumber
+    AppLog.translation.notice(
+      "翻訳を送ります: 種類=\(kind.logName, privacy: .public) 番号=\(number, privacy: .public) 原文=\(self.active?.content.source.count ?? 0, privacy: .public)文字 ページ=\(self.active?.content.isPage ?? false, privacy: .public)"
+    )
     translationTask = Task { [weak self] in
       await self?.send(kind, number: number)
     }
@@ -984,6 +987,9 @@ final class TranslationCoordinator {
     _ result: TranslationResult, _ kind: TranslationRequest.Kind, _ number: Int,
     reading: TranslationReadingChoice
   ) {
+    AppLog.translation.notice(
+      "翻訳を受け取りました: 種類=\(kind.logName, privacy: .public) 番号=\(number, privacy: .public) 訳案=\(result.candidates.count, privacy: .public)件 キーフレーズ=\(result.keyPhrases.count, privacy: .public)件"
+    )
     // ヨミガナは送ったときの表記（ひらがな・カタカナ）で出す
     let readings = result.readings.compactMapValues(reading.display)
     // 続きを頼んで、訳ではなく返事（断った・聞き返したなど）が返ったら、訳につながずに続きの失敗として出す
@@ -1073,6 +1079,9 @@ final class TranslationCoordinator {
   private func fail(
     _ number: Int, _ kind: TranslationRequest.Kind, _ problem: TranslationProblem?
   ) {
+    AppLog.translation.notice(
+      "翻訳を出せませんでした: 種類=\(kind.logName, privacy: .public) 番号=\(number, privacy: .public) 理由=\(problem.map { AppLog.label($0) } ?? "alreadyInTarget", privacy: .public) 今の送信=\(self.isCurrent(number), privacy: .public)"
+    )
     guard isCurrent(number) else { return }
     switch kind {
     case .readPage where active?.content.pageContinuationBase != nil:
@@ -1285,6 +1294,8 @@ final class TranslationCoordinator {
     let events: StoppableAsyncStream<TranslationFollowUpEvent>
     switch start {
     case .unavailable(let problem):
+      AppLog.translation.notice(
+        "続きの質問を送りませんでした: 理由=\(AppLog.label(problem), privacy: .public)")
       updateTurn(turn, number) { $0.state = .failed(problem) }
       return
     case .started(let stream):
@@ -1304,6 +1315,9 @@ final class TranslationCoordinator {
         recordHistory()
         ended = true
       case .failed(let failure):
+        AppLog.translation.notice(
+          "続きの質問の回答を得られませんでした: 理由=\(AppLog.label(TranslationProblem(failure)), privacy: .public)"
+        )
         // 届いた分は残す
         updateTurn(turn, number) { $0.state = .failed(TranslationProblem(failure)) }
         recordHistoryIfAnswered(turn)

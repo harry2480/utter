@@ -27,6 +27,8 @@ enum AppLog {
   static let session = Logger(subsystem: "utter.mac", category: "session")
   /// 入力欄への挿入
   static let insertion = Logger(subsystem: "utter.mac", category: "insertion")
+  /// 翻訳
+  static let translation = Logger(subsystem: "utter.mac", category: "translation")
   /// 気軽に聞く
   static let ask = Logger(subsystem: "utter.mac", category: "ask")
   /// Edit Mode
