@@ -114,6 +114,8 @@ final class TranslationWindow: TranslationPresenting {
     // 新しく送り始めたら（言い直し・続きを訳すなども）、前の送信の中断の確認を持ち越さない。
     // 確認の間に同じ送信が訳し終えたときは、2秒たつまで確認を残す（中断のつもりの2回目で閉じない）
     if content.phase == .translating, model.content?.phase != .translating { model.disarmCancel() }
+    // 「文体を管理」は入力画面に付いているため、訳を出すときは閉じる（入力画面に戻ったときに勝手に開き直さない）
+    model.isManagingWritingStyles = false
     model.content = content
     // 入力画面の「@」の候補は、翻訳を出したら閉じる（見えない候補が Esc を取らないように）
     model.isPickingEmptySituation = false

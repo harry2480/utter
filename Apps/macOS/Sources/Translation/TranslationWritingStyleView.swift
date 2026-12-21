@@ -133,6 +133,14 @@ struct TranslationWritingStyleManagerView: View {
   /// 直している文体（足す・複製して編集・編集）。`nil` なら一覧を出す
   @State private var editing: TranslationWritingStyle?
 
+  /// 独自のスタイルが上限の件数に達しているか（足す・複製して編集はできない）
+  private var isFull: Bool {
+    settings.customStyles.count >= TranslationWritingStyle.maxCustomStyles
+  }
+  private var fullMessage: String {
+    "独自のスタイルは\(TranslationWritingStyle.maxCustomStyles)件まで保存できます"
+  }
+
   var body: some View {
     Group {
       if let editing {
@@ -140,7 +148,9 @@ struct TranslationWritingStyleManagerView: View {
           style: editing,
           save: { style in
             var updated = settings
-            if updated.save(style) { update(updated) }
+            // 保存できなければ（件数の上限など）、書いた内容を捨てないよう編集画面のままにする
+            guard updated.save(style) else { return }
+            update(updated)
             self.editing = nil
           },
           cancel: { self.editing = nil })
@@ -188,7 +198,8 @@ struct TranslationWritingStyleManagerView: View {
         .contentShape(RoundedRectangle(cornerRadius: 12))
       }
       .buttonStyle(.plain)
-      .disabled(settings.customStyles.count >= TranslationWritingStyle.maxCustomStyles)
+      .disabled(isFull)
+      .help(isFull ? fullMessage : "独自のスタイルを足します")
       ScrollView {
         VStack(alignment: .leading, spacing: 10) {
           ForEach(settings.allStyles) { style in
@@ -223,13 +234,14 @@ struct TranslationWritingStyleManagerView: View {
         }
         Menu {
           Button(isHidden ? "非表示を解除" : "非表示にする") { setHidden(!isHidden, style) }
-          Button("複製して編集") {
+          Button(isFull ? "複製して編集（\(TranslationWritingStyle.maxCustomStyles)件まで）" : "複製して編集") {
             var copy = TranslationWritingStyle(
               name: style.name, instruction: style.instruction, japaneseOnly: style.japaneseOnly,
               color: style.color)
             copy.name = TranslationPanelModel.styleName(from: style.name + "のコピー")
             editing = copy
           }
+          .disabled(isFull)
           if !style.isBuiltIn {
             Button("編集") { editing = style }
             Button("削除", role: .destructive) {
@@ -288,7 +300,9 @@ private struct TranslationWritingStyleEditor: View {
           .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.secondary.opacity(0.4)))
           .accessibilityLabel("指示")
         Text(
-          "\(instruction.count) / \(TranslationWritingStyle.maxInstructionCharacters)文字。訳し方の指示として、翻訳のたびに Claude へ送ります"
+          instruction.count > TranslationWritingStyle.maxInstructionCharacters
+            ? "指示は\(TranslationWritingStyle.maxInstructionCharacters)文字までです（いま\(instruction.count)文字）。"
+            : "\(instruction.count) / \(TranslationWritingStyle.maxInstructionCharacters)文字。訳し方の指示として、翻訳のたびに Claude へ送ります"
         )
         .font(.caption)
         .foregroundStyle(.secondary)
