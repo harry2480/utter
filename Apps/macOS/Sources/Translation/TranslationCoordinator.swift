@@ -848,6 +848,7 @@ final class TranslationCoordinator {
     translation.content.readings = [:]
     translation.content.selectedTone = nil
     translation.content.plain = nil
+    translation.content.speakingTone = nil
     translation.content.phase = .problem(.cancelled)
     active = translation
     presenter.showPanel(translation.content)

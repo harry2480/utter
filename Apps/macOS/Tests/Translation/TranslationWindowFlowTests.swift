@@ -188,6 +188,8 @@ struct TranslationWindowFlowTests {
     coordinator.openWindow()
     #expect(coordinator.translateTyped("Thank you."))
     for _ in 0..<200 where sender.openStream == nil { await Task.yield() }
+    #expect(sender.openStream != nil)
+    #expect(coordinator.content?.canCancelTranslation == true)
 
     coordinator.cancelTranslation()
     sender.openStream?.yield(

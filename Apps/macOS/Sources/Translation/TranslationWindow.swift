@@ -105,8 +105,6 @@ final class TranslationWindow: TranslationPresenting {
 
   func showPanel(_ content: TranslationPanelContent) {
     model.content = content
-    // 訳し終えた・中断した・失敗したら、中断の確認をやめる
-    if !content.canCancelTranslation { model.disarmCancel() }
     // 新しい翻訳を始めたら（訳している途中・失敗）、または続きの質問を送れない URL 翻訳の訳を開いたら、
     // 下の入力欄を別の文を訳す欄に戻す（TRN-17・19）
     if content.phase != .finished || content.isPage { model.composeMode = .translate }
@@ -182,7 +180,14 @@ final class TranslationWindow: TranslationPresenting {
     }
     if model.cancelSituationEditing() { return }
     if model.content?.canCancelTranslation == true {
+      // 押し続けたときのキーリピートでは中断まで進めない（2回押して確かめる）
+      if NSApp.currentEvent?.isARepeat == true { return }
       if model.pressEscapeToCancel() { actions?.cancelTranslation() }
+      return
+    }
+    // 中断の確認の間に訳し終えた・止まったときは、中断のつもりの2回目で閉じない
+    if model.isCancelArmed {
+      model.disarmCancel()
       return
     }
     close()

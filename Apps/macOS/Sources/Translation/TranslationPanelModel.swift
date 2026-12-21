@@ -137,6 +137,7 @@ final class TranslationPanelModel {
   /// ウィンドウを閉じたとき。中身を外す（訳案・履歴の見出しをウィンドウに残さない）
   func reset() {
     content = nil
+    disarmCancel()
     isEditingSituation = false
     isEditingSource = false
     isComposing = false

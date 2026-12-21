@@ -125,4 +125,13 @@ struct TranslationPanelModelTests {
     #expect(!model.isCancelArmed)
     #expect(!model.pressEscapeToCancel())
   }
+
+  @Test("TRN-14: 閉じたら中断の確認をやめ、次の翻訳に持ち越さない")
+  func resetDisarmsCancel() {
+    let model = TranslationPanelModel()
+    #expect(!model.pressEscapeToCancel())
+    #expect(model.isCancelArmed)
+    model.reset()
+    #expect(!model.isCancelArmed)
+  }
 }
