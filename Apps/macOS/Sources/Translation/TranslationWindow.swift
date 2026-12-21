@@ -2,6 +2,7 @@ import AppKit
 import Observation
 import SwiftUI
 import UtterAI
+import UtterPersistence
 import UtterText
 
 /// 翻訳ウィンドウの操作。押したボタン・キーから `TranslationController` を呼ぶ
@@ -12,7 +13,9 @@ struct TranslationPanelActions {
   /// 原文のカードで直した文を訳し直す（TRN-14）。元が選んだ文なら、元の入力欄とアプリで判定し直してから送る
   var translateEditedSource: (String) -> Bool
   /// 入力画面で「@」の文脈を添えて訳す（TRN-14・#442）。送らなかったら `false`
-  var translateTextInSituation: (String, String) -> Bool = { _, _ in false }
+  var translateTypedText: (String, TranslationTypedOptions) -> Bool = { _, _ in false }
+  /// 文体を調整（TRN-14）の状態を保存する
+  var updateWritingStyles: (TranslationWritingStyleSettings) -> Void = { _ in }
   /// 打った文を訳さずに添削する（入力画面の「添削する」, TRN-14）。2つめは「@」の文脈。送らなかったら `false`
   var proofreadText: (String, String?) -> Bool = { _, _ in false }
   /// 「あたらしく翻訳」。空の状態にする（TRN-14）
@@ -151,6 +154,10 @@ final class TranslationWindow: TranslationPresenting {
 
   func showAdjustOptions(_ options: TranslationAdjustOptions) {
     model.adjustOptions = options
+  }
+
+  func showWritingStyles(_ settings: TranslationWritingStyleSettings) {
+    model.writingStyles = settings
   }
 
   /// 本体ウィンドウの中に出しているか

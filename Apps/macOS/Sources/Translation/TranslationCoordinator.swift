@@ -301,6 +301,7 @@ final class TranslationCoordinator {
     guard !isWindowOpen else { return }
     isWindowOpen = true
     presenter.showAdjustOptions(adjustOptions)
+    presenter.showWritingStyles(sender.preferences().writingStyles)
     reloadHistory()
     reloadUsage()
   }
@@ -346,7 +347,8 @@ final class TranslationCoordinator {
     let editedFrom = active?.judgedSelection
     guard
       startTyped(
-        text, situation: nil, proofreads: false, startDecision: editedFrom.map(decision(of:)))
+        text, situation: nil, writingStyle: nil, proofreads: false,
+        startDecision: editedFrom.map(decision(of:)))
     else { return false }
     active?.editedFrom = editedFrom
     return true
@@ -362,8 +364,11 @@ final class TranslationCoordinator {
   ///
   /// - Parameter situation: 入力画面の「@」で選んだ文脈や訳し方（TRN-14・#442）。リンク（URL 翻訳）では使わない
   @discardableResult
-  func translateTyped(_ text: String, situation: String? = nil) -> Bool {
-    startTyped(text, situation: situation, proofreads: false, startDecision: nil)
+  func translateTyped(
+    _ text: String, situation: String? = nil, writingStyle: TranslationAppliedWritingStyle? = nil
+  ) -> Bool {
+    startTyped(
+      text, situation: situation, writingStyle: writingStyle, proofreads: false, startDecision: nil)
   }
 
   /// 打った文を訳さずに添削する（入力画面の「添削する」, TRN-14）。同じ言語のまま直した文と、直した所を出す。
@@ -373,12 +378,13 @@ final class TranslationCoordinator {
     guard TranslationPageLink(text.trimmingCharacters(in: .whitespacesAndNewlines)) == nil else {
       return false
     }
-    return startTyped(text, situation: situation, proofreads: true, startDecision: nil)
+    return startTyped(text, situation: situation, writingStyle: nil, proofreads: true)
   }
 
   /// `startDecision` が `nil` なら、今の前面で判定した値を翻訳を始めたときの判定にする
   private func startTyped(
-    _ text: String, situation: String?, proofreads: Bool, startDecision: SensitiveInputDecision?
+    _ text: String, situation: String?, writingStyle: TranslationAppliedWritingStyle?,
+    proofreads: Bool, startDecision: SensitiveInputDecision? = nil
   ) -> Bool {
     guard isWindowOpen else { return false }
     let source = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -412,6 +418,12 @@ final class TranslationCoordinator {
     content.canReplace = false
     content.sourceKind = .typed
     content.isProofread = proofreads
+    // 文体は訳すときだけ添える。日本語のときだけ使う文体（関西弁など）は、訳す先が日本語のときだけ（TRN-14）
+    if !isPage, !proofreads, let writingStyle,
+      !writingStyle.japaneseOnly || target == .japanese
+    {
+      content.writingStyle = writingStyle
+    }
     content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
     let startDecision = startDecision ?? selection.currentFocus().decision
     if !isPage, let situation, !situation.isEmpty {
@@ -975,7 +987,11 @@ final class TranslationCoordinator {
       // 調整パネルの値（TRN-16）は、送るときの保存済みの値を使う。ヨミガナは訳す先が日本語のときだけ `TranslationRequest` が求める
       translationStyle: TranslationStyle(preferences.style),
       includesReadings: preferences.reading != .hidden && !isPage,
-      pageContinuation: isPage ? translation.content.pageContinuationBase : nil)
+      pageContinuation: isPage ? translation.content.pageContinuationBase : nil,
+      // 文体（TRN-14）は訳す・言い直すときだけ `TranslationRequest` が添える。日本語のときだけ使う文体は、訳す先が日本語のときだけ
+      writingStyle: translation.content.writingStyle.flatMap {
+        !$0.japaneseOnly || translation.content.target == .japanese ? $0.instruction : nil
+      })
     let reading = preferences.reading
     if let issue = request.issue {
       fail(number, kind, TranslationProblem(.request(issue)))
@@ -1500,6 +1516,14 @@ final class TranslationCoordinator {
     translation.content.situation = nil
     active = translation
     startTranslation()
+  }
+
+  // MARK: - 文体を調整
+
+  /// 文体を調整（TRN-14）の状態を保存し、入力画面と「文体を管理」に映す。送らない
+  func setWritingStyles(_ settings: TranslationWritingStyleSettings) {
+    sender.rememberWritingStyles(settings)
+    presenter.showWritingStyles(sender.preferences().writingStyles)
   }
 
   // MARK: - 調整パネル

@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UtterAI
+import UtterPersistence
 import UtterText
 
 /// 翻訳ウィンドウの中身（2.8節, TRN-02〜06・12〜14, #441）。
@@ -117,6 +118,9 @@ struct TranslationWindowView: View {
                     openSettings: windowActions.openSettings)
                 }
                 situation(content)
+                if let style = content.writingStyle {
+                  appliedWritingStyleChip(style)
+                }
               } else {
                 emptyState
               }
@@ -403,17 +407,30 @@ struct TranslationWindowView: View {
   private var emptyComposeBox: some View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(spacing: 10) {
-        Toggle("文体を調整", isOn: .constant(false))
-          .toggleStyle(.switch)
-          .controlSize(.small)
-          .font(.body.weight(.bold))
-          .disabled(true)
-          .help("準備中")
+        Toggle(
+          "文体を調整",
+          isOn: Binding(
+            get: { model.writingStyles.isEnabled },
+            set: { isOn in
+              var settings = model.writingStyles
+              settings.isEnabled = isOn
+              actions.updateWritingStyles(settings)
+              if !isOn { model.isCustomInstructionOpen = false }
+            })
+        )
+        .toggleStyle(.switch)
+        .controlSize(.small)
+        .font(.body.weight(.bold))
+        .help("訳し方の文体（丁寧・カジュアル・仕事メールなど）を選んで訳す")
         Spacer()
         TranslationTargetMenu(target: model.emptyTarget, choose: actions.chooseTarget, style: .pill)
       }
       .padding(.horizontal, 8)
       .padding(.top, 2)
+      if model.writingStyles.isEnabled {
+        TranslationWritingStyleBar(model: model, actions: actions)
+          .padding(.horizontal, 8)
+      }
       VStack(alignment: .leading, spacing: 12) {
         AskQuestionFieldView(
           text: Bindable(model).composeDraft, placeholder: "好きな言語で入力…", isEnabled: true,
@@ -487,6 +504,21 @@ struct TranslationWindowView: View {
     .padding(12)
     .background(UtterTheme.translationCard, in: RoundedRectangle(cornerRadius: 26))
     .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(UtterTheme.translationStroke))
+  }
+
+  /// 訳すときに添えた文体（TRN-14）。訳し直し・言い直しでも同じ文体を使う
+  private func appliedWritingStyleChip(_ style: TranslationAppliedWritingStyle) -> some View {
+    Label("文体: \(style.name)", systemImage: "textformat")
+      .font(.callout)
+      .lineLimit(1)
+      .truncationMode(.tail)
+      .padding(.horizontal, 12)
+      .frame(height: 28)
+      .overlay(Capsule().strokeBorder(UtterTheme.translationStroke))
+      .foregroundStyle(UtterTheme.translationSecondaryText)
+      .help(style.instruction)
+      .accessibilityLabel("文体")
+      .accessibilityValue(style.name)
   }
 
   /// 入力画面の「@ 文脈や訳し方を追加」（TRN-14・#442）。押すと候補を開き、選んだ文脈は次に訳す文に添える
@@ -1146,9 +1178,13 @@ struct TranslationWindowView: View {
     switch model.composeMode {
     case .translate:
       // 入力画面で「@」の文脈を選んでいれば添える（訳したあとの入力欄では、訳案の「@」を使う）
+      // 入力画面では「文体を調整」で選んだ文体も添える
       let sent =
-        if model.content == nil, let situation = model.emptySituation {
-          actions.translateTextInSituation(composeDraft, situation)
+        if model.content == nil {
+          actions.translateTypedText(
+            composeDraft,
+            TranslationTypedOptions(
+              situation: model.emptySituation, writingStyle: model.appliedWritingStyle))
         } else {
           actions.translateText(composeDraft)
         }
