@@ -117,7 +117,6 @@ struct TranslationWindowView: View {
                     openSettings: windowActions.openSettings)
                 }
                 situation(content)
-                hints(content)
               } else {
                 emptyState
               }
@@ -703,19 +702,6 @@ struct TranslationWindowView: View {
       .background(UtterTheme.translationRow, in: RoundedRectangle(cornerRadius: 24))
   }
 
-  /// キーの案内
-  private func hints(_ content: TranslationPanelContent) -> some View {
-    Text(
-      content.isPage
-        ? "Enter・⌘C: コピー　Esc: 閉じる"
-        : content.canReplace && content.resultTab == .translation
-          ? "Enter: 置き換え　⌘C: コピー　@: 状況を足す　Esc: 閉じる"
-          : "Enter・⌘C: コピー　@: 状況を足す　Esc: 閉じる"
-    )
-    .font(.caption)
-    .foregroundStyle(UtterTheme.translationSecondaryText)
-  }
-
   // MARK: - 状況（@）
 
   /// 「@」の状況（TRN-06）。決めた状況はチップのように出し、押すと変えられる。外すと状況なしで訳し直す
@@ -1008,6 +994,22 @@ private struct TranslationSidebar: View {
         }
       }
       .accessibilityLabel("翻訳の履歴")
+      if model.history.canUndoDeletion {
+        // 消してから数秒の間だけ出す。押すと消した件を一覧に戻す
+        HStack(spacing: 8) {
+          Text("履歴を消しました")
+            .font(.callout)
+            .foregroundStyle(UtterTheme.translationSecondaryText)
+          Spacer(minLength: 0)
+          Button("元に戻す", action: actions.undoDeleteHistory)
+            .buttonStyle(.borderless)
+            .foregroundStyle(UtterTheme.translationAccent)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(UtterTheme.translationRow, in: RoundedRectangle(cornerRadius: 12))
+        .transition(.opacity)
+      }
     } else {
       Text("履歴を残さない設定です。設定の「翻訳」で変えられます。")
         .font(.callout)

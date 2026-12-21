@@ -38,13 +38,15 @@ struct TranslationHistoryDeleteTests {
     }
   }
 
-  private func coordinator() -> TranslationCoordinator {
-    TranslationCoordinator(
+  private func coordinator(undoDelay: Duration = .zero) -> TranslationCoordinator {
+    let coordinator = TranslationCoordinator(
       inspector: inspector, field: StubEditField(field: field, target: Self.target, log: log),
       permissions: StubPermissions(), clock: StubClock(log: log),
       detector: StubLanguageDetector(.language(.english)), presenter: presenter, sender: sender,
       speaker: StubTranslationSpeaker(), history: history,
       now: { Date(timeIntervalSince1970: 1_800_000_000) })
+    coordinator.historyUndoDelay = undoDelay
+    return coordinator
   }
 
   private static func entry(_ source: String, at seconds: TimeInterval = 1_700_000_000)
@@ -296,5 +298,75 @@ struct TranslationHistoryDeleteTests {
 
     #expect(history.stored.first?.followUps == [.init(question: "もう少し詳しく", answer: "途中まで")])
     #expect(lastList?.items.map(\.id) == [id])
+  }
+
+  @Test("TRN-12: 消した件は保存層からすぐ消し、数秒の間は「元に戻す」で書き直して一覧に戻せる")
+  func undoRestoresEntry() async {
+    let kept = Self.entry("Keep me.")
+    let removed = Self.entry("Remove me.")
+    history.seed(kept)
+    history.seed(removed)
+    let coordinator = coordinator(undoDelay: .seconds(60))
+    coordinator.openWindow()
+    await coordinator.waitForHistory()
+
+    coordinator.deleteHistory(removed.id)
+    #expect(lastList?.items.map(\.id) == [kept.id])
+    #expect(lastList?.canUndoDeletion == true)
+    await coordinator.waitForHistory()
+    // 消した直後にアプリを終了しても戻らないよう、保存層からはすぐ消す
+    #expect(history.removedIDs == [removed.id])
+    #expect(history.stored.map(\.id) == [kept.id])
+
+    coordinator.undoDeleteHistory()
+    #expect(lastList?.canUndoDeletion == false)
+    await coordinator.waitForHistory()
+    #expect(Set(history.stored.map(\.id)) == [kept.id, removed.id])
+    #expect(Set(lastList?.items.map(\.id) ?? []) == [kept.id, removed.id])
+  }
+
+  @Test("TRN-12: 消せずに一覧へ戻した件には「元に戻す」を出さない")
+  func failedDeleteHidesUndo() async {
+    let entry = Self.entry("Cannot remove.")
+    history.seed(entry)
+    let coordinator = coordinator(undoDelay: .seconds(60))
+    coordinator.openWindow()
+    await coordinator.waitForHistory()
+
+    history.removeSucceeds = false
+    coordinator.deleteHistory(entry.id)
+    #expect(lastList?.canUndoDeletion == true)
+    await coordinator.waitForHistory()
+    #expect(lastList?.items.map(\.id) == [entry.id])
+    #expect(lastList?.canUndoDeletion == false)
+  }
+
+  @Test("TRN-12: 別の件を消す・閉じると、前に消した件は元に戻せなくなる。消した後に全部消していれば書き直さない")
+  func undoExpires() async throws {
+    let first = Self.entry("First.")
+    let second = Self.entry("Second.")
+    history.seed(first)
+    history.seed(second)
+    let coordinator = coordinator(undoDelay: .seconds(60))
+    coordinator.openWindow()
+    await coordinator.waitForHistory()
+
+    coordinator.deleteHistory(first.id)
+    coordinator.deleteHistory(second.id)
+    try history.removeAll()
+    coordinator.undoDeleteHistory()
+    await coordinator.waitForHistory()
+    // 2件目の後に全部消したので、2件目も書き直さない。1件目は2件目を消した時点で戻せなくなった
+    #expect(history.stored.isEmpty)
+
+    let third = Self.entry("Third.")
+    history.seed(third)
+    coordinator.reloadHistory()
+    await coordinator.waitForHistory()
+    coordinator.deleteHistory(third.id)
+    coordinator.close()
+    coordinator.undoDeleteHistory()
+    await coordinator.waitForHistory()
+    #expect(history.stored.isEmpty)
   }
 }
