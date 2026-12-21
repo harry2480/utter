@@ -87,7 +87,7 @@ struct TranslationWindowView: View {
                 sourceCard(content)
                 result(content)
                 // 言い直し（TRN-06）。訳案が届き終わったら、訳案の下に並べる
-                if content.showsFollowUpSuggestions, !content.isPage {
+                if content.showsFollowUpSuggestions {
                   TranslationAdjustChipList(
                     isEnabled: content.canFollowUp, adjust: actions.adjust,
                     startEditingSituation: { startEditingSituation(nil) }
@@ -596,7 +596,7 @@ struct TranslationWindowView: View {
 
   /// 原文の出どころの案内。置き換えられないときは、コピーして使うことを伝える
   static func sourceKindNote(_ content: TranslationPanelContent) -> String {
-    if content.isPage { return "Claude がリンクのページを読んでまとめます。まとめはコピーして使います" }
+    if content.isPage { return "Claude がリンクのページを読んで全文訳します。訳はコピーして使います" }
     return switch content.sourceKind {
     case .typed: "打った文の訳はコピーして使います"
     case .history: "履歴の訳はコピーして使います"

@@ -99,8 +99,9 @@ final class TranslationWindow: TranslationPresenting {
 
   func showPanel(_ content: TranslationPanelContent) {
     model.content = content
-    // 新しい翻訳を始めたら（訳している途中・失敗）、下の入力欄を別の文を訳す欄に戻す（TRN-17）
-    if content.phase != .finished { model.composeMode = .translate }
+    // 新しい翻訳を始めたら（訳している途中・失敗）、または続きの質問を送れない訳（URL 翻訳など）を開いたら、
+    // 下の入力欄を別の文を訳す欄に戻す（TRN-17・19）
+    if content.phase != .finished || !content.canAskFollowUp { model.composeMode = .translate }
     presentIfNeeded()
   }
 

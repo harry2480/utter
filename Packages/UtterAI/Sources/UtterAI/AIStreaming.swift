@@ -270,8 +270,8 @@ public struct AIStreamingSender: Sendable {
       return
     }
     // ページを読ませる道具は、翻訳の同意で送る URL 翻訳（TRN-19）にだけ渡す
-    if request.webFetch != nil, case .translation = transmission {
-    } else if request.webFetch != nil {
+    let isTranslation = if case .translation = transmission { true } else { false }
+    if request.webFetch != nil, !isTranslation {
       AILog.send.notice("送りませんでした: 用途=\(purpose, privacy: .public) 理由=webFetchNotAllowed")
       continuation.yield(.failed(.destinationMismatch))
       return

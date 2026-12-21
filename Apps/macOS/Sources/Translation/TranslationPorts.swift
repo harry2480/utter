@@ -426,6 +426,7 @@ struct TranslationPanelContent: Hashable, Sendable {
 
   /// URL 翻訳（TRN-19）で、Claude がページを訳さずに返事を返したか（全文訳を断った・聞き返したなど）。
   /// 訳ではないため、見出しを変えて返事として出す。履歴から開き直したときも注記で見分ける
+  /// （保存済みの履歴を見分けられなくなるため、`replyNote` の文言は変えない）
   var isPageReply: Bool {
     isPage && note == TranslationPageLimits.replyNote
   }

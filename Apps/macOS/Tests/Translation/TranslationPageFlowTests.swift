@@ -5,7 +5,7 @@ import UtterCore
 import UtterPersistence
 import UtterText
 
-/// URL 翻訳（TRN-19）。リンクだけを打った・選んだときに、初めての確認の後でページを読ませてまとめる流れ。
+/// URL 翻訳（TRN-19）。リンクだけを打った・選んだときに、初めての確認の後でページを読ませて全文訳する流れ。
 /// AX・ウィンドウ・クラウド AI は Stub に置き換え、ネットワークに出ない
 @MainActor
 struct TranslationPageFlowTests {
@@ -97,7 +97,7 @@ struct TranslationPageFlowTests {
     #expect(coordinator.applySituation("上司あて") == false)
   }
 
-  @Test("TRN-19: リンクのまとめは言い直し・戻し訳・わかりやすく・置き換えに使わず、コピーだけ使う")
+  @Test("TRN-19: リンクの訳は言い直し・戻し訳・わかりやすく・置き換えに使わず、コピーだけ使う")
   func pageIsCopyOnly() async {
     sender.storedPreferences.pageReadingConfirmed = true
     let coordinator = coordinator()
@@ -163,7 +163,7 @@ struct TranslationPageFlowTests {
     #expect(coordinator.content?.phase == .finished)
   }
 
-  @Test("TRN-19: リンクのまとめには続きの質問を出さず、送らない")
+  @Test("TRN-19: リンクの訳には続きの質問を出さず、送らない")
   func noFollowUpsForPage() async {
     sender.storedPreferences.pageReadingConfirmed = true
     let coordinator = coordinator()
