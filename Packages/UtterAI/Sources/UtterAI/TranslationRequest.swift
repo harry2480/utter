@@ -118,13 +118,17 @@ public struct TranslationRequest: Hashable, Sendable {
   /// 訳案ごとのヨミガナ（ひらがなの読み, TRN-16）も同じ1回の応答で求めるか。
   /// 訳す先が日本語で、訳す・言い直すときだけ使う（そのほかは `false` にする）
   public let includesReadings: Bool
+  /// URL 翻訳（TRN-19）の続きを訳すときの、前回までの訳の終わりの部分（`TranslationPageLimits.continuationAnchorCharacters` 文字まで）。
+  /// この続きから訳させる。ページの訳そのもので、利用者が求めた続きの訳にだけ使う。ほかの送信では `nil`
+  public let pageContinuation: String?
 
   public init(
     source: String, sourceLanguage: TextLanguage?, targetLanguage: TextLanguage,
     tones: [TranslationTone] = TranslationTone.allCases, style: RefinementStyle? = nil,
     dictionaryTerms: [String] = [], situation: String? = nil, kind: Kind = .translate,
     destination: CloudAIProviderKind = .claude, includesKeyPhrases: Bool = false,
-    translationStyle: TranslationStyle = .natural, includesReadings: Bool = false
+    translationStyle: TranslationStyle = .natural, includesReadings: Bool = false,
+    pageContinuation: String? = nil
   ) {
     self.source = source
     self.sourceLanguage = sourceLanguage
@@ -153,6 +157,14 @@ public struct TranslationRequest: Hashable, Sendable {
         && TranslationLanguageCheck.isAlreadyInTarget(.language(.japanese), target: targetLanguage)
     case .backTranslate, .simplify, .readPage:
       self.includesReadings = false
+    }
+    if case .readPage = kind, let pageContinuation,
+      !pageContinuation.allSatisfy(\.isWhitespace)
+    {
+      self.pageContinuation = String(
+        pageContinuation.suffix(TranslationPageLimits.continuationAnchorCharacters))
+    } else {
+      self.pageContinuation = nil
     }
   }
 

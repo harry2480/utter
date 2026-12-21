@@ -87,11 +87,16 @@ public struct TranslationRouter: TranslationSending {
           var parser = TranslationStreamParser(nonce: nonce)
           var lastDraft: TranslationDraft?
           var lastUsage: TokenUsage?
+          // URL 翻訳で、ページの本文を読める上限まで読んだ（後ろが切れた見込み）
+          var pageContentLimited = false
           let events = sender.send(
             messages, as: request.transmission, consent: consent, budget: budget,
             sensitivity: sensitivity, didSend: didSend, didFinish: didFinish)
           for await event in events {
             switch event {
+            case .pageContentLimited:
+              pageContentLimited = true
+              AILog.response.notice("ページの本文が読める上限に届いたため、後ろが切れた見込みです")
             case .text(let text):
               parser.append(text)
               if !Self.parsesPartial(after: text, for: request) { continue }
@@ -115,6 +120,9 @@ public struct TranslationRouter: TranslationSending {
                     "ページの訳の区切りの行がなかったため、返事として出します: 本文=\(parser.buffer.count, privacy: .public)文字"
                   )
                   result = result.replacingNote(TranslationPageLimits.replyNote)
+                } else if pageContentLimited {
+                  result = result.replacingNote(
+                    Self.joinedNotes(result.note, TranslationPageLimits.contentLimitedNote))
                 }
                 continuation.yield(.finished(result))
               }
@@ -135,8 +143,10 @@ public struct TranslationRouter: TranslationSending {
                 .finished(
                   TranslationResult(
                     candidates: [TranslationCandidate(tone: .natural, text: text)],
-                    note: TranslationPageLimits.truncatedNote, backTranslation: nil,
-                    usage: lastUsage, isTruncated: true)))
+                    note: Self.joinedNotes(
+                      TranslationPageLimits.truncatedNote,
+                      pageContentLimited ? TranslationPageLimits.contentLimitedNote : nil),
+                    backTranslation: nil, usage: lastUsage, isTruncated: true)))
               return
             case .failed(.truncated)
             where Self.salvagesTruncation(parser, for: request):
@@ -207,8 +217,20 @@ public struct TranslationRouter: TranslationSending {
       $0.section == .tone(.natural) && !$0.text.isEmpty
     }
     guard !hasTranslation else { return false }
+    // 続きを訳すときは、続きがなければ区切りの行だけを書く。それは返事ではなく、空の続き
+    if request.pageContinuation != nil,
+      parsed.sections.contains(where: { $0.section == .tone(.natural) })
+    {
+      return false
+    }
     // 区切りの行を書き忘れても、題名の行（「# 」）から書いた応答は訳として扱う
     return !TranslationStreamParser.trimmed(parsed.leading).hasPrefix("# ")
+  }
+
+  /// 注記を改行でつなぐ（どちらかがなければもう片方だけ）
+  static func joinedNotes(_ first: String?, _ second: String?) -> String? {
+    let notes = [first, second].compactMap { $0 }.filter { !$0.isEmpty }
+    return notes.isEmpty ? nil : notes.joined(separator: "\n")
   }
 
   /// 使えなかった応答の理由と形を残す（本文は出さない）

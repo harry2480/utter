@@ -1146,6 +1146,28 @@ private struct TranslationResultCard: View {
         notes(lines)
           .transition(.opacity.combined(with: .offset(y: 8)))
       }
+      if content.canContinuePage {
+        // 長いページの訳が応答の上限で切れたときだけ出す。押すと続きを1回訳して後ろにつなげる
+        Button(action: actions.continuePage) {
+          Label("続きを訳す", systemImage: "arrow.down.to.line")
+            .font(.callout.weight(.semibold))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(UtterTheme.translationCard, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(UtterTheme.translationAccent)
+        .padding([.horizontal, .bottom], 10)
+        .help("ページの訳の続きを Claude に訳させ、今の訳の後につなげます")
+      } else if content.isContinuingPage {
+        HStack(spacing: 8) {
+          ProgressView().controlSize(.small)
+          Text("続きを訳しています…")
+            .font(.callout)
+            .foregroundStyle(UtterTheme.translationSecondaryText)
+        }
+        .padding([.horizontal, .bottom], 12)
+      }
     }
     .background(UtterTheme.translationRow, in: RoundedRectangle(cornerRadius: 24))
     .animation(reduceMotion ? nil : .easeOut(duration: 0.4).delay(0.15), value: content.note)

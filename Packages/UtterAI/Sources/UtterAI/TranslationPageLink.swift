@@ -134,6 +134,10 @@ public enum TranslationPageLimits {
   /// 区切りの行を一度も書かずに返した応答（全文訳を断った・聞き返したなど）に添える注記。
   /// この注記の付いた結果は、ページの訳ではなく Claude からの返事として出す
   public static let replyNote = "Claude はページを訳さず、この返事を返しました。"
+  /// 続きを訳すときに送る、前回までの訳の終わりの部分の文字数
+  public static let continuationAnchorCharacters = 800
+  /// ページの本文が長く、読める上限までしか読めなかったときに添える注記
+  public static let contentLimitedNote = "ページの本文が長いため、後ろの部分は読めていない見込みです。"
 
   /// ページを読ませる送信で、入力に足して見込むトークン数（道具の説明・道具の呼び出しの分）。
   /// 少なめに見積もらないよう多めにする（AI-05）

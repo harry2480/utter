@@ -309,8 +309,9 @@ public struct TranslationValidator: Sendable {
     case .readPage:
       // 原文はリンクでページの本文ではないため、原文（リンク）を残すことは求めない
       guard let text = parsed.text(of: .tone(.natural)) else { return .missingCandidate(.natural) }
-      // 区切りの前の前置きは捨てているため、訳の書き出しの語句では弾かない
-      if text.isEmpty { return .empty }
+      // 区切りの前の前置きは捨てているため、訳の書き出しの語句では弾かない。
+      // 続きを訳すときは、続きがない（区切りの行だけ）のも答えのうち（空の訳として返し、表示する側で終わりにする）
+      if text.isEmpty { return request.pageContinuation == nil ? .empty : nil }
     case .simplify(let candidate):
       guard let text = parsed.text(of: .plain) else { return .malformed }
       if text.isEmpty { return .empty }

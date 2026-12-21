@@ -228,6 +228,60 @@ struct TranslationPageTests {
     #expect(normal.note == nil)
   }
 
+  @Test("TRN-19: 続きを訳すときは、前回の訳の終わりを別の区切りで渡し、題名を書かせない。続きがなければ空の訳で終える")
+  func continuationRequest() async {
+    let long = String(repeating: "前", count: 900) + "最後の文。"
+    let continued = TranslationRequest(
+      source: "https://example.com/a", sourceLanguage: nil, targetLanguage: .japanese,
+      tones: [.natural], kind: .readPage, pageContinuation: long)
+    #expect(continued.pageContinuation?.count == TranslationPageLimits.continuationAnchorCharacters)
+    #expect(continued.pageContinuation?.hasSuffix("最後の文。") == true)
+    let prompt = builder.build(continued)
+    #expect(prompt.user.contains("<previous-N1>\n"))
+    #expect(prompt.user.contains("最後の文。\n</previous-N1>"))
+    #expect(prompt.system.contains("題名の行は書かない"))
+    #expect(!prompt.system.contains("1行目は「# 」"))
+    // 続きを求めない送信・URL 翻訳でない送信には付けない
+    #expect(builder.build(request()).system.contains("1行目は「# 」"))
+    #expect(
+      TranslationRequest(
+        source: "hello", sourceLanguage: nil, targetLanguage: .japanese, pageContinuation: "x"
+      ).pageContinuation == nil)
+
+    let events = await collect(StubAIStreamingProvider.chunks(["@@N1:natural\n"]), continued)
+    guard case .finished(let result) = events.last else {
+      Issue.record("続きがない応答を受け入れなかった: \(String(describing: events.last))")
+      return
+    }
+    #expect(result.candidates.first?.text.isEmpty == true)
+  }
+
+  @Test("TRN-19: ページの本文が読める上限に届いたら、訳の注記に後ろが読めていない見込みを添える")
+  func contentLimitedPageAddsNote() async {
+    let stub = StubAIStreamingProvider(steps: [
+      .event(.pageContentLimited), .event(.text("@@N1:natural\n# 題名\n\n本文。")),
+      .event(.finished(nil)),
+    ])
+    let events = await collect(stub, request())
+    guard case .finished(let result) = events.last else {
+      Issue.record("受け入れなかった: \(String(describing: events.last))")
+      return
+    }
+    #expect(result.note == TranslationPageLimits.contentLimitedNote)
+
+    let truncated = StubAIStreamingProvider(steps: [
+      .event(.pageContentLimited), .event(.text("@@N1:natural\n# 題名\n\n本")),
+      .event(.failed(.truncated)),
+    ])
+    guard case .finished(let both) = await collect(truncated, request()).last else {
+      Issue.record("届いた分を出さなかった")
+      return
+    }
+    #expect(
+      both.note
+        == TranslationPageLimits.truncatedNote + "\n" + TranslationPageLimits.contentLimitedNote)
+  }
+
   @Test("TRN-19: 訳を書き始める前に応答の上限で切れたら、途中までの訳にせず失敗にする")
   func truncatedPageWithoutTextFails() async {
     let events = await collect(

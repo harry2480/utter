@@ -78,7 +78,7 @@ public final class StubAIStreamingProvider: AIStreamingProvider {
               case .finished, .failed:
                 continuation.finish()
                 return
-              case .text, .usage:
+              case .text, .usage, .pageContentLimited:
                 continue
               }
             case .wait(let duration):

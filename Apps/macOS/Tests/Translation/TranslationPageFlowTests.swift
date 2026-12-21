@@ -242,4 +242,80 @@ struct TranslationPageFlowTests {
     await coordinator.waitForHistory()
     #expect(history.stored.first?.note == TranslationPageLimits.replyNote)
   }
+
+  @Test("TRN-19: 訳が応答の上限で切れたら続きを訳せ、続きは前回の訳の終わりを添えて送り、届いた続きを後ろにつなげる")
+  func continuesTruncatedPage() async {
+    sender.storedPreferences.pageReadingConfirmed = true
+    let first = TranslationCandidate(tone: .natural, text: "# 題名\n\n前半の段落。")
+    sender.events = { request in
+      if request.pageContinuation == nil {
+        return [
+          .finished(
+            TranslationResult(
+              candidates: [first], note: TranslationPageLimits.truncatedNote,
+              backTranslation: nil, usage: nil))
+        ]
+      }
+      return [
+        .partial(
+          TranslationDraft(
+            candidates: [TranslationCandidate(tone: .natural, text: "後半")], inProgress: .natural,
+            note: nil, backTranslation: nil)),
+        .finished(
+          TranslationResult(
+            candidates: [TranslationCandidate(tone: .natural, text: "後半の段落。")], note: nil,
+            backTranslation: nil, usage: nil)),
+      ]
+    }
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    #expect(coordinator.translateTyped(Self.link))
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.canContinuePage == true)
+
+    coordinator.continuePage()
+    #expect(coordinator.content?.isContinuingPage == true)
+    #expect(coordinator.content?.candidates == [first])
+    await coordinator.waitForTranslation()
+
+    #expect(sender.requests.count == 2)
+    #expect(sender.requests.last?.kind == .readPage)
+    #expect(sender.requests.last?.pageContinuation == first.text)
+    #expect(
+      coordinator.content?.candidates
+        == [TranslationCandidate(tone: .natural, text: "# 題名\n\n前半の段落。\n\n後半の段落。")])
+    #expect(coordinator.content?.note == nil)
+    #expect(coordinator.content?.phase == .finished)
+    #expect(coordinator.content?.canContinuePage == false)
+    #expect(coordinator.content?.isContinuingPage == false)
+  }
+
+  @Test("TRN-19: 続きを訳せなかったら前回までの訳を残し、もう一度押せる")
+  func continuationFailureKeepsText() async {
+    sender.storedPreferences.pageReadingConfirmed = true
+    sender.events = { request in
+      if request.pageContinuation == nil {
+        return [
+          .finished(
+            TranslationResult(
+              candidates: [Self.summary], note: TranslationPageLimits.truncatedNote,
+              backTranslation: nil, usage: nil))
+        ]
+      }
+      return [.failed(.stream(.refused))]
+    }
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    #expect(coordinator.translateTyped(Self.link))
+    await coordinator.waitForTranslation()
+
+    coordinator.continuePage()
+    await coordinator.waitForTranslation()
+
+    #expect(coordinator.content?.candidates == [Self.summary])
+    #expect(coordinator.content?.phase == .finished)
+    #expect(
+      coordinator.content?.note?.contains(TranslationCoordinator.continuationFailedNote) == true)
+    #expect(coordinator.content?.canContinuePage == true)
+  }
 }

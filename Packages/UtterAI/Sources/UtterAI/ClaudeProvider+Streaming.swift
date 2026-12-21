@@ -47,7 +47,8 @@ extension ClaudeProvider: AIStreamingProvider {
     }
     do throws(AIProviderError) {
       return try await receive(
-        urlRequest, readsPage: request.webFetch != nil, over: streamingTransport, yield: yield)
+        urlRequest, readsPage: request.webFetch != nil,
+        pageTokenLimit: request.webFetch?.maxContentTokens, over: streamingTransport, yield: yield)
     } catch {
       return .failed(.provider(error))
     }
@@ -55,7 +56,7 @@ extension ClaudeProvider: AIStreamingProvider {
 
   /// 送信部の型を開いて送り、ストリームを読む
   private func receive<Transport: HTTPStreamingTransport>(
-    _ request: URLRequest, readsPage: Bool, over transport: Transport,
+    _ request: URLRequest, readsPage: Bool, pageTokenLimit: Int? = nil, over transport: Transport,
     yield: (AIStreamEvent) -> Void
   ) async throws(AIProviderError) -> AIStreamEvent {
     let bytes: Transport.Bytes
@@ -83,7 +84,7 @@ extension ClaudeProvider: AIStreamingProvider {
       throw .invalidResponse
     }
 
-    var stream = MessagesStream(readsPage: readsPage)
+    var stream = MessagesStream(readsPage: readsPage, pageTokenLimit: pageTokenLimit)
     // 途中で失敗したときも、どこまで進んでいたか（ページを読めたか・使用量）を残す
     func logFailure(_ reason: String) {
       AILog.response.notice(
@@ -168,8 +169,24 @@ extension ClaudeProvider {
       case failed(AIWebFetchFailure)
     }
 
-    init(readsPage: Bool = false) {
+    /// 読ませたページの本文の上限（トークン）。読んだ本文の見積もりがこの 9 割に届いたら、後ろが切れたとみなす
+    let pageTokenLimit: Int?
+    /// 読んだ本文の見積もりのトークン数（ログ用。本文は持たない）
+    private var pageTokenEstimate: Int?
+
+    init(readsPage: Bool = false, pageTokenLimit: Int? = nil) {
       self.readsPage = readsPage
+      self.pageTokenLimit = pageTokenLimit
+    }
+
+    /// 本文のトークン数の見積もり。英数字は 4 文字で 1 トークン、ほかの文字（日本語など）は 1 文字で 1 トークンとする
+    static func estimatedTokens(_ text: String) -> Int {
+      var ascii = 0
+      var other = 0
+      for scalar in text.unicodeScalars {
+        if scalar.isASCII { ascii += 1 } else { other += 1 }
+      }
+      return ascii / 4 + other
     }
 
     /// `message_start` を受け取ったか。Claude の出来事の列は必ず `message_start` で始まる
@@ -281,6 +298,15 @@ extension ClaudeProvider {
       switch block.content?.type {
       case "web_fetch_result":
         fetch = .fetched
+        if let data = block.content?.content?.source?.data,
+          block.content?.content?.source?.type == "text"
+        {
+          let estimate = Self.estimatedTokens(data)
+          pageTokenEstimate = estimate
+          if let limit = pageTokenLimit, estimate * 10 >= limit * 9 {
+            return .event(.pageContentLimited)
+          }
+        }
       case "web_fetch_tool_result_error":
         if fetch != .fetched {
           fetch = .failed(AIWebFetchFailure(errorCode: block.content?.errorCode))
@@ -308,6 +334,7 @@ extension ClaudeProvider {
           }
         parts.append("ページ=\(page)")
         parts.append("結果の区切り=\(fetchResultBlocks)")
+        if let pageTokenEstimate { parts.append("読んだ本文の見積もり=\(pageTokenEstimate)トークン") }
         if unreadableBlocks > 0 { parts.append("読めなかった区切り=\(unreadableBlocks)") }
         parts.append("本文の区切り=\(textBlocks)")
         parts.append("使わなかった本文=\(droppedCharacters)文字")
@@ -398,12 +425,32 @@ private struct MessageStart: Decodable {
 private struct ContentBlockStart: Decodable {
   struct Block: Decodable {
     struct Content: Decodable {
+      /// 読んだ本文（`document`）。長さを見積もるためだけに読み、ログや表示には使わない
+      struct Document: Decodable {
+        struct Source: Decodable {
+          let type: String?
+          let data: String?
+        }
+
+        let source: Source?
+      }
+
       let type: String?
       let errorCode: String?
+      let content: Document?
 
       enum CodingKeys: String, CodingKey {
         case type
         case errorCode = "error_code"
+        case content
+      }
+
+      // 本文の欄は長さの見積もりにだけ使うため、形が違っても区切り全体は読めたものとする（読めたかの判定を壊さない）
+      init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        type = try container.decodeIfPresent(String.self, forKey: .type)
+        errorCode = try container.decodeIfPresent(String.self, forKey: .errorCode)
+        content = try? container.decodeIfPresent(Document.self, forKey: .content)
       }
     }
 

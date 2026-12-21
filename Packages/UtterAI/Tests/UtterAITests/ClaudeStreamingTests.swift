@@ -186,6 +186,36 @@ struct ClaudeStreamingTests {
     #expect(events.last == .finished(TokenUsage(inputTokens: 25, outputTokens: 15)))
   }
 
+  @Test("TRN-19: 読んだ本文の見積もりが上限の 9 割に届いたら、後ろが切れた見込みを知らせる（本文は返さない）")
+  func reportsLimitedPageContent() async {
+    func result(_ data: String) -> String {
+      #"{"type":"web_fetch_result","url":"https://example.com","content":{"type":"document","source":{"type":"text","media_type":"text/plain","data":"\#(data)"}}}"#
+    }
+    // 上限は 1,000 トークン。日本語は 1 文字 1 トークン、英数字は 4 文字 1 トークンと見積もる
+    let long = await collect(
+      provider(
+        StubTransport(
+          .response(status: 200, body: Self.fetchBody(result(String(repeating: "あ", count: 900)))))
+      )
+      .stream(fetchRequest))
+    #expect(long.contains(.pageContentLimited))
+    #expect(long.last == .finished(TokenUsage(inputTokens: 25, outputTokens: 15)))
+
+    let ascii = await collect(
+      provider(
+        StubTransport(
+          .response(status: 200, body: Self.fetchBody(result(String(repeating: "a", count: 3_000))))
+        )
+      )
+      .stream(fetchRequest))
+    #expect(!ascii.contains(.pageContentLimited))
+
+    let short = await collect(
+      provider(StubTransport(.response(status: 200, body: Self.fetchBody(Self.fetchedResult))))
+        .stream(fetchRequest))
+    #expect(!short.contains(.pageContentLimited))
+  }
+
   @Test(
     "TRN-19: ページを読めなかったら、本文があっても読めなかった理由の失敗にする",
     arguments: [
