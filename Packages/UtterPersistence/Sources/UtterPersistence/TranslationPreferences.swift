@@ -52,6 +52,8 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
   public var sendsOnEnter: Bool
   /// URL 翻訳（TRN-19）で、リンクを Claude に渡してページを読ませることを、初めて使うときに確かめたか。既定は確かめていない
   public var pageReadingConfirmed: Bool
+  /// 文体を調整（TRN-14）。オン・オフ・選んでいる文体・非表示・独自のスタイル
+  public var writingStyles: TranslationWritingStyleSettings
 
   public init(
     defaultTarget: String = "ja", targetForJapanese: String = "en",
@@ -62,7 +64,8 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
     modelTier: TranslationModelTier = .fast,
     accurateModel: String = TranslationPreferences.defaultAccurateModel,
     style: TranslationStyleChoice = .natural, reading: TranslationReadingChoice = .hidden,
-    sendsOnEnter: Bool = true, pageReadingConfirmed: Bool = false
+    sendsOnEnter: Bool = true, pageReadingConfirmed: Bool = false,
+    writingStyles: TranslationWritingStyleSettings = TranslationWritingStyleSettings()
   ) {
     self.defaultTarget = defaultTarget
     self.targetForJapanese = targetForJapanese
@@ -81,6 +84,7 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
     self.reading = reading
     self.sendsOnEnter = sendsOnEnter
     self.pageReadingConfirmed = pageReadingConfirmed
+    self.writingStyles = writingStyles
   }
 
   /// 翻訳に使う Claude のモデル名（TRN-16）。高速なら整形用モデル名（`AppSettings.refinementModel`）、高精度なら `accurateModel`
@@ -147,6 +151,7 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
     case reading
     case sendsOnEnter
     case pageReadingConfirmed
+    case writingStyles
   }
 
   /// 失敗しない。読めない項目は既定値にする
@@ -179,7 +184,9 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
       reading: value(TranslationReadingChoice.self, .reading) ?? defaults.reading,
       sendsOnEnter: value(Bool.self, .sendsOnEnter) ?? defaults.sendsOnEnter,
       pageReadingConfirmed: value(Bool.self, .pageReadingConfirmed)
-        ?? defaults.pageReadingConfirmed)
+        ?? defaults.pageReadingConfirmed,
+      writingStyles: value(TranslationWritingStyleSettings.self, .writingStyles)
+        ?? defaults.writingStyles)
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -201,6 +208,7 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
     try container.encode(reading, forKey: .reading)
     try container.encode(sendsOnEnter, forKey: .sendsOnEnter)
     try container.encode(pageReadingConfirmed, forKey: .pageReadingConfirmed)
+    try container.encode(writingStyles, forKey: .writingStyles)
   }
 
   /// 空白だけ・空の言語タグは読めない値として扱う
@@ -220,7 +228,7 @@ extension TranslationPreferences: CustomStringConvertible, CustomReflectable {
       + "showsKeyPhrases: \(showsKeyPhrases), keyPhrasesExpanded: \(keyPhrasesExpanded), "
       + "modelTier: \(modelTier.rawValue), accurateModel: \(accurateModel), style: \(style.rawValue), "
       + "reading: \(reading.rawValue), sendsOnEnter: \(sendsOnEnter), "
-      + "pageReadingConfirmed: \(pageReadingConfirmed))"
+      + "pageReadingConfirmed: \(pageReadingConfirmed), writingStyles: \(writingStyles))"
   }
 
   public var customMirror: Mirror {
@@ -234,7 +242,7 @@ extension TranslationPreferences: CustomStringConvertible, CustomReflectable {
         "showsKeyPhrases": showsKeyPhrases, "keyPhrasesExpanded": keyPhrasesExpanded,
         "modelTier": modelTier, "accurateModel": accurateModel, "style": style,
         "reading": reading, "sendsOnEnter": sendsOnEnter,
-        "pageReadingConfirmed": pageReadingConfirmed,
+        "pageReadingConfirmed": pageReadingConfirmed, "writingStyles": writingStyles,
       ],
       displayStyle: .struct)
   }

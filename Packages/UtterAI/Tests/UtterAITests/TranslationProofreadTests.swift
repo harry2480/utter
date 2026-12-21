@@ -120,4 +120,27 @@ struct TranslationProofreadTests {
       }
     }
   }
+
+  @Test("TRN-14: 文体の指示は訳す・言い直すときだけ、利用者自身の指示として添える（添削・戻し訳では添えない）")
+  func writingStyle() {
+    let translate = TranslationRequest(
+      source: "Thanks.", sourceLanguage: .english, targetLanguage: .japanese, tones: [.natural],
+      writingStyle: "  関西弁で  ")
+    #expect(translate.writingStyle == "関西弁で")
+    let prompt = builder.build(translate)
+    #expect(prompt.system.contains("文体の指示"))
+    #expect(prompt.user.contains("<writing-style-N1>\n関西弁で\n</writing-style-N1>"))
+    #expect(!String(describing: translate).contains("関西弁"))
+
+    let proofread = TranslationRequest(
+      source: "Thanks.", sourceLanguage: .english, targetLanguage: .english, tones: [.natural],
+      kind: .proofread, writingStyle: "関西弁で")
+    #expect(proofread.writingStyle == nil)
+    #expect(!builder.build(proofread).user.contains("writing-style"))
+
+    let tooLong = TranslationRequest(
+      source: "Thanks.", sourceLanguage: .english, targetLanguage: .japanese,
+      writingStyle: String(repeating: "あ", count: TranslationLimits.maxWritingStyleCharacters + 1))
+    #expect(tooLong.writingStyle == nil)
+  }
 }
