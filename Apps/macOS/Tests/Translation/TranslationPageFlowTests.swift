@@ -218,4 +218,26 @@ struct TranslationPageFlowTests {
     #expect(sender.requests.map(\.kind) == [.translate])
     #expect(coordinator.content?.isPage == false)
   }
+
+  @Test("TRN-19: Claude がページを訳さずに返事を返したら、訳ではなく返事として出す")
+  func pageReplyIsNotTranslation() async {
+    sender.storedPreferences.pageReadingConfirmed = true
+    sender.events = { _ in
+      [
+        .finished(
+          TranslationResult(
+            candidates: [TranslationCandidate(tone: .natural, text: "全文は訳せません。")],
+            note: TranslationPageLimits.replyNote, backTranslation: nil, usage: nil))
+      ]
+    }
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    #expect(coordinator.translateTyped(Self.link))
+    await coordinator.waitForTranslation()
+
+    #expect(coordinator.content?.isPageReply == true)
+    // 返事も原文と一緒に履歴に残し、開き直したときも注記で返事と分かる
+    await coordinator.waitForHistory()
+    #expect(history.stored.first?.note == TranslationPageLimits.replyNote)
+  }
 }

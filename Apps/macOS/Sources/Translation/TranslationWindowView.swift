@@ -672,7 +672,8 @@ struct TranslationWindowView: View {
 
   /// 訳案の上の見出し
   static func resultHeading(_ content: TranslationPanelContent) -> String {
-    switch (content.isPage, content.phase == .finished) {
+    if content.isPageReply, content.phase == .finished { return "Claude からの返事（ページの訳ではありません）" }
+    return switch (content.isPage, content.phase == .finished) {
     case (true, true): "ページを訳しました"
     case (true, false): "ページを訳しています…"
     case (false, true): "翻訳しました"
@@ -1135,7 +1136,8 @@ private struct TranslationResultCard: View {
           .padding(.horizontal, 20)
           .padding(.bottom, 10)
       }
-      let lines = TranslationNoteLines.split(content.note)
+      // 返事の印の注記は見出しで示すため、解説には出さない
+      let lines = content.isPageReply ? [] : TranslationNoteLines.split(content.note)
       if !lines.isEmpty, !showsPlain {
         notes(lines)
           .transition(.opacity.combined(with: .offset(y: 8)))

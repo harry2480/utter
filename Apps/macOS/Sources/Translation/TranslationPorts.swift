@@ -424,6 +424,12 @@ struct TranslationPanelContent: Hashable, Sendable {
     TranslationPageLink(source) != nil
   }
 
+  /// URL 翻訳（TRN-19）で、Claude がページを訳さずに返事を返したか（全文訳を断った・聞き返したなど）。
+  /// 訳ではないため、見出しを変えて返事として出す。履歴から開き直したときも注記で見分ける
+  var isPageReply: Bool {
+    isPage && note == TranslationPageLimits.replyNote
+  }
+
   /// 言い直し・戻し訳を出せるか。URL 翻訳では出さない
   var canRephrase: Bool {
     !isPage && canFollowUp
