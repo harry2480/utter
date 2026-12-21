@@ -172,6 +172,13 @@ enum TranslationMessage {
     }
   }
 
+  /// URL 翻訳（TRN-19）を初めて使うときの確認
+  static let pageReadingConfirmation =
+    "リンクを渡すと、Claude がそのページを読みに行き、本文を訳す先の言語に全文訳します。送るのはリンクだけで、ページの中身は Claude の側で読みます。共有リンクなど、リンクを知っていれば見られるページも読むため、人に見せたくないページのリンクは渡さないでください。読みに行くと、ページの長さに応じた費用がかかります（長いページは途中までの訳になります）。"
+
+  /// 入力欄にリンクだけを打ったときの案内（TRN-19）
+  static let pageLinkHint = "リンクを渡すと、Claude がそのページを読みに行きます"
+
   /// 設定を開くボタンの名前
   static func buttonTitle(for destination: PanelSettingsDestination) -> String {
     switch destination {

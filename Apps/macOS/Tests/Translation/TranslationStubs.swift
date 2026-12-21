@@ -41,9 +41,12 @@ final class StubTranslationRequestSender: TranslationRequestSending {
   }
 
   private(set) var rememberedPageReadingConfirmed = 0
+  /// 確認を保存できるか。`false` なら保存に失敗したときのように、保存済みの値を変えない
+  var savesPageReadingConfirmation = true
 
   func rememberPageReadingConfirmed() {
     rememberedPageReadingConfirmed += 1
+    guard savesPageReadingConfirmation else { return }
     storedPreferences.pageReadingConfirmed = true
   }
 

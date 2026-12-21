@@ -25,6 +25,8 @@ struct TranslationPanelActions {
   var replace: () -> Void
   var undo: () -> Void
   var retry: () -> Void
+  /// URL 翻訳（TRN-19）の初めての確認で「読みに行く」を選んだ
+  var confirmPageReading: () -> Void = {}
   var chooseTarget: (TextLanguage) -> Void
   /// 訳案を読み上げる・読み上げを止める（#443）
   var speak: (TranslationTone) -> Void
@@ -97,8 +99,9 @@ final class TranslationWindow: TranslationPresenting {
 
   func showPanel(_ content: TranslationPanelContent) {
     model.content = content
-    // 新しい翻訳を始めたら（訳している途中・失敗）、下の入力欄を別の文を訳す欄に戻す（TRN-17）
-    if content.phase != .finished { model.composeMode = .translate }
+    // 新しい翻訳を始めたら（訳している途中・失敗）、または続きの質問を送れない URL 翻訳の訳を開いたら、
+    // 下の入力欄を別の文を訳す欄に戻す（TRN-17・19）
+    if content.phase != .finished || content.isPage { model.composeMode = .translate }
     presentIfNeeded()
   }
 

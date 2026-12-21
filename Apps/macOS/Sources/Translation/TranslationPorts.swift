@@ -350,6 +350,8 @@ enum TranslationPanelPhase: Hashable, Sendable {
   case finished
   /// 原文がすでに訳す先の言語。送らず、別の言語を選べる（例外7）
   case alreadyInTarget
+  /// URL 翻訳（TRN-19）で、リンクを Claude に渡してページを読ませるかを、初めて使うときに確かめている。確かめるまで送らない
+  case confirmingPage
   /// 送らなかった・訳案を得られなかった（例外8・10）
   case problem(TranslationProblem)
 }
@@ -416,19 +418,39 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 履歴にも保存し、開き直すと出す
   var followUps: [TranslationFollowUpTurn] = []
 
+  /// URL 翻訳（TRN-19）か。原文がリンク1つだけなら、Claude にそのページを読ませて全文訳する。
+  /// 言い直し・戻し訳・わかりやすく・読み上げ・状況（@）・置き換えは使わない
+  var isPage: Bool {
+    TranslationPageLink(source) != nil
+  }
+
+  /// URL 翻訳（TRN-19）で、Claude がページを訳さずに返事を返したか（全文訳を断った・聞き返したなど）。
+  /// 訳ではないため、見出しを変えて返事として出す。履歴から開き直したときも注記で見分ける
+  /// （保存済みの履歴を見分けられなくなるため、`replyNote` の文言は変えない）
+  var isPageReply: Bool {
+    isPage && note == TranslationPageLimits.replyNote
+  }
+
+  /// 言い直し・戻し訳を出せるか。URL 翻訳では出さない
+  var canRephrase: Bool {
+    !isPage && canFollowUp
+  }
+
   /// 続きの質問の回答が届いている途中か
   var isAnsweringFollowUp: Bool {
     followUps.last?.state == .answering
   }
 
   /// 続きの質問を送れるか。全体が届いた訳案があり、ほかに送っておらず、往復数の上限に達していないときだけ
+  /// URL 翻訳（TRN-19）では出さない（続きの質問ではページを読めず、訳にないことを推測で足しやすいため）
   var canAskFollowUp: Bool {
-    canFollowUp && followUps.filter(\.isExchange).count < TranslationFollowUpLimits.maxTurns
+    !isPage && canFollowUp
+      && followUps.filter(\.isExchange).count < TranslationFollowUpLimits.maxTurns
   }
 
   /// 続きの質問の候補を出すか。訳案が届き終わったときだけ（送っている間は押せないだけで出しておく）
   var showsFollowUpSuggestions: Bool {
-    phase == .finished && !completedCandidates.isEmpty
+    !isPage && phase == .finished && !completedCandidates.isEmpty
   }
 
   /// 続きの質問の候補
@@ -477,7 +499,7 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 「わかりやすく」のタブを押せるか。届き終わった訳案があり、選んでいる訳案のわかりやすくを出しているか、
   /// ほかに送っていないときだけ（押すと送り直す場合に、送っている途中の別の送信を止めない, TRN-07）
   var canShowPlain: Bool {
-    guard phase == .finished, let selectedCandidate else { return false }
+    guard !isPage, phase == .finished, let selectedCandidate else { return false }
     let showsSelected =
       plain.map { $0.problem == nil && $0.tone == selectedCandidate.tone } ?? false
     return showsSelected || !isSending
