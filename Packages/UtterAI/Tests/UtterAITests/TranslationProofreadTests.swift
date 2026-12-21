@@ -88,4 +88,25 @@ struct TranslationProofreadTests {
     }
     #expect(same.candidates.first?.text == "I have a pen.")
   }
+
+  @Test("TRN-14: 添削はトーンの指定によらず自然の1つだけを求める")
+  func tonesAreNatural() {
+    let request = TranslationRequest(
+      source: "I has a pen.", sourceLanguage: .english, targetLanguage: .english, tones: [.polite],
+      kind: .proofread)
+    #expect(request.tones == [.natural])
+  }
+
+  @Test("TRN-14: 添削の前置き（「添削後の文:」など）は弾く")
+  func proofreadPreamble() async {
+    let events = await collect(
+      StubAIStreamingProvider.chunks([
+        "@@N1:natural\n添削後の文: I have a pen.\n@@N1:note\n「has」を「have」にした。"
+      ]),
+      request())
+    guard case .failed = events.last else {
+      Issue.record("前置きを弾かなかった: \(String(describing: events.last))")
+      return
+    }
+  }
 }

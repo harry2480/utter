@@ -267,6 +267,13 @@ public struct TranslationValidator: Sendable {
     "以下が翻訳", "以下は翻訳", "翻訳結果", "Here's the translation", "Here is the translation",
   ]
 
+  /// 添削（TRN-14）だけで見る前置きの語句。翻訳の検証は変えない
+  public static let proofreadPreamblePhrases = [
+    "添削後", "添削した文", "修正後", "修正した文", "以下が添削", "以下は添削", "Here's the corrected",
+    "Here is the corrected", "Corrected:", "Corrected text", "Here's the revised",
+    "Here is the revised",
+  ]
+
   public let preamblePhrases: [String]
 
   public init() {
@@ -319,6 +326,11 @@ public struct TranslationValidator: Sendable {
       guard let text = parsed.text(of: .tone(.natural)) else { return .missingCandidate(.natural) }
       if text.isEmpty { return .empty }
       if containsAddedPhrase(text, source: source) { return .preamble }
+      if RefinementValidator.containsAddedPhrase(
+        Self.proofreadPreamblePhrases, in: text, original: source, prefixOnly: true)
+      {
+        return .preamble
+      }
       if !Self.keepsProtectedSpans(of: request.source, in: text) { return .protectedSpanChanged }
     case .simplify(let candidate):
       guard let text = parsed.text(of: .plain) else { return .malformed }

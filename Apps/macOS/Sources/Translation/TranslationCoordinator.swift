@@ -792,7 +792,8 @@ final class TranslationCoordinator {
       return
     }
     // 添削の結果で、出している言語（原文と同じ言語）を選び直しても何もしない（訳す先と同じ言語では訳せないため）
-    if translation.content.isProofread, language == translation.content.target { return }
+    // 原文の言語を判定できていないときは、出している言語は仮のものなので、そのまま訳す
+    if translation.content.isProofread, language == translation.content.sourceLanguage { return }
     sender.rememberTarget(language)
     translation.content.target = language
     // 添削の結果から訳す先を選んだら、同じ原文を訳す
