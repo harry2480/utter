@@ -136,7 +136,7 @@ public struct TranslationRouter: TranslationSending {
                   TranslationResult(
                     candidates: [TranslationCandidate(tone: .natural, text: text)],
                     note: TranslationPageLimits.truncatedNote, backTranslation: nil,
-                    usage: lastUsage)))
+                    usage: lastUsage, isTruncated: true)))
               return
             case .failed(.truncated)
             where Self.salvagesTruncation(parser, for: request):

@@ -494,7 +494,7 @@ struct TranslationRequestPipelineTests {
     let truncatedPage = TranslationEvent.finished(
       TranslationResult(
         candidates: [.init(tone: .natural, text: "訳")], note: TranslationPageLimits.truncatedNote,
-        backTranslation: nil, usage: nil))
+        backTranslation: nil, usage: nil, isTruncated: true))
     #expect(
       TranslationRequestPipeline.usageOutcome(truncatedPage, sent: true)
         == .failed(.invalidResponse))
