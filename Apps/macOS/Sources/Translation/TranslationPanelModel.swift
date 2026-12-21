@@ -47,6 +47,8 @@ final class TranslationPanelModel {
   /// 設定画面へ移るためにウィンドウを閉じたときの、下の入力欄の打ちかけの文。次に開いたときに入力欄へ戻す。
   /// メモリにだけ置き、保存しない（閉じても中身を外さない唯一のもの）
   private(set) var draftKeptForSettings: String?
+  /// 預けた文に添える、入力画面の「@」の文脈や訳し方（TRN-14）
+  private(set) var situationKeptForSettings: String?
   /// 下の入力欄を、別の文を訳す欄にするか、続きの質問を打つ欄にするか（TRN-17）
   var composeMode: TranslationComposeMode = .translate
   /// 訳している途中に Esc を1回押して、中断の確認をしているか（TRN-14）。`cancelConfirmDuration` の間に
@@ -129,15 +131,27 @@ final class TranslationPanelModel {
   /// 設定画面へ移る前に、下の入力欄の打ちかけの文を預ける。入力欄が空なら、訳し終わっていない打った原文を預ける
   /// （訳している途中・予算などで断られたまま設定を直しに行っても、原文を打ち直さずに済むように）。
   /// 続きの質問を打っている間の文は預けない（開き直すと訳す欄に戻るため、質問を訳す文として出さない）
+  /// 入力画面の「@」で選んだ文脈も一緒に預ける（打ちかけの文なら入力画面の文脈、断られた原文ならその原文に添えた文脈）
   func keepDraftForSettings(_ draft: String) {
-    draftKeptForSettings =
-      composeMode == .translate && !draft.allSatisfy(\.isWhitespace)
-      ? draft : content?.sourceToKeepForSettings
+    if composeMode == .translate && !draft.allSatisfy(\.isWhitespace) {
+      draftKeptForSettings = draft
+      situationKeptForSettings = content == nil ? emptySituation : nil
+    } else {
+      draftKeptForSettings = content?.sourceToKeepForSettings
+      situationKeptForSettings = draftKeptForSettings == nil ? nil : content?.situation
+    }
   }
 
-  /// 預けた打ちかけの文を受け取る（ウィンドウを開いたとき）。受け取ったら手放す
+  /// 預けた打ちかけの文を受け取る（ウィンドウを開いたとき）。受け取ったら手放す。
+  /// 一緒に預けた「@」の文脈は、入力画面の「@」の行に戻す
   func takeKeptDraft() -> String? {
-    defer { draftKeptForSettings = nil }
+    defer {
+      draftKeptForSettings = nil
+      situationKeptForSettings = nil
+    }
+    if draftKeptForSettings != nil, content == nil, let situation = situationKeptForSettings {
+      emptySituation = situation
+    }
     return draftKeptForSettings
   }
 
