@@ -74,4 +74,15 @@ struct TranslationWritingStyleTests {
     #expect(lossy.customStyles.map(\.name) == ["ok"])
     #expect(lossy.hiddenIDs == TranslationWritingStyle.defaultHiddenIDs.sorted())
   }
+
+  @Test("TRN-14: 独自のスタイルの色が読めなくても、名前と指示は残す")
+  func decodesUnknownColor() throws {
+    let json = Data(
+      #"{"id":"x","name":"N","instruction":"I","color":"unknownColor"}"#.utf8)
+    let style = try JSONDecoder().decode(TranslationWritingStyle.self, from: json)
+    #expect(style.name == "N")
+    #expect(style.instruction == "I")
+    #expect(style.color == .gray)
+    #expect(style.japaneseOnly == false)
+  }
 }

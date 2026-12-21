@@ -33,6 +33,23 @@ public struct TranslationWritingStyle: Codable, Hashable, Sendable, Identifiable
     self.color = color
   }
 
+  private enum CodingKeys: String, CodingKey {
+    case id, name, instruction, japaneseOnly, color
+  }
+
+  /// 色・日本語だけかが読めなくても（新しい版で足した色を古い版で読んだなど）、利用者が書いた名前と指示は捨てない
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.init(
+      id: try container.decode(String.self, forKey: .id),
+      name: try container.decode(String.self, forKey: .name),
+      instruction: try container.decode(String.self, forKey: .instruction),
+      japaneseOnly: ((try? container.decodeIfPresent(Bool.self, forKey: .japaneseOnly)) ?? nil)
+        ?? false,
+      color: ((try? container.decodeIfPresent(
+        TranslationWritingStyleColor.self, forKey: .color)) ?? nil) ?? .gray)
+  }
+
   /// 組み込みの文体か
   public var isBuiltIn: Bool { id.hasPrefix("builtin.") }
 
