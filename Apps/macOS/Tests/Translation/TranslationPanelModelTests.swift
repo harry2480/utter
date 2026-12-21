@@ -111,4 +111,27 @@ struct TranslationPanelModelTests {
     model.reset()
     #expect(!model.showsCopied)
   }
+
+  @Test("TRN-14: 訳している途中の Esc は、1回目で確認、確認の間の2回目で中断する。間をあけると確認からやり直す")
+  func escapeTwiceCancels() async throws {
+    let model = TranslationPanelModel()
+    #expect(!model.pressEscapeToCancel())
+    #expect(model.isCancelArmed)
+    #expect(model.pressEscapeToCancel())
+    #expect(!model.isCancelArmed)
+
+    #expect(!model.pressEscapeToCancel())
+    try await Task.sleep(for: TranslationPanelModel.cancelConfirmDuration + .milliseconds(400))
+    #expect(!model.isCancelArmed)
+    #expect(!model.pressEscapeToCancel())
+  }
+
+  @Test("TRN-14: 閉じたら中断の確認をやめ、次の翻訳に持ち越さない")
+  func resetDisarmsCancel() {
+    let model = TranslationPanelModel()
+    #expect(!model.pressEscapeToCancel())
+    #expect(model.isCancelArmed)
+    model.reset()
+    #expect(!model.isCancelArmed)
+  }
 }

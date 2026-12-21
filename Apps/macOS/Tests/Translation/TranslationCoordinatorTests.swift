@@ -739,6 +739,45 @@ struct TranslationCoordinatorTests {
     await coordinator.waitForTranslation()
   }
 
+  @Test("TRN-14: 訳している途中に中断すると、届いた分を捨てて履歴に残さず、もう一度試せる形にする。遅れて届いた分は出さない")
+  func cancelsTranslation() async {
+    sender.events = { _ in
+      [
+        .partial(
+          TranslationDraft(
+            candidates: [TranslationCandidate(tone: .natural, text: "ありが")],
+            inProgress: .natural, note: nil, backTranslation: nil))
+      ]
+    }
+    sender.keepsOpen = true
+    let coordinator = coordinator()
+    #expect(coordinator.begin() == nil)
+    await waitUntil { coordinator.content?.candidates.isEmpty == false }
+    #expect(coordinator.content?.canCancelTranslation == true)
+
+    coordinator.cancelTranslation()
+    #expect(coordinator.content?.phase == .problem(.cancelled))
+    #expect(coordinator.content?.candidates.isEmpty == true)
+    #expect(coordinator.content?.canCancelTranslation == false)
+
+    // 止めたあとに届いた分は出さず、履歴にも残さない
+    sender.openStream?.yield(
+      .finished(
+        TranslationResult(
+          candidates: [TranslationCandidate(tone: .natural, text: "ありがとう。")],
+          note: nil, backTranslation: nil, usage: nil)))
+    sender.openStream?.finish()
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.phase == .problem(.cancelled))
+
+    // もう一度試せる
+    sender.keepsOpen = false
+    coordinator.retry()
+    #expect(coordinator.content?.phase != .problem(.cancelled))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 2)
+  }
+
   @Test("#443: 別の訳案が届いている途中に読み上げ、その後で失敗したら、失敗を出す前に読み上げを止める")
   func stopsSpeakingOnFailure() async {
     sender.keepsOpen = true

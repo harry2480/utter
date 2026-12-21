@@ -128,6 +128,8 @@ final class TranslationCoordinator {
   private var generation = 0
   /// 進行中の送信。訳し直し・閉じるときに止める
   private var translationTask: Task<Void, Never>?
+  /// 直前に中断した送信（テストで後始末を待つため）
+  private var cancelledTranslationTask: Task<Void, Never>?
   /// 進行中の送信の番号。古い送信の訳案をパネルに出さない
   private var requestNumber = 0
   /// 置き換え・元に戻すの途中か。読み戻しを待つ間に重ねて操作されても、二重に書き換えない
@@ -834,6 +836,29 @@ final class TranslationCoordinator {
     startRequest(.readPage)
   }
 
+  /// 訳している途中で中断する（Esc ×2, TRN-14）。送信を止め、届いた分は捨てて履歴にも残さず、「もう一度」で送り直せる形にする
+  func cancelTranslation() {
+    guard var translation = active, translation.content.canCancelTranslation else { return }
+    // テストが、中断した送信の後始末（遅れて届いた分を捨てる）まで待てるように持っておく
+    cancelledTranslationTask = translationTask
+    stopTranslation()
+    stopSpeaking()
+    // 止めたあとに遅れて届いた分を出さない
+    requestNumber += 1
+    translation.content.candidates = []
+    translation.content.inProgress = nil
+    translation.content.note = nil
+    translation.content.keyPhrases = []
+    translation.content.readings = [:]
+    translation.content.selectedTone = nil
+    translation.content.plain = nil
+    translation.content.speakingTone = nil
+    translation.content.phase = .problem(.cancelled)
+    active = translation
+    presenter.showPanel(translation.content)
+    AppLog.translation.notice("翻訳を中断しました")
+  }
+
   /// 続きの訳を前回までの訳の後につなげる。続きが空なら前回までの訳のまま。
   /// 応答の上限は段落の途中で当たることが多いため、前回の訳が文の終わり（句点など）・行の区切りの記号で
   /// 終わっているときだけ段落を空ける。文の途中なら、英字どうしは空白1つで、ほかはそのままつなぐ
@@ -872,6 +897,7 @@ final class TranslationCoordinator {
 
   /// 進行中の送信が終わるまで待つ（テストで、訳案が届き終わった後を確かめるのに使う）
   func waitForTranslation() async {
+    await cancelledTranslationTask?.value
     await translationTask?.value
   }
 
@@ -919,8 +945,14 @@ final class TranslationCoordinator {
     }
     // 送る前と送る直前に、選択を読んだ入力欄と開始時の前面アプリで判定し直す（7章）。
     // 打った文・履歴の翻訳は、その時点の前面（フォーカス中の要素と前面アプリ）で判定する
+    // 中断などで今の送信でなくなったときは、費用の記録を終えてから今月の推定費用を読み直す
+    // （今の送信は、届き終えた後に下で読み直す）
     let start = await sender.send(
-      request, sensitivity: sendSensitivity(translation.judgedSelection))
+      request, sensitivity: sendSensitivity(translation.judgedSelection),
+      didRecord: { [weak self] in
+        guard let self, requestNumber != number else { return }
+        reloadUsage()
+      })
     guard isCurrent(number) else { return }
     let events: StoppableAsyncStream<TranslationEvent>
     switch start {

@@ -21,6 +21,8 @@ struct TranslationPanelActions {
   var undoDeleteHistory: () -> Void = {}
   /// URL 翻訳の続きを訳す（TRN-19）
   var continuePage: () -> Void = {}
+  /// 訳している途中で中断する（Esc ×2, TRN-14）
+  var cancelTranslation: () -> Void = {}
   var select: (TranslationTone) -> Void
   var selectNext: () -> Void
   var copy: () -> Void
@@ -102,6 +104,9 @@ final class TranslationWindow: TranslationPresenting {
   }
 
   func showPanel(_ content: TranslationPanelContent) {
+    // 新しく送り始めたら（言い直し・続きを訳すなども）、前の送信の中断の確認を持ち越さない。
+    // 確認の間に同じ送信が訳し終えたときは、2秒たつまで確認を残す（中断のつもりの2回目で閉じない）
+    if content.phase == .translating, model.content?.phase != .translating { model.disarmCancel() }
     model.content = content
     // 新しい翻訳を始めたら（訳している途中・失敗）、または続きの質問を送れない URL 翻訳の訳を開いたら、
     // 下の入力欄を別の文を訳す欄に戻す（TRN-17・19）
@@ -169,13 +174,26 @@ final class TranslationWindow: TranslationPresenting {
   }
 
   /// Esc を押したとき。続きの質問の回答の途中なら止めるだけ、調整パネルを開いている間は閉じるだけ、
-  /// 状況を打っている間は入力をやめるだけ、質問を打つ欄にしていれば訳す欄に戻すだけにし、どれでもなければ閉じる
+  /// 状況を打っている間は入力をやめるだけ、質問を打つ欄にしていれば訳す欄に戻すだけにする。
+  /// 訳している途中なら、1回目は中断の確認、続けて2回目で中断する（TRN-14）。どれでもなければ閉じる
   private func escape(close: () -> Void) {
     if model.content?.isAnsweringFollowUp == true {
       actions?.stopFollowUp()
       return
     }
-    if !model.cancelSituationEditing() { close() }
+    if model.cancelSituationEditing() { return }
+    if model.content?.canCancelTranslation == true {
+      // 押し続けたときのキーリピートでは中断まで進めない（2回押して確かめる）
+      if NSApp.currentEvent?.isARepeat == true { return }
+      if model.pressEscapeToCancel() { actions?.cancelTranslation() }
+      return
+    }
+    // 中断の確認の間に訳し終えた・止まったときは、中断のつもりの2回目で閉じない
+    if model.isCancelArmed {
+      model.disarmCancel()
+      return
+    }
+    close()
   }
 
   /// - Parameter resetsEditing: 状況の入力・調整パネルを閉じてから開くか。本体ウィンドウから中身を移すときは、

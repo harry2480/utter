@@ -28,10 +28,13 @@ protocol TranslationRequestSending: AnyObject {
   func context(forApp app: String?) async -> TranslationContext
   /// 送る。同意がない・API キーがない・予算を確かめられないなどの場合は送らずに理由を返す。
   ///
-  /// - Parameter sensitivity: 選択を読んだ入力欄と、読んだときの前面アプリでの判定。予算の確認の前と、送る直前に呼ぶ（7章）
+  /// - Parameters:
+  ///   - sensitivity: 選択を読んだ入力欄と、読んだときの前面アプリでの判定。予算の確認の前と、送る直前に呼ぶ（7章）
+  ///   - didRecord: 送り始めたら、費用の記録（予算の確定と統計）を終えたときに呼ぶ（途中で止めたときも）
   func send(
     _ request: TranslationRequest,
-    sensitivity: @escaping @MainActor () -> SensitiveInputDecision
+    sensitivity: @escaping @MainActor () -> SensitiveInputDecision,
+    didRecord: @escaping @MainActor () -> Void
   ) async -> TranslationSendStart
   /// 続きの質問（TRN-17）を送る。確認（翻訳の同意・API キー・予算・送る直前の機密の判定）とモデルは翻訳と同じで、
   /// 統計は用途「翻訳の質問」で記録する。そろわなければ送らずに理由を返す。
@@ -188,6 +191,8 @@ enum TranslationProblem: Hashable, Sendable {
   case pageUnavailable
   /// 通信・時間切れ・応答の検証などで訳案を得られなかった。手動の「もう一度」だけで送り直す（例外10, AI-04）
   case failed
+  /// 訳している途中に Esc を2回押して中断した。届いた分は捨て、履歴にも残さない（TRN-14）
+  case cancelled
 
   /// 開くと直せる設定。なければ `nil`
   var settingsDestination: PanelSettingsDestination? {
@@ -196,7 +201,7 @@ enum TranslationProblem: Hashable, Sendable {
     case .apiKeyNotSet, .apiKeyUnavailable, .apiKeyRejected: .apiKey
     case .budgetExceeded, .budgetUnavailable, .cloudUnavailable: .cloudCost
     case .sourceTooLong, .situationTooLong, .sensitiveInput, .questionTooLong,
-      .followUpLimitReached, .pageUnavailable, .failed:
+      .followUpLimitReached, .pageUnavailable, .failed, .cancelled:
       nil
     }
   }
@@ -204,7 +209,7 @@ enum TranslationProblem: Hashable, Sendable {
   /// 「もう一度」を出すか。設定を直さないと同じ結果になる理由と、同じ原文では送れない理由には出さない
   var canRetry: Bool {
     switch self {
-    case .failed, .budgetExceeded, .pageUnavailable: true
+    case .failed, .budgetExceeded, .pageUnavailable, .cancelled: true
     default: false
     }
   }
@@ -448,6 +453,11 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 言い直し・戻し訳を出せるか。URL 翻訳では出さない
   var canRephrase: Bool {
     !isPage && canFollowUp
+  }
+
+  /// 訳している途中で、Esc ×2 で中断できるか（TRN-14）。URL 翻訳の続きは、今の訳を残すため中断できない
+  var canCancelTranslation: Bool {
+    phase == .translating && pageContinuationBase == nil
   }
 
   /// 続きの質問の回答が届いている途中か
