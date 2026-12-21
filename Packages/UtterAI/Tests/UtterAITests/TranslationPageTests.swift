@@ -254,6 +254,15 @@ struct TranslationPageTests {
       return
     }
     #expect(result.candidates.first?.text.isEmpty == true)
+
+    // 続きがないときに前置きを書いても、前置きを続きの訳にしない
+    let preamble = await collect(
+      StubAIStreamingProvider.chunks(["最後まで訳し終えています。\n@@N1:natural\n"]), continued)
+    guard case .finished(let empty) = preamble.last else {
+      Issue.record("前置きのある空の続きを受け入れなかった: \(String(describing: preamble.last))")
+      return
+    }
+    #expect(empty.candidates.first?.text.isEmpty == true)
   }
 
   @Test("TRN-19: ページの本文が読める上限に届いたら、訳の注記に後ろが読めていない見込みを添える")

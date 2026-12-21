@@ -318,4 +318,37 @@ struct TranslationPageFlowTests {
       coordinator.content?.note?.contains(TranslationCoordinator.continuationFailedNote) == true)
     #expect(coordinator.content?.canContinuePage == true)
   }
+
+  @Test("TRN-19: 続きを頼んで返事が返ったら、訳につながずに前回までの訳を残し、もう一度押せる")
+  func continuationReplyIsNotJoined() async {
+    sender.storedPreferences.pageReadingConfirmed = true
+    sender.events = { request in
+      if request.pageContinuation == nil {
+        return [
+          .finished(
+            TranslationResult(
+              candidates: [Self.summary], note: TranslationPageLimits.truncatedNote,
+              backTranslation: nil, usage: nil, isTruncated: true))
+        ]
+      }
+      return [
+        .finished(
+          TranslationResult(
+            candidates: [TranslationCandidate(tone: .natural, text: "続きは訳せません。")],
+            note: TranslationPageLimits.replyNote, backTranslation: nil, usage: nil))
+      ]
+    }
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    #expect(coordinator.translateTyped(Self.link))
+    await coordinator.waitForTranslation()
+
+    coordinator.continuePage()
+    await coordinator.waitForTranslation()
+
+    #expect(coordinator.content?.candidates == [Self.summary])
+    #expect(
+      coordinator.content?.note?.contains(TranslationCoordinator.continuationFailedNote) == true)
+    #expect(coordinator.content?.canContinuePage == true)
+  }
 }

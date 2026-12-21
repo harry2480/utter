@@ -117,7 +117,7 @@ public struct TranslationRouter: TranslationSending {
                 if Self.isPageReply(parser, for: request) {
                   // 区切りの行を一度も書かなかった。訳ではなく返事として出す（本文の文字数だけを残す）
                   AILog.response.notice(
-                    "ページの訳の区切りの行がなかったため、返事として出します: 本文=\(parser.buffer.count, privacy: .public)文字"
+                    "ページの訳の区切りの行がなかったため、返事として出します: 続き=\(request.pageContinuation != nil, privacy: .public) 本文=\(parser.buffer.count, privacy: .public)文字"
                   )
                   result = result.replacingNote(TranslationPageLimits.replyNote)
                 } else if pageContentLimited {
@@ -130,7 +130,8 @@ public struct TranslationRouter: TranslationSending {
             case .failed(.truncated) where request.kind == .readPage:
               // URL 翻訳（TRN-19）の全文訳が応答の上限に達した。届いた分を途中までの訳として出す
               // 書きかけの区切りの行は本文に入れない
-              let parsed = parser.parseTruncated().pageSummary(final: true)
+              let parsed = parser.parseTruncated().pageSummary(
+                final: true, continues: request.pageContinuation != nil)
               // 区切りのない返事は、途中までの訳として出さない
               guard !Self.isPageReply(parser, for: request),
                 let text = parsed.text(of: .tone(.natural)), !text.isEmpty
@@ -203,7 +204,7 @@ public struct TranslationRouter: TranslationSending {
         "ページの訳の区切りの行を補いました: 訳の区切り=\(markers, privacy: .public)回 \(parsed.logShape, privacy: .public)"
       )
     }
-    return parsed.pageSummary(final: final)
+    return parsed.pageSummary(final: final, continues: request.pageContinuation != nil)
   }
 
   /// URL 翻訳で、訳の区切りに本文を書かず、題名の行からも書き始めなかった応答か（全文訳を断った・聞き返したなど）

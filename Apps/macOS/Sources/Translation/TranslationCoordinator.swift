@@ -972,6 +972,14 @@ final class TranslationCoordinator {
   ) {
     // ヨミガナは送ったときの表記（ひらがな・カタカナ）で出す
     let readings = result.readings.compactMapValues(reading.display)
+    // 続きを頼んで、訳ではなく返事（断った・聞き返したなど）が返ったら、訳につながずに続きの失敗として出す
+    // （前回までの訳を残し、もう一度押せる）
+    if kind == .readPage, active?.content.pageContinuationBase != nil,
+      result.note == TranslationPageLimits.replyNote
+    {
+      fail(number, kind, .failed)
+      return
+    }
     switch kind {
     case .translate, .readPage:
       update(number) { content in

@@ -113,8 +113,10 @@ struct ParsedTranslation: Hashable, Sendable {
   /// ページを読んで書く応答は、区切りの行を書き忘れる・2回書くことがあるため、訳は捨てずに使う。
   /// - 訳の区切りが2回以上あれば、後のもの（読んだ後に書き直したもの）を使う。書き終えた応答では空の区切りは飛ばす
   /// - 区切りの行がなければ、区切りより前の本文（ページを読んだ後に書いた本文だけが届く）を訳として使う
-  /// ほかの区切りは求めていないため使わない。`final` でなければ、訳を書いている途中として扱う
-  func pageSummary(final: Bool) -> ParsedTranslation {
+  /// ほかの区切りは求めていないため使わない。`final` でなければ、訳を書いている途中として扱う。
+  /// `continues`（続きを訳す応答）では、区切りの行があれば、その前の文（前置き）を訳として使わない
+  /// （続きがないときは区切りの行だけを書かせるため、前置きを前回の訳の後ろにつながない）
+  func pageSummary(final: Bool, continues: Bool = false) -> ParsedTranslation {
     var result = ParsedTranslation()
     let summary = TranslationSection.tone(.natural)
     // 書き終えた応答では、最後に区切りの行だけを書き足したときに訳を捨てないよう、空でない最後の訳を使い、
@@ -125,7 +127,7 @@ struct ParsedTranslation: Hashable, Sendable {
     if let chosen {
       result.sections = [(summary, chosen.text)]
       result.inProgress = inProgress == summary ? summary : nil
-    } else if hasLeading {
+    } else if hasLeading, !(continues && !markers.isEmpty) {
       result.sections = [(summary, TranslationStreamParser.trimmed(leading))]
       result.inProgress = final ? nil : summary
     } else if let empty = markers.last {
