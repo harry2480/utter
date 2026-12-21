@@ -274,6 +274,26 @@ struct TranslationWindowFlowTests {
     #expect(coordinator.content?.canReplyToConversation == true)
   }
 
+  @Test("TRN-14: 返信を訳している途中は Esc ×2 で返信だけを止め、会話の訳は残す")
+  func cancelsConversationReply() async {
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    #expect(coordinator.translateConversation("Alice: Hi"))
+    await coordinator.waitForTranslation()
+    sender.events = { _ in [] }
+    sender.keepsOpen = true
+    #expect(coordinator.replyToConversation("こんにちは"))
+    for _ in 0..<10_000 where sender.openStream == nil { await Task.yield() }
+    #expect(sender.openStream != nil)
+    #expect(coordinator.content?.canCancelTranslation == true)
+
+    coordinator.cancelTranslation()
+    #expect(coordinator.content?.conversationReply?.problem == .cancelled)
+    #expect(coordinator.content?.phase == .finished)
+    #expect(coordinator.content?.canReplyToConversation == true)
+    sender.openStream?.finish()
+  }
+
   @Test("TRN-14: 「文体を調整」で選んだ文体を、訳す・言い直すときの指示として添える。添削・日本語以外の訳す先の関西弁では添えない")
   func typedTranslationWithWritingStyle() async {
     let coordinator = coordinator()

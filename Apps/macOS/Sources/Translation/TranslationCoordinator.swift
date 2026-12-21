@@ -951,6 +951,15 @@ final class TranslationCoordinator {
     stopSpeaking()
     // 止めたあとに遅れて届いた分を出さない
     requestNumber += 1
+    // 会話への返信の訳だけを止める。会話の訳は残し、返信の欄に理由を出す（もう一度押せば送り直せる）
+    if translation.content.conversationReply?.isRunning == true {
+      translation.content.conversationReply?.text = nil
+      translation.content.conversationReply?.problem = .cancelled
+      active = translation
+      presenter.showPanel(translation.content)
+      AppLog.translation.notice("会話への返信の訳を中断しました")
+      return
+    }
     translation.content.candidates = []
     translation.content.inProgress = nil
     translation.content.note = nil

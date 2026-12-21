@@ -480,9 +480,10 @@ struct TranslationPanelContent: Hashable, Sendable {
     !isFixedResult && canFollowUp
   }
 
-  /// 訳している途中で、Esc ×2 で中断できるか（TRN-14）。URL 翻訳の続きは、今の訳を残すため中断できない
+  /// 訳している途中で、Esc ×2 で中断できるか（TRN-14）。URL 翻訳の続きは、今の訳を残すため中断できない。
+  /// 会話への返信を訳している途中も中断できる（会話の訳は残す）
   var canCancelTranslation: Bool {
-    phase == .translating && pageContinuationBase == nil
+    (phase == .translating && pageContinuationBase == nil) || conversationReply?.isRunning == true
   }
 
   /// 続きの質問の回答が届いている途中か

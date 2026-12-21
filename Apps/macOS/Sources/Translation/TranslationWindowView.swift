@@ -119,12 +119,16 @@ struct TranslationWindowView: View {
                 }
                 situation(content)
                 // 訳す先を変えて使えなくなった文体（関西弁など）は、送っていないため出さない
-                if let style = content.writingStyle, style.applies(to: content.target) {
+                // 会話の訳には文体を添えない（返信を訳すときだけ添える）ため、会話では出さない
+                if !content.isConversation, let style = content.writingStyle,
+                  style.applies(to: content.target)
+                {
                   appliedWritingStyleChip(style)
                 }
                 if content.isConversation, content.phase == .finished {
                   TranslationConversationReplyCard(
-                    content: content, keys: model.composeKeys, actions: actions)
+                    content: content, keys: model.composeKeys, actions: actions,
+                    onFocusChange: { model.isComposing = $0 })
                 }
               } else {
                 emptyState
@@ -466,7 +470,10 @@ struct TranslationWindowView: View {
         HStack(spacing: 10) {
           adjustButton(bottomPadding: 0)
           Spacer()
-          let isEmpty = composeDraft.allSatisfy(\.isWhitespace)
+          // 会話の入力では、リンクは会話として訳さないため押せなくする
+          let isEmpty =
+            composeDraft.allSatisfy(\.isWhitespace)
+            || (model.isConversationComposing && TranslationPageLink(composeDraft) != nil)
           // リンクはページを読ませる入口（TRN-19）のため、添削しない
           let cannotProofread = isEmpty || TranslationPageLink(composeDraft) != nil
           if !model.isConversationComposing {

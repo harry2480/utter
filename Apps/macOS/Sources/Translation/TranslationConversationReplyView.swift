@@ -8,6 +8,8 @@ struct TranslationConversationReplyCard: View {
   let content: TranslationPanelContent
   let keys: TranslationComposeKeys
   let actions: TranslationPanelActions
+  /// 打っている間は、Tab・Enter・⌘C・@ を訳案の操作に使わない（ほかの入力欄と同じ）
+  let onFocusChange: (Bool) -> Void
   @State private var draft = ""
 
   private var target: TextLanguage? { content.conversationReply?.target ?? content.sourceLanguage }
@@ -23,7 +25,7 @@ struct TranslationConversationReplyCard: View {
         text: $draft, placeholder: "返事を好きな言語で書く（\(targetName)に訳します）", isEnabled: true,
         accessibilityLabel: "返信", allowsNewline: true, newlineModifier: keys.newline,
         submitModifier: keys.submit, extraSubmitModifiers: keys.extraSubmit,
-        focusesOnAppear: false, fontSize: 15, onSubmit: submit
+        focusesOnAppear: false, fontSize: 15, onSubmit: submit, onFocusChange: onFocusChange
       )
       .frame(height: 80)
       .padding(8)
