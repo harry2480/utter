@@ -325,6 +325,30 @@ struct TranslationHistoryDeleteTests {
     #expect(Set(lastList?.items.map(\.id) ?? []) == [kept.id, removed.id])
   }
 
+  @Test("TRN-12・17: 回答の途中で開いている件を消して元に戻すと、届いた回答も含めて書き直す")
+  func undoKeepsDeliveredAnswer() async {
+    let coordinator = coordinator(undoDelay: .seconds(60))
+    #expect(coordinator.begin() == nil)
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    let id = coordinator.activeHistoryIDForTesting ?? UUID()
+    sender.keepsFollowUpOpen = true
+    sender.followUpEvents = { _ in [.partial("途中まで")] }
+    #expect(coordinator.askFollowUp("もう少し詳しく"))
+    for _ in 0..<200 where coordinator.content?.followUps.last?.answer != "途中まで" {
+      await Task.yield()
+    }
+
+    coordinator.deleteHistory(id)
+    sender.openFollowUpStream?.finish()
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+    coordinator.undoDeleteHistory()
+    await coordinator.waitForHistory()
+
+    #expect(history.stored.first?.followUps == [.init(question: "もう少し詳しく", answer: "途中まで")])
+  }
+
   @Test("TRN-12: 消せずに一覧へ戻した件には「元に戻す」を出さない")
   func failedDeleteHidesUndo() async {
     let entry = Self.entry("Cannot remove.")
@@ -351,12 +375,19 @@ struct TranslationHistoryDeleteTests {
     coordinator.openWindow()
     await coordinator.waitForHistory()
 
+    // 1件目は2件目を消した時点で戻せなくなり、元に戻すと2件目だけが戻る（先頭に戻る）
     coordinator.deleteHistory(first.id)
+    coordinator.deleteHistory(second.id)
+    coordinator.undoDeleteHistory()
+    await coordinator.waitForHistory()
+    #expect(history.stored.map(\.id) == [second.id])
+    #expect(lastList?.items.map(\.id) == [second.id])
+
+    // 消した後に全部消していれば、書き直さない
     coordinator.deleteHistory(second.id)
     try history.removeAll()
     coordinator.undoDeleteHistory()
     await coordinator.waitForHistory()
-    // 2件目の後に全部消したので、2件目も書き直さない。1件目は2件目を消した時点で戻せなくなった
     #expect(history.stored.isEmpty)
 
     let third = Self.entry("Third.")

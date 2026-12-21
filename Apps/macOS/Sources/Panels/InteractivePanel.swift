@@ -66,8 +66,9 @@ final class InteractivePanel: NSPanel {
 
   override func resignKey() {
     super.resignKey()
-    // 閉じるときは下げない（閉じた後に開き直すと `present` で浮かべる）
-    guard isVisible else { return }
+    // 閉じるときは下げない（閉じた後に開き直すと `present` で浮かべる）。
+    // 気軽に聞くは、ほかのアプリへ切り替えて文を選び直す間も浮かべたままにする
+    guard isVisible, lowersOnOutsideClick else { return }
     level = Self.loweredLevel
   }
 

@@ -464,6 +464,9 @@ final class TranslationCoordinator {
     undoableDeletion?.expiry.cancel()
     undoableDeletion = nil
     let removed = historyEntries.first { $0.id == id }
+    // 「元に戻す」で書き直す写し。開いている件は、届いた回答を含む今の中身から作る（一覧の古い写しで上書きしない）
+    let undoEntry =
+      active.flatMap { $0.historyID == id ? historyEntry(of: $0) : nil } ?? removed
     let deleteGeneration = history.currentGeneration()
     if pendingHistoryOpen?.id == id { pendingHistoryOpen = nil }
     if active?.historyID == id {
@@ -476,7 +479,7 @@ final class TranslationCoordinator {
     }
     deletedHistoryIDs.insert(id)
     historyEntries.removeAll { $0.id == id }
-    if let removed {
+    if let undoEntry {
       let delay = historyUndoDelay
       let expiry = Task { [weak self] in
         try? await Task.sleep(for: delay)
@@ -484,7 +487,7 @@ final class TranslationCoordinator {
         self?.undoableDeletion = nil
         self?.showHistoryList()
       }
-      undoableDeletion = (removed, deleteGeneration, expiry)
+      undoableDeletion = (undoEntry, deleteGeneration, expiry)
     }
     showHistoryList()
     let previous = historyWrite
@@ -529,8 +532,9 @@ final class TranslationCoordinator {
     undoableDeletion = nil
     let entry = undoable.entry
     deletedHistoryIDs.remove(entry.id)
+    // 保存層は書き直した時刻で残すため、一覧でも先頭に戻す（読み直しで位置が跳ばない）
+    historyEntries.removeAll { $0.id == entry.id }
     historyEntries.insert(entry, at: 0)
-    historyEntries.sort { $0.updatedAt > $1.updatedAt }
     showHistoryList()
     let previous = historyWrite
     let history = history
@@ -640,20 +644,7 @@ final class TranslationCoordinator {
       refusedHistoryIDs.insert(translation.historyID)
       return
     }
-    let candidates = translation.content.completedCandidates
-    guard !candidates.isEmpty else { return }
-    let entry = TranslationHistoryEntry(
-      id: translation.historyID, createdAt: translation.startedAt, updatedAt: now(),
-      source: translation.content.source,
-      sourceLanguage: translation.content.sourceLanguage?.rawValue,
-      target: translation.content.target.rawValue,
-      candidates: candidates.map { .init(tone: $0.tone.rawValue, text: $0.text) },
-      note: translation.content.note,
-      keyPhrases: translation.content.keyPhrases.map(\.historyEntry),
-      // 続きの質問は、回答の一部でも届いたものだけ残す（TRN-17）
-      followUps: translation.content.followUps.filter(\.isExchange).map {
-        .init(question: $0.question, answer: $0.answer)
-      })
+    guard let entry = historyEntry(of: translation) else { return }
     let previous = historyWrite
     let history = history
     let decision = translation.startDecision
@@ -674,6 +665,24 @@ final class TranslationCoordinator {
       self?.historyWritesFinished += 1
       self?.reloadHistory()
     }
+  }
+
+  /// 今の翻訳を履歴に保存する形にする。訳案が届いていなければ `nil`
+  private func historyEntry(of translation: ActiveTranslation) -> TranslationHistoryEntry? {
+    let candidates = translation.content.completedCandidates
+    guard !candidates.isEmpty else { return nil }
+    return TranslationHistoryEntry(
+      id: translation.historyID, createdAt: translation.startedAt, updatedAt: now(),
+      source: translation.content.source,
+      sourceLanguage: translation.content.sourceLanguage?.rawValue,
+      target: translation.content.target.rawValue,
+      candidates: candidates.map { .init(tone: $0.tone.rawValue, text: $0.text) },
+      note: translation.content.note,
+      keyPhrases: translation.content.keyPhrases.map(\.historyEntry),
+      // 続きの質問は、回答の一部でも届いたものだけ残す（TRN-17）
+      followUps: translation.content.followUps.filter(\.isExchange).map {
+        .init(question: $0.question, answer: $0.answer)
+      })
   }
 
   /// 履歴の保存・読み込み・使用量の読み込みが終わるまで待つ（テスト用）
