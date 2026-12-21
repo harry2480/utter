@@ -325,6 +325,10 @@ public struct TranslationValidator: Sendable {
       // 直す所がなければ原文のまま返すため、原文と同じでもよい
       guard let text = parsed.text(of: .tone(.natural)) else { return .missingCandidate(.natural) }
       if text.isEmpty { return .empty }
+      // 直した所とその理由（直す所がなければ、そう書いた一文）も返すことを求める。本文だけなら使わない
+      guard let note = parsed.text(of: .note), !note.allSatisfy(\.isWhitespace) else {
+        return .malformed
+      }
       if containsAddedPhrase(text, source: source) { return .preamble }
       if RefinementValidator.containsAddedPhrase(
         Self.proofreadPreamblePhrases, in: text, original: source, prefixOnly: true)

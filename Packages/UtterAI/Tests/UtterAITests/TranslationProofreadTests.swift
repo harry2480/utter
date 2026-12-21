@@ -109,4 +109,15 @@ struct TranslationProofreadTests {
       return
     }
   }
+
+  @Test("TRN-14: 添削で直した所の解説がなければ、使わずに失敗にする")
+  func requiresNote() async {
+    for response in ["@@N1:natural\nI have a pen.\n@@N1:note\n", "@@N1:natural\nI have a pen."] {
+      let events = await collect(StubAIStreamingProvider.chunks([response]), request())
+      guard case .failed = events.last else {
+        Issue.record("解説のない添削を受け付けた: \(String(describing: events.last))")
+        continue
+      }
+    }
+  }
 }
