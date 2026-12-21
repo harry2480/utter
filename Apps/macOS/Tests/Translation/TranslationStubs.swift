@@ -157,7 +157,9 @@ final class StubTranslationPresenter: TranslationPresenting {
   }
 
   func showPanel(_ content: TranslationPanelContent) { events.append(.panel(content)) }
-  func showEmpty(target: TextLanguage) { events.append(.empty(target)) }
+  func showEmpty(target: TextLanguage, keepsSituation: Bool) {
+    events.append(.empty(target))
+  }
   func showHistory(_ history: TranslationHistoryList) { events.append(.history(history)) }
   func showUsage(_ text: String?) { events.append(.usage(text)) }
   /// 出した調整パネルの値（TRN-16）。ほかの出来事の並びを変えないよう、別に記録する

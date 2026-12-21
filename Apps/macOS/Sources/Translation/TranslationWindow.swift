@@ -11,6 +11,8 @@ struct TranslationPanelActions {
   var translateText: (String) -> Bool
   /// 原文のカードで直した文を訳し直す（TRN-14）。元が選んだ文なら、元の入力欄とアプリで判定し直してから送る
   var translateEditedSource: (String) -> Bool
+  /// 入力画面で「@」の文脈を添えて訳す（TRN-14・#442）。送らなかったら `false`
+  var translateTextInSituation: (String, String) -> Bool = { _, _ in false }
   /// 「あたらしく翻訳」。空の状態にする（TRN-14）
   var startNew: () -> Void
   /// 履歴を開き直す（TRN-12）
@@ -108,6 +110,8 @@ final class TranslationWindow: TranslationPresenting {
     // 確認の間に同じ送信が訳し終えたときは、2秒たつまで確認を残す（中断のつもりの2回目で閉じない）
     if content.phase == .translating, model.content?.phase != .translating { model.disarmCancel() }
     model.content = content
+    // 入力画面の「@」の候補は、翻訳を出したら閉じる（見えない候補が Esc を取らないように）
+    model.isPickingEmptySituation = false
     // 新しい翻訳を始めたら（訳している途中・失敗）、または続きの質問を送れない URL 翻訳の訳を開いたら、
     // 下の入力欄を別の文を訳す欄に戻す（TRN-17・19）
     if content.phase != .finished || content.isPage { model.composeMode = .translate }
@@ -119,8 +123,13 @@ final class TranslationWindow: TranslationPresenting {
     model.isEditingSituation = false
   }
 
-  func showEmpty(target: TextLanguage) {
+  func showEmpty(target: TextLanguage, keepsSituation: Bool) {
     model.content = nil
+    // 入力画面のまま訳す先だけを選び直したときは、選んだ文脈や訳し方を残す（打ちかけの本文と同じく）
+    if !keepsSituation {
+      model.emptySituation = nil
+      model.isPickingEmptySituation = false
+    }
     model.isEditingSituation = false
     model.isEditingSource = false
     model.composeMode = .translate

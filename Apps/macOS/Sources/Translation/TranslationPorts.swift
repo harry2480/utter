@@ -745,8 +745,9 @@ extension TranslationHistoryList.Item: CustomStringConvertible, CustomReflectabl
 protocol TranslationPresenting: AnyObject {
   /// ウィンドウを出し、訳している翻訳を出す（開いていれば中身を置き換える）
   func showPanel(_ content: TranslationPanelContent)
-  /// ウィンドウを出し、翻訳のない空の状態（下の入力欄に打てる状態）にする（TRN-13・14）。`target` は次に打った文を訳す先
-  func showEmpty(target: TextLanguage)
+  /// ウィンドウを出し、翻訳のない空の状態（下の入力欄に打てる状態）にする（TRN-13・14）。`target` は次に打った文を訳す先。
+  /// `keepsSituation` なら、入力画面の「@」で選んだ文脈や訳し方を残す（入力画面のまま訳す先だけを選び直したとき）
+  func showEmpty(target: TextLanguage, keepsSituation: Bool)
   /// 左の履歴の一覧を出す（TRN-12）
   func showHistory(_ history: TranslationHistoryList)
   /// 今月の推定費用を出す。`nil` なら出さない（AI-08）

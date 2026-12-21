@@ -134,4 +134,51 @@ struct TranslationPanelModelTests {
     model.reset()
     #expect(!model.isCancelArmed)
   }
+
+  @Test("TRN-14: 入力画面の「@」の候補を開いている間の Esc は、候補を閉じるだけでウィンドウを閉じない")
+  func escapeClosesEmptySituationPicker() {
+    let model = TranslationPanelModel()
+    model.isPickingEmptySituation = true
+    #expect(model.cancelSituationEditing())
+    #expect(!model.isPickingEmptySituation)
+    #expect(!model.cancelSituationEditing())
+  }
+
+  @Test("TRN-14: 翻訳を出している間は、残った「@」の候補の印で Esc を取らない")
+  func pickerFlagDoesNotTakeEscapeOverTranslation() {
+    let model = TranslationPanelModel()
+    model.isPickingEmptySituation = true
+    model.content = TranslationPanelContent(
+      source: "Hello", sourceLanguage: .english, target: .japanese)
+    #expect(!model.cancelSituationEditing())
+  }
+
+  @Test("TRN-14: 設定画面へ移るときは、入力画面の「@」の文脈も本文と一緒に預けて戻す")
+  func keepsSituationWithDraftForSettings() {
+    let model = TranslationPanelModel()
+    var content = TranslationPanelContent(source: "原文", sourceLanguage: .japanese, target: .english)
+    content.sourceKind = .typed
+    content.situation = "仕事のメールで"
+    content.phase = .problem(.budgetExceeded)
+    model.content = content
+    model.keepDraftForSettings("")
+    model.reset()
+    #expect(model.takeKeptDraft() == "原文")
+    #expect(model.emptySituation == "仕事のメールで")
+
+    // API キーがないなどで断られて入力欄に戻した原文も、添えた文脈と一緒に預ける
+    content.phase = .problem(.apiKeyNotSet)
+    model.content = content
+    model.keepDraftForSettings("原文")
+    model.reset()
+    #expect(model.takeKeptDraft() == "原文")
+    #expect(model.emptySituation == "仕事のメールで")
+
+    // 入力画面で打ちかけの文は、入力画面で選んだ文脈と一緒に預ける
+    model.emptySituation = "やわらかく"
+    model.keepDraftForSettings("打ちかけ")
+    model.reset()
+    #expect(model.takeKeptDraft() == "打ちかけ")
+    #expect(model.emptySituation == "やわらかく")
+  }
 }
