@@ -37,6 +37,18 @@ struct MarkdownInlineCleanupTests {
     #expect(MarkdownInlineCleanup.simplify("<b> 注意 </b>") == " **注意** ")
     // 正規表現の書き方は脚注の参照とみなさない
     #expect(MarkdownInlineCleanup.simplify("正規表現 [^0-9] は") == "正規表現 [^0-9] は")
+    // コードをまたぐタグの組も直す。コードの前で切れた所を行の末尾とみなさない
+    #expect(MarkdownInlineCleanup.simplify("<b>run `cmd` now</b>") == "**run `cmd` now**")
+    #expect(
+      MarkdownInlineCleanup.simplify("Use <div> `x` for layout") == "Use <div> `x` for layout")
+    // alt は単一引用符・引用符なしも受ける
+    #expect(MarkdownInlineCleanup.simplify("<img src='a.png' alt='説明'>") == "［画像: 説明］")
+    #expect(MarkdownInlineCleanup.simplify("<img alt=図1 src=a.png>") == "［画像: 図1］")
+    // 英数字でない脚注の名前も参照として直す
+    #expect(MarkdownInlineCleanup.simplify("本文[^注]") == "本文[注]")
+    // 中身の前後のタブも記号の外に出す。中身に「`」があるコードは長い区切りで囲む
+    #expect(MarkdownInlineCleanup.simplify("<b>\tx\t</b>") == "\t**x**\t")
+    #expect(MarkdownInlineCleanup.simplify("<code>a`b</code>") == "`` a`b ``")
     // タグだけの行の判定は、小文字のタグだけ
     #expect(!MarkdownInlineCleanup.isTagOnlyLine("<P>"))
     #expect(MarkdownInlineCleanup.isTagOnlyLine("<p>"))

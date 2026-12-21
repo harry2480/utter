@@ -35,6 +35,15 @@ struct TranslationMarkdownDisplayTests {
     #expect(String(MarkdownInline.attributed("a_b_c と 5*3*2").characters) == "a_b_c と 5*3*2")
   }
 
+  @Test("HTML のタグから作った強調は、英数字に挟まれていても斜体にする。文字の参照は1回だけ戻す")
+  func htmlEmphasisAndEntities() {
+    let italic = MarkdownInline.attributed("a<i>b</i>c")
+    #expect(String(italic.characters) == "abc")
+    #expect(
+      italic.runs.contains { $0.inlinePresentationIntent?.contains(.emphasized) == true })
+    #expect(String(MarkdownInline.attributed("&amp;lt; と 5*3*2").characters) == "&lt; と 5*3*2")
+  }
+
   @Test("行の中のコードの中の「*」は書き換えない")
   func asteriskInCode() {
     #expect(

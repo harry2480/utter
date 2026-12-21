@@ -12,31 +12,39 @@ public enum MarkdownInlineCleanup {
   public static func simplify(_ text: String) -> String {
     guard text.contains("<") || text.contains("![") || text.contains("[^") || text.contains("&")
     else { return text }
+    // 行の中のコードは目印に置き換えて守り、文の全体で整える（コードをまたぐタグの組・本当の行の頭と末尾を見分ける）
     let characters = Array(text)
-    var result = ""
-    var outside = ""
+    var codes: [String] = []
+    var masked = ""
     var index = 0
     while index < characters.count {
       guard characters[index] == "`" else {
-        outside.append(characters[index])
+        masked.append(characters[index])
         index += 1
         continue
       }
       // 開いた「`」と同じ数の「`」が続くところまでをコードとみなす。閉じなければただの文字（Markdown と同じ）
       let run = backtickRun(characters, at: index)
       guard let close = closingBacktickRun(characters, length: run, after: index + run) else {
-        outside += String(characters[index..<(index + run)])
+        masked += String(characters[index..<(index + run)])
         index += run
         continue
       }
-      result += simplifyOutsideCode(outside)
-      outside = ""
-      result += String(characters[index..<(close + run)])
+      masked += "\(codeMarkOpen)\(codes.count)\(codeMarkClose)"
+      codes.append(String(characters[index..<(close + run)]))
       index = close + run
     }
-    result += simplifyOutsideCode(outside)
+    var result = simplifyOutsideCode(masked)
+    for (number, code) in codes.enumerated().reversed() {
+      result = result.replacingOccurrences(
+        of: "\(codeMarkOpen)\(number)\(codeMarkClose)", with: code)
+    }
     return result
   }
+
+  /// 行の中のコードの目印（私用の文字。応答の文には出てこない）
+  private static let codeMarkOpen = "\u{E000}"
+  private static let codeMarkClose = "\u{E001}"
 
   /// `index` から続く「`」の数
   private static func backtickRun(_ characters: [Character], at index: Int) -> Int {
@@ -97,15 +105,19 @@ public enum MarkdownInlineCleanup {
       groups in imageLabel(groups[1])
     }
     text = replacing(#"<img\b[^<>]*>"#, in: text, caseInsensitive: false) { groups in
-      let alt = groups[0].range(of: #"alt\s*=\s*"([^"]*)""#, options: .regularExpression).map {
-        String(groups[0][$0]).replacingOccurrences(
-          of: #"^alt\s*=\s*"|"$"#, with: "", options: .regularExpression)
+      // alt は二重引用符・単一引用符・引用符なしのどれでも受ける
+      var alt = ""
+      _ = replacing(
+        #"\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))"#, in: groups[0], caseInsensitive: true
+      ) { found in
+        if alt.isEmpty { alt = found[1] + found[2] + found[3] }
+        return found[0]
       }
-      return imageLabel(alt ?? "")
+      return imageLabel(alt)
     }
     // 脚注の参照。正規表現の書き方（`[^0-9]`・`[^a-z]`）は参照とみなさない
     text = replacing(
-      #"\[\^(?![A-Za-z0-9]-[A-Za-z0-9]\])([A-Za-z0-9_-]+)\]"#, in: text, caseInsensitive: false
+      #"\[\^(?!.-.\])([^\]\s]+)\]"#, in: text, caseInsensitive: false
     ) { groups in
       "[\(groups[1])]"
     }
@@ -116,15 +128,20 @@ public enum MarkdownInlineCleanup {
         let inner = groups[2]
         // 中身の前後の空白は記号の外に出す（`** 注意 **` は強調にならない）
         let core = inner.trimmingCharacters(in: .whitespaces)
-        let leading = inner.prefix { $0 == " " }
-        let trailing = String(inner.reversed().prefix { $0 == " " })
+        let leading = inner.prefix { $0 == " " || $0 == "\t" }
+        let trailing = String(inner.reversed().prefix { $0 == " " || $0 == "\t" })
         func wrapped(_ mark: String) -> String {
           core.isEmpty ? inner : "\(leading)\(mark)\(core)\(mark)\(trailing)"
         }
         switch groups[1] {
         case "b", "strong", "h1", "h2", "h3", "h4", "h5", "h6": return wrapped("**")
         case "i", "em": return wrapped("*")
-        case "code", "kbd", "samp": return wrapped("`")
+        case "code", "kbd", "samp":
+          // 中身の「`」の並びより長い「`」で囲む（中身の「`」で閉じない）
+          let longest = core.split(whereSeparator: { $0 != "`" }).map(\.count).max() ?? 0
+          guard longest > 0 else { return wrapped("`") }
+          let fence = String(repeating: "`", count: longest + 1)
+          return core.isEmpty ? inner : "\(leading)\(fence) \(core) \(fence)\(trailing)"
         default: return inner
         }
       }
