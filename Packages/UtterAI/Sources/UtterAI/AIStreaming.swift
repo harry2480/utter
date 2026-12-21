@@ -269,6 +269,13 @@ public struct AIStreamingSender: Sendable {
       continuation.yield(.failed(.destinationMismatch))
       return
     }
+    // ページを読ませる道具は、翻訳の同意で送る URL 翻訳（TRN-19）にだけ渡す
+    if request.webFetch != nil, case .translation = transmission {
+    } else if request.webFetch != nil {
+      AILog.send.notice("送りませんでした: 用途=\(purpose, privacy: .public) 理由=webFetchNotAllowed")
+      continuation.yield(.failed(.destinationMismatch))
+      return
+    }
     if let failure = refusal(transmission, consent: consent, sensitivity: sensitivity) {
       AILog.send.notice(
         "送りませんでした: 用途=\(purpose, privacy: .public) 理由=\(AILog.label(failure), privacy: .public)")

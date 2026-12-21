@@ -167,6 +167,27 @@ struct AIStreamingSenderTests {
     #expect(stub.callCount == 0)
   }
 
+  @Test("TRN-19, AC-06: ページを読ませる道具は翻訳の送信にだけ渡し、ほかの用途では送らない")
+  func rejectsWebFetchOutsideTranslation() async throws {
+    let stub = StubAIStreamingProvider.chunks(["a"])
+    var consent = ConsentState()
+    for scope in ConsentScope.allCases { consent.grant(scope) }
+    let page = AIMessagesRequest(
+      system: "s", messages: [.init(role: .user, content: "https://example.com")],
+      webFetch: AIWebFetch(maxContentTokens: 10))
+
+    for other in [
+      CloudTransmission.ask(.claude), .editSelection(.claude), .textRefinement(.claude),
+    ] {
+      let events = await collect(
+        AIStreamingSender(provider: stub).send(
+          page, as: other, consent: { [consent] in consent }, budget: nil,
+          sensitivity: { .allowedInput }))
+      #expect(events == [.failed(.destinationMismatch)])
+    }
+    #expect(stub.callCount == 0)
+  }
+
   @Test("AC-06: 予約を待った後の送る直前に同意を撤回していたら送らず、予約を取り消す")
   func rechecksConsentBeforeSending() async throws {
     let budgetGuard = try makeGuard()

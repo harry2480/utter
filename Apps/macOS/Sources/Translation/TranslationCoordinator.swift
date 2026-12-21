@@ -1373,8 +1373,9 @@ final class TranslationCoordinator {
   /// 置き換えられなければ、訳案をコピーできるパネルへ退避してパネルを閉じる（例外6）。
   @discardableResult
   func replace() async -> TranslationReplaceResult {
-    // 「わかりやすく」はコピーだけ使い、選択範囲を置き換えない（TRN-18）
+    // 「わかりやすく」・URL 翻訳の訳はコピーだけ使い、選択範囲を置き換えない（TRN-18・19）
     guard !isWriting, let translation = active, translation.content.canReplace,
+      !translation.content.isPage,
       translation.content.resultTab == .translation,
       let captured = translation.selection,
       let candidate = translation.content.applicableCandidate
