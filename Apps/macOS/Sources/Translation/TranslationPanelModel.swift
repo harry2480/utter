@@ -12,6 +12,9 @@ final class TranslationPanelModel {
   var content: TranslationPanelContent?
   /// 「@」の状況の入力欄を出しているか（#442）。出している間の Esc はウィンドウを閉じず、入力をやめる
   var isEditingSituation = false
+  /// 入力画面を「会話を翻訳」にしているか（TRN-14）。打った・貼り付けた文を会話として訳す。空の状態にするたびに戻す
+  var isConversationComposing = false
+
   /// 文体を調整（TRN-14）の保存済みの状態
   var writingStyles = TranslationWritingStyleSettings()
   /// 入力画面の「＋」で開く独自の指示の欄を開いているか
@@ -292,6 +295,7 @@ final class TranslationPanelModel {
     isPickingEmptySituation = false
     // 読み取りの途中で閉じたら、後から届いた文字を入力欄に足さない
     cancelImageRead()
+    isConversationComposing = false
     isComposing = false
     isAdjustPanelOpen = false
     // 閉じたら「文体を管理」も閉じる（開き直したときに出たままにしない）

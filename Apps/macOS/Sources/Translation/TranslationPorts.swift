@@ -430,13 +430,24 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 入力画面の「文体を調整」で選んだ文体（TRN-14）。訳す・言い直すときに訳し方の指示として添える。選んでいなければ `nil`
   var writingStyle: TranslationAppliedWritingStyle?
 
+  /// 会話を翻訳しているか（TRN-14）。訳は話し手ごとの Markdown として訳案に、相手が求めていることは解説に出す。
+  /// 訳し終えたら、利用者が書いた返信を会話の相手の言語に訳せる。翻訳の履歴には残さない
+  var isConversation = false
+  /// 会話の返信の訳（TRN-14）。返信を訳していなければ `nil`。会話を訳し直すと消す
+  var conversationReply: TranslationConversationReplyState?
+
+  /// 会話の返信を訳せるか。会話の訳が届き終わり、ほかに送っていないときだけ
+  var canReplyToConversation: Bool {
+    isConversation && phase == .finished && !completedCandidates.isEmpty && !isSending
+  }
+
   /// 打った文を訳さずに添削しているか（TRN-14）。結果は自然のトーンの訳案として出し、直した所は解説に出す。
   /// 言い直し・戻し訳・わかりやすく・続きの質問は使わない。翻訳の履歴にも残さない
   var isProofread = false
 
   /// 訳案をもとにした追いの操作（言い直し・戻し訳・わかりやすく・続きの質問）を使わない結果か。URL 翻訳と添削
   var isFixedResult: Bool {
-    isPage || isProofread
+    isPage || isProofread || isConversation
   }
 
   /// URL 翻訳（TRN-19）か。原文がリンク1つだけなら、Claude にそのページを読ませて全文訳する。
@@ -505,6 +516,7 @@ struct TranslationPanelContent: Hashable, Sendable {
   var isSending: Bool {
     phase == .translating || adjustment?.isRunning == true
       || backTranslation?.isRunning == true || plain?.isRunning == true || isAnsweringFollowUp
+      || conversationReply?.isRunning == true
   }
 
   /// チップで言い直す・戻し訳を出せるか。全体が届いて検証を通った訳案があり、ほかに送っていないときだけ
@@ -898,6 +910,38 @@ extension TranslationTypedOptions: CustomStringConvertible, CustomReflectable {
       children: [
         "situationLength": situation?.count ?? 0,
         "writingStyle": writingStyle.map(String.init(describing:)) ?? "nil",
+      ])
+  }
+}
+
+/// 会話の返信の訳（TRN-14）。返信・訳は利用者の文のため、文字列表現・リフレクションでは文字数だけを出す
+struct TranslationConversationReplyState: Hashable, Sendable {
+  /// 利用者が書いた返信
+  let draft: String
+  /// 訳す先（会話の相手の言語）
+  let target: TextLanguage
+  /// 届いた訳。届く前は `nil`
+  var text: String?
+  /// 訳せなかった理由。送り直すときは、もう一度「相手の言語に訳す」を押す（TRN-07）
+  var problem: TranslationProblem?
+  /// すべて届いたか
+  var isFinished = false
+
+  /// 送っている途中か
+  var isRunning: Bool { problem == nil && !isFinished }
+}
+
+extension TranslationConversationReplyState: CustomStringConvertible, CustomReflectable {
+  var description: String {
+    "TranslationConversationReplyState(draftLength: \(draft.count), target: \(target), "
+      + "textLength: \(text?.count ?? 0), finished: \(isFinished))"
+  }
+
+  var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "draftLength": draft.count, "target": target.rawValue, "textLength": text?.count as Any,
       ])
   }
 }

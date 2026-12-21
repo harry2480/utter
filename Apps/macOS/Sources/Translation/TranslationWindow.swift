@@ -16,6 +16,12 @@ struct TranslationPanelActions {
   var translateTypedText: (String, TranslationTypedOptions) -> Bool = { _, _ in false }
   /// 文体を調整（TRN-14）の状態を保存する
   var updateWritingStyles: (TranslationWritingStyleSettings) -> Void = { _ in }
+  /// 会話を翻訳（TRN-14）。打った・貼り付けた会話を話し手ごとに訳す。送らなかったら `false`
+  var translateConversation: (String, TranslationTypedOptions) -> Bool = { _, _ in false }
+  /// 会話の訳の下で書いた返信を、会話の相手の言語に訳す（TRN-14）。送らなかったら `false`
+  var replyToConversation: (String) -> Bool = { _ in false }
+  /// 会話の返信の訳をコピーする
+  var copyConversationReply: () -> Void = {}
   /// 打った文を訳さずに添削する（入力画面の「添削する」, TRN-14）。2つめは「@」の文脈。送らなかったら `false`
   var proofreadText: (String, String?) -> Bool = { _, _ in false }
   /// 「あたらしく翻訳」。空の状態にする（TRN-14）
@@ -140,6 +146,7 @@ final class TranslationWindow: TranslationPresenting {
       // この翻訳だけの独自の指示は、次の翻訳に持ち越さない
       model.customInstruction = ""
       model.isCustomInstructionOpen = false
+      model.isConversationComposing = false
     }
     model.isEditingSituation = false
     model.isEditingSource = false

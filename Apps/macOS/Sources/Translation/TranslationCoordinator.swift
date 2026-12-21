@@ -348,7 +348,7 @@ final class TranslationCoordinator {
     guard
       startTyped(
         // 直した原文も、添えていた文体で訳し直す（訳す先が日本語でなければ関西弁などは外す）
-        text, situation: nil, writingStyle: active?.content.writingStyle, proofreads: false,
+        text, situation: nil, writingStyle: active?.content.writingStyle, mode: .translate,
         startDecision: editedFrom.map(decision(of:)))
     else { return false }
     active?.editedFrom = editedFrom
@@ -368,8 +368,45 @@ final class TranslationCoordinator {
   func translateTyped(
     _ text: String, situation: String? = nil, writingStyle: TranslationAppliedWritingStyle? = nil
   ) -> Bool {
-    startTyped(
-      text, situation: situation, writingStyle: writingStyle, proofreads: false, startDecision: nil)
+    startTyped(text, situation: situation, writingStyle: writingStyle, mode: .translate)
+  }
+
+  /// 打った・貼り付けた会話（メール・DM などのやり取り）を、話し手ごとに訳す（入力画面の「会話を翻訳」, TRN-14）。
+  /// 文体は、あとで返信を訳すときに添える。送れない（ウィンドウが閉じている・空・リンク・状況が長すぎる）ときは `false`
+  func translateConversation(
+    _ text: String, situation: String? = nil, writingStyle: TranslationAppliedWritingStyle? = nil
+  ) -> Bool {
+    guard TranslationPageLink(text.trimmingCharacters(in: .whitespacesAndNewlines)) == nil else {
+      return false
+    }
+    return startTyped(text, situation: situation, writingStyle: writingStyle, mode: .conversation)
+  }
+
+  /// 会話の訳の下で書いた返信を、会話の相手の言語に訳す（TRN-14）。会話は言い回しの参考として添える。
+  /// 送れない（会話の訳が届いていない・送っている途中・空・長すぎる）ときは `false`
+  @discardableResult
+  func replyToConversation(_ draft: String) -> Bool {
+    guard var translation = active, translation.content.canReplyToConversation else { return false }
+    let draft = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !draft.isEmpty, draft.count <= TranslationLimits.maxSourceCharacters else { return false }
+    // 相手の言語は会話の言語。判定できなければ、日本語を選んだときの訳す先にする
+    let target =
+      translation.content.sourceLanguage
+      ?? TextLanguage(rawValue: sender.preferences().targetForJapanese)
+    translation.content.conversationReply = TranslationConversationReplyState(
+      draft: draft, target: target)
+    active = translation
+    presenter.showPanel(translation.content)
+    startRequest(.conversationReply(conversation: translation.content.source))
+    return true
+  }
+
+  /// 会話の返信の訳をコピーする（TRN-14）。届き終わっていなければ `false`
+  func copyConversationReply() -> Bool {
+    guard let reply = active?.content.conversationReply, reply.isFinished,
+      let text = reply.text
+    else { return false }
+    return presenter.copy(text)
   }
 
   /// 打った文を訳さずに添削する（入力画面の「添削する」, TRN-14）。同じ言語のまま直した文と、直した所を出す。
@@ -379,14 +416,20 @@ final class TranslationCoordinator {
     guard TranslationPageLink(text.trimmingCharacters(in: .whitespacesAndNewlines)) == nil else {
       return false
     }
-    return startTyped(text, situation: situation, writingStyle: nil, proofreads: true)
+    return startTyped(text, situation: situation, writingStyle: nil, mode: .proofread)
+  }
+
+  /// 打った文の送り方
+  private enum TypedMode {
+    case translate, proofread, conversation
   }
 
   /// `startDecision` が `nil` なら、今の前面で判定した値を翻訳を始めたときの判定にする
   private func startTyped(
     _ text: String, situation: String?, writingStyle: TranslationAppliedWritingStyle?,
-    proofreads: Bool, startDecision: SensitiveInputDecision? = nil
+    mode: TypedMode, startDecision: SensitiveInputDecision? = nil
   ) -> Bool {
+    let proofreads = mode == .proofread
     guard isWindowOpen else { return false }
     let source = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !source.isEmpty else { return false }
@@ -419,8 +462,12 @@ final class TranslationCoordinator {
     content.canReplace = false
     content.sourceKind = .typed
     content.isProofread = proofreads
-    // 文体は訳すときだけ添える。日本語のときだけ使う文体（関西弁など）は、訳す先が日本語のときだけ（TRN-14）
-    if !isPage, !proofreads, let writingStyle, writingStyle.applies(to: target) {
+    content.isConversation = mode == .conversation && !isPage
+    // 文体は訳すときだけ添える。日本語のときだけ使う文体（関西弁など）は、訳す先が日本語のときだけ（TRN-14）。
+    // 会話を翻訳では、会話の訳には添えず、返信を訳すときに添える（訳す先を確かめるのは返信を送るとき）
+    if !isPage, !proofreads, let writingStyle,
+      content.isConversation || writingStyle.applies(to: target)
+    {
       content.writingStyle = writingStyle
     }
     content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
@@ -700,7 +747,8 @@ final class TranslationCoordinator {
   private func recordHistory() {
     // 添削（TRN-14）は訳ではないため、翻訳の履歴に残さない
     guard let translation = active, translation.content.phase == .finished,
-      !translation.content.isProofread, !refusedHistoryIDs.contains(translation.historyID),
+      !translation.content.isProofread, !translation.content.isConversation,
+      !refusedHistoryIDs.contains(translation.historyID),
       !deletedHistoryIDs.contains(translation.historyID)
     else { return }
     // 履歴がオフなら保存せず、オンに戻しても後から保存しない（オフの間の会話を遡って保存しない）
@@ -839,6 +887,7 @@ final class TranslationCoordinator {
     translation.content.adjustment = nil
     translation.content.backTranslation = nil
     translation.content.plain = nil
+    translation.content.conversationReply = nil
     translation.content.pageContinuationBase = nil
     translation.content.resultTab = .translation
     // 続きの質問は前の訳案についてのものなので、訳し直すと消す（新しい訳案で聞き直す）
@@ -858,9 +907,17 @@ final class TranslationCoordinator {
     }
     active = translation
     presenter.showPanel(translation.content)
-    startRequest(
-      translation.content.isPage
-        ? .readPage : translation.content.isProofread ? .proofread : .translate)
+    let kind: TranslationRequest.Kind =
+      if translation.content.isPage {
+        .readPage
+      } else if translation.content.isProofread {
+        .proofread
+      } else if translation.content.isConversation {
+        .conversation
+      } else {
+        .translate
+      }
+    startRequest(kind)
   }
 
   /// URL 翻訳（TRN-19）の初めての確認で「読みに行く」を選んだ。次からは確かめずに送り、この1回を送る
@@ -970,14 +1027,28 @@ final class TranslationCoordinator {
     // 状況は訳し方の指示のため、訳す・言い直す・わかりやすくするときだけ添える（戻し訳は直訳寄りに戻すだけ）
     // URL 翻訳（TRN-19）はページを全文訳するだけで、状況・文体・キーフレーズ・ヨミガナは使わない
     let isPage = kind == .readPage
+    // 会話の返信は、利用者が書いた返信を原文として、会話の相手の言語に訳す
+    let reply: TranslationConversationReplyState? =
+      if case .conversationReply = kind { translation.content.conversationReply } else { nil }
+    if case .conversationReply = kind, reply == nil { return }
+    let requestSource = reply?.draft ?? translation.content.source
+    let requestSourceLanguage: TextLanguage? =
+      if let reply, case .language(let language) = detector.detect(reply.draft) {
+        language
+      } else if reply != nil {
+        nil
+      } else {
+        translation.content.sourceLanguage
+      }
+    let requestTarget = reply?.target ?? translation.content.target
     let situation: String? =
       switch kind {
       case .backTranslate, .readPage: nil
       default: translation.content.situation
       }
     let request = TranslationRequest(
-      source: translation.content.source, sourceLanguage: translation.content.sourceLanguage,
-      targetLanguage: translation.content.target, tones: tones,
+      source: requestSource, sourceLanguage: requestSourceLanguage,
+      targetLanguage: requestTarget, tones: tones,
       style: preferences.usesAppStyle && !isPage ? context.style : nil,
       // URL 翻訳ではリンクだけを送り、辞書語も添えない（TRN-19）
       dictionaryTerms: isPage ? [] : context.dictionaryTerms, situation: situation, kind: kind,
@@ -989,7 +1060,7 @@ final class TranslationCoordinator {
       pageContinuation: isPage ? translation.content.pageContinuationBase : nil,
       // 文体（TRN-14）は訳す・言い直すときだけ `TranslationRequest` が添える。日本語のときだけ使う文体は、訳す先が日本語のときだけ
       writingStyle: translation.content.writingStyle.flatMap {
-        $0.applies(to: translation.content.target) ? $0.instruction : nil
+        $0.applies(to: requestTarget) ? $0.instruction : nil
       })
     let reading = preferences.reading
     if let issue = request.issue {
@@ -1040,8 +1111,9 @@ final class TranslationCoordinator {
   private func receive(_ draft: TranslationDraft, _ kind: TranslationRequest.Kind, _ number: Int) {
     update(number) { content in
       switch kind {
-      // 会話を訳す・返信を訳す（TRN-14）は、まだ入力画面から送らない（次の変更で結線する）
-      case .translate, .readPage, .proofread, .conversation, .conversationReply:
+      case .conversationReply:
+        content.conversationReply?.text = draft.candidates.first?.text
+      case .translate, .readPage, .proofread, .conversation:
         if let base = content.pageContinuationBase {
           // 続きの訳は、前回までの訳の後につなげて出す
           content.candidates = [
@@ -1087,8 +1159,16 @@ final class TranslationCoordinator {
       return
     }
     switch kind {
-    // 会話を訳す・返信を訳す（TRN-14）は、まだ入力画面から送らない（次の変更で結線する）
-    case .translate, .readPage, .proofread, .conversation, .conversationReply:
+    case .conversationReply:
+      guard let text = result.candidates.first?.text, !text.allSatisfy(\.isWhitespace) else {
+        fail(number, kind, .failed)
+        return
+      }
+      update(number) { content in
+        content.conversationReply?.text = text
+        content.conversationReply?.isFinished = true
+      }
+    case .translate, .readPage, .proofread, .conversation:
       update(number) { content in
         let continued = content.pageContinuationBase != nil
         let previousNote = content.note
@@ -1189,8 +1269,13 @@ final class TranslationCoordinator {
           .compactMap { $0 }.joined(separator: "\n")
         content.phase = .finished
       }
-    // 会話を訳す・返信を訳す（TRN-14）は、まだ入力画面から送らない（次の変更で結線する）
-    case .translate, .readPage, .proofread, .conversation, .conversationReply:
+    case .conversationReply:
+      // 会話の訳はそのまま残し、返信の訳の欄に理由を出す
+      update(number) { content in
+        content.conversationReply?.text = nil
+        content.conversationReply?.problem = problem ?? .failed
+      }
+    case .translate, .readPage, .proofread, .conversation:
       // 失敗画面では訳案の行（止めるボタン）が隠れるので、出す前に読み上げを止める。
       stopSpeaking()
       update(number) { content in
