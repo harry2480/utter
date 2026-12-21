@@ -161,8 +161,11 @@ public struct TranslationRequest: Hashable, Sendable {
     if case .readPage = kind, let pageContinuation,
       !pageContinuation.allSatisfy(\.isWhitespace)
     {
+      // 前回の訳の終わりは、利用者が渡したリンクと同じ送信に載るため、中のリンク（ページ由来）は除いて送る
+      // （Claude が利用者の渡していないリンクを読みに行かないように）
       self.pageContinuation = String(
-        pageContinuation.suffix(TranslationPageLimits.continuationAnchorCharacters))
+        pageContinuation.suffix(TranslationPageLimits.continuationAnchorCharacters)
+      ).replacing(#/(?i)(?:[a-z][a-z0-9+.\-]*:\/\/|www\.)[^\s)\]>」』]*/#, with: "")
     } else {
       self.pageContinuation = nil
     }

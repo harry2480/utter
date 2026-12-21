@@ -179,7 +179,8 @@ extension ClaudeProvider {
       self.pageTokenLimit = pageTokenLimit
     }
 
-    /// 本文のトークン数の見積もり。英数字は 4 文字で 1 トークン、ほかの文字（日本語など）は 1 文字で 1 トークンとする
+    /// 本文のトークン数の見積もり。ASCII（英数字・記号・空白）は 4 文字で 1 トークン、ほかの文字（日本語など）は
+    /// 1 文字で 1 トークンとする（英文の空白・記号を 1 トークンと数えると、英文を多く見積もりすぎる）
     static func estimatedTokens(_ text: String) -> Int {
       var ascii = 0
       var other = 0

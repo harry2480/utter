@@ -834,11 +834,25 @@ final class TranslationCoordinator {
     startRequest(.readPage)
   }
 
-  /// 続きの訳を前回までの訳の後につなげる。続きが空なら前回までの訳のまま
+  /// 続きの訳を前回までの訳の後につなげる。続きが空なら前回までの訳のまま。
+  /// 応答の上限は段落の途中で当たることが多いため、前回の訳が文の終わり（句点など）・行の区切りの記号で
+  /// 終わっているときだけ段落を空ける。文の途中なら、英字どうしは空白1つで、ほかはそのままつなぐ
   static func joinedPage(_ base: String, _ continuation: String) -> String {
     let continuation = continuation.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !continuation.isEmpty else { return base }
-    return base.trimmingCharacters(in: .newlines) + "\n\n" + continuation
+    let base = base.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let last = base.last, let first = continuation.first else { return base + continuation }
+    let separator: String
+    if "。．.!?！？」』)）|`:：".contains(last) {
+      separator = "\n\n"
+    } else if last.isASCII, last.isLetter || last.isNumber || last == ",",
+      first.isASCII, first.isLetter || first.isNumber
+    {
+      separator = " "
+    } else {
+      separator = ""
+    }
+    return base + separator + continuation
   }
 
   /// 前の送信を止めて、新しい番号で1回送る
@@ -983,6 +997,8 @@ final class TranslationCoordinator {
     switch kind {
     case .translate, .readPage:
       update(number) { content in
+        let continued = content.pageContinuationBase != nil
+        let previousNote = content.note
         if let base = content.pageContinuationBase {
           content.candidates = [
             TranslationCandidate(
@@ -995,6 +1011,13 @@ final class TranslationCoordinator {
         }
         content.inProgress = nil
         content.note = result.note
+        // 続きでは、前に読み切れていない見込みだったことを引き継ぐ（続きは同じ上限で同じページを読むため）
+        if continued, previousNote?.contains(TranslationPageLimits.contentLimitedNote) == true,
+          content.note?.contains(TranslationPageLimits.contentLimitedNote) != true
+        {
+          content.note = [content.note, TranslationPageLimits.contentLimitedNote]
+            .compactMap { $0 }.joined(separator: "\n")
+        }
         content.keyPhrases = result.keyPhrases
         content.readings = readings
         if content.selectedCandidate == nil {
@@ -1062,7 +1085,7 @@ final class TranslationCoordinator {
         content.inProgress = nil
         let reason =
           problem.map {
-            $0 == .failed || $0.canRetry
+            $0 == .failed
               ? Self.continuationFailedNote : "続きを訳せませんでした。" + TranslationMessage.text(for: $0)
           }
           ?? Self.continuationFailedNote

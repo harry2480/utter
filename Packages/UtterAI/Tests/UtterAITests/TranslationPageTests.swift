@@ -236,6 +236,12 @@ struct TranslationPageTests {
       tones: [.natural], kind: .readPage, pageContinuation: long)
     #expect(continued.pageContinuation?.count == TranslationPageLimits.continuationAnchorCharacters)
     #expect(continued.pageContinuation?.hasSuffix("最後の文。") == true)
+    // 前回の訳の中のリンクは送らない
+    let linked = TranslationRequest(
+      source: "https://example.com/a", sourceLanguage: nil, targetLanguage: .japanese,
+      tones: [.natural], kind: .readPage,
+      pageContinuation: "詳しくは https://other.example/x と www.example.org/y を参照。")
+    #expect(linked.pageContinuation == "詳しくは  と  を参照。")
     let prompt = builder.build(continued)
     #expect(prompt.user.contains("<previous-N1>\n"))
     #expect(prompt.user.contains("最後の文。\n</previous-N1>"))
@@ -263,6 +269,13 @@ struct TranslationPageTests {
       return
     }
     #expect(empty.candidates.first?.text.isEmpty == true)
+
+    // 区切りの行のない続き（最初からの訳し直しなど）は、続きとして受け入れない
+    let unmarked = await collect(
+      StubAIStreamingProvider.chunks(["# 題名\n\n最初からの訳。"]), continued)
+    if case .finished = unmarked.last {
+      Issue.record("区切りのない続きを受け入れた")
+    }
   }
 
   @Test("TRN-19: ページの本文が読める上限に届いたら、訳の注記に後ろが読めていない見込みを添える")

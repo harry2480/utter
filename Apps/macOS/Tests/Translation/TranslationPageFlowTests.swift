@@ -351,4 +351,16 @@ struct TranslationPageFlowTests {
       coordinator.content?.note?.contains(TranslationCoordinator.continuationFailedNote) == true)
     #expect(coordinator.content?.canContinuePage == true)
   }
+
+  @Test(
+    "TRN-19: 続きは、前回の訳が文の終わりなら段落を空け、文の途中ならそのまま（英字どうしは空白1つで）つなぐ",
+    arguments: [
+      ("前半の段落。", "後半。", "前半の段落。\n\n後半。"),
+      ("次の段", "落。", "次の段落。"),
+      ("The quick", "brown fox.", "The quick brown fox."),
+      ("前半。\n", "\n", "前半。\n"),
+    ])
+  func joinsContinuation(_ base: String, _ continuation: String, _ joined: String) {
+    #expect(TranslationCoordinator.joinedPage(base, continuation) == joined)
+  }
 }
