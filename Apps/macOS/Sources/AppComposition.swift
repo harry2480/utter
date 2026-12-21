@@ -353,6 +353,9 @@ final class AppComposition {
       translateTextInSituation: { [weak coordinator] in
         coordinator?.translateTyped($0, situation: $1) ?? false
       },
+      proofreadText: { [weak coordinator] in
+        coordinator?.proofreadTyped($0, situation: $1) ?? false
+      },
       startNew: { [weak coordinator] in coordinator?.startNew() },
       openHistory: { [weak coordinator] in coordinator?.openHistory($0) },
       deleteHistory: { [weak coordinator] in coordinator?.deleteHistory($0) },

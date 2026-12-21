@@ -436,14 +436,22 @@ struct TranslationWindowView: View {
           adjustButton(bottomPadding: 0)
           Spacer()
           let isEmpty = composeDraft.allSatisfy(\.isWhitespace)
-          Text("添削する")
-            .font(.body.weight(.bold))
-            .padding(.horizontal, 18)
-            .frame(height: 40)
-            .overlay(Capsule().strokeBorder(UtterTheme.translationStroke))
-            .foregroundStyle(UtterTheme.translationSecondaryText.opacity(0.7))
-            .help("準備中")
-            .accessibilityLabel("添削する（準備中）")
+          // リンクはページを読ませる入口（TRN-19）のため、添削しない
+          let cannotProofread = isEmpty || TranslationPageLink(composeDraft) != nil
+          Button(action: submitProofread) {
+            Text("添削する")
+              .font(.body.weight(.bold))
+              .padding(.horizontal, 18)
+              .frame(height: 40)
+              .overlay(Capsule().strokeBorder(UtterTheme.translationStroke))
+              .contentShape(Capsule())
+          }
+          .buttonStyle(.plain)
+          .foregroundStyle(
+            cannotProofread ? UtterTheme.translationSecondaryText : UtterTheme.translationText
+          )
+          .disabled(cannotProofread)
+          .help("訳さずに、同じ言語のまま誤字・文法・言い回しを直す")
           Button(action: submitCompose) {
             HStack(spacing: 8) {
               Text("翻訳する")
@@ -592,8 +600,19 @@ struct TranslationWindowView: View {
         Image(systemName: "arrow.right")
           .foregroundStyle(UtterTheme.translationSecondaryText)
           .accessibilityLabel("から")
+        if content.isProofread {
+          // 添削は同じ言語のまま直す。訳す先を選ぶと、同じ原文を訳す
+          Label("添削", systemImage: "checkmark.seal")
+            .font(.callout)
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .overlay(Capsule().strokeBorder(UtterTheme.translationStroke))
+            .accessibilityLabel("添削（同じ言語のまま直す）")
+        }
         TranslationTargetMenu(
-          target: content.target, choose: actions.chooseTarget, style: .chip)
+          target: content.target, choose: actions.chooseTarget, style: .chip
+        )
+        .help(content.isProofread ? "訳す先を選ぶと、この原文を訳します" : "訳す先")
       }
       if model.isEditingSource {
         sourceEditor
@@ -626,7 +645,9 @@ struct TranslationWindowView: View {
         HStack(spacing: 4) {
           IconButton(systemName: "doc.on.doc", title: "原文をコピー") { actions.copySource() }
           IconButton(
-            systemName: "square.and.pencil", title: content.isPage ? "リンクを直して読み直す" : "原文を直して訳し直す"
+            systemName: "square.and.pencil",
+            title: content.isPage
+              ? "リンクを直して読み直す" : content.isProofread ? "原文を直して添削し直す" : "原文を直して訳し直す"
           ) {
             sourceDraft = content.source
             model.isEditingSource = true
@@ -669,15 +690,18 @@ struct TranslationWindowView: View {
           .foregroundStyle(UtterTheme.translationSecondaryText)
       }
       HStack(spacing: 8) {
-        Text("直した文の訳はコピーして使います")
+        let proofreads = model.content?.isProofread == true
+        Text(proofreads ? "添削した文はコピーして使います" : "直した文の訳はコピーして使います")
           .font(.caption)
           .foregroundStyle(UtterTheme.translationSecondaryText)
         Spacer()
         OutlineButton(title: "やめる", systemImage: "xmark") { model.isEditingSource = false }
           .help("直すのをやめる（Esc）")
-        PrimaryButton(title: "訳し直す ↵", action: submitSourceEdit)
+        PrimaryButton(title: proofreads ? "添削し直す ↵" : "訳し直す ↵", action: submitSourceEdit)
           .disabled(!canSubmitSourceEdit)
-          .help("訳し直す（\(model.composeKeys.submitKeysLabel)・\(model.composeKeys.newlineLabel) で改行）")
+          .help(
+            "\(proofreads ? "添削し直す" : "訳し直す")（\(model.composeKeys.submitKeysLabel)・\(model.composeKeys.newlineLabel) で改行）"
+          )
       }
     }
   }
@@ -690,7 +714,14 @@ struct TranslationWindowView: View {
 
   /// 直した原文を訳し直す。送れない（送っている途中・上限）ときは、編集欄と前の訳案を残す
   private func submitSourceEdit() {
-    guard canSubmitSourceEdit, actions.translateEditedSource(sourceDraft) else { return }
+    guard canSubmitSourceEdit else { return }
+    let sent =
+      if model.content?.isProofread == true {
+        actions.proofreadText(sourceDraft, model.content?.situation)
+      } else {
+        actions.translateEditedSource(sourceDraft)
+      }
+    guard sent else { return }
     model.isEditingSource = false
     focused = true
   }
@@ -698,6 +729,7 @@ struct TranslationWindowView: View {
   /// 原文の出どころの案内。置き換えられないときは、コピーして使うことを伝える
   static func sourceKindNote(_ content: TranslationPanelContent) -> String {
     if content.isPage { return "Claude がリンクのページを読んで全文訳します。訳はコピーして使います" }
+    if content.isProofread { return "添削した文はコピーして使います" }
     return switch content.sourceKind {
     case .typed: "打った文の訳はコピーして使います"
     case .history: "履歴の訳はコピーして使います"
@@ -774,6 +806,7 @@ struct TranslationWindowView: View {
   /// 訳案の上の見出し
   static func resultHeading(_ content: TranslationPanelContent) -> String {
     if content.isPageReply, content.phase == .finished { return "Claude からの返事（ページの訳ではありません）" }
+    if content.isProofread { return content.phase == .finished ? "添削しました" : "添削しています…" }
     return switch (content.isPage, content.phase == .finished) {
     case (true, true): "ページを訳しました"
     case (true, false): "ページを訳しています…"
@@ -784,7 +817,7 @@ struct TranslationWindowView: View {
 
   /// 読み込み中（点が順に弾む）
   private func loading(_ content: TranslationPanelContent) -> some View {
-    let text = content.isPage ? "ページを読んでいます…" : "訳しています…"
+    let text = content.isPage ? "ページを読んでいます…" : content.isProofread ? "添削しています…" : "訳しています…"
     return HStack(spacing: 12) {
       AppMark(size: 30)
       BouncingDots(animated: !reduceMotion)
@@ -1012,6 +1045,13 @@ struct TranslationWindowView: View {
     .padding(.horizontal, 12)
   }
 
+  /// 入力画面の文を訳さずに添削する（TRN-14）。「@」の文脈を選んでいれば添える
+  private func submitProofread() {
+    guard actions.proofreadText(composeDraft, model.emptySituation) else { return }
+    composeDraft = ""
+    focused = true
+  }
+
   private func submitCompose() {
     switch model.composeMode {
     case .translate:
@@ -1205,7 +1245,7 @@ private struct TranslationResultCard: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       // URL 翻訳（TRN-19）の訳は長いため「わかりやすく」に書き直さず、タブを出さない
-      if !content.isPage { tabs }
+      if !content.isFixedResult { tabs }
       if showsPlain {
         plainBody
           .padding(.horizontal, 20)
@@ -1221,7 +1261,9 @@ private struct TranslationResultCard: View {
           .accessibilityLabel(
             content.isPageReply
               ? "Claude からの返事"
-              : content.isPage ? "ページの訳" : "訳案（\(TranslationMessage.name(of: shown.tone))）"
+              : content.isPage
+                ? "ページの訳"
+                : content.isProofread ? "添削した文" : "訳案（\(TranslationMessage.name(of: shown.tone))）"
           )
           .accessibilityValue(shown.text)
         // ヨミガナ（TRN-16）。表示するだけで、置き換え・コピー（Enter・⌘C）には入れない
@@ -1380,7 +1422,7 @@ private struct TranslationResultCard: View {
           ) { actions.speak(shown.tone) }
         }
         Spacer()
-        if content.phase == .finished, !content.isPage, let shown {
+        if content.phase == .finished, !content.isFixedResult, let shown {
           let isShowing = content.backTranslation?.tone == shown.tone
           OutlineButton(
             title: isShowing ? "戻し訳を隠す" : "戻して確認", systemImage: "arrow.uturn.backward"

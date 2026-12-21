@@ -189,7 +189,8 @@ struct TranslationWindowFlowTests {
     let coordinator = coordinator()
     coordinator.openWindow()
     #expect(coordinator.translateTyped("Thank you."))
-    for _ in 0..<200 where sender.openStream == nil { await Task.yield() }
+    // 送信はほかのテストと並んで走るため、ストリームが開くまで十分に待ち、開いたことを確かめてから中断する
+    for _ in 0..<10_000 where sender.openStream == nil { await Task.yield() }
     #expect(sender.openStream != nil)
     #expect(coordinator.content?.canCancelTranslation == true)
 
@@ -205,6 +206,54 @@ struct TranslationWindowFlowTests {
 
     #expect(coordinator.content?.phase == .problem(.cancelled))
     #expect(history.stored.isEmpty)
+  }
+
+  @Test("TRN-14: 「添削する」は打った文を同じ言語のまま添削として送り、結果を出す。翻訳の履歴には残さない")
+  func proofreadsTypedText() async {
+    sender.events = { _ in
+      [
+        .finished(
+          TranslationResult(
+            candidates: [TranslationCandidate(tone: .natural, text: "I have a pen.")],
+            note: "「has」を「have」にした。", backTranslation: nil, usage: nil))
+      ]
+    }
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    #expect(coordinator.proofreadTyped("I has a pen.", situation: "仕事のメールで"))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    let request = sender.requests.first
+    #expect(request?.kind == .proofread)
+    #expect(request?.targetLanguage == .english)
+    #expect(request?.situation == "仕事のメールで")
+    let content = coordinator.content
+    #expect(content?.isProofread == true)
+    #expect(content?.phase == .finished)
+    #expect(content?.applicableCandidate?.text == "I have a pen.")
+    #expect(content?.note == "「has」を「have」にした。")
+    // 言い直し・続きの質問・わかりやすくは出さない
+    #expect(content?.canRephrase == false)
+    #expect(content?.canAskFollowUp == false)
+    #expect(content?.canShowPlain == false)
+    #expect(history.stored.isEmpty)
+  }
+
+  @Test("TRN-14: 添削の結果から訳す先を選ぶと、同じ原文を訳す。リンクは添削しない")
+  func proofreadThenTranslate() async {
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    #expect(!coordinator.proofreadTyped("https://example.com/a"))
+    #expect(sender.requests.isEmpty)
+
+    #expect(coordinator.proofreadTyped("I has a pen."))
+    await coordinator.waitForTranslation()
+    coordinator.chooseTarget(.japanese)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.kind == .translate)
+    #expect(sender.requests.last?.targetLanguage == .japanese)
+    #expect(coordinator.content?.isProofread == false)
   }
 
   @Test("TRN-14: 入力画面の「@」で選んだ文脈を添えて訳し、直近の状況に残す。上限を超えれば送らない")

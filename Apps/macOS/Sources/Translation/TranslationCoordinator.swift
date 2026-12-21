@@ -344,7 +344,9 @@ final class TranslationCoordinator {
   @discardableResult
   func translateEditedSource(_ text: String) -> Bool {
     let editedFrom = active?.judgedSelection
-    guard translateTyped(text, situation: nil, startDecision: editedFrom.map(decision(of:)))
+    guard
+      startTyped(
+        text, situation: nil, proofreads: false, startDecision: editedFrom.map(decision(of:)))
     else { return false }
     active?.editedFrom = editedFrom
     return true
@@ -361,12 +363,22 @@ final class TranslationCoordinator {
   /// - Parameter situation: 入力画面の「@」で選んだ文脈や訳し方（TRN-14・#442）。リンク（URL 翻訳）では使わない
   @discardableResult
   func translateTyped(_ text: String, situation: String? = nil) -> Bool {
-    translateTyped(text, situation: situation, startDecision: nil)
+    startTyped(text, situation: situation, proofreads: false, startDecision: nil)
+  }
+
+  /// 打った文を訳さずに添削する（入力画面の「添削する」, TRN-14）。同じ言語のまま直した文と、直した所を出す。
+  /// 送れない（ウィンドウが閉じている・空・リンク・状況が長すぎる）ときは `false`
+  func proofreadTyped(_ text: String, situation: String? = nil) -> Bool {
+    // リンクはページを読ませる入口（TRN-19）のため、添削しない
+    guard TranslationPageLink(text.trimmingCharacters(in: .whitespacesAndNewlines)) == nil else {
+      return false
+    }
+    return startTyped(text, situation: situation, proofreads: true, startDecision: nil)
   }
 
   /// `startDecision` が `nil` なら、今の前面で判定した値を翻訳を始めたときの判定にする
-  private func translateTyped(
-    _ text: String, situation: String?, startDecision: SensitiveInputDecision?
+  private func startTyped(
+    _ text: String, situation: String?, proofreads: Bool, startDecision: SensitiveInputDecision?
   ) -> Bool {
     guard isWindowOpen else { return false }
     let source = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -385,11 +397,13 @@ final class TranslationCoordinator {
     let preferences = sender.preferences()
     // 空のウィンドウで訳す先を選んでいれば、それを優先する。選んでいなければ原文の言語から決める
     // （リンクは原文の言語がないため、訳す先の既定にする, TRN-19）
-    let target =
+    let chosenTarget =
       (active == nil ? chosenEmptyTarget : nil)
       ?? (isPage
         ? Self.pageTarget(preferences)
         : Self.initialTarget(for: detected, preferences: preferences))
+    // 添削は同じ言語のまま直す。原文の言語を判定できなければ、言語の名前は「原文の言語」として送る
+    let target = proofreads ? (sourceLanguage ?? chosenTarget) : chosenTarget
     chosenEmptyTarget = nil
     var content = TranslationPanelContent(
       source: source, sourceLanguage: sourceLanguage, target: target,
@@ -397,6 +411,7 @@ final class TranslationCoordinator {
       recentSituations: preferences.recentSituations)
     content.canReplace = false
     content.sourceKind = .typed
+    content.isProofread = proofreads
     content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
     let startDecision = startDecision ?? selection.currentFocus().decision
     if !isPage, let situation, !situation.isEmpty {
@@ -672,8 +687,9 @@ final class TranslationCoordinator {
 
   /// 訳案が届き終わった翻訳を履歴に保存する（TRN-12）。機密・無効・全削除の判定は保存層が書き込みの中で行う
   private func recordHistory() {
+    // 添削（TRN-14）は訳ではないため、翻訳の履歴に残さない
     guard let translation = active, translation.content.phase == .finished,
-      !refusedHistoryIDs.contains(translation.historyID),
+      !translation.content.isProofread, !refusedHistoryIDs.contains(translation.historyID),
       !deletedHistoryIDs.contains(translation.historyID)
     else { return }
     // 履歴がオフなら保存せず、オンに戻しても後から保存しない（オフの間の会話を遡って保存しない）
@@ -775,8 +791,13 @@ final class TranslationCoordinator {
       presenter.showEmpty(target: language, keepsSituation: true)
       return
     }
+    // 添削の結果で、出している言語（原文と同じ言語）を選び直しても何もしない（訳す先と同じ言語では訳せないため）
+    // 原文の言語を判定できていないときは、出している言語は仮のものなので、そのまま訳す
+    if translation.content.isProofread, language == translation.content.sourceLanguage { return }
     sender.rememberTarget(language)
     translation.content.target = language
+    // 添削の結果から訳す先を選んだら、同じ原文を訳す
+    translation.content.isProofread = false
     translation.content.canSpeak = !translation.content.isPage && speaker.canSpeak(language)
     active = translation
     startTranslation()
@@ -826,7 +847,9 @@ final class TranslationCoordinator {
     }
     active = translation
     presenter.showPanel(translation.content)
-    startRequest(translation.content.isPage ? .readPage : .translate)
+    startRequest(
+      translation.content.isPage
+        ? .readPage : translation.content.isProofread ? .proofread : .translate)
   }
 
   /// URL 翻訳（TRN-19）の初めての確認で「読みに行く」を選んだ。次からは確かめずに送り、この1回を送る
@@ -1002,7 +1025,7 @@ final class TranslationCoordinator {
   private func receive(_ draft: TranslationDraft, _ kind: TranslationRequest.Kind, _ number: Int) {
     update(number) { content in
       switch kind {
-      case .translate, .readPage:
+      case .translate, .readPage, .proofread:
         if let base = content.pageContinuationBase {
           // 続きの訳は、前回までの訳の後につなげて出す
           content.candidates = [
@@ -1048,7 +1071,7 @@ final class TranslationCoordinator {
       return
     }
     switch kind {
-    case .translate, .readPage:
+    case .translate, .readPage, .proofread:
       update(number) { content in
         let continued = content.pageContinuationBase != nil
         let previousNote = content.note
@@ -1149,7 +1172,7 @@ final class TranslationCoordinator {
           .compactMap { $0 }.joined(separator: "\n")
         content.phase = .finished
       }
-    case .translate, .readPage:
+    case .translate, .readPage, .proofread:
       // 失敗画面では訳案の行（止めるボタン）が隠れるので、出す前に読み上げを止める。
       stopSpeaking()
       update(number) { content in

@@ -267,6 +267,13 @@ public struct TranslationValidator: Sendable {
     "以下が翻訳", "以下は翻訳", "翻訳結果", "Here's the translation", "Here is the translation",
   ]
 
+  /// 添削（TRN-14）だけで見る前置きの語句。翻訳の検証は変えない
+  public static let proofreadPreamblePhrases = [
+    "添削後", "添削した文", "修正後", "修正した文", "以下が添削", "以下は添削", "Here's the corrected",
+    "Here is the corrected", "Corrected:", "Corrected text", "Here's the revised",
+    "Here is the revised",
+  ]
+
   public let preamblePhrases: [String]
 
   public init() {
@@ -314,6 +321,21 @@ public struct TranslationValidator: Sendable {
       // 区切りの前の前置きは捨てているため、訳の書き出しの語句では弾かない。
       // 続きを訳すときは、続きがない（区切りの行だけ）のも答えのうち（空の訳として返し、表示する側で終わりにする）
       if text.isEmpty { return request.pageContinuation == nil ? .empty : nil }
+    case .proofread:
+      // 直す所がなければ原文のまま返すため、原文と同じでもよい
+      guard let text = parsed.text(of: .tone(.natural)) else { return .missingCandidate(.natural) }
+      if text.isEmpty { return .empty }
+      // 直した所とその理由（直す所がなければ、そう書いた一文）も返すことを求める。本文だけなら使わない
+      guard let note = parsed.text(of: .note), !note.allSatisfy(\.isWhitespace) else {
+        return .malformed
+      }
+      if containsAddedPhrase(text, source: source) { return .preamble }
+      if RefinementValidator.containsAddedPhrase(
+        Self.proofreadPreamblePhrases, in: text, original: source, prefixOnly: true)
+      {
+        return .preamble
+      }
+      if !Self.keepsProtectedSpans(of: request.source, in: text) { return .protectedSpanChanged }
     case .simplify(let candidate):
       guard let text = parsed.text(of: .plain) else { return .malformed }
       if text.isEmpty { return .empty }

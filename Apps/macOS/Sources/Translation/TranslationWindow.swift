@@ -13,6 +13,8 @@ struct TranslationPanelActions {
   var translateEditedSource: (String) -> Bool
   /// 入力画面で「@」の文脈を添えて訳す（TRN-14・#442）。送らなかったら `false`
   var translateTextInSituation: (String, String) -> Bool = { _, _ in false }
+  /// 打った文を訳さずに添削する（入力画面の「添削する」, TRN-14）。2つめは「@」の文脈。送らなかったら `false`
+  var proofreadText: (String, String?) -> Bool = { _, _ in false }
   /// 「あたらしく翻訳」。空の状態にする（TRN-14）
   var startNew: () -> Void
   /// 履歴を開き直す（TRN-12）
