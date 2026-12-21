@@ -222,6 +222,20 @@ struct TranslationPanelModelTests {
     #expect(!model.isManagingWritingStyles)
   }
 
+  @Test("TRN-14: 設定画面へ移るときは、開いていた独自の指示も預けて戻す")
+  func keepsCustomInstructionForSettings() {
+    let model = TranslationPanelModel()
+    model.isCustomInstructionOpen = true
+    model.customInstruction = "子ども向けに"
+    model.keepDraftForSettings("打ちかけ")
+    model.reset()
+    model.customInstruction = ""
+    model.isCustomInstructionOpen = false
+    #expect(model.takeKeptDraft() == "打ちかけ")
+    #expect(model.customInstruction == "子ども向けに")
+    #expect(model.isCustomInstructionOpen)
+  }
+
   @Test("TRN-14: 独自の指示を「また使えるように保存」すると、指示の先頭から名前を付けて足し、選ぶ")
   func savesCustomInstruction() {
     let model = TranslationPanelModel()

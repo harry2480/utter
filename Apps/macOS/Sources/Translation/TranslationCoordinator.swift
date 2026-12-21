@@ -420,7 +420,8 @@ final class TranslationCoordinator {
     content.sourceKind = .typed
     content.isProofread = proofreads
     // 文体は訳すときだけ添える。日本語のときだけ使う文体（関西弁など）は、訳す先が日本語のときだけ（TRN-14）
-    if !isPage, !proofreads, let writingStyle, writingStyle.applies(to: target) {
+    // 訳す先で使えない文体も選んだまま持っておき、送るときに外す（あとで日本語へ訳し直せば使う）
+    if !isPage, !proofreads, let writingStyle {
       content.writingStyle = writingStyle
     }
     content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
