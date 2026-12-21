@@ -505,6 +505,15 @@ struct TranslationWindowView: View {
     .padding(12)
     .background(UtterTheme.translationCard, in: RoundedRectangle(cornerRadius: 26))
     .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(UtterTheme.translationStroke))
+    .sheet(
+      isPresented: Binding(
+        get: { model.isManagingWritingStyles },
+        set: { model.isManagingWritingStyles = $0 })
+    ) {
+      TranslationWritingStyleManagerView(
+        settings: model.writingStyles, update: actions.updateWritingStyles,
+        close: { model.isManagingWritingStyles = false })
+    }
   }
 
   /// 訳すときに添えた文体（TRN-14）。訳し直し・言い直しでも同じ文体を使う

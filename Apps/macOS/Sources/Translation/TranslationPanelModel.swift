@@ -18,6 +18,8 @@ final class TranslationPanelModel {
   var isCustomInstructionOpen = false
   /// 独自の指示（保存していない、この翻訳だけの文体）
   var customInstruction = ""
+  /// 「文体を管理」を開いているか
+  var isManagingWritingStyles = false
 
   /// 開いている独自の指示の欄の指示が、上限を超えているか（超えていれば訳さない）
   var isCustomInstructionTooLong: Bool {
@@ -292,6 +294,8 @@ final class TranslationPanelModel {
     cancelImageRead()
     isComposing = false
     isAdjustPanelOpen = false
+    // 閉じたら「文体を管理」も閉じる（開き直したときに出たままにしない）
+    isManagingWritingStyles = false
     composeMode = .translate
     history = TranslationHistoryList()
     usageText = nil
