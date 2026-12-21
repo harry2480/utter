@@ -108,6 +108,9 @@ public enum AIStreamEvent: Hashable, Sendable {
   case finished(TokenUsage?)
   /// 失敗した。それまでに届いた断片を使うかは呼び出し側が決める
   case failed(AIStreamFailure)
+  /// 読ませたページの本文が長く、読める上限（`AIWebFetch.maxContentTokens`）まで読んだとみられる。
+  /// 後ろが切り捨てられた見込みが高い（送信先は切り捨てたかを知らせないため、読んだ本文の長さから推し量る）
+  case pageContentLimited
 }
 
 // 本文をログに出さないよう、文字列表現には断片の文字数だけを出す。
@@ -119,6 +122,7 @@ extension AIStreamEvent: CustomStringConvertible, CustomReflectable {
     case .finished(let usage):
       "finished(\(usage.map { "\($0.inputTokens), \($0.outputTokens)" } ?? "nil"))"
     case .failed(let failure): "failed(\(failure))"
+    case .pageContentLimited: "pageContentLimited"
     }
   }
 
@@ -376,6 +380,10 @@ public struct AIStreamingSender: Sendable {
             continuation.yield(event)
           case .usage(let usage):
             progress.update(usage)
+            continuation.yield(event)
+          case .pageContentLimited:
+            // ページを読んだ結果が届いた印でもあるため、空の本文と同じく応答が進んでいる印にする
+            progress.markFirstChunk()
             continuation.yield(event)
           case .finished(let usage):
             if let usage { progress.update(usage) }

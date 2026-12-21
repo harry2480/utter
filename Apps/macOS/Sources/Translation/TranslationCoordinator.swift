@@ -790,6 +790,7 @@ final class TranslationCoordinator {
     translation.content.adjustment = nil
     translation.content.backTranslation = nil
     translation.content.plain = nil
+    translation.content.pageContinuationBase = nil
     translation.content.resultTab = .translation
     // 続きの質問は前の訳案についてのものなので、訳し直すと消す（新しい訳案で聞き直す）
     translation.content.followUps = []
@@ -816,6 +817,42 @@ final class TranslationCoordinator {
     guard let translation = active, translation.content.phase == .confirmingPage else { return }
     sender.rememberPageReadingConfirmed()
     startTranslation(pageConfirmed: true)
+  }
+
+  /// URL 翻訳（TRN-19）の訳が応答の上限で切れたときに、続きを1回訳す。届いた続きは今の訳の後につなげる。
+  /// 失敗したら今の訳を残し、もう一度押せるようにする（利用者の操作だけで送り直す, TRN-07）
+  func continuePage() {
+    guard var translation = active, translation.content.canContinuePage,
+      let base = translation.content.completedCandidates.first?.text
+    else { return }
+    translation.content.pageContinuationBase = base
+    // 注記（途中までの訳・本文を読み切れていない見込み）は、続きが届き終わるまで残す。前の失敗の注記は外す
+    translation.content.note = Self.removingContinuationFailure(translation.content.note)
+    translation.content.phase = .translating
+    active = translation
+    presenter.showPanel(translation.content)
+    startRequest(.readPage)
+  }
+
+  /// 続きの訳を前回までの訳の後につなげる。続きが空なら前回までの訳のまま。
+  /// 応答の上限は段落の途中で当たることが多いため、前回の訳が文の終わり（句点など）・行の区切りの記号で
+  /// 終わっているときだけ段落を空ける。文の途中なら、英字どうしは空白1つで、ほかはそのままつなぐ
+  static func joinedPage(_ base: String, _ continuation: String) -> String {
+    let continuation = continuation.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !continuation.isEmpty else { return base }
+    let base = base.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let last = base.last, let first = continuation.first else { return base + continuation }
+    let separator: String
+    if "。．.!?！？」』)）|`:：".contains(last) {
+      separator = "\n\n"
+    } else if last.isASCII, last.isLetter || last.isNumber || last == ",",
+      first.isASCII, first.isLetter || first.isNumber
+    {
+      separator = " "
+    } else {
+      separator = ""
+    }
+    return base + separator + continuation
   }
 
   /// 前の送信を止めて、新しい番号で1回送る
@@ -870,7 +907,8 @@ final class TranslationCoordinator {
       includesKeyPhrases: preferences.showsKeyPhrases && !isPage,
       // 調整パネルの値（TRN-16）は、送るときの保存済みの値を使う。ヨミガナは訳す先が日本語のときだけ `TranslationRequest` が求める
       translationStyle: TranslationStyle(preferences.style),
-      includesReadings: preferences.reading != .hidden && !isPage)
+      includesReadings: preferences.reading != .hidden && !isPage,
+      pageContinuation: isPage ? translation.content.pageContinuationBase : nil)
     let reading = preferences.reading
     if let issue = request.issue {
       fail(number, kind, TranslationProblem(.request(issue)))
@@ -915,6 +953,15 @@ final class TranslationCoordinator {
     update(number) { content in
       switch kind {
       case .translate, .readPage:
+        if let base = content.pageContinuationBase {
+          // 続きの訳は、前回までの訳の後につなげて出す
+          content.candidates = [
+            TranslationCandidate(
+              tone: .natural, text: Self.joinedPage(base, draft.candidates.first?.text ?? ""))
+          ]
+          content.inProgress = draft.inProgress.map { _ in .natural }
+          return
+        }
         content.candidates = draft.candidates
         content.inProgress = draft.inProgress
         content.note = draft.note
@@ -939,12 +986,38 @@ final class TranslationCoordinator {
   ) {
     // ヨミガナは送ったときの表記（ひらがな・カタカナ）で出す
     let readings = result.readings.compactMapValues(reading.display)
+    // 続きを頼んで、訳ではなく返事（断った・聞き返したなど）が返ったら、訳につながずに続きの失敗として出す
+    // （前回までの訳を残し、もう一度押せる）
+    if kind == .readPage, active?.content.pageContinuationBase != nil,
+      result.note == TranslationPageLimits.replyNote
+    {
+      fail(number, kind, .failed)
+      return
+    }
     switch kind {
     case .translate, .readPage:
       update(number) { content in
-        content.candidates = result.candidates
+        let continued = content.pageContinuationBase != nil
+        let previousNote = content.note
+        if let base = content.pageContinuationBase {
+          content.candidates = [
+            TranslationCandidate(
+              tone: .natural,
+              text: Self.joinedPage(base, result.candidates.first?.text ?? ""))
+          ]
+          content.pageContinuationBase = nil
+        } else {
+          content.candidates = result.candidates
+        }
         content.inProgress = nil
         content.note = result.note
+        // 続きでは、前に読み切れていない見込みだったことを引き継ぐ（続きは同じ上限で同じページを読むため）
+        if continued, previousNote?.contains(TranslationPageLimits.contentLimitedNote) == true,
+          content.note?.contains(TranslationPageLimits.contentLimitedNote) != true
+        {
+          content.note = [content.note, TranslationPageLimits.contentLimitedNote]
+            .compactMap { $0 }.joined(separator: "\n")
+        }
         content.keyPhrases = result.keyPhrases
         content.readings = readings
         if content.selectedCandidate == nil {
@@ -1002,6 +1075,24 @@ final class TranslationCoordinator {
   ) {
     guard isCurrent(number) else { return }
     switch kind {
+    case .readPage where active?.content.pageContinuationBase != nil:
+      // 続きを訳せなかった。前回までの訳と注記を残し、理由を添える（送り直せる失敗なら、もう一度押せる）
+      update(number) { content in
+        if let base = content.pageContinuationBase {
+          content.candidates = [TranslationCandidate(tone: .natural, text: base)]
+        }
+        content.pageContinuationBase = nil
+        content.inProgress = nil
+        let reason =
+          problem.map {
+            $0 == .failed
+              ? Self.continuationFailedNote : "続きを訳せませんでした。" + TranslationMessage.text(for: $0)
+          }
+          ?? Self.continuationFailedNote
+        content.note = [Self.removingContinuationFailure(content.note), reason]
+          .compactMap { $0 }.joined(separator: "\n")
+        content.phase = .finished
+      }
     case .translate, .readPage:
       // 失敗画面では訳案の行（止めるボタン）が隠れるので、出す前に読み上げを止める。
       stopSpeaking()
@@ -1022,6 +1113,17 @@ final class TranslationCoordinator {
     case .simplify:
       update(number) { $0.plain?.problem = problem ?? .failed }
     }
+  }
+
+  /// 続きを訳せなかったときに添える注記
+  static let continuationFailedNote = "続きを訳せませんでした。「続きを訳す」をもう一度押すと送り直します。"
+
+  /// 注記から、前に続きを訳せなかった旨の行を外す
+  static func removingContinuationFailure(_ note: String?) -> String? {
+    let lines = (note ?? "").split(separator: "\n", omittingEmptySubsequences: false)
+      .filter { !$0.hasPrefix("続きを訳せませんでした。") }
+    let joined = lines.joined(separator: "\n")
+    return joined.isEmpty ? nil : joined
   }
 
   /// 送る前と送る直前の入力先の判定。選んだ文は選択を読んだ入力欄と開始時の前面アプリで、

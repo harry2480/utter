@@ -99,7 +99,7 @@ public struct AskRouter: AskSending {
             case .text(let text):
               answer += text
               continuation.yield(.partial(answer))
-            case .usage:
+            case .usage, .pageContentLimited:
               break
             case .finished(let usage):
               if answer.allSatisfy(\.isWhitespace) {

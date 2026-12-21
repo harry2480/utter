@@ -417,6 +417,8 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 続きの質問と回答（TRN-17）。聞いた順。訳し直す（訳す先の切り替え・状況・もう一度）と消し、言い直し・戻し訳では残す。
   /// 履歴にも保存し、開き直すと出す
   var followUps: [TranslationFollowUpTurn] = []
+  /// URL 翻訳（TRN-19）の続きを訳している間の、前回までの訳。届いた続きはこの後につなげて出す。続きを訳していなければ `nil`
+  var pageContinuationBase: String?
 
   /// URL 翻訳（TRN-19）か。原文がリンク1つだけなら、Claude にそのページを読ませて全文訳する。
   /// 言い直し・戻し訳・わかりやすく・読み上げ・状況（@）・置き換えは使わない
@@ -429,6 +431,18 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// （保存済みの履歴を見分けられなくなるため、`replyNote` の文言は変えない）
   var isPageReply: Bool {
     isPage && note == TranslationPageLimits.replyNote
+  }
+
+  /// URL 翻訳（TRN-19）の訳が応答の上限で切れていて、続きを訳せるか
+  var canContinuePage: Bool {
+    isPage && phase == .finished && pageContinuationBase == nil
+      && note?.contains(TranslationPageLimits.truncatedNote) == true
+      && !(completedCandidates.first?.text.isEmpty ?? true)
+  }
+
+  /// URL 翻訳（TRN-19）の続きを訳しているか
+  var isContinuingPage: Bool {
+    pageContinuationBase != nil
   }
 
   /// 言い直し・戻し訳を出せるか。URL 翻訳では出さない
