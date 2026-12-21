@@ -166,6 +166,14 @@ struct TranslationPanelModelTests {
     #expect(model.takeKeptDraft() == "原文")
     #expect(model.emptySituation == "仕事のメールで")
 
+    // API キーがないなどで断られて入力欄に戻した原文も、添えた文脈と一緒に預ける
+    content.phase = .problem(.apiKeyNotSet)
+    model.content = content
+    model.keepDraftForSettings("原文")
+    model.reset()
+    #expect(model.takeKeptDraft() == "原文")
+    #expect(model.emptySituation == "仕事のメールで")
+
     // 入力画面で打ちかけの文は、入力画面で選んだ文脈と一緒に預ける
     model.emptySituation = "やわらかく"
     model.keepDraftForSettings("打ちかけ")

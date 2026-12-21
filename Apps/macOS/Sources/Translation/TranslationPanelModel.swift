@@ -135,7 +135,10 @@ final class TranslationPanelModel {
   func keepDraftForSettings(_ draft: String) {
     if composeMode == .translate && !draft.allSatisfy(\.isWhitespace) {
       draftKeptForSettings = draft
-      situationKeptForSettings = content == nil ? emptySituation : nil
+      // 断られて入力欄に戻した原文のままなら、その原文に添えた文脈を預ける
+      situationKeptForSettings =
+        content == nil
+        ? emptySituation : (content?.draftToRestore(over: "") == draft ? content?.situation : nil)
     } else {
       draftKeptForSettings = content?.sourceToKeepForSettings
       situationKeptForSettings = draftKeptForSettings == nil ? nil : content?.situation
