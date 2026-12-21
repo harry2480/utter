@@ -274,14 +274,14 @@ struct TranslationWindowView: View {
       else { return }
       composeDraft = restored
     }
-    // 状況の入力欄で打っている間は、訳案の操作に使わない（Enter は状況を決める、⌘C は入力欄の文をコピーする）
-    // 入力画面で本文の最後に「@」を打ったら、文脈や訳し方の候補を開く（TRN-14）
+    // 入力画面で本文の最後に「@」を打ち足したら、文脈や訳し方の候補を開く（TRN-14）
     .onChange(of: composeDraft) { old, new in
-      guard model.content == nil, new.count == old.count + 1,
+      guard model.content == nil, new.dropLast() == old,
         new.hasSuffix("@") || new.hasSuffix("＠")
       else { return }
       model.isPickingEmptySituation = true
     }
+    // 状況の入力欄で打っている間は、訳案の操作に使わない（Enter は状況を決める、⌘C は入力欄の文をコピーする）
     .onChange(of: model.isEditingSituation) { _, isEditing in
       // Esc（ウィンドウが受ける）で入力をやめたときも、打ちかけの状況を捨てて訳案の操作に戻す
       guard !isEditing else { return }
@@ -477,6 +477,30 @@ struct TranslationWindowView: View {
 
   /// 入力画面の「@ 文脈や訳し方を追加」（TRN-14・#442）。押すと候補を開き、選んだ文脈は次に訳す文に添える
   private var emptySituationRow: some View {
+    // 候補は「@」の行の下に並べて場所を取る（重ねると、スクロールの範囲の外へはみ出して押せなくなる）
+    VStack(alignment: .leading, spacing: 8) {
+      emptySituationButtons
+      if model.isPickingEmptySituation {
+        TranslationEmptySituationPicker(
+          selected: model.emptySituation,
+          pick: { situation in
+            model.emptySituation = situation
+            model.isPickingEmptySituation = false
+            // 本文の最後に打った「@」は、候補を開くための印なので外す
+            if composeDraft.hasSuffix("@") || composeDraft.hasSuffix("＠") {
+              composeDraft.removeLast()
+            }
+          },
+          close: { model.isPickingEmptySituation = false }
+        )
+        .transition(.opacity.combined(with: .offset(y: -6)))
+      }
+    }
+    .animation(motion(.easeOut(duration: 0.18)), value: model.isPickingEmptySituation)
+  }
+
+  /// 「@ 文脈や訳し方を追加」の行（選んだ文脈と、外すボタン）
+  private var emptySituationButtons: some View {
     HStack(spacing: 8) {
       Button {
         model.isPickingEmptySituation.toggle()
@@ -513,27 +537,6 @@ struct TranslationWindowView: View {
       }
     }
     .font(.callout)
-    // 候補は「@」の行の上に開く
-    .overlay(alignment: .bottomLeading) {
-      if model.isPickingEmptySituation {
-        TranslationEmptySituationPicker(
-          selected: model.emptySituation,
-          pick: { situation in
-            model.emptySituation = situation
-            model.isPickingEmptySituation = false
-            // 本文の最後に打った「@」は、候補を開くための印なので外す
-            if composeDraft.hasSuffix("@") || composeDraft.hasSuffix("＠") {
-              composeDraft.removeLast()
-            }
-          },
-          close: { model.isPickingEmptySituation = false }
-        )
-        .offset(y: -34)
-        .transition(.opacity.combined(with: .offset(y: 6)))
-      }
-    }
-    .animation(motion(.easeOut(duration: 0.18)), value: model.isPickingEmptySituation)
-    .zIndex(1)
   }
 
   /// まだ使えない入口の点線の枠（準備中）

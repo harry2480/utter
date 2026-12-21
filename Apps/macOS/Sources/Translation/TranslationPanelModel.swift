@@ -111,7 +111,7 @@ final class TranslationPanelModel {
       isEditingSituation = false
       return true
     }
-    if isPickingEmptySituation {
+    if isPickingEmptySituation, content == nil {
       isPickingEmptySituation = false
       return true
     }

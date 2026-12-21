@@ -110,6 +110,8 @@ final class TranslationWindow: TranslationPresenting {
     // 確認の間に同じ送信が訳し終えたときは、2秒たつまで確認を残す（中断のつもりの2回目で閉じない）
     if content.phase == .translating, model.content?.phase != .translating { model.disarmCancel() }
     model.content = content
+    // 入力画面の「@」の候補は、翻訳を出したら閉じる（見えない候補が Esc を取らないように）
+    model.isPickingEmptySituation = false
     // 新しい翻訳を始めたら（訳している途中・失敗）、または続きの質問を送れない URL 翻訳の訳を開いたら、
     // 下の入力欄を別の文を訳す欄に戻す（TRN-17・19）
     if content.phase != .finished || content.isPage { model.composeMode = .translate }
@@ -122,9 +124,13 @@ final class TranslationWindow: TranslationPresenting {
   }
 
   func showEmpty(target: TextLanguage) {
+    // 入力画面のまま訳す先だけを選び直したときは、選んだ文脈や訳し方を残す（打ちかけの本文と同じく）
+    let changesTargetOnly = model.content == nil && model.emptyTarget != target
     model.content = nil
-    model.emptySituation = nil
-    model.isPickingEmptySituation = false
+    if !changesTargetOnly {
+      model.emptySituation = nil
+      model.isPickingEmptySituation = false
+    }
     model.isEditingSituation = false
     model.isEditingSource = false
     model.composeMode = .translate

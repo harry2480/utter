@@ -357,8 +357,9 @@ final class TranslationCoordinator {
 
   /// 下の入力欄に打った文を訳す（TRN-13）。置き換え先がないため、コピーだけ使える。
   /// 送るたびに、選択の代わりに送る直前の前面で機密を判定する。空白だけなら何もせず `false`
-  @discardableResult
+  ///
   /// - Parameter situation: 入力画面の「@」で選んだ文脈や訳し方（TRN-14・#442）。リンク（URL 翻訳）では使わない
+  @discardableResult
   func translateTyped(_ text: String, situation: String? = nil) -> Bool {
     translateTyped(text, situation: situation, startDecision: nil)
   }

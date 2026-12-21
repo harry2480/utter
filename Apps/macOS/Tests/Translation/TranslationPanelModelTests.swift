@@ -143,4 +143,13 @@ struct TranslationPanelModelTests {
     #expect(!model.isPickingEmptySituation)
     #expect(!model.cancelSituationEditing())
   }
+
+  @Test("TRN-14: 翻訳を出している間は、残った「@」の候補の印で Esc を取らない")
+  func pickerFlagDoesNotTakeEscapeOverTranslation() {
+    let model = TranslationPanelModel()
+    model.isPickingEmptySituation = true
+    model.content = TranslationPanelContent(
+      source: "Hello", sourceLanguage: .english, target: .japanese)
+    #expect(!model.cancelSituationEditing())
+  }
 }
