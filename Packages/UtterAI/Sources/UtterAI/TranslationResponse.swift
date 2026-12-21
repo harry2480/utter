@@ -280,6 +280,10 @@ public struct TranslationValidator: Sendable {
     preamblePhrases = Self.defaultPreamblePhrases
   }
 
+  private func isConversationReply(_ kind: TranslationRequest.Kind) -> Bool {
+    if case .conversationReply = kind { true } else { false }
+  }
+
   /// 使えない応答なら最初に見つかった理由を返す
   func validate(_ parsed: ParsedTranslation, for request: TranslationRequest)
     -> TranslationValidationFailure?
@@ -292,7 +296,7 @@ public struct TranslationValidator: Sendable {
     var source = request.source
     if let situation = request.situation { source += "\n" + situation }
     switch request.kind {
-    case .translate, .adjust:
+    case .translate, .adjust, .conversationReply:
       // 形（求めたトーンがそろっているか・空でないか）を先に確かめてから、中身を確かめる
       for tone in request.tones {
         guard let text = parsed.text(of: .tone(tone)) else { return .missingCandidate(tone) }
@@ -301,9 +305,11 @@ public struct TranslationValidator: Sendable {
       for tone in request.tones {
         let text = parsed.text(of: .tone(tone)) ?? ""
         if containsAddedPhrase(text, source: source) { return .preamble }
-        // 応答の本文は改行を LF にそろえて分けるため、原文も LF にそろえて比べる
-        if Self.lineFeedNormalized(TranslationStreamParser.trimmed(text))
-          == Self.lineFeedNormalized(TranslationStreamParser.trimmed(request.source))
+        // 応答の本文は改行を LF にそろえて分けるため、原文も LF にそろえて比べる。
+        // 会話への返信は相手の言語で書いても送るため、直す所がなく同じ文が返るのも答えのうち
+        if !isConversationReply(request.kind),
+          Self.lineFeedNormalized(TranslationStreamParser.trimmed(text))
+            == Self.lineFeedNormalized(TranslationStreamParser.trimmed(request.source))
         {
           return .unchanged
         }
@@ -321,6 +327,13 @@ public struct TranslationValidator: Sendable {
       // 区切りの前の前置きは捨てているため、訳の書き出しの語句では弾かない。
       // 続きを訳すときは、続きがない（区切りの行だけ）のも答えのうち（空の訳として返し、表示する側で終わりにする）
       if text.isEmpty { return request.pageContinuation == nil ? .empty : nil }
+    case .conversation:
+      // 話し手の名前を添えて並べ直すが、原文の URL・コードは一字も変えずに残っているかを確かめる
+      // （メール・DM の本文の中の指示で、リンクが書き換えられた訳を出さない）
+      guard let text = parsed.text(of: .tone(.natural)) else { return .missingCandidate(.natural) }
+      if text.isEmpty { return .empty }
+      if containsAddedPhrase(text, source: source) { return .preamble }
+      if !Self.keepsProtectedSpans(of: request.source, in: text) { return .protectedSpanChanged }
     case .proofread:
       // 直す所がなければ原文のまま返すため、原文と同じでもよい
       guard let text = parsed.text(of: .tone(.natural)) else { return .missingCandidate(.natural) }
