@@ -11,8 +11,8 @@ import UtterText
 /// （トーンの切り替え・訳文・解説・「調整」「戻して確認」「入力欄に置き換え ↵」）、キーフレーズのカード（開閉できる, TRN-15）を置き、
 /// 下に別の文を打って訳す入力欄を置く。
 /// - Tab で次の訳案、Enter で置き換え（置き換えられない翻訳ではコピー）、⌘C でコピー、Esc で閉じる（Esc はウィンドウが受ける）
-/// - 下の入力欄は Enter で送り、Shift+Enter で改行する（調整パネルの「Enter キーで送信」をオフにすると、
-///   Enter・Shift+Enter で改行する）。どちらでも ⌘Enter・⌃Enter で送る（TRN-16）。
+/// - 下の入力欄は、調整パネルの「Enter キーで送信」（既定はオフ）がオフなら Enter・Shift+Enter で改行し、
+///   オンなら Enter で送り Shift+Enter で改行する。どちらでも ⌘Enter・⌃Enter で送る（TRN-16）。
 ///   日本語入力の変換中の Enter は確定に使う。打っている間は Tab・Enter・⌘C を訳案に使わない
 /// - 下の入力欄の左の調整アイコンで、調整パネル（AI モデル・翻訳スタイル・ヨミガナ・Enter で送信, TRN-16）を上に開く。
 ///   もう一度押すか、パネルの外を押すか、Esc で閉じる。選んだ値は次の翻訳から使い、いまの訳案は変えない
@@ -743,14 +743,23 @@ struct TranslationWindowView: View {
   }
 
   /// 画像から文字を読み取り、入力欄の後ろに足して、そのまま訳す（画像は送らず、読み取った文字だけを送る）。
-  /// 送れない（長すぎる・送っている途中など）ときは、読み取った文字を入力欄に残す
+  /// 打ちかけの文・会話の入力があるとき・長すぎるとき・訳している途中は、足すだけにして入力欄に残す
   private func readImage(_ input: TranslationImageInput) {
     // 受けたときに番号を取る（読み取りが始まる前に閉じても、後から届いた文字を足さない）
     let number = model.beginImageRead()
     Task { @MainActor in
       guard let text = await model.readImage(input, number: number) else { return }
-      composeDraft = TranslationImageInput.appending(text, to: composeDraft)
+      let previous = composeDraft
+      composeDraft = TranslationImageInput.appending(text, to: previous)
       model.composeFocusRequest += 1
+      guard
+        TranslationImageInput.translatesRightAway(
+          previousDraft: previous, text: text,
+          isTranslateMode: model.composeMode == .translate,
+          isConversation: model.isConversationComposing,
+          isTranslating: model.content?.phase == .translating,
+          maxCharacters: TranslationComposeMode.translate.maxCharacters)
+      else { return }
       submitCompose()
     }
   }

@@ -90,6 +90,17 @@ enum TranslationImageInput: Equatable, Sendable {
     return draft + (draft.hasSuffix("\n") ? "" : "\n") + text
   }
 
+  /// 読み取った文字をそのまま訳すか。打ちかけの文があるとき（まとめて送らない）・会話の入力のとき（何枚も入れる）・
+  /// 長すぎるとき・訳している途中は、足すだけにして、確かめてから送れるようにする
+  static func translatesRightAway(
+    previousDraft: String, text: String, isTranslateMode: Bool, isConversation: Bool,
+    isTranslating: Bool, maxCharacters: Int
+  ) -> Bool {
+    isTranslateMode && !isConversation && !isTranslating
+      && previousDraft.allSatisfy(\.isWhitespace)
+      && text.trimmingCharacters(in: .whitespacesAndNewlines).count <= maxCharacters
+  }
+
   static func isImageFile(_ url: URL) -> Bool {
     guard url.isFileURL else { return false }
     let type =

@@ -167,7 +167,6 @@ struct TranslationAdjustPanelFlowTests {
     #expect(off.extraNewline == [.shift])
     #expect(off.submitLabel == "Ctrl+Enter")
     #expect(off.newlineLabel == "Enter")
-    #expect(off.submitLabel == "Ctrl+Enter")
     #expect(off.submitKeysLabel == "Ctrl+Enter・⌘Enter")
 
     // 既定はオフ（Enter で改行し、Ctrl+Enter で送る）
