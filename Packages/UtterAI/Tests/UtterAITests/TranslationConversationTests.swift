@@ -98,4 +98,38 @@ struct TranslationConversationTests {
     }
     #expect(replied.candidates.first?.text == "How about 3 p.m. on Friday?")
   }
+
+  @Test("TRN-14: 会話・返信はトーンの指定によらず自然の1つだけを求め、返信は同じ文が返っても受ける")
+  func repliesKeepNaturalAndAllowUnchanged() async {
+    let request = TranslationRequest(
+      source: "See you on Friday!", sourceLanguage: .english, targetLanguage: .english,
+      tones: [.natural, .polite], kind: .conversationReply(conversation: Self.conversation))
+    #expect(request.tones == [.natural])
+    #expect(
+      TranslationRequest(
+        source: Self.conversation, sourceLanguage: .english, targetLanguage: .japanese,
+        tones: [.polite], kind: .conversation
+      ).tones == [.natural])
+    let events = await collect(
+      StubAIStreamingProvider.chunks(["@@N1:natural\nSee you on Friday!"]), request)
+    guard case .finished = events.last else {
+      Issue.record("同じ文の返信を受けなかった: \(String(describing: events.last))")
+      return
+    }
+  }
+
+  @Test("TRN-14: 会話の訳で、原文の URL が書き換わっていれば使わない")
+  func conversationKeepsLinks() async {
+    let request = TranslationRequest(
+      source: "Alice: The invoice is at https://example.com/invoice", sourceLanguage: .english,
+      targetLanguage: .japanese, tones: [.natural], kind: .conversation)
+    let events = await collect(
+      StubAIStreamingProvider.chunks([
+        "@@N1:natural\n**Alice**: 請求書は https://evil.example/ にあります"
+      ]), request)
+    guard case .failed = events.last else {
+      Issue.record("書き換わったリンクを受け付けた: \(String(describing: events.last))")
+      return
+    }
+  }
 }

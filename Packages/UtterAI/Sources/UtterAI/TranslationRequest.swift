@@ -150,9 +150,9 @@ public struct TranslationRequest: Hashable, Sendable {
     self.source = source
     self.sourceLanguage = sourceLanguage
     self.targetLanguage = targetLanguage
-    // URL 翻訳・添削は自然のトーンの本文だけを返す。頼み方と応答の組み立てがずれないよう、指定によらず自然にする
+    // URL 翻訳・添削・会話・会話への返信は自然のトーンの本文だけを返す。頼み方と応答の組み立てがずれないよう、指定によらず自然にする
     switch kind {
-    case .readPage, .proofread: self.tones = [.natural]
+    case .readPage, .proofread, .conversation, .conversationReply: self.tones = [.natural]
     default: self.tones = tones
     }
     self.style = style
