@@ -123,11 +123,10 @@ final class TranslationWindow: TranslationPresenting {
     model.isEditingSituation = false
   }
 
-  func showEmpty(target: TextLanguage) {
-    // 入力画面のまま訳す先だけを選び直したときは、選んだ文脈や訳し方を残す（打ちかけの本文と同じく）
-    let changesTargetOnly = model.content == nil && model.emptyTarget != target
+  func showEmpty(target: TextLanguage, keepsSituation: Bool) {
     model.content = nil
-    if !changesTargetOnly {
+    // 入力画面のまま訳す先だけを選び直したときは、選んだ文脈や訳し方を残す（打ちかけの本文と同じく）
+    if !keepsSituation {
       model.emptySituation = nil
       model.isPickingEmptySituation = false
     }

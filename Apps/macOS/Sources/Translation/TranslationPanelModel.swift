@@ -15,6 +15,8 @@ final class TranslationPanelModel {
   var emptySituation: String?
   /// 入力画面の「@」の候補を開いているか。開いている間の Esc はウィンドウを閉じず、候補を閉じる
   var isPickingEmptySituation = false
+  /// 入力画面の「@」の候補を、本文の最後に打った「@」で開いたか（選んだら、その「@」を本文から外す）
+  var pickerOpenedByTypedMark = false
   /// 入力画面の「@」の候補（画面の案の並び）
   static let emptySituationPresets = [
     "主語は「私」", "主語は「私たち」", "友達とのチャットで", "職場のチャットで", "仕事のメールで",

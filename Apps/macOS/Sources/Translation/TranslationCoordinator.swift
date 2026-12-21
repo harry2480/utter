@@ -315,7 +315,7 @@ final class TranslationCoordinator {
     generation += 1
     active = nil
     chosenEmptyTarget = nil
-    presenter.showEmpty(target: emptyTarget)
+    presenter.showEmpty(target: emptyTarget, keepsSituation: false)
     openWindowIfNeeded()
   }
 
@@ -328,7 +328,7 @@ final class TranslationCoordinator {
     generation += 1
     active = nil
     chosenEmptyTarget = nil
-    presenter.showEmpty(target: emptyTarget)
+    presenter.showEmpty(target: emptyTarget, keepsSituation: false)
     showHistoryList()
   }
 
@@ -772,7 +772,7 @@ final class TranslationCoordinator {
       guard isWindowOpen else { return }
       sender.rememberTarget(language)
       chosenEmptyTarget = language
-      presenter.showEmpty(target: language)
+      presenter.showEmpty(target: language, keepsSituation: true)
       return
     }
     sender.rememberTarget(language)

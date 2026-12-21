@@ -280,6 +280,7 @@ struct TranslationWindowView: View {
         new.hasSuffix("@") || new.hasSuffix("＠")
       else { return }
       model.isPickingEmptySituation = true
+      model.pickerOpenedByTypedMark = true
     }
     // 状況の入力欄で打っている間は、訳案の操作に使わない（Enter は状況を決める、⌘C は入力欄の文をコピーする）
     .onChange(of: model.isEditingSituation) { _, isEditing in
@@ -466,7 +467,8 @@ struct TranslationWindowView: View {
       }
       .padding(.horizontal, 18)
       .padding(.vertical, 16)
-      .frame(height: 300)
+      // 「@」の候補を開いたら、候補の分だけ箱を伸ばす
+      .frame(minHeight: 300)
       .background(UtterTheme.translationRow, in: RoundedRectangle(cornerRadius: 20))
       .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(UtterTheme.translationStroke))
     }
@@ -486,10 +488,13 @@ struct TranslationWindowView: View {
           pick: { situation in
             model.emptySituation = situation
             model.isPickingEmptySituation = false
-            // 本文の最後に打った「@」は、候補を開くための印なので外す
-            if composeDraft.hasSuffix("@") || composeDraft.hasSuffix("＠") {
+            // 本文の最後に打って候補を開いた「@」は、候補を開くための印なので外す（ボタンで開いたときは本文を変えない）
+            if model.pickerOpenedByTypedMark,
+              composeDraft.hasSuffix("@") || composeDraft.hasSuffix("＠")
+            {
               composeDraft.removeLast()
             }
+            model.pickerOpenedByTypedMark = false
           },
           close: { model.isPickingEmptySituation = false }
         )
@@ -504,6 +509,7 @@ struct TranslationWindowView: View {
     HStack(spacing: 8) {
       Button {
         model.isPickingEmptySituation.toggle()
+        model.pickerOpenedByTypedMark = false
       } label: {
         HStack(spacing: 8) {
           Text("@")
@@ -1763,6 +1769,7 @@ private struct TranslationEmptySituationPicker: View {
         }
         .buttonStyle(.plain)
       }
+      let customCount = custom.trimmingCharacters(in: .whitespacesAndNewlines).count
       TextField("ほかの文脈や訳し方を書く（Enter で決める）", text: $custom)
         .textFieldStyle(.plain)
         .padding(.horizontal, 8)
@@ -1777,6 +1784,13 @@ private struct TranslationEmptySituationPicker: View {
           pick(text)
         }
         .accessibilityLabel("ほかの文脈や訳し方")
+      // 長すぎて決められないときは理由を出す（TRN-09）
+      if customCount > TranslationLimits.maxSituationCharacters {
+        Text("\(TranslationLimits.maxSituationCharacters)文字までです（いま \(customCount)文字）")
+          .font(.caption)
+          .foregroundStyle(UtterTheme.translationSecondaryText)
+          .padding(.horizontal, 8)
+      }
     }
     .font(.callout)
     .padding(10)
