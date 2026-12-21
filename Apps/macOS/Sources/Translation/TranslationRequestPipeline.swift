@@ -149,7 +149,8 @@ final class TranslationRequestPipeline: TranslationRequestSending {
 
   func send(
     _ request: TranslationRequest,
-    sensitivity: @escaping @MainActor () -> SensitiveInputDecision
+    sensitivity: @escaping @MainActor () -> SensitiveInputDecision,
+    didRecord: @escaping @MainActor () -> Void = {}
   ) async -> TranslationSendStart {
     let prepared = await prepare(
       request.transmission, destination: request.destination, sensitivity: sensitivity,
@@ -166,7 +167,9 @@ final class TranslationRequestPipeline: TranslationRequestSending {
         sensitivity: { [decision = sending.decision] in decision },
         didSend: { sending.sent.capture($0) }, didFinish: sending.didFinish)
       return .started(
-        recording(events, as: .translation, sending: sending, outcome: Self.usageOutcome))
+        recording(
+          events, as: .translation, sending: sending, outcome: Self.usageOutcome,
+          didRecord: didRecord))
     }
   }
 

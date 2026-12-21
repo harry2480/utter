@@ -184,6 +184,8 @@ struct TranslationWindowFlowTests {
   @Test("TRN-14: 打った文を訳している途中に中断したら、そのあと届いても履歴に残さない")
   func cancelledTypedTranslationIsNotRecorded() async {
     sender.keepsOpen = true
+    // 届くのは中断の後に流す分だけにする
+    sender.events = { _ in [] }
     let coordinator = coordinator()
     coordinator.openWindow()
     #expect(coordinator.translateTyped("Thank you."))

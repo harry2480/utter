@@ -28,10 +28,13 @@ protocol TranslationRequestSending: AnyObject {
   func context(forApp app: String?) async -> TranslationContext
   /// 送る。同意がない・API キーがない・予算を確かめられないなどの場合は送らずに理由を返す。
   ///
-  /// - Parameter sensitivity: 選択を読んだ入力欄と、読んだときの前面アプリでの判定。予算の確認の前と、送る直前に呼ぶ（7章）
+  /// - Parameters:
+  ///   - sensitivity: 選択を読んだ入力欄と、読んだときの前面アプリでの判定。予算の確認の前と、送る直前に呼ぶ（7章）
+  ///   - didRecord: 送り始めたら、費用の記録（予算の確定と統計）を終えたときに呼ぶ（途中で止めたときも）
   func send(
     _ request: TranslationRequest,
-    sensitivity: @escaping @MainActor () -> SensitiveInputDecision
+    sensitivity: @escaping @MainActor () -> SensitiveInputDecision,
+    didRecord: @escaping @MainActor () -> Void
   ) async -> TranslationSendStart
   /// 続きの質問（TRN-17）を送る。確認（翻訳の同意・API キー・予算・送る直前の機密の判定）とモデルは翻訳と同じで、
   /// 統計は用途「翻訳の質問」で記録する。そろわなければ送らずに理由を返す。

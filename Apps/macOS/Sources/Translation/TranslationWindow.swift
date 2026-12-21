@@ -104,6 +104,9 @@ final class TranslationWindow: TranslationPresenting {
   }
 
   func showPanel(_ content: TranslationPanelContent) {
+    // 新しく送り始めたら（言い直し・続きを訳すなども）、前の送信の中断の確認を持ち越さない。
+    // 確認の間に同じ送信が訳し終えたときは、2秒たつまで確認を残す（中断のつもりの2回目で閉じない）
+    if content.phase == .translating, model.content?.phase != .translating { model.disarmCancel() }
     model.content = content
     // 新しい翻訳を始めたら（訳している途中・失敗）、または続きの質問を送れない URL 翻訳の訳を開いたら、
     // 下の入力欄を別の文を訳す欄に戻す（TRN-17・19）

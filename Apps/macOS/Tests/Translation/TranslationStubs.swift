@@ -61,7 +61,8 @@ final class StubTranslationRequestSender: TranslationRequestSending {
 
   func send(
     _ request: TranslationRequest,
-    sensitivity: @escaping @MainActor () -> SensitiveInputDecision
+    sensitivity: @escaping @MainActor () -> SensitiveInputDecision,
+    didRecord: @escaping @MainActor () -> Void
   ) async -> TranslationSendStart {
     let decision = sensitivity()
     decisions.append(decision)
@@ -69,6 +70,8 @@ final class StubTranslationRequestSender: TranslationRequestSending {
     guard decision.allowsCloudTransmission else { return .unavailable(.sensitiveInput) }
     requests.append(request)
     let (stream, continuation) = AsyncStream.makeStream(of: TranslationEvent.self)
+    // 本番と同じく、ストリームが終わったら（止めたときも）費用の記録を終えた知らせを出す
+    continuation.onTermination = { _ in Task { @MainActor in didRecord() } }
     for event in events(request) { continuation.yield(event) }
     if keepsOpen {
       openStream = continuation
