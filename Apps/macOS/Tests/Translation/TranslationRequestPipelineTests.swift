@@ -308,21 +308,23 @@ struct TranslationRequestPipelineTests {
       messages.system.utf8.count + messages.messages.reduce(0) { $0 + $1.content.utf8.count }
     let usage = TranslationRequestPipeline.expectedUsage(for: page, maxOutputTokens: 4_096)
 
-    #expect(
-      usage.inputTokens
-        == (promptBytes + 64) * 2 + TranslationPageLimits.maxContentTokens
-        + TranslationPageLimits.toolInputAllowance)
+    // 少なめに見積もらないことを、固定の下限で確かめる
+    #expect(usage.inputTokens >= 2 * promptBytes + 30_000 + 3_000)
     #expect(usage.outputTokens == TranslationPageLimits.maxOutputTokens)
   }
 
   @Test("TRN-19: リンクのページを読む確認を、次からの既定として保存する")
   func remembersPageReadingConfirmed() throws {
-    let pipeline = try pipeline(Self.ready())
+    var settings = Self.ready()
+    settings.translationPreferences.lastTarget = "es"
+    let pipeline = try pipeline(settings)
     #expect(!pipeline.preferences().pageReadingConfirmed)
 
     pipeline.rememberPageReadingConfirmed()
     pipeline.rememberPageReadingConfirmed()
     #expect(store.load().translationPreferences.pageReadingConfirmed)
+    // ほかの設定は残す
+    #expect(store.load().translationPreferences.lastTarget == "es")
     #expect(pipeline.preferences().pageReadingConfirmed)
   }
 

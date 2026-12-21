@@ -445,6 +445,11 @@ struct TranslationCoordinatorTests {
     #expect(TranslationProblem(.stream(.provider(.budgetUnverifiable))) == .budgetUnavailable)
     #expect(TranslationProblem(.stream(.provider(.authenticationExpired))) == .apiKeyRejected)
     #expect(TranslationProblem(.stream(.truncated)) == .failed)
+    // URL 翻訳でページを読めなかったときは、設定を直す案内を出さず「もう一度」を出す（TRN-19）
+    let page = TranslationProblem(TranslationFailure.stream(.pageUnavailable(.notAccessible)))
+    #expect(page == .pageUnavailable)
+    #expect(page?.canRetry == true)
+    #expect(page?.settingsDestination == nil)
     #expect(TranslationProblem(.request(.sourceTooLong)) == .sourceTooLong)
     #expect(TranslationProblem(.request(.alreadyInTarget)) == nil)
   }
