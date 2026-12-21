@@ -41,11 +41,13 @@ public struct TranslationResult: Hashable, Sendable {
   /// 求めなかった・届かなかった・使えなかったトーンは持たない
   public let readings: [TranslationTone: String]
   public let usage: TokenUsage?
+  /// URL 翻訳（TRN-19）の全文訳が応答の上限で切れ、届いた分を途中までの訳として返したか
+  public let isTruncated: Bool
 
   public init(
     candidates: [TranslationCandidate], note: String?, backTranslation: String?,
     plain: String? = nil, keyPhrases: [TranslationKeyPhrase] = [],
-    readings: [TranslationTone: String] = [:], usage: TokenUsage?
+    readings: [TranslationTone: String] = [:], usage: TokenUsage?, isTruncated: Bool = false
   ) {
     self.candidates = candidates
     self.note = note
@@ -54,13 +56,14 @@ public struct TranslationResult: Hashable, Sendable {
     self.keyPhrases = keyPhrases
     self.readings = readings
     self.usage = usage
+    self.isTruncated = isTruncated
   }
 
   /// 注記だけを差し替えた結果
   func replacingNote(_ note: String?) -> TranslationResult {
     TranslationResult(
       candidates: candidates, note: note, backTranslation: backTranslation, plain: plain,
-      keyPhrases: keyPhrases, readings: readings, usage: usage)
+      keyPhrases: keyPhrases, readings: readings, usage: usage, isTruncated: isTruncated)
   }
 }
 

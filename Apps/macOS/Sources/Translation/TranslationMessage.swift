@@ -166,6 +166,8 @@ enum TranslationMessage {
       "質問が長すぎるため、送信しませんでした（\(TranslationFollowUpLimits.maxQuestionCharacters)文字まで）。"
     case .followUpLimitReached:
       "この翻訳で聞ける質問の上限（\(TranslationFollowUpLimits.maxTurns)往復・合わせて\(TranslationFollowUpLimits.maxConversationCharacters)文字）に達したため、送信しませんでした。"
+    case .pageUnavailable:
+      "リンクのページを読めませんでした。公開されていないページ・ログインが要るページ・中身を JavaScript で表示するページなどは読めません。"
     case .failed: "訳案を取得できませんでした。"
     }
   }

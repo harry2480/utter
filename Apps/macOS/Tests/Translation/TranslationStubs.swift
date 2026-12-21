@@ -40,6 +40,13 @@ final class StubTranslationRequestSender: TranslationRequestSending {
     storedPreferences.keyPhrasesExpanded = expanded
   }
 
+  private(set) var rememberedPageReadingConfirmed = 0
+
+  func rememberPageReadingConfirmed() {
+    rememberedPageReadingConfirmed += 1
+    storedPreferences.pageReadingConfirmed = true
+  }
+
   private(set) var rememberedAdjustOptions: [TranslationAdjustOptions] = []
 
   func rememberAdjustOptions(_ options: TranslationAdjustOptions) {
