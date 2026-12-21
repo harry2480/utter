@@ -11,6 +11,50 @@ final class TranslationPanelModel {
   var content: TranslationPanelContent?
   /// 「@」の状況の入力欄を出しているか（#442）。出している間の Esc はウィンドウを閉じず、入力をやめる
   var isEditingSituation = false
+  /// 画像を翻訳（TRN-14）で、画像から文字を読み取っている状態
+  var imageReadState: TranslationImageReadState = .idle
+  /// 画像の中の文字を読み取る（Mac の中だけで読み、画像は送らない）
+  @ObservationIgnored var imageReader: any TranslationImageTextReading = VisionImageTextReader()
+  /// 読み取りの番号。読み取っている間に別の画像を受けたら、前の結果は使わない
+  @ObservationIgnored private var imageReadNumber = 0
+
+  /// 画像から文字を読み取る（TRN-14）。読み取れたら、読む順に改行でつないだ文を返す。
+  /// 読めなければ理由を出して `nil`。読み取った文字はログに出さない
+  func readImage(_ input: TranslationImageInput) async -> String? {
+    imageReadNumber += 1
+    let number = imageReadNumber
+    let data: Data
+    switch input {
+    case .tooLarge:
+      imageReadState = .problem(.tooLarge)
+      return nil
+    case .image(let image):
+      data = image
+    }
+    imageReadState = .reading
+    let lines: [String]
+    do {
+      lines = try await imageReader.readLines(in: data)
+    } catch {
+      guard number == imageReadNumber else { return nil }
+      AppLog.translation.notice(
+        "画像を読み込めませんでした: \(AppLog.label(String(describing: type(of: error))), privacy: .public)")
+      imageReadState = .problem(.unreadable)
+      return nil
+    }
+    guard number == imageReadNumber else { return nil }
+    let text = lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+      .joined(separator: "\n")
+    guard !text.isEmpty else {
+      imageReadState = .problem(.noText)
+      return nil
+    }
+    AppLog.translation.notice(
+      "画像から文字を読み取りました: \(lines.count, privacy: .public)行 \(text.count, privacy: .public)文字")
+    imageReadState = .idle
+    return text
+  }
+
   /// 入力画面の「@」で選んだ文脈や訳し方（TRN-14・#442）。次に訳す文に添える。空の状態にするたびに外す
   var emptySituation: String?
   /// 入力画面の「@」の候補を開いているか。開いている間の Esc はウィンドウを閉じず、候補を閉じる
@@ -175,6 +219,7 @@ final class TranslationPanelModel {
     isEditingSource = false
     emptySituation = nil
     isPickingEmptySituation = false
+    imageReadState = .idle
     isComposing = false
     isAdjustPanelOpen = false
     composeMode = .translate
