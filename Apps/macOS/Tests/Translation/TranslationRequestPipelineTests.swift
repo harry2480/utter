@@ -298,6 +298,34 @@ struct TranslationRequestPipelineTests {
     #expect(phrases.inputTokens > plain.inputTokens)
   }
 
+  @Test("TRN-19, AI-05: URL 翻訳は、入力を2回分にし、読む本文の上限と道具の分を足し、出力は全文訳の上限で予算を予約する")
+  func expectedUsageForPage() {
+    let page = TranslationRequest(
+      source: "https://example.com/post", sourceLanguage: nil, targetLanguage: .japanese,
+      kind: .readPage)
+    let (messages, _) = TranslationPromptBuilder().messages(page)
+    let promptBytes =
+      messages.system.utf8.count + messages.messages.reduce(0) { $0 + $1.content.utf8.count }
+    let usage = TranslationRequestPipeline.expectedUsage(for: page, maxOutputTokens: 4_096)
+
+    #expect(
+      usage.inputTokens
+        == (promptBytes + 64) * 2 + TranslationPageLimits.maxContentTokens
+        + TranslationPageLimits.toolInputAllowance)
+    #expect(usage.outputTokens == TranslationPageLimits.maxOutputTokens)
+  }
+
+  @Test("TRN-19: リンクのページを読む確認を、次からの既定として保存する")
+  func remembersPageReadingConfirmed() throws {
+    let pipeline = try pipeline(Self.ready())
+    #expect(!pipeline.preferences().pageReadingConfirmed)
+
+    pipeline.rememberPageReadingConfirmed()
+    pipeline.rememberPageReadingConfirmed()
+    #expect(store.load().translationPreferences.pageReadingConfirmed)
+    #expect(pipeline.preferences().pageReadingConfirmed)
+  }
+
   @Test("TRN-15: キーフレーズのカードの開閉を、ほかの設定を残したまま次回の初期値として保存する")
   func remembersKeyPhrasesExpanded() throws {
     var settings = Self.ready()
@@ -456,6 +484,18 @@ struct TranslationRequestPipelineTests {
     #expect(
       TranslationRequestPipeline.usageOutcome(.failed(.stream(.consentNotGranted)), sent: false)
         == nil)
+    #expect(
+      TranslationRequestPipeline.usageOutcome(
+        .failed(.stream(.pageUnavailable(.notAccessible))), sent: true)
+        == .failed(.invalidResponse))
+    // URL 翻訳の全文訳が応答の上限で切れた途中までの訳は、打ち切りとして数える（TRN-19）
+    let truncatedPage = TranslationEvent.finished(
+      TranslationResult(
+        candidates: [.init(tone: .natural, text: "訳")], note: TranslationPageLimits.truncatedNote,
+        backTranslation: nil, usage: nil))
+    #expect(
+      TranslationRequestPipeline.usageOutcome(truncatedPage, sent: true)
+        == .failed(.invalidResponse))
     #expect(TranslationRequestPipeline.usageOutcome(nil, sent: true) == .cancelled)
     #expect(TranslationRequestPipeline.usageOutcome(nil, sent: false) == nil)
   }

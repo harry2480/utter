@@ -20,6 +20,8 @@ protocol TranslationRequestSending: AnyObject {
   func rememberSituation(_ situation: String)
   /// キーフレーズのカードを開いているかを、次の翻訳の初期値として保存する（TRN-15）
   func rememberKeyPhrasesExpanded(_ expanded: Bool)
+  /// URL 翻訳（TRN-19）で、リンクのページを読ませることを確かめたと保存する。次からは確かめずに送る
+  func rememberPageReadingConfirmed()
   /// 調整パネルで選んだ値（AI モデル・翻訳スタイル・ヨミガナ・Enter で送信, TRN-16）を保存する。設定画面の翻訳タブと同じ値
   func rememberAdjustOptions(_ options: TranslationAdjustOptions)
   /// 送ってよい文脈（CTX-03）：前面アプリのスタイル区分（使わない設定なら `nil`）と辞書語
@@ -182,6 +184,8 @@ enum TranslationProblem: Hashable, Sendable {
   case questionTooLong
   /// 続きの質問の往復数・会話の文字数の上限に達した（TRN-17）
   case followUpLimitReached
+  /// URL 翻訳（TRN-19）で、Claude がリンクのページを読めなかった（公開されていない・ログインが要るなど）
+  case pageUnavailable
   /// 通信・時間切れ・応答の検証などで訳案を得られなかった。手動の「もう一度」だけで送り直す（例外10, AI-04）
   case failed
 
@@ -192,7 +196,7 @@ enum TranslationProblem: Hashable, Sendable {
     case .apiKeyNotSet, .apiKeyUnavailable, .apiKeyRejected: .apiKey
     case .budgetExceeded, .budgetUnavailable, .cloudUnavailable: .cloudCost
     case .sourceTooLong, .situationTooLong, .sensitiveInput, .questionTooLong,
-      .followUpLimitReached, .failed:
+      .followUpLimitReached, .pageUnavailable, .failed:
       nil
     }
   }
@@ -200,7 +204,7 @@ enum TranslationProblem: Hashable, Sendable {
   /// 「もう一度」を出すか。設定を直さないと同じ結果になる理由と、同じ原文では送れない理由には出さない
   var canRetry: Bool {
     switch self {
-    case .failed, .budgetExceeded: true
+    case .failed, .budgetExceeded, .pageUnavailable: true
     default: false
     }
   }
@@ -217,6 +221,7 @@ enum TranslationProblem: Hashable, Sendable {
     case .stream(.provider(.budgetExceeded)): self = .budgetExceeded
     case .stream(.provider(.budgetUnverifiable)): self = .budgetUnavailable
     case .stream(.provider(.authenticationExpired)): self = .apiKeyRejected
+    case .stream(.pageUnavailable): self = .pageUnavailable
     case .stream, .validation: self = .failed
     }
   }

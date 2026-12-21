@@ -110,6 +110,15 @@ final class TranslationRequestPipeline: TranslationRequestSending {
     try? settingsStore.save(settings)
   }
 
+  func rememberPageReadingConfirmed() {
+    // ほかの画面の保存を上書きしないよう、保存の直前に最新を読む
+    var settings = settingsStore.load()
+    guard !settings.translationPreferences.pageReadingConfirmed else { return }
+    settings.translationPreferences.pageReadingConfirmed = true
+    // 保存できなくてもこの1回は送る（次にまた確かめるだけ）
+    try? settingsStore.save(settings)
+  }
+
   func rememberAdjustOptions(_ options: TranslationAdjustOptions) {
     // ほかの画面の保存を上書きしないよう、保存の直前に最新を読む
     var settings = settingsStore.load()
@@ -339,12 +348,17 @@ final class TranslationRequestPipeline: TranslationRequestSending {
   /// 予算超過で送らなかったものは記録する（整形・Edit Mode と同じ）
   static func usageOutcome(_ last: TranslationEvent?, sent: Bool) -> UsageEvent.Outcome? {
     switch last {
+    case .finished(let result)?
+    where result.note?.contains(TranslationPageLimits.truncatedNote) == true:
+      // URL 翻訳（TRN-19）の全文訳が応答の上限で切れた。途中までの訳は出すが、統計では打ち切りとして数える
+      return .failed(.invalidResponse)
     case .finished?:
       return .succeeded
     case .failed(.stream(.provider(let error)))?:
       guard sent || error == .budgetExceeded || error == .budgetUnverifiable else { return nil }
       return .failed(UsageEvent.Failure(error))
-    case .failed(.stream(.truncated))?, .failed(.stream(.refused))?:
+    case .failed(.stream(.truncated))?, .failed(.stream(.refused))?,
+      .failed(.stream(.pageUnavailable))?:
       return .failed(.invalidResponse)
     case .failed(.validation)?:
       return .failed(.validationFailed)
@@ -378,13 +392,21 @@ final class TranslationRequestPipeline: TranslationRequestSending {
 
   /// 送信前に予約する見込みの使用量。少なめに見積もらないよう、入力はプロンプトのバイト数（1トークン1バイト以上）に
   /// 余裕を足し、出力は上限（max_tokens）にする（整形・Edit Mode と同じ見積もり方）。
-  /// キーフレーズを求める依頼では、書き方の指示がプロンプトに、キーフレーズの分（TRN-15）が上限に入るため、その分も予約する
+  /// キーフレーズを求める依頼では、書き方の指示がプロンプトに、キーフレーズの分（TRN-15）が上限に入るため、その分も予約する。
+  /// URL 翻訳（TRN-19）では、ページを読んだ後にもう一度プロンプトを読むため入力を2回分とし、読んだページの本文の上限と
+  /// 道具の説明・呼び出しの分（`TranslationPageLimits.toolInputAllowance`）を足す
   static func expectedUsage(for request: TranslationRequest, maxOutputTokens: Int) -> TokenUsage {
     let (messages, _) = TranslationPromptBuilder().messages(request)
     let promptBytes =
       messages.system.utf8.count + messages.messages.reduce(0) { $0 + $1.content.utf8.count }
-    return TokenUsage(
-      inputTokens: promptBytes + 64, outputTokens: messages.maxTokens ?? maxOutputTokens)
+    let input =
+      if let webFetch = messages.webFetch {
+        (promptBytes + 64) * 2 + webFetch.maxContentTokens
+          + TranslationPageLimits.toolInputAllowance
+      } else {
+        promptBytes + 64
+      }
+    return TokenUsage(inputTokens: input, outputTokens: messages.maxTokens ?? maxOutputTokens)
   }
 
   /// 続きの質問（TRN-17）の見込みの使用量。入力はプロンプト（材料・これまでのやり取りを含む）のバイト数に余裕を足し、出力は上限にする
