@@ -60,6 +60,8 @@ public enum TranslationLimits {
   public static let maxSourceCharacters = 5_000
   /// 「@」の状況の文字数の上限
   public static let maxSituationCharacters = 200
+  /// 文体（TRN-14「文体を調整」）の指示の文字数の上限
+  public static let maxWritingStyleCharacters = 300
 }
 
 /// 翻訳の1回の送信（TRN-03・06・07, #439）。最初の翻訳・追い調整・戻し訳のどれも、この1回で1回だけ送る。
@@ -125,6 +127,9 @@ public struct TranslationRequest: Hashable, Sendable {
   /// URL 翻訳（TRN-19）の続きを訳すときの、前回までの訳の終わりの部分（`TranslationPageLimits.continuationAnchorCharacters` 文字まで）。
   /// この続きから訳させる。ページの訳そのもので、利用者が求めた続きの訳にだけ使う。ほかの送信では `nil`
   public let pageContinuation: String?
+  /// 利用者が選んだ・書いた文体の指示（TRN-14「文体を調整」）。利用者自身の指示として、訳す・言い直すときだけ送る。
+  /// 空・上限を超える指示と、そのほかの種類では `nil`
+  public let writingStyle: String?
 
   public init(
     source: String, sourceLanguage: TextLanguage?, targetLanguage: TextLanguage,
@@ -132,7 +137,7 @@ public struct TranslationRequest: Hashable, Sendable {
     dictionaryTerms: [String] = [], situation: String? = nil, kind: Kind = .translate,
     destination: CloudAIProviderKind = .claude, includesKeyPhrases: Bool = false,
     translationStyle: TranslationStyle = .natural, includesReadings: Bool = false,
-    pageContinuation: String? = nil
+    pageContinuation: String? = nil, writingStyle: String? = nil
   ) {
     self.source = source
     self.sourceLanguage = sourceLanguage
@@ -171,6 +176,16 @@ public struct TranslationRequest: Hashable, Sendable {
       ).replacing(#/(?i)(?:[a-z][a-z0-9+.\-]*:\/\/|www\.)[^\s)\]>」』]*/#, with: "")
     } else {
       self.pageContinuation = nil
+    }
+    let writingStyle = writingStyle?.trimmingCharacters(in: .whitespacesAndNewlines)
+    switch kind {
+    case .translate, .adjust:
+      self.writingStyle =
+        writingStyle.flatMap {
+          $0.isEmpty || $0.count > TranslationLimits.maxWritingStyleCharacters ? nil : $0
+        }
+    case .backTranslate, .simplify, .readPage, .proofread:
+      self.writingStyle = nil
     }
   }
 
@@ -298,7 +313,7 @@ enum TranslationSection: Hashable, Sendable {
 // 原文・状況・訳案をログに出さないよう、文字列表現とリフレクションには文字数・件数だけを出す（TRN-11）
 extension TranslationRequest: CustomStringConvertible, CustomReflectable {
   public var description: String {
-    "TranslationRequest(sourceLength: \(source.count), target: \(targetLanguage), tones: \(tones.map(\.rawValue)), kind: \(kindName), keyPhrases: \(includesKeyPhrases), style: \(translationStyle.rawValue), readings: \(includesReadings))"
+    "TranslationRequest(sourceLength: \(source.count), target: \(targetLanguage), tones: \(tones.map(\.rawValue)), kind: \(kindName), keyPhrases: \(includesKeyPhrases), style: \(translationStyle.rawValue), readings: \(includesReadings), writingStyleLength: \(writingStyle?.count ?? 0))"
   }
 
   public var customMirror: Mirror {
@@ -307,6 +322,7 @@ extension TranslationRequest: CustomStringConvertible, CustomReflectable {
       children: [
         "sourceLength": source.count, "target": targetLanguage.rawValue, "kind": kindName,
         "situationLength": situation?.count as Any,
+        "writingStyleLength": writingStyle?.count as Any,
       ])
   }
 
