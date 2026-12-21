@@ -203,6 +203,7 @@ struct TranslationPageTests {
     }
     #expect(result.candidates == [.init(tone: .natural, text: "# 題名\n\n最初の段落。\n\n次の段")])
     #expect(result.note == TranslationPageLimits.truncatedNote)
+    #expect(result.isTruncated)
     #expect(result.usage == TokenUsage(inputTokens: 100, outputTokens: 32_000))
   }
 

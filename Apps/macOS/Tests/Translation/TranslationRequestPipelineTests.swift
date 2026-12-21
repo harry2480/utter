@@ -494,10 +494,17 @@ struct TranslationRequestPipelineTests {
     let truncatedPage = TranslationEvent.finished(
       TranslationResult(
         candidates: [.init(tone: .natural, text: "訳")], note: TranslationPageLimits.truncatedNote,
-        backTranslation: nil, usage: nil))
+        backTranslation: nil, usage: nil, isTruncated: true))
     #expect(
       TranslationRequestPipeline.usageOutcome(truncatedPage, sent: true)
         == .failed(.invalidResponse))
+    // 解説に同じ文が入っただけの訳は、成功として数える
+    let quotedNote = TranslationEvent.finished(
+      TranslationResult(
+        candidates: [.init(tone: .natural, text: "訳")],
+        note: "「\(TranslationPageLimits.truncatedNote)」という表現を使いました。", backTranslation: nil,
+        usage: nil))
+    #expect(TranslationRequestPipeline.usageOutcome(quotedNote, sent: true) == .succeeded)
     #expect(TranslationRequestPipeline.usageOutcome(nil, sent: true) == .cancelled)
     #expect(TranslationRequestPipeline.usageOutcome(nil, sent: false) == nil)
   }

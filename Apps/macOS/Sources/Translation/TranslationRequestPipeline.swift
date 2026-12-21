@@ -348,8 +348,7 @@ final class TranslationRequestPipeline: TranslationRequestSending {
   /// 予算超過で送らなかったものは記録する（整形・Edit Mode と同じ）
   static func usageOutcome(_ last: TranslationEvent?, sent: Bool) -> UsageEvent.Outcome? {
     switch last {
-    case .finished(let result)?
-    where result.note?.contains(TranslationPageLimits.truncatedNote) == true:
+    case .finished(let result)? where result.isTruncated:
       // URL 翻訳（TRN-19）の全文訳が応答の上限で切れた。途中までの訳は出すが、統計では打ち切りとして数える
       return .failed(.invalidResponse)
     case .finished?:
