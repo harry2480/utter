@@ -379,8 +379,11 @@ public enum MarkdownBlocks {
       label: String(label), text: after.dropFirst().trimmingCharacters(in: .whitespaces))
   }
 
+  /// 引用の行の中身。`>` と、その後ろの空白1つだけを除き、残りの字下げ（入れ子の箇条書きなど）は残す
   static func quoteLine(_ trimmed: String) -> String? {
     guard trimmed.hasPrefix(">") else { return nil }
-    return trimmed.dropFirst().trimmingCharacters(in: .whitespaces)
+    var rest = trimmed.dropFirst()
+    if rest.first == " " { rest = rest.dropFirst() }
+    return String(rest)
   }
 }

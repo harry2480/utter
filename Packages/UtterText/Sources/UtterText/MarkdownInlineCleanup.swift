@@ -12,31 +12,60 @@ public enum MarkdownInlineCleanup {
   public static func simplify(_ text: String) -> String {
     guard text.contains("<") || text.contains("![") || text.contains("[^") || text.contains("&")
     else { return text }
+    let characters = Array(text)
     var result = ""
     var outside = ""
-    var inCode = false
-    for character in text {
-      if character == "`" {
-        if inCode {
-          result.append(character)
-        } else {
-          result += simplifyOutsideCode(outside)
-          outside = ""
-          result.append(character)
-        }
-        inCode.toggle()
+    var index = 0
+    while index < characters.count {
+      guard characters[index] == "`" else {
+        outside.append(characters[index])
+        index += 1
         continue
       }
-      if inCode { result.append(character) } else { outside.append(character) }
+      // 開いた「`」と同じ数の「`」が続くところまでをコードとみなす。閉じなければただの文字（Markdown と同じ）
+      let run = backtickRun(characters, at: index)
+      guard let close = closingBacktickRun(characters, length: run, after: index + run) else {
+        outside += String(characters[index..<(index + run)])
+        index += run
+        continue
+      }
+      result += simplifyOutsideCode(outside)
+      outside = ""
+      result += String(characters[index..<(close + run)])
+      index = close + run
     }
-    result += inCode ? outside : simplifyOutsideCode(outside)
+    result += simplifyOutsideCode(outside)
     return result
+  }
+
+  /// `index` から続く「`」の数
+  private static func backtickRun(_ characters: [Character], at index: Int) -> Int {
+    var end = index
+    while end < characters.count, characters[end] == "`" { end += 1 }
+    return end - index
+  }
+
+  /// `start` 以降で、ちょうど `length` 個続く「`」の始まり。なければ `nil`
+  private static func closingBacktickRun(_ characters: [Character], length: Int, after start: Int)
+    -> Int?
+  {
+    var index = start
+    while index < characters.count {
+      guard characters[index] == "`" else {
+        index += 1
+        continue
+      }
+      let run = backtickRun(characters, at: index)
+      if run == length { return index }
+      index += run
+    }
+    return nil
   }
 
   /// タグだけの行か（`<details>`・`</div>`・`<p align="center">` など。中身の文字がない）
   public static func isTagOnlyLine(_ trimmed: String) -> Bool {
     guard trimmed.hasPrefix("<"), !isHorizontalRuleTag(trimmed) else { return false }
-    let stripped = replacing(tagPattern, in: trimmed) { _ in "" }
+    let stripped = replacing(tagPattern, in: trimmed, caseInsensitive: false) { _ in "" }
     return stripped.trimmingCharacters(in: .whitespaces).isEmpty && stripped != trimmed
   }
 
@@ -50,12 +79,13 @@ public enum MarkdownInlineCleanup {
     "a", "abbr", "b", "big", "center", "cite", "code", "del", "details", "div", "em", "font", "i",
     "ins", "kbd", "mark", "p", "q", "s", "samp", "section", "small", "span", "strike", "strong",
     "sub", "summary", "sup", "u", "var", "figure", "figcaption", "article", "header", "footer",
-    "aside", "blockquote", "pre", "dd", "dt", "dl",
+    "aside", "blockquote", "pre", "dd", "dt", "dl", "h1", "h2", "h3", "h4", "h5", "h6", "li", "ul",
+    "ol",
   ].joined(separator: "|")
 
   /// タグだけの行と見なす、開き・閉じのタグ（ブロックの入れ物だけ）
   private static let blockTagPattern =
-    "</?(?:details|summary|div|p|section|article|header|footer|aside|figure|figcaption|center|picture|source|blockquote|dl|dd|dt)(?:\\s[^<>]*)?/?>"
+    "</?(?:details|summary|div|p|section|article|header|footer|aside|figure|figcaption|center|picture|source|blockquote|dl|dd|dt|ul|ol)(?:\\s[^<>]*)?/?>"
 
   /// 区切りの判定に使う、ブロックの入れ物のタグ
   private static var tagPattern: String { blockTagPattern }
@@ -73,34 +103,43 @@ public enum MarkdownInlineCleanup {
       }
       return imageLabel(alt ?? "")
     }
-    // 脚注の参照
-    text = replacing(#"\[\^([^\]\s]+)\]"#, in: text, caseInsensitive: false) { groups in
+    // 脚注の参照。正規表現の書き方（`[^0-9]`・`[^a-z]`）は参照とみなさない
+    text = replacing(
+      #"\[\^(?![A-Za-z0-9]-[A-Za-z0-9]\])([A-Za-z0-9_-]+)\]"#, in: text, caseInsensitive: false
+    ) { groups in
       "[\(groups[1])]"
     }
-    // 改行のタグ
-    text = replacing(#"<br\s*/?>"#, in: text, caseInsensitive: false) { _ in "\n" }
     // 開きと閉じがそろったタグだけを、書式は Markdown に直し、ほかは外す（入れ子は内側から順に）
     let paired = "<(\(pairedTags))(?:\\s[^<>]*)?>((?:(?!<\\1[\\s>]).)*?)</\\1>"
     for _ in 0..<8 {
       let next = replacing(paired, in: text, caseInsensitive: false) { groups in
         let inner = groups[2]
+        // 中身の前後の空白は記号の外に出す（`** 注意 **` は強調にならない）
+        let core = inner.trimmingCharacters(in: .whitespaces)
+        let leading = inner.prefix { $0 == " " }
+        let trailing = String(inner.reversed().prefix { $0 == " " })
+        func wrapped(_ mark: String) -> String {
+          core.isEmpty ? inner : "\(leading)\(mark)\(core)\(mark)\(trailing)"
+        }
         switch groups[1] {
-        case "b", "strong": return inner.isEmpty ? "" : "**\(inner)**"
-        case "i", "em": return inner.isEmpty ? "" : "*\(inner)*"
-        case "code", "kbd", "samp": return inner.isEmpty ? "" : "`\(inner)`"
+        case "b", "strong", "h1", "h2", "h3", "h4", "h5", "h6": return wrapped("**")
+        case "i", "em": return wrapped("*")
+        case "code", "kbd", "samp": return wrapped("`")
         default: return inner
         }
       }
       if next == text { break }
       text = next
     }
-    // 文字の参照（タグを直した後に戻す。`&lt;b&gt;` をタグとして扱わない）
-    for (entity, character) in [
-      ("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"),
-      ("&apos;", "'"), ("&amp;", "&"),
-    ] {
-      text = text.replacingOccurrences(of: entity, with: character)
-    }
+    // 行の頭・行の末尾に1つだけ残ったブロックの入れ物のタグ（`<details><summary>補足</summary>` の `<details>` など）は外す。
+    // 文の中のタグ（`Use <div> for layout`）は話題として残す
+    text = replacing(
+      "(?m)^(?:[ \\t]*\(blockTagPattern))+|(?:\(blockTagPattern)[ \\t]*)+$", in: text,
+      caseInsensitive: false
+    ) { _ in "" }
+    // 改行のタグ（開きと閉じのタグを直した後に置き換える。`<b>x<br>y</b>` も太字にする）
+    text = replacing(#"<br\s*/?>"#, in: text, caseInsensitive: false) { _ in "\n" }
+    // 文字の参照（`&amp;` など）は、表示の Markdown の解析が戻すため、ここでは戻さない（二重に戻さない）
     return text
   }
 

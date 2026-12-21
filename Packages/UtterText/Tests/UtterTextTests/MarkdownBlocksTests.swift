@@ -183,6 +183,11 @@ struct MarkdownBlocksTests {
   func quoteWithList() {
     let blocks = MarkdownBlocks.parse("> 前置き\n> - 項目1\n> - 項目2")
     #expect(blocks == [.quote("前置き\n- 項目1\n- 項目2")])
+    // 引用の中の字下げは残し、入れ子の箇条書きの深さを保つ
+    #expect(MarkdownBlocks.parse("> - a\n>   - b") == [.quote("- a\n  - b")])
+    #expect(
+      MarkdownBlocks.parse("- a\n  - b")
+        == [.bullet(depth: 0, text: "a"), .bullet(depth: 1, text: "b")])
     #expect(
       MarkdownBlocks.parse("前置き\n- 項目1\n- 項目2")
         == [.paragraph("前置き"), .bullet(depth: 0, text: "項目1"), .bullet(depth: 0, text: "項目2")])
