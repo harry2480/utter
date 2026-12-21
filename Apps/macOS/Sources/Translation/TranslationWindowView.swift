@@ -439,7 +439,7 @@ struct TranslationWindowView: View {
           .padding(.horizontal, 8)
       }
       if model.writingStyles.isEnabled {
-        TranslationWritingStyleBar(model: model, actions: actions)
+        TranslationWritingStyleBar(model: model, actions: actions, submit: submitCompose)
           .padding(.horizontal, 8)
       }
       VStack(alignment: .leading, spacing: 12) {
@@ -694,7 +694,7 @@ struct TranslationWindowView: View {
     }
     .buttonStyle(.plain)
     .disabled(model.imageReadState == .reading)
-    .help("画像の中の文字を Mac の中で読み取り、入力欄に入れます（画像は送りません）")
+    .help("画像の中の文字を Mac の中で読み取って訳します（画像は送らず、読み取った文字だけを送ります）")
     .accessibilityLabel("画像を翻訳")
     .accessibilityHint("画像のファイルを選びます。入力欄への貼り付けやドラッグ & ドロップでも読み取れます")
   }
@@ -742,7 +742,8 @@ struct TranslationWindowView: View {
     return true
   }
 
-  /// 画像から文字を読み取り、入力欄の後ろに足す（送らない。読み違いを直してから訳せるようにする）
+  /// 画像から文字を読み取り、入力欄の後ろに足して、そのまま訳す（画像は送らず、読み取った文字だけを送る）。
+  /// 送れない（長すぎる・送っている途中など）ときは、読み取った文字を入力欄に残す
   private func readImage(_ input: TranslationImageInput) {
     // 受けたときに番号を取る（読み取りが始まる前に閉じても、後から届いた文字を足さない）
     let number = model.beginImageRead()
@@ -750,6 +751,7 @@ struct TranslationWindowView: View {
       guard let text = await model.readImage(input, number: number) else { return }
       composeDraft = TranslationImageInput.appending(text, to: composeDraft)
       model.composeFocusRequest += 1
+      submitCompose()
     }
   }
 
@@ -2022,20 +2024,23 @@ private struct TranslationEmptySituationPicker: View {
         .buttonStyle(.plain)
       }
       let customCount = custom.trimmingCharacters(in: .whitespacesAndNewlines).count
-      TextField("ほかの文脈や訳し方を書く（Enter で決める）", text: $custom)
-        .textFieldStyle(.plain)
-        .padding(.horizontal, 8)
-        .frame(height: 30)
-        .background(UtterTheme.translationRow, in: RoundedRectangle(cornerRadius: 8))
-        .padding(.top, 4)
-        .onSubmit {
+      // 日本語入力の確定の Enter で決めないよう、ほかの入力欄と同じ入力欄を使う（Enter・⌘Enter・⌃Enter で決める）
+      AskQuestionFieldView(
+        text: $custom, placeholder: "ほかの文脈や訳し方を書く（Enter で決める）", isEnabled: true,
+        accessibilityLabel: "ほかの文脈や訳し方", allowsNewline: false,
+        extraSubmitModifiers: [.command, .control], focusesOnAppear: false,
+        onSubmit: {
           let text = custom.trimmingCharacters(in: .whitespacesAndNewlines)
           guard !text.isEmpty, text.count <= TranslationLimits.maxSituationCharacters else {
             return
           }
           pick(text)
         }
-        .accessibilityLabel("ほかの文脈や訳し方")
+      )
+      .padding(.horizontal, 4)
+      .frame(height: 30)
+      .background(UtterTheme.translationRow, in: RoundedRectangle(cornerRadius: 8))
+      .padding(.top, 4)
       // 長すぎて決められないときは理由を出す（TRN-09）
       if customCount > TranslationLimits.maxSituationCharacters {
         Text("\(TranslationLimits.maxSituationCharacters)文字までです（いま \(customCount)文字）")

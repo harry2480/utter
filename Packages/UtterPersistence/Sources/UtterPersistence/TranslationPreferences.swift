@@ -48,7 +48,8 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
   public var style: TranslationStyleChoice
   /// 日本語の訳文に付けるヨミガナ（TRN-16）。既定は表示しない
   public var reading: TranslationReadingChoice
-  /// 翻訳ウィンドウの下の入力欄で、Enter で送るか（TRN-16）。オンなら Enter で送り Shift+Enter で改行、オフなら逆。既定はオン
+  /// 翻訳ウィンドウの下の入力欄で、Enter で送るか（TRN-16）。オンなら Enter で送り Shift+Enter で改行、オフなら Enter で改行し Ctrl+Enter で送る
+  /// （どちらでも Ctrl+Enter・⌘Enter で送る）。既定はオフ
   public var sendsOnEnter: Bool
   /// URL 翻訳（TRN-19）で、リンクを Claude に渡してページを読ませることを、初めて使うときに確かめたか。既定は確かめていない
   public var pageReadingConfirmed: Bool
@@ -64,7 +65,7 @@ public struct TranslationPreferences: Codable, Hashable, Sendable {
     modelTier: TranslationModelTier = .fast,
     accurateModel: String = TranslationPreferences.defaultAccurateModel,
     style: TranslationStyleChoice = .natural, reading: TranslationReadingChoice = .hidden,
-    sendsOnEnter: Bool = true, pageReadingConfirmed: Bool = false,
+    sendsOnEnter: Bool = false, pageReadingConfirmed: Bool = false,
     writingStyles: TranslationWritingStyleSettings = TranslationWritingStyleSettings()
   ) {
     self.defaultTarget = defaultTarget

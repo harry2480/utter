@@ -369,7 +369,7 @@ struct TranslationComposeKeys: Hashable, Sendable {
   /// 改行するキーの表記
   var newlineLabel: String { newline.isEmpty ? "Enter" : "Shift+Enter" }
   /// 送るキーをすべて並べた表記（ボタンのヘルプに使う）
-  var submitKeysLabel: String { "\(submitLabel)・⌘Enter" }
+  var submitKeysLabel: String { submit.isEmpty ? "Enter・Ctrl+Enter・⌘Enter" : "Ctrl+Enter・⌘Enter" }
 
   func hash(into hasher: inout Hasher) {
     hasher.combine(submit.rawValue)

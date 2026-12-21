@@ -108,6 +108,8 @@ struct AskPanelView: View {
         placeholder: content.canAsk || content.isAnswering
           ? "質問を入力（Enter で送る・⌘Enter で改行）" : "この会話ではもう質問できません",
         isEnabled: content.canAsk || content.isAnswering,
+        // ⌘Enter は改行のまま、翻訳ウィンドウと同じく ⌃Enter でも送る
+        extraSubmitModifiers: [.control],
         onSubmit: submit,
         onHistory: { if content.historyEnabled { actions.openHistory() } }
       )

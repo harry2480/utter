@@ -463,7 +463,7 @@ struct TranslationRequestPipelineTests {
     options.modelTier = .accurate
     options.style = .literal
     options.reading = .hiragana
-    options.sendsOnEnter = false
+    options.sendsOnEnter = true
     pipeline.rememberAdjustOptions(options)
 
     let saved = store.load().translationPreferences

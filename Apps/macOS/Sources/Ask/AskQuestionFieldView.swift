@@ -198,14 +198,16 @@ final class AskQuestionTextView: NSTextView {
     } else if keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter {
       switch AskReturnKey.action(
         modifiers: modifiers, newline: newlineModifier, submit: submitModifier,
-        extraSubmit: extraSubmitModifiers, extraNewline: extraNewlineModifiers)
+        extraSubmit: extraSubmitModifiers, extraNewline: extraNewlineModifiers,
+        allowsNewline: allowsNewline)
       {
       case .newline:
-        if allowsNewline { insertNewlineIgnoringFieldEditor(nil) }
+        insertNewlineIgnoringFieldEditor(nil)
       case .submit:
         onSubmit?()
       case .passThrough:
-        super.keyDown(with: event)
+        // 改行を入れない入力欄では、ほかの修飾キーの Enter でも改行を入れない
+        if allowsNewline { super.keyDown(with: event) }
       }
     } else if keyCode == kVK_UpArrow, modifiers == .command {
       onHistory?()

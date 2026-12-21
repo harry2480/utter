@@ -82,7 +82,7 @@ struct TranslationAdjustPanelFlowTests {
     options.modelTier = .accurate
     options.style = .literal
     options.reading = .katakana
-    options.sendsOnEnter = false
+    options.sendsOnEnter = true
     coordinator.setAdjustOptions(options)
     await coordinator.waitForTranslation()
 
@@ -91,7 +91,7 @@ struct TranslationAdjustPanelFlowTests {
     #expect(sender.storedPreferences.modelTier == .accurate)
     #expect(sender.storedPreferences.style == .literal)
     #expect(sender.storedPreferences.reading == .katakana)
-    #expect(!sender.storedPreferences.sendsOnEnter)
+    #expect(sender.storedPreferences.sendsOnEnter)
     #expect(sender.storedPreferences.tones == ["natural", "polite"])
     #expect(presenter.adjustOptions.last == options)
     // いまの訳案は言い直さない
@@ -143,9 +143,9 @@ struct TranslationAdjustPanelFlowTests {
   func refreshFromSettings() async {
     let coordinator = coordinator()
     coordinator.openWindow()
-    sender.storedPreferences.sendsOnEnter = false
+    sender.storedPreferences.sendsOnEnter = true
     coordinator.refreshAdjustOptions()
-    #expect(presenter.adjustOptions.last?.sendsOnEnter == false)
+    #expect(presenter.adjustOptions.last?.sendsOnEnter == true)
 
     // 閉じている間は出さない
     coordinator.close()
@@ -167,11 +167,14 @@ struct TranslationAdjustPanelFlowTests {
     #expect(off.extraNewline == [.shift])
     #expect(off.submitLabel == "Ctrl+Enter")
     #expect(off.newlineLabel == "Enter")
+    #expect(off.submitLabel == "Ctrl+Enter")
+    #expect(off.submitKeysLabel == "Ctrl+Enter・⌘Enter")
 
+    // 既定はオフ（Enter で改行し、Ctrl+Enter で送る）
     let model = TranslationPanelModel()
-    #expect(model.composeKeys == on)
-    model.adjustOptions.sendsOnEnter = false
     #expect(model.composeKeys == off)
+    model.adjustOptions.sendsOnEnter = true
+    #expect(model.composeKeys == on)
   }
 
   @Test("TRN-16: 調整パネルを開いている間の Esc はパネルを閉じるだけ。閉じるとパネルも閉じる")

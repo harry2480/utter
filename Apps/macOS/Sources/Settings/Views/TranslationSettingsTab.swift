@@ -144,7 +144,7 @@ struct TranslationSettingsTab: View {
         UtterToggleRow(
           title: "Enter キーで送信",
           detail:
-            "翻訳ウィンドウの下の入力欄で、Enter で訳し、Shift + Enter で改行します。オフのときは Enter が改行で、Shift + Enter で訳します。",
+            "オフ（既定）のときは、翻訳ウィンドウの入力欄で Enter が改行で、Ctrl + Enter・⌘ + Enter で訳します。オンにすると Enter でも訳し、Shift + Enter で改行します。",
           isOn: $model.form.translationSendsOnEnter)
       }
       SettingsCardSection(title: "履歴", footer: Self.historyCaption) {

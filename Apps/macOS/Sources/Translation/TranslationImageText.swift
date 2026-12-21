@@ -3,7 +3,7 @@ import Foundation
 import UniformTypeIdentifiers
 import Vision
 
-/// 画像を翻訳（TRN-14）で、画像の中の文字を Mac の中で読み取る。画像そのものは外へ送らない（読み取った文字だけを入力欄に入れる）
+/// 画像を翻訳（TRN-14）で、画像の中の文字を Mac の中で読み取る。画像そのものは外へ送らない（読み取った文字だけを入力欄に入れて訳す）
 protocol TranslationImageTextReading: Sendable {
   /// 画像の中の文字を、読む順に1行ずつ返す。読めない画像なら投げる
   func readLines(in data: Data) async throws -> [String]

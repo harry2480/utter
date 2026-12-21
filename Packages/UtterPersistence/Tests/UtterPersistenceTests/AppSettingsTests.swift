@@ -181,18 +181,18 @@ struct AppSettingsTests {
     #expect(defaults.accurateModel == TranslationPreferences.defaultAccurateModel)
     #expect(defaults.style == .natural)
     #expect(defaults.reading == .hidden)
-    #expect(defaults.sendsOnEnter)
+    #expect(!defaults.sendsOnEnter)
 
     var settings = AppSettings()
     settings.translationPreferences = TranslationPreferences(
       tones: ["natural"], modelTier: .accurate, accurateModel: "  claude-opus-5-5 ",
-      style: .literal, reading: .katakana, sendsOnEnter: false)
+      style: .literal, reading: .katakana, sendsOnEnter: true)
     let decoded = try roundTrip(settings).translationPreferences
     #expect(decoded.modelTier == .accurate)
     #expect(decoded.accurateModel == "claude-opus-5-5")
     #expect(decoded.style == .literal)
     #expect(decoded.reading == .katakana)
-    #expect(!decoded.sendsOnEnter)
+    #expect(decoded.sendsOnEnter)
     // ほかの項目は残す
     #expect(decoded.tones == ["natural"])
   }
@@ -216,16 +216,16 @@ struct AppSettingsTests {
     #expect(old.modelTier == .fast)
     #expect(old.style == .natural)
     #expect(old.reading == .hidden)
-    #expect(old.sendsOnEnter)
+    #expect(!old.sendsOnEnter)
 
     let broken = try decode(
-      #"{"version": 2, "translationPreferences": {"modelTier": "turbo", "accurateModel": "  ", "style": 1, "reading": "romaji", "sendsOnEnter": false}}"#
+      #"{"version": 2, "translationPreferences": {"modelTier": "turbo", "accurateModel": "  ", "style": 1, "reading": "romaji", "sendsOnEnter": true}}"#
     ).translationPreferences
     #expect(broken.modelTier == .fast)
     #expect(broken.accurateModel == TranslationPreferences.defaultAccurateModel)
     #expect(broken.style == .natural)
     #expect(broken.reading == .hidden)
-    #expect(!broken.sendsOnEnter)
+    #expect(broken.sendsOnEnter)
 
     var preferences = TranslationPreferences()
     preferences.accurateModel = "   "

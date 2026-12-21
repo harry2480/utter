@@ -248,10 +248,26 @@ struct AskQuestionReturnActionTests {
     #expect(action(.control) == .submit)
   }
 
-  @Test("聞くパネル（ほかに送るキーなし）は ⌘Enter で改行のまま")
-  func askPanelUnchanged() {
+  @Test("聞くパネルは ⌘Enter で改行のまま、⌃Enter で送る")
+  func askPanel() {
     #expect(
       AskReturnKey.action(
-        modifiers: .command, newline: .command, submit: [], extraSubmit: []) == .newline)
+        modifiers: .command, newline: .command, submit: [], extraSubmit: [.control]) == .newline)
+    #expect(
+      AskReturnKey.action(
+        modifiers: .control, newline: .command, submit: [], extraSubmit: [.control]) == .submit)
+  }
+
+  @Test("改行を入れない入力欄（「@」の状況・独自の指示）は、改行の修飾キーと同じ ⌘Enter でも送る")
+  func singleLineFieldSubmitsWithCommand() {
+    func action(_ modifiers: NSEvent.ModifierFlags) -> AskReturnKey {
+      AskReturnKey.action(
+        modifiers: modifiers, newline: .command, submit: [], extraSubmit: [.command, .control],
+        allowsNewline: false)
+    }
+    #expect(action([]) == .submit)
+    #expect(action(.command) == .submit)
+    #expect(action(.control) == .submit)
+    #expect(action(.shift) == .passThrough)
   }
 }
