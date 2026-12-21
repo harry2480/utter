@@ -10,11 +10,11 @@ public enum MarkdownBlock: Hashable, Sendable {
   case heading(level: Int, text: String)
   /// 段落。続く行は改行のまま1つの段落にまとめる
   case paragraph(String)
-  /// 箇条書きの1項目。`depth` は字下げの深さ（0から）
+  /// 箇条書きの1項目。`depth` は字下げの深さ（0から）。項目の続きの行は改行でつなぐ（空行を挟んだ字下げの行は空行でつなぐ）
   case bullet(depth: Int, text: String)
   /// 番号つきの1項目。`number` は原文に書かれた番号
   case numbered(depth: Int, number: Int, text: String)
-  /// 引用（`>`）。続く行は1つにまとめる
+  /// 引用（`>`）。続く行は1つにまとめる。中身は `>` を除いた Markdown で、表示する側で箇条書きなどに分け直す
   case quote(String)
   /// コードの囲み（```・~~~）の中身。言語の指定は表示に使わない
   case code(String)
@@ -22,6 +22,8 @@ public enum MarkdownBlock: Hashable, Sendable {
   case rule
   /// 表（GitHub の書き方。見出しの行・`|---|` の区切りの行・本文の行）。セルの中の書式は表示する側で解く
   case table(MarkdownTable)
+  /// 脚注の定義（`[^1]: 本文`）
+  case footnote(label: String, text: String)
 }
 
 /// 表の中身。どの行も見出しと同じ列の数にそろえる（足りないセルは空、多いセルは捨てる）
@@ -49,6 +51,9 @@ public enum MarkdownBlocks {
     var paragraph: [String] = []
     var quote: [String] = []
     var code: (fence: String, lines: [String])?
+    /// 続きの行をつなげる箇条書きの項目（`blocks` の位置）と、その後に空行があったか
+    var openItem: Int?
+    var blankAfterItem = false
 
     func flush() {
       if !paragraph.isEmpty {
@@ -70,6 +75,7 @@ public enum MarkdownBlocks {
       index += 1
       if code == nil, let table = Self.table(at: index - 1, in: lines) {
         flush()
+        openItem = nil
         blocks.append(.table(table.table))
         index = table.next
         continue
@@ -84,30 +90,60 @@ public enum MarkdownBlocks {
         continue
       }
       let trimmed = line.trimmingCharacters(in: .whitespaces)
-      if trimmed.isEmpty {
+      // HTML のタグだけの行（`<details>`・`</div>` など）は空行として扱う。`<hr>` は区切り線にする
+      if MarkdownInlineCleanup.isHorizontalRuleTag(trimmed) {
         flush()
+        openItem = nil
+        blocks.append(.rule)
+        continue
+      }
+      if trimmed.isEmpty || MarkdownInlineCleanup.isTagOnlyLine(trimmed) {
+        flush()
+        if openItem != nil { blankAfterItem = true }
         continue
       }
       if let fence = Self.openingFence(trimmed) {
         flush()
+        openItem = nil
         code = (fence, [])
         continue
       }
       if Self.isRule(trimmed) {
         flush()
+        openItem = nil
         blocks.append(.rule)
         continue
       }
       if let heading = Self.heading(trimmed) {
         flush()
+        openItem = nil
         blocks.append(heading)
         continue
       }
       if let item = Self.listItem(line) {
         flush()
         blocks.append(item)
+        openItem = blocks.count - 1
+        blankAfterItem = false
         continue
       }
+      if let footnote = Self.footnoteDefinition(trimmed) {
+        flush()
+        openItem = nil
+        blocks.append(footnote)
+        continue
+      }
+      // 箇条書きの項目の続きの行。項目のすぐ後の行（字下げの有無を問わない）か、空行の後の字下げした行をつなぐ
+      if let index = openItem, Self.quoteLine(trimmed) == nil {
+        let indented = line.hasPrefix("  ") || line.hasPrefix("\t")
+        if !blankAfterItem || indented {
+          blocks[index] = Self.appending(
+            trimmed, to: blocks[index], separator: blankAfterItem ? "\n\n" : "\n")
+          blankAfterItem = false
+          continue
+        }
+      }
+      openItem = nil
       if let quoted = Self.quoteLine(trimmed) {
         if !paragraph.isEmpty {
           blocks.append(.paragraph(paragraph.joined(separator: "\n")))
@@ -320,6 +356,27 @@ public enum MarkdownBlocks {
         leading && trailing ? .center : trailing ? .trailing : .leading)
     }
     return alignments
+  }
+
+  /// 箇条書きの項目に続きの行をつなぐ
+  static func appending(_ line: String, to block: MarkdownBlock, separator: String) -> MarkdownBlock
+  {
+    switch block {
+    case .bullet(let depth, let text): .bullet(depth: depth, text: text + separator + line)
+    case .numbered(let depth, let number, let text):
+      .numbered(depth: depth, number: number, text: text + separator + line)
+    default: block
+    }
+  }
+
+  /// 脚注の定義（`[^1]: 本文`）
+  static func footnoteDefinition(_ trimmed: String) -> MarkdownBlock? {
+    guard trimmed.hasPrefix("[^"), let close = trimmed.firstIndex(of: "]") else { return nil }
+    let label = trimmed[trimmed.index(trimmed.startIndex, offsetBy: 2)..<close]
+    let after = trimmed[trimmed.index(after: close)...]
+    guard !label.isEmpty, !label.contains(" "), after.hasPrefix(":") else { return nil }
+    return .footnote(
+      label: String(label), text: after.dropFirst().trimmingCharacters(in: .whitespaces))
   }
 
   static func quoteLine(_ trimmed: String) -> String? {

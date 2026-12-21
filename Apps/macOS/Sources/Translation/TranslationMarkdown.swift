@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UtterText
 
 /// 行の中の Markdown の書式（強調・コード・リンク）を解く（訳案・解説・回答の表示, `MarkdownText`）
 enum MarkdownInline {
@@ -42,7 +43,7 @@ enum MarkdownInline {
   /// 改行・空白は文のまま残す。解けなければ文のまま
   static func attributed(_ text: String) -> AttributedString {
     (try? AttributedString(
-      markdown: escapingIntrawordAsterisks(text),
+      markdown: escapingIntrawordAsterisks(MarkdownInlineCleanup.simplify(text)),
       options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
       ?? AttributedString(text)
   }

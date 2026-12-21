@@ -54,7 +54,8 @@ struct MarkdownText: View {
           .fill(UtterTheme.translationStroke)
           .frame(width: 3)
           .accessibilityHidden(true)
-        paragraph(text)
+        // 引用の中も箇条書き・見出しなどに分けて出す（`> - 項目`）
+        AnyView(MarkdownText(text: text, size: size, lineSpacing: lineSpacing))
           .foregroundStyle(UtterTheme.translationSecondaryText)
       }
       .fixedSize(horizontal: false, vertical: true)
@@ -75,6 +76,17 @@ struct MarkdownText: View {
         .accessibilityHidden(true)
     case .table(let table):
       tableView(table)
+    case .footnote(let label, let text):
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        Text("[\(label)]")
+          .monospacedDigit()
+        Text(MarkdownInline.styled(text))
+          .lineSpacing(2)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .font(.system(size: max(size - 2, 10)))
+      .foregroundStyle(UtterTheme.translationSecondaryText)
     }
   }
 
