@@ -64,4 +64,36 @@ struct TranslationImageTextTests {
     #expect(TranslationImageInput.from(fileURL: image) == .image(Data([0x89, 0x50, 0x4E, 0x47])))
     #expect(TranslationImageInput.from(fileURL: text) == nil)
   }
+
+  /// 読み取りを止めておき、テストが許したときに行を返す
+  private actor GatedReader: TranslationImageTextReading {
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private(set) var started = false
+
+    func readLines(in data: Data) async -> [String] {
+      started = true
+      await withCheckedContinuation { waiters.append($0) }
+      return ["Hello."]
+    }
+
+    func release() {
+      waiters.forEach { $0.resume() }
+      waiters = []
+    }
+  }
+
+  @Test("TRN-14: 読み取りの途中でウィンドウを閉じたら、後から読み取れた文字は入力欄に足さない")
+  func resetDiscardsPendingRead() async {
+    let model = TranslationPanelModel()
+    let reader = GatedReader()
+    model.imageReader = reader
+    let read = Task { await model.readImage(.image(Data([1]))) }
+    for _ in 0..<10_000 where await !reader.started { await Task.yield() }
+    #expect(model.imageReadState == .reading)
+
+    model.reset()
+    await reader.release()
+    #expect(await read.value == nil)
+    #expect(model.imageReadState == .idle)
+  }
 }

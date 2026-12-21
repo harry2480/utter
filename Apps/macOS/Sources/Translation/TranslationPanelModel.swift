@@ -18,6 +18,18 @@ final class TranslationPanelModel {
   /// 読み取りの番号。読み取っている間に別の画像を受けたら、前の結果は使わない
   @ObservationIgnored private var imageReadNumber = 0
 
+  /// 画像の読み取りをやめる（閉じた・送った・空の状態にしたとき）。後から届いた文字は入力欄に足さず、案内も消す
+  func cancelImageRead() {
+    imageReadNumber += 1
+    imageReadState = .idle
+  }
+
+  /// 読めない画像だった（選んだファイルを読み込めなかったなど）。読み取りの途中の結果は捨てて、理由を出す
+  func showImageUnreadable() {
+    imageReadNumber += 1
+    imageReadState = .problem(.unreadable)
+  }
+
   /// 画像から文字を読み取る（TRN-14）。読み取れたら、読む順に改行でつないだ文を返す。
   /// 読めなければ理由を出して `nil`。読み取った文字はログに出さない
   func readImage(_ input: TranslationImageInput) async -> String? {
@@ -219,7 +231,8 @@ final class TranslationPanelModel {
     isEditingSource = false
     emptySituation = nil
     isPickingEmptySituation = false
-    imageReadState = .idle
+    // 読み取りの途中で閉じたら、後から届いた文字を入力欄に足さない
+    cancelImageRead()
     isComposing = false
     isAdjustPanelOpen = false
     composeMode = .translate

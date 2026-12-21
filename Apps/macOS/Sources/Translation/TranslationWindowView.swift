@@ -276,6 +276,8 @@ struct TranslationWindowView: View {
     }
     // 入力画面で本文の最後に「@」を打ち足したら、文脈や訳し方の候補を開く（TRN-14）
     .onChange(of: composeDraft) { old, new in
+      // 画像を読めなかった理由は、利用者が文を打ち始めたら消す
+      if case .problem = model.imageReadState { model.imageReadState = .idle }
       guard model.content == nil, new.dropLast() == old,
         new.hasSuffix("@") || new.hasSuffix("＠")
       else { return }
@@ -627,7 +629,7 @@ struct TranslationWindowView: View {
   /// 画像から文字を読み取り、入力欄の後ろに足す（送らない。読み違いを直してから訳せるようにする）
   private func readImage(_ input: TranslationImageInput?) {
     guard let input else {
-      model.imageReadState = .problem(.unreadable)
+      model.showImageUnreadable()
       return
     }
     Task { @MainActor in
@@ -1049,6 +1051,8 @@ struct TranslationWindowView: View {
       } else if mode == .translate, TranslationPageLink(composeDraft) != nil {
         pageLinkHint
       }
+      // 訳したあとの入力欄に入れた画像も、読み取りの途中と読めない理由を出す（TRN-14）
+      if mode == .translate { imageReadStatus }
       HStack(alignment: .bottom, spacing: 10) {
         adjustButton()
         AskQuestionFieldView(
@@ -1150,6 +1154,8 @@ struct TranslationWindowView: View {
         }
       guard sent else { return }
       composeDraft = ""
+      // 読み取りの途中に送ったら、後から読み取れた文字を次の入力欄に足さない
+      model.cancelImageRead()
       // 訳案の操作（Tab・Enter でコピー）に移る
       focused = true
     case .question:

@@ -131,7 +131,7 @@ final class TranslationWindow: TranslationPresenting {
     if !keepsSituation {
       model.emptySituation = nil
       model.isPickingEmptySituation = false
-      model.imageReadState = .idle
+      model.cancelImageRead()
     }
     model.isEditingSituation = false
     model.isEditingSource = false

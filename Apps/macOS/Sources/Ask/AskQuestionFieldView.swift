@@ -138,6 +138,11 @@ final class AskQuestionTextView: NSTextView {
   var extraSubmitModifiers: [NSEvent.ModifierFlags] = []
   var extraNewlineModifiers: [NSEvent.ModifierFlags] = []
 
+  /// 画像を受ける欄では、画像だけの貼り付け（クリップボードに撮ったスクリーンショットなど）でも「ペースト」を使えるようにする
+  override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+    onImage == nil ? super.readablePasteboardTypes : super.readablePasteboardTypes + [.png, .tiff]
+  }
+
   override func paste(_ sender: Any?) {
     if let onImage, onImage(.general) { return }
     super.paste(sender)

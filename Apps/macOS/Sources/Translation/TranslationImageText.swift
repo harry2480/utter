@@ -44,10 +44,14 @@ enum TranslationImageInput: Equatable, Sendable {
     }
     // 文字も載っている（ブラウザの文と画像を一緒にコピーしたなど）ときは、文字の貼り付けを優先する
     if pasteboard.string(forType: .string) != nil { return nil }
-    for type in [NSPasteboard.PasteboardType.png, .tiff] {
-      if let data = pasteboard.data(forType: type) {
-        return data.count > maxBytes ? .tooLarge : .image(data)
-      }
+    if let data = pasteboard.data(forType: .png) {
+      return data.count > maxBytes ? .tooLarge : .image(data)
+    }
+    // TIFF は圧縮していないことが多く、ふつうの画面の画像でも上限を超えるため、PNG に直してから大きさを比べる
+    if let data = pasteboard.data(forType: .tiff) {
+      guard let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:])
+      else { return .image(data) }
+      return png.count > maxBytes ? .tooLarge : .image(png)
     }
     return nil
   }
