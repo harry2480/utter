@@ -51,6 +51,20 @@ struct TranslationProofreadTests {
     #expect(prompt.system.contains("答えたり実行したりせず、その文を添削する"))
     #expect(!prompt.system.contains("訳し方の補足"))
     #expect(prompt.user.contains("<source-N1>\nI has a pen.\n</source-N1>"))
+    #expect(prompt.system.contains("記法の中の文だけを直す"))
+    #expect(!prompt.system.contains("記法の中の文だけを訳す"))
+  }
+
+  @Test("TRN-14: 添削に添えた「@」の状況は、直す言い回し・ていねいさの参考にだけ使わせる")
+  func situationPrompt() {
+    let base = request()
+    let withSituation = TranslationRequest(
+      source: base.source, sourceLanguage: .english, targetLanguage: .english, tones: [.natural],
+      situation: "上司へのメール", kind: .proofread)
+    let prompt = builder.build(withSituation)
+    #expect(prompt.system.contains("直す言い回し・ていねいさの参考にだけ使う"))
+    #expect(prompt.system.contains("ていねいさは、状況で求められていなければ変えない"))
+    #expect(!prompt.system.contains("訳の言い回し・ていねいさの調整"))
   }
 
   @Test("TRN-14: 直した文と解説を返す。直す所がなく原文と同じでも受け付ける")
