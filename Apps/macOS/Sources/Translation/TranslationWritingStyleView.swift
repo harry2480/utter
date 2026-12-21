@@ -65,7 +65,8 @@ struct TranslationWritingStyleBar: View {
       .contentShape(Capsule())
     }
     .buttonStyle(.plain)
-    .disabled(!isAvailable)
+    // 選んでいる文体は、訳す先を変えて使えなくなっても押して外せる
+    .disabled(!isAvailable && !isSelected)
     .opacity(isAvailable ? 1 : 0.45)
     .help(isAvailable ? style.instruction : "訳す先が日本語のときだけ使えます")
     .accessibilityLabel(style.name)

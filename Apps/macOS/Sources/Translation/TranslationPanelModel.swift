@@ -160,6 +160,8 @@ final class TranslationPanelModel {
   private(set) var draftKeptForSettings: String?
   /// 預けた文に添える、入力画面の「@」の文脈や訳し方（TRN-14）
   private(set) var situationKeptForSettings: String?
+  /// 設定画面へ移る前に開いていた、この翻訳だけの独自の指示（TRN-14）。開き直したら欄ごと戻す
+  @ObservationIgnored private var customInstructionKeptForSettings: String?
   /// 下の入力欄を、別の文を訳す欄にするか、続きの質問を打つ欄にするか（TRN-17）
   var composeMode: TranslationComposeMode = .translate
   /// 訳している途中に Esc を1回押して、中断の確認をしているか（TRN-14）。`cancelConfirmDuration` の間に
@@ -254,6 +256,11 @@ final class TranslationPanelModel {
       draftKeptForSettings = content?.sourceToKeepForSettings
       situationKeptForSettings = draftKeptForSettings == nil ? nil : content?.situation
     }
+    // 独自の指示も預ける（開き直したときの「あたらしく翻訳」と同じ片づけで消さない）
+    customInstructionKeptForSettings =
+      draftKeptForSettings != nil && isCustomInstructionOpen
+        && !customInstruction.allSatisfy(\.isWhitespace)
+      ? customInstruction : nil
   }
 
   /// 預けた打ちかけの文を受け取る（ウィンドウを開いたとき）。受け取ったら手放す。
@@ -262,9 +269,16 @@ final class TranslationPanelModel {
     defer {
       draftKeptForSettings = nil
       situationKeptForSettings = nil
+      customInstructionKeptForSettings = nil
     }
     if draftKeptForSettings != nil, content == nil, let situation = situationKeptForSettings {
       emptySituation = situation
+    }
+    if draftKeptForSettings != nil, content == nil,
+      let instruction = customInstructionKeptForSettings
+    {
+      customInstruction = instruction
+      isCustomInstructionOpen = true
     }
     return draftKeptForSettings
   }

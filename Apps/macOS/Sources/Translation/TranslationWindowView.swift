@@ -1189,7 +1189,13 @@ struct TranslationWindowView: View {
             TranslationTypedOptions(
               situation: model.emptySituation, writingStyle: model.appliedWritingStyle))
         } else {
-          actions.translateText(composeDraft)
+          // 訳したあとの入力欄から送るときも、保存した文体を添える（この翻訳だけの独自の指示は持ち越さない）
+          actions.translateTypedText(
+            composeDraft,
+            TranslationTypedOptions(
+              situation: nil,
+              writingStyle: model.writingStyles.isEnabled
+                ? model.writingStyles.selectedStyle.map(TranslationAppliedWritingStyle.init) : nil))
         }
       guard sent else { return }
       composeDraft = ""
