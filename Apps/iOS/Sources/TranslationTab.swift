@@ -25,6 +25,8 @@ struct TranslationTab: View {
   @State private var isManagingStyles = false
   @State private var pasteProblem: String?
   @State private var isLoadingPhoto = false
+  /// 写真の読み込みの番号。「あたらしく翻訳」で進め、前に始めた読み込みの結果を使わない
+  @State private var photoLoadNumber = 0
   @FocusState private var focus: Field?
 
   private enum Field { case input, question, reply }
@@ -93,9 +95,13 @@ struct TranslationTab: View {
         guard let item = photoItem else { return }
         photoItem = nil
         isLoadingPhoto = true
+        pasteProblem = nil
+        photoLoadNumber += 1
+        let number = photoLoadNumber
         Task {
           // iCloud の写真を取れないときなども、黙らずに理由を出す
           let data = try? await item.loadTransferable(type: Data.self)
+          guard number == photoLoadNumber else { return }
           isLoadingPhoto = false
           if let data {
             readImage(data)
@@ -159,6 +165,9 @@ struct TranslationTab: View {
     ToolbarItem(placement: .topBarTrailing) {
       Button {
         model.startNew()
+        photoLoadNumber += 1
+        isLoadingPhoto = false
+        pasteProblem = nil
         focus = .input
       } label: {
         Image(systemName: "square.and.pencil")
@@ -266,28 +275,36 @@ struct TranslationTab: View {
         Text("やり取りを話し手ごとに訳します。訳したあとに、返信を書いて相手の言語に訳せます。")
           .font(.system(size: 12)).foregroundStyle(Color.utterSecondary)
       }
-      switch model.imageReadState {
-      case .idle:
-        if isLoadingPhoto {
-          HStack(spacing: 8) {
-            ProgressView().controlSize(.small)
-            Text("写真を読み込んでいます…")
-          }
-          .font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
-        } else if let pasteProblem {
-          Text(pasteProblem).font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
-        }
-      case .reading:
+      // 新しい操作（写真の読み込み・貼り付けの失敗）を、前の読み取りの結果より先に出す
+      if isLoadingPhoto {
         HStack(spacing: 8) {
           ProgressView().controlSize(.small)
-          Text("画像から文字を読み取っています…")
+          Text("写真を読み込んでいます…")
         }
         .font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
-      case .problem(let problem):
-        Text(problem.message).font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
+      } else if let pasteProblem {
+        Text(pasteProblem).font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
+      } else {
+        imageReadStateText
       }
     }
     .padding(.horizontal, 4)
+  }
+
+  @ViewBuilder
+  private var imageReadStateText: some View {
+    switch model.imageReadState {
+    case .idle:
+      EmptyView()
+    case .reading:
+      HStack(spacing: 8) {
+        ProgressView().controlSize(.small)
+        Text("画像から文字を読み取っています…")
+      }
+      .font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
+    case .problem(let problem):
+      Text(problem.message).font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
+    }
   }
 
   private func readImage(_ data: Data) {
