@@ -197,7 +197,15 @@ public final class TranslationScreenModel {
   /// 「添削する」を押せるか（iTRN-10）。添削には文体を添えないため、独自の指示の長さは見ない。リンクは添削しない
   public var canProofread: Bool {
     phase == .input && !input.allSatisfy(\.isWhitespace)
-      && TranslationPageLink(input.trimmingCharacters(in: .whitespacesAndNewlines)) == nil
+      && !Self.isLink(input)
+  }
+
+  /// 入力がリンク1つだけか（添削しない・文脈を添えない, iTRN-09・10）。URL 翻訳で受け付けない長いリンクもリンクとみなす
+  static func isLink(_ text: String) -> Bool {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, !trimmed.contains(where: \.isWhitespace) else { return false }
+    return TranslationPageLink(trimmed) != nil
+      || trimmed.range(of: #"^https?://"#, options: [.regularExpression, .caseInsensitive]) != nil
   }
 
   /// 開いている独自の指示が上限（TRN-14）を超えているか。超えていれば、選んだ文体に黙って替えずに送らない
@@ -498,7 +506,9 @@ public final class TranslationScreenModel {
     situation: String?, writingStyle: String? = nil, dictionaryTerms: [String],
     preferences: TranslationPreferences
   ) -> TranslationRequest {
-    switch kind {
+    // 文脈はリンクには使わない（iTRN-09）
+    let situation = isLink(source) ? nil : situation
+    return switch kind {
     case .translation:
       TranslationRequest(
         source: source, sourceLanguage: sourceLanguage, targetLanguage: target,
@@ -576,7 +586,7 @@ public final class TranslationScreenModel {
     let previous = candidates
     let target = target
     let sourceLanguage = sourceLanguage
-    let situation = situation
+    let situation = Self.isLink(source) ? nil : situation
     let writingStyle = Self.writingStyle(resultWritingStyle, kind: .translation, target: target)
     task = Task { [weak self] in
       guard let self else { return }

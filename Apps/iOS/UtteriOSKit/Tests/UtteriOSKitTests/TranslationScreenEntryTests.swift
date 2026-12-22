@@ -229,6 +229,20 @@ struct TranslationScreenEntryTests {
     model.proofread()
     #expect(model.phase == .input)
     #expect(sender.requests.isEmpty)
+    // URL 翻訳で受け付けない長いリンクも添削しない
+    model.input = "https://example.com/" + String(repeating: "a", count: 240)
+    #expect(!model.canProofread)
+  }
+
+  @Test("iTRN-09: リンクだけの入力には文脈を添えない")
+  func doesNotSendSituationWithLink() async {
+    sender.events = { _ in [.finished(Self.result("記事"))] }
+    let model = model()
+    model.setSituation("上司へのメール")
+    model.input = "https://example.com/article"
+    model.translate()
+    await model.waitForSending()
+    #expect(sender.requests.first?.situation == nil)
   }
 
   // MARK: 画像を翻訳（iTRN-11）
