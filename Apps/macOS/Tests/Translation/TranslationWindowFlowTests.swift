@@ -294,6 +294,20 @@ struct TranslationWindowFlowTests {
     sender.openStream?.finish()
   }
 
+  @Test("TRN-14: 会話の訳を中断したあとに打つ文は、会話として送らない")
+  func cancelledConversationDoesNotResendAsConversation() async {
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    sender.events = { _ in [] }
+    sender.keepsOpen = true
+    #expect(coordinator.translateConversation("Alice: Hi"))
+    for _ in 0..<10_000 where sender.openStream == nil { await Task.yield() }
+    coordinator.cancelTranslation()
+    #expect(coordinator.content?.isConversation == true)
+    #expect(coordinator.content?.resendsTypedAsConversation == false)
+    sender.openStream?.finish()
+  }
+
   @Test("TRN-14: 長すぎて断られた会話は、直して送り直しても会話として訳す")
   func resendsRefusedConversation() async {
     let coordinator = coordinator()
