@@ -475,6 +475,20 @@ public final class TranslationScreenModel {
     copiedTone = candidate.tone
   }
 
+  /// 解説・続きの質問の回答を、表示の形ではなく元の文のままクリップボードへ入れる（iTRN-03）。届き終わったものだけ
+  public func copyNote() {
+    guard phase == .finished, let note, !note.isEmpty else { return }
+    copy(note)
+  }
+
+  /// 続きの質問の回答を、元の文のままクリップボードへ入れる。答え終わったものだけ
+  public func copyAnswer(of id: Int) {
+    guard let followUp = followUps.first(where: { $0.id == id }), !followUp.isRunning,
+      followUp.problem == nil, !followUp.answer.isEmpty
+    else { return }
+    copy(followUp.answer)
+  }
+
   /// キーフレーズのカードを開閉し、次の翻訳の初期値として覚える（送らない）
   public func toggleKeyPhrases() {
     keyPhrasesExpanded.toggle()
