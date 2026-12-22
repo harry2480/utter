@@ -33,3 +33,34 @@ extension TranslationAppliedWritingStyle: CustomStringConvertible, CustomReflect
       displayStyle: .struct)
   }
 }
+
+/// 画像を翻訳（iTRN-11）で、画像の中の文字を端末の中で読み取る。画像そのものは外へ送らない
+public protocol TranslationImageTextReading: Sendable {
+  /// 画像の中の文字を、読む順に1行ずつ返す。読めない画像なら投げる
+  func readLines(in data: Data) async throws -> [String]
+}
+
+/// 画像を翻訳で、画像から文字を読み取れなかった理由
+public enum TranslationImageReadProblem: Hashable, Sendable {
+  case tooLarge
+  case unreadable
+  case noText
+
+  public var message: String {
+    switch self {
+    case .tooLarge: "画像が大きすぎます（30 MB まで）。"
+    case .unreadable: "画像を読み込めませんでした。"
+    case .noText: "画像から文字を読み取れませんでした。"
+    }
+  }
+}
+
+/// 画像から文字を読み取っている状態
+public enum TranslationImageReadState: Hashable, Sendable {
+  case idle
+  case reading
+  case problem(TranslationImageReadProblem)
+
+  /// 読み込む画像の大きさの上限（macOS と同じ）
+  public static let maxBytes = 30 * 1024 * 1024
+}

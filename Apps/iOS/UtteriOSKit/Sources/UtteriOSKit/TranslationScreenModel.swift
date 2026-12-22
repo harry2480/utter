@@ -47,6 +47,22 @@ public final class TranslationScreenModel {
     case translation
     /// 添削する（iTRN-10）。直した文を訳案（自然）として、直した所と理由を解説として受け取る
     case proofread
+    /// 会話を翻訳（iTRN-13）。会話の訳を訳案（自然）として、相手が求めていることを解説として受け取る
+    case conversation
+    /// 画像を翻訳（iTRN-11）。端末の中で読み取った文字を訳す。訳案は自然の1案だけ
+    case image
+  }
+
+  /// 会話の返信の訳（iTRN-13）
+  public struct ConversationReply: Hashable, Sendable {
+    /// 訳す先（会話の相手の言語）
+    public let target: TextLanguage
+    /// 届いた訳。届いている途中は途中まで
+    public var text: String
+    public var isRunning: Bool
+    public var problem: TranslationScreenProblem?
+    /// コピーしたか（「コピーしました」を出す）
+    public var isCopied = false
   }
 
   /// 言い直しの状態（TRN-06）
@@ -82,12 +98,21 @@ public final class TranslationScreenModel {
   /// 送った後も、同じ原文で送り直す（もう一度・訳す先の切り替え）ときは添える。「あたらしく翻訳」で外す。
   /// 直近の状況としては保存しない
   public var situation: String?
+  /// 入力画面を「会話を翻訳」にしているか（iTRN-13）。「翻訳する」の代わりに「会話を訳す」を出す
+  public var isConversationComposing = false
+  /// 会話の訳の下の「自分の返信も訳す」の入力欄
+  public var replyDraft = ""
+  public private(set) var conversationReply: ConversationReply?
   /// 文体を調整（iTRN-12）の保存済みの状態。本体アプリの設定の中だけに保存する
   public private(set) var writingStyles: TranslationWritingStyleSettings
   /// 「＋」で開く独自の指示の欄を開いているか
   public var isCustomInstructionOpen = false
   /// 独自の指示（保存していない、この翻訳だけの文体）
   public var customInstruction = ""
+  /// 画像から文字を読み取っている状態（iTRN-11）
+  public private(set) var imageReadState = TranslationImageReadState.idle
+  /// 入力画面のまま送らなかった理由（リンクを会話として訳そうとしたなど）。次に送る・あたらしく翻訳で消す
+  public private(set) var inputProblem: TranslationScreenProblem?
   /// 訳している原文。入力の段階では `nil`
   public private(set) var source: String?
   /// 端末の中で判定した原文の言語
@@ -124,6 +149,9 @@ public final class TranslationScreenModel {
   @ObservationIgnored private let detector: any LanguageDetecting
   @ObservationIgnored private let dictionaryTerms: @MainActor () async -> [String]
   @ObservationIgnored private let copy: @MainActor (String) -> Void
+  @ObservationIgnored private let imageReader: (any TranslationImageTextReading)?
+  /// 読み取りの番号。読み取っている間に別の画像を受けたら、前の結果は使わない
+  @ObservationIgnored private var imageReadNumber = 0
   /// いまの結果を送ったときの文体（言い直し・返信にも同じ文体を添える）
   @ObservationIgnored private var resultWritingStyle: TranslationAppliedWritingStyle?
   @ObservationIgnored private var task: Task<Void, Never>?
@@ -138,15 +166,18 @@ public final class TranslationScreenModel {
   ///   - detector: 原文の言語の判定（端末の中）
   ///   - dictionaryTerms: 送る辞書語（CTX-03）
   ///   - copy: クリップボードへ入れる
+  ///   - imageReader: 画像の中の文字の読み取り（端末の中, iTRN-11）。`nil` なら画像を翻訳を使わない
   public init(
     sender: any TranslationScreenSending, detector: any LanguageDetecting,
     dictionaryTerms: @escaping @MainActor () async -> [String],
-    copy: @escaping @MainActor (String) -> Void
+    copy: @escaping @MainActor (String) -> Void,
+    imageReader: (any TranslationImageTextReading)? = nil
   ) {
     self.sender = sender
     self.detector = detector
     self.dictionaryTerms = dictionaryTerms
     self.copy = copy
+    self.imageReader = imageReader
     let preferences = sender.preferences()
     writingStyles = preferences.writingStyles
     target = TextLanguage(rawValue: preferences.lastTarget ?? preferences.defaultTarget)
@@ -199,6 +230,7 @@ public final class TranslationScreenModel {
   public var isSending: Bool {
     phase == .translating || backTranslation?.isRunning == true
       || followUps.contains(where: \.isRunning) || isAdjusting
+      || conversationReply?.isRunning == true
   }
 
   /// 言い直している途中か
@@ -229,9 +261,10 @@ public final class TranslationScreenModel {
   }
 
   /// 「入力に戻る」を出すか（原文・文脈が長すぎて送らなかったとき。文を残して直せるようにする）。
+  /// 画像を翻訳で送れなかったときも、読み取った文字を入力欄に残して戻れる（iTRN-11）
   public var canEditInput: Bool {
     guard case .problem(let problem) = phase else { return false }
-    return problem == .sourceTooLong || problem == .situationTooLong
+    return problem == .sourceTooLong || problem == .situationTooLong || resultKind == .image
   }
 
   /// 続きの質問を送れるか
@@ -252,15 +285,26 @@ public final class TranslationScreenModel {
     begin(.proofread)
   }
 
+  /// 入力欄のやり取りを会話として、話し手ごとに訳す（iTRN-13）。空白だけ・リンクだけなら何もしない
+  public func translateConversation() {
+    // リンクは会話として訳さない
+    guard TranslationPageLink(input.trimmingCharacters(in: .whitespacesAndNewlines)) == nil else {
+      inputProblem = .linkAsConversation
+      return
+    }
+    begin(.conversation)
+  }
+
   private func begin(_ kind: ResultKind) {
     let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard phase == .input, !text.isEmpty else { return }
     // 独自の指示が上限を超えていれば、選んだ文体に黙って替えずに送らない（添削は文体を使わないため送る）
     if kind == .translation, isCustomInstructionTooLong { return }
+    inputProblem = nil
     let detected = detector.detect(text)
     resultKind = kind
-    // 文体は打った文を訳すときだけ添える（添削には添えない, iTRN-12）
-    resultWritingStyle = kind == .translation ? appliedWritingStyle : nil
+    // 文体は打った文を訳すときと、会話の返信を訳すときだけ添える（添削・画像には添えない, iTRN-12）
+    resultWritingStyle = kind == .translation || kind == .conversation ? appliedWritingStyle : nil
     source = text
     sourceLanguage = if case .language(let language) = detected { language } else { nil }
     // 入力の画面で選んだ訳す先はそのまま使う（原文がその言語なら、送らずに別の言語を選ぶよう案内する）
@@ -319,6 +363,10 @@ public final class TranslationScreenModel {
     }
     if isAdjusting { adjustment = nil }
     if backTranslation?.isRunning == true { backTranslation = nil }
+    if conversationReply?.isRunning == true {
+      conversationReply?.isRunning = false
+      conversationReply?.problem = .stopped
+    }
     followUps = followUps.map {
       var followUp = $0
       if followUp.isRunning {
@@ -346,6 +394,11 @@ public final class TranslationScreenModel {
     // この翻訳だけの独自の指示は、次の翻訳に持ち越さない
     customInstruction = ""
     isCustomInstructionOpen = false
+    inputProblem = nil
+    replyDraft = ""
+    isConversationComposing = false
+    imageReadNumber += 1
+    imageReadState = .idle
     clearResult()
   }
 
@@ -360,6 +413,7 @@ public final class TranslationScreenModel {
     backTranslation = nil
     followUps = []
     copiedTone = nil
+    conversationReply = nil
   }
 
   /// 原文を `target` へ訳す。前の結果と続きの質問は消す（原文か訳す先が変わったため）
@@ -431,7 +485,7 @@ public final class TranslationScreenModel {
 
   // MARK: - 訳案
 
-  /// 最初の送信（訳す・添削する）の依頼を作る。添削は自然の1案だけを求め、
+  /// 最初の送信（訳す・添削する・会話・画像）の依頼を作る。添削・会話・画像は自然の1案だけを求め、
   /// キーフレーズ・ヨミガナは求めない
   static func request(
     _ kind: ResultKind, source: String, sourceLanguage: TextLanguage?, target: TextLanguage,
@@ -452,14 +506,24 @@ public final class TranslationScreenModel {
         source: source, sourceLanguage: sourceLanguage, targetLanguage: sourceLanguage ?? target,
         tones: [.natural], dictionaryTerms: dictionaryTerms, situation: situation,
         kind: .proofread)
+    case .conversation:
+      TranslationRequest(
+        source: source, sourceLanguage: sourceLanguage, targetLanguage: target,
+        tones: [.natural], dictionaryTerms: dictionaryTerms, situation: situation,
+        kind: .conversation)
+    case .image:
+      TranslationRequest(
+        source: source, sourceLanguage: sourceLanguage, targetLanguage: target,
+        tones: [.natural], dictionaryTerms: dictionaryTerms, situation: situation,
+        translationStyle: style(preferences.style))
     }
   }
 
-  /// 送る文体の指示。打った文を訳す・言い直すときだけ添え、日本語のときだけ使う文体は訳す先が日本語のときだけ
+  /// 送る文体の指示。打った文を訳す・言い直す・会話の返信を訳すときだけ添え、日本語のときだけ使う文体は訳す先が日本語のときだけ
   static func writingStyle(
     _ style: TranslationAppliedWritingStyle?, kind: ResultKind, target: TextLanguage
   ) -> String? {
-    guard let style, kind == .translation else { return nil }
+    guard let style, kind == .translation || kind == .conversation else { return nil }
     if style.japaneseOnly,
       !TranslationLanguageCheck.isAlreadyInTarget(.language(.japanese), target: target)
     {
@@ -660,6 +724,140 @@ public final class TranslationScreenModel {
     change(&followUps[index])
   }
 
+  // MARK: - 会話の返信（iTRN-13）
+
+  /// 「自分の返信も訳す」を送れるか。会話の訳が届き終わり、ほかに送っていないときだけ
+  public var canReply: Bool {
+    resultKind == .conversation && phase == .finished && !isSending
+      && !replyDraft.allSatisfy(\.isWhitespace)
+  }
+
+  /// 書いた返信を、会話を言い回しの参考として添えて、会話の相手の言語に訳す（返信1回につき1回送る）
+  public func replyToConversation() {
+    let draft = replyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard canReply, let source else { return }
+    generation += 1
+    let number = generation
+    // 相手の言語は会話の言語。判定できなければ、日本語を選んだときの訳す先にする（macOS と同じ）
+    let target =
+      sourceLanguage ?? TextLanguage(rawValue: sender.preferences().targetForJapanese)
+    conversationReply = ConversationReply(target: target, text: "", isRunning: true)
+    let writingStyle = Self.writingStyle(resultWritingStyle, kind: .conversation, target: target)
+    task = Task { [weak self] in
+      guard let self else { return }
+      let request = TranslationRequest(
+        source: draft, sourceLanguage: detectedLanguage(draft), targetLanguage: target,
+        tones: [.natural], dictionaryTerms: await dictionaryTerms(), situation: situation,
+        kind: .conversationReply(conversation: source), writingStyle: writingStyle)
+      guard number == generation else { return }
+      var problem: TranslationScreenProblem = .failed
+      if let issue = request.issue {
+        problem = TranslationScreenProblem(.request(issue))
+      } else {
+        switch await sender.translate(request) {
+        case .unavailable(let reason):
+          problem = TranslationScreenProblem(reason)
+        case .started(let events):
+          for await event in events {
+            guard number == generation else { return }
+            switch event {
+            case .partial(let draft):
+              conversationReply?.text = draft.candidates.first?.text ?? ""
+            case .finished(let result):
+              let text = result.candidates.first?.text ?? ""
+              guard !text.allSatisfy(\.isWhitespace) else { break }
+              conversationReply?.text = text
+              conversationReply?.isRunning = false
+              return
+            case .failed(let failure):
+              problem = TranslationScreenProblem(failure)
+            }
+          }
+        }
+      }
+      guard number == generation else { return }
+      conversationReply?.text = ""
+      conversationReply?.isRunning = false
+      conversationReply?.problem = problem
+    }
+  }
+
+  /// 返信の訳をコピーする。届き終わっていなければ何もしない
+  public func copyConversationReply() {
+    guard let reply = conversationReply, !reply.isRunning, reply.problem == nil, !reply.text.isEmpty
+    else { return }
+    copy(reply.text)
+    conversationReply?.isCopied = true
+  }
+
+  private func detectedLanguage(_ text: String) -> TextLanguage? {
+    if case .language(let language) = detector.detect(text) { language } else { nil }
+  }
+
+  // MARK: - 画像を翻訳（iTRN-11）
+
+  /// 画像を翻訳を使えるか（読み取りの口があるときだけ）
+  public var canReadImages: Bool { imageReader != nil }
+
+  /// 画像の中の文字を端末の中で読み取り、読み取った文を訳す。画像そのものは送らない。
+  /// 読み取った文字は入力欄にも入れ、送れなかったときは入力に戻って直せるようにする
+  public func translateImage(_ data: Data) async {
+    guard let imageReader, phase == .input else { return }
+    imageReadNumber += 1
+    let number = imageReadNumber
+    guard data.count <= TranslationImageReadState.maxBytes else {
+      imageReadState = .problem(.tooLarge)
+      return
+    }
+    imageReadState = .reading
+    let lines: [String]
+    do {
+      lines = try await imageReader.readLines(in: data)
+    } catch {
+      guard number == imageReadNumber else { return }
+      imageReadState = .problem(.unreadable)
+      return
+    }
+    guard number == imageReadNumber, phase == .input else { return }
+    let text = lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+      .joined(separator: "\n")
+    guard !text.isEmpty else {
+      imageReadState = .problem(.noText)
+      return
+    }
+    imageReadState = .idle
+    input = text
+    begin(.image)
+  }
+
+  /// 画像を翻訳の結果を、読み取った文と訳の組にする（段落ごと）。行の数がそろわなければ全体を1組にする
+  public var imagePairs: [(source: String, translation: String)] {
+    guard resultKind == .image, let source, let translation = completedCandidates.first?.text
+    else { return [] }
+    let sourceLines = Self.paragraphs(source)
+    let translationLines = Self.paragraphs(translation)
+    guard sourceLines.count == translationLines.count, sourceLines.count > 1 else {
+      return [(source, translation)]
+    }
+    return Array(zip(sourceLines, translationLines)).map { ($0, $1) }
+  }
+
+  /// 画像を翻訳の訳をすべてコピーする
+  public func copyAllImageTranslation() {
+    copySelected()
+  }
+
+  /// 「別の画像」。今の結果を消して入力に戻る（画像を選び直す）
+  public func chooseAnotherImage() {
+    startNew()
+  }
+
+  private static func paragraphs(_ text: String) -> [String] {
+    text.split(whereSeparator: \.isNewline).map {
+      $0.trimmingCharacters(in: .whitespaces)
+    }.filter { !$0.isEmpty }
+  }
+
   // MARK: - 文体を調整（iTRN-12）
 
   /// 打った文を訳すときに添える文体。「文体を調整」がオフなら `nil`。独自の指示を書いていれば、選んだ文体より優先する
@@ -831,6 +1029,22 @@ extension TranslationScreenModel.BackTranslation: CustomStringConvertible, Custo
       self,
       children: [
         "tone": tone, "textLength": text.count, "isRunning": isRunning,
+        "problem": problem as Any,
+      ],
+      displayStyle: .struct)
+  }
+}
+
+extension TranslationScreenModel.ConversationReply: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    "ConversationReply(target: \(target.rawValue), textLength: \(text.count), isRunning: \(isRunning))"
+  }
+
+  public var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "target": target.rawValue, "textLength": text.count, "isRunning": isRunning,
         "problem": problem as Any,
       ],
       displayStyle: .struct)
