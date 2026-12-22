@@ -111,6 +111,8 @@ public enum TranslationScreenText {
     case .configurationUnavailable: "送信の設定（モデル名）を使えないため、送信しませんでした。"
     case .sourceTooLong:
       "文が長すぎるため、送信しませんでした（\(TranslationLimits.maxSourceCharacters)文字まで）。"
+    case .situationTooLong:
+      "文脈が長すぎるため、送信しませんでした（\(TranslationLimits.maxSituationCharacters)文字まで）。"
     case .questionTooLong:
       "質問が長すぎるため、送信しませんでした（\(TranslationFollowUpLimits.maxQuestionCharacters)文字まで）。"
     case .tooManyFollowUps: "続けて質問できる回数の上限に達しました。あたらしく翻訳してください。"
@@ -132,6 +134,8 @@ public enum TranslationScreenProblem: Hashable, Sendable {
   case budgetUnavailable
   case configurationUnavailable
   case sourceTooLong
+  /// 「@」の文脈が長すぎる（TRN-09）
+  case situationTooLong
   case questionTooLong
   case tooManyFollowUps
   case alreadyInTarget
@@ -154,6 +158,7 @@ public enum TranslationScreenProblem: Hashable, Sendable {
     switch failure {
     case .request(.sourceTooLong): self = .sourceTooLong
     case .request(.alreadyInTarget): self = .alreadyInTarget
+    case .request(.situationTooLong): self = .situationTooLong
     case .request: self = .failed
     case .stream(let failure): self.init(failure)
     case .validation: self = .failed
