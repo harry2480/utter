@@ -113,6 +113,16 @@ public final class TranslationScreenModel {
   public private(set) var imageReadState = TranslationImageReadState.idle
   /// 入力画面のまま送らなかった理由（リンクを会話として訳そうとしたなど）。次に送る・あたらしく翻訳で消す
   public private(set) var inputProblem: TranslationScreenProblem?
+  /// 履歴から開いた訳案を出しているか（iTRN-14）。送らずに出し、コピーだけ使える
+  public private(set) var isHistoryEntry = false
+  /// 履歴の一覧（新しい順）。一覧を開いたときに読み直す
+  public private(set) var historyEntries: [TranslationHistoryEntry] = []
+  /// 設定の「翻訳」（iTRN-16）で選ぶ値
+  public private(set) var showsKeyPhrases: Bool
+  public private(set) var historyEnabled: Bool
+  public private(set) var historyRetention: AskHistoryRetention
+  /// 訳す先の既定（入力画面で選び直した言語と同じ値）。選んでいなければ `nil`（原文の言語から決める）
+  public private(set) var defaultTarget: TextLanguage?
   /// 訳している原文。入力の段階では `nil`
   public private(set) var source: String?
   /// 端末の中で判定した原文の言語
@@ -154,6 +164,16 @@ public final class TranslationScreenModel {
   @ObservationIgnored private var imageReadNumber = 0
   /// いまの結果を送ったときの文体（言い直し・返信にも同じ文体を添える）
   @ObservationIgnored private var resultWritingStyle: TranslationAppliedWritingStyle?
+  @ObservationIgnored private let history: (any TranslationHistoryAccess)?
+  /// いまの翻訳を履歴に残すときの件。1回の翻訳につき1件で、言い直し・訳す先の切り替え・続きの質問のたびに同じ件を保存し直す
+  @ObservationIgnored private var historyRecord: HistoryRecord?
+  @ObservationIgnored private var historyTask: Task<Void, Never>?
+
+  private struct HistoryRecord {
+    let id: UUID
+    let createdAt: Date
+    let generation: InputHistoryRemovalGate.Generation
+  }
   @ObservationIgnored private var task: Task<Void, Never>?
   /// 送るたびに進める。止めた・次を送った後に届いた古い出来事を捨てる
   @ObservationIgnored private var generation = 0
@@ -171,8 +191,10 @@ public final class TranslationScreenModel {
     sender: any TranslationScreenSending, detector: any LanguageDetecting,
     dictionaryTerms: @escaping @MainActor () async -> [String],
     copy: @escaping @MainActor (String) -> Void,
-    imageReader: (any TranslationImageTextReading)? = nil
+    imageReader: (any TranslationImageTextReading)? = nil,
+    history: (any TranslationHistoryAccess)? = nil
   ) {
+    self.history = history
     self.sender = sender
     self.detector = detector
     self.dictionaryTerms = dictionaryTerms
@@ -180,6 +202,10 @@ public final class TranslationScreenModel {
     self.imageReader = imageReader
     let preferences = sender.preferences()
     writingStyles = preferences.writingStyles
+    showsKeyPhrases = preferences.showsKeyPhrases
+    historyEnabled = preferences.historyEnabled
+    historyRetention = preferences.historyRetention
+    defaultTarget = preferences.lastTarget.map(TextLanguage.init(rawValue:))
     target = TextLanguage(rawValue: preferences.lastTarget ?? preferences.defaultTarget)
     keyPhrasesExpanded = preferences.keyPhrasesExpanded
     modelTier = preferences.modelTier
@@ -249,7 +275,8 @@ public final class TranslationScreenModel {
   /// 言い直し・戻し訳・続きの質問を始められるか。全体が届いた訳案があり、ほかに送っていないときだけ。
   /// 添削の結果では使わない（iTRN-10）
   public var canFollowUp: Bool {
-    resultKind == .translation && phase == .finished && !candidates.isEmpty && !isSending
+    resultKind == .translation && !isHistoryEntry && phase == .finished && !candidates.isEmpty
+      && !isSending
   }
 
   /// 届き終わった訳案（届いている途中の訳案と空の訳案を除く）。コピー・言い直し・質問にはこれだけを使う
@@ -316,6 +343,13 @@ public final class TranslationScreenModel {
     resultKind = kind
     // 文体は打った文を訳すときと、会話の返信を訳すときだけ添える（添削・画像には添えない, iTRN-12）
     resultWritingStyle = kind == .translation || kind == .conversation ? appliedWritingStyle : nil
+    // 履歴に残すのは打った文の翻訳だけ（設定で有効なときだけ, iTRN-14）
+    historyRecord =
+      if kind == .translation, let history, history.isEnabled {
+        HistoryRecord(id: UUID(), createdAt: Date(), generation: history.currentGeneration())
+      } else {
+        nil
+      }
     source = text
     sourceLanguage = if case .language(let language) = detected { language } else { nil }
     // 入力の画面で選んだ訳す先はそのまま使う（原文がその言語なら、送らずに別の言語を選ぶよう案内する）
@@ -329,7 +363,10 @@ public final class TranslationScreenModel {
   public func chooseTarget(_ language: TextLanguage) {
     // 今と同じ言語を選び直しても、届いた訳案があれば送り直さない
     if language == target, phase == .finished || phase == .translating { return }
+    // 履歴から開いた訳案は送らずに出すだけのため、訳し直さない
+    guard !isHistoryEntry else { return }
     sender.updatePreferences { $0.lastTarget = language.rawValue }
+    defaultTarget = language
     target = language
     guard source != nil else {
       targetChosenForInput = true
@@ -409,6 +446,8 @@ public final class TranslationScreenModel {
     customInstruction = ""
     isCustomInstructionOpen = false
     inputProblem = nil
+    isHistoryEntry = false
+    historyRecord = nil
     replyDraft = ""
     isConversationComposing = false
     imageReadNumber += 1
@@ -491,6 +530,7 @@ public final class TranslationScreenModel {
         selectedTone = candidates.first?.tone
       }
       phase = .finished
+      saveHistory()
     case .failed(let failure):
       inProgressTone = nil
       phase = .problem(TranslationScreenProblem(failure))
@@ -614,6 +654,7 @@ public final class TranslationScreenModel {
             copiedTone = nil
             if selectedCandidate == nil { selectedTone = candidates.first?.tone }
             adjustment = nil
+            saveHistory()
             return
           case .failed(let failure):
             problem = TranslationScreenProblem(failure)
@@ -720,6 +761,7 @@ public final class TranslationScreenModel {
               $0.answer = answer.text
               $0.isRunning = false
             }
+            saveHistory()
             return
           case .failed(let failure):
             problem = TranslationScreenProblem(failure)
@@ -738,6 +780,101 @@ public final class TranslationScreenModel {
   private func updateFollowUp(_ id: Int, _ change: (inout FollowUp) -> Void) {
     guard let index = followUps.firstIndex(where: { $0.id == id }) else { return }
     change(&followUps[index])
+  }
+
+  // MARK: - 履歴（iTRN-14）
+
+  /// いまの翻訳を履歴に保存する（同じ件を置き換える）。保存できなくても翻訳は続ける
+  private func saveHistory() {
+    guard let history, let record = historyRecord, let source, resultKind == .translation
+    else { return }
+    let entry = TranslationHistoryEntry(
+      id: record.id, createdAt: record.createdAt, source: source,
+      sourceLanguage: sourceLanguage?.rawValue, target: target.rawValue,
+      candidates: completedCandidates.map { .init(tone: $0.tone.rawValue, text: $0.text) },
+      note: note, keyPhrases: keyPhrases.map(\.historyEntry),
+      followUps: followUps.filter { !$0.isRunning && $0.problem == nil }
+        .map { .init(question: $0.question, answer: $0.answer) })
+    let previous = historyTask
+    // 前の保存を待ってから保存する（古い内容で新しい内容を上書きしない）
+    historyTask = Task {
+      await previous?.value
+      await history.record(entry, generation: record.generation)
+    }
+  }
+
+  /// 履歴の一覧を読み直す
+  public func loadHistory() async {
+    historyEntries = await history?.entries() ?? []
+  }
+
+  /// 履歴を1件消す
+  public func removeHistory(_ id: UUID) async {
+    historyEntries.removeAll { $0.id == id }
+    await history?.remove(id)
+  }
+
+  /// 履歴をすべて消す（設定の「履歴をすべて削除」）
+  public func removeAllHistory() async {
+    historyEntries = []
+    await history?.removeAll()
+  }
+
+  /// 履歴から開く。送らずに保存した訳案・解説・キーフレーズ・続きの質問を出す（コピーだけ使える）
+  public func openHistory(_ entry: TranslationHistoryEntry) {
+    startNew()
+    let candidates = entry.candidates.compactMap { candidate in
+      TranslationTone(rawValue: candidate.tone).map {
+        TranslationCandidate(tone: $0, text: candidate.text)
+      }
+    }
+    guard !candidates.isEmpty else { return }
+    isHistoryEntry = true
+    resultKind = .translation
+    source = entry.source
+    sourceLanguage = entry.sourceLanguage.map(TextLanguage.init(rawValue:))
+    target = TextLanguage(rawValue: entry.target)
+    self.candidates = candidates
+    selectedTone = candidates.first?.tone
+    note = entry.note
+    keyPhrases = entry.keyPhrases.compactMap(TranslationKeyPhrase.init(history:))
+    followUps = entry.followUps.map { followUp in
+      nextFollowUpID += 1
+      return FollowUp(
+        id: nextFollowUpID, question: followUp.question, answer: followUp.answer, isRunning: false)
+    }
+    phase = .finished
+  }
+
+  // MARK: - 設定（iTRN-16）
+
+  /// 訳す先の既定を選ぶ（入力画面で選び直した言語と同じ値）。入力の画面なら、いまの訳す先も変える
+  public func setDefaultTarget(_ language: TextLanguage) {
+    sender.updatePreferences { $0.lastTarget = language.rawValue }
+    defaultTarget = language
+    if source == nil { target = language }
+  }
+
+  /// キーフレーズを出すか（TRN-15）。次の翻訳から使う
+  public func setShowsKeyPhrases(_ shows: Bool) {
+    showsKeyPhrases = shows
+    sender.updatePreferences { $0.showsKeyPhrases = shows }
+  }
+
+  /// 翻訳の履歴を残すか。オフにしても残っている履歴は自動では消さない（iTRN-14）
+  public func setHistoryEnabled(_ enabled: Bool) {
+    historyEnabled = enabled
+    sender.updatePreferences { $0.historyEnabled = enabled }
+    if !enabled {
+      historyRecord = nil
+      historyEntries = []
+    }
+  }
+
+  /// 履歴の保持期間
+  public func setHistoryRetention(_ retention: AskHistoryRetention) {
+    historyRetention = retention
+    sender.updatePreferences { $0.historyRetention = retention }
   }
 
   // MARK: - 会話の返信（iTRN-13）
@@ -976,9 +1113,10 @@ public final class TranslationScreenModel {
     sender.updatePreferences { $0.reading = choice }
   }
 
-  /// テストで、送っている途中の処理が終わるまで待つ
+  /// テストで、送っている途中の処理と履歴の保存が終わるまで待つ
   func waitForSending() async {
     await task?.value
+    await historyTask?.value
   }
 
   // MARK: - 決め方

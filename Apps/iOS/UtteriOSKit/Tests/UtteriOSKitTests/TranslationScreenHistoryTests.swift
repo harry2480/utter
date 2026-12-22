@@ -1,0 +1,163 @@
+import Foundation
+import Testing
+import UtterAI
+import UtterPersistence
+import UtterText
+
+@testable import UtteriOSKit
+
+/// 翻訳の履歴と翻訳の設定（iTRN-14・16）。送信と履歴は Stub に置き換え、ネットワーク・ディスクに出ない
+@MainActor
+struct TranslationScreenHistoryTests {
+  private let sender = StubTranslationScreenSender()
+  private let history = StubTranslationHistory()
+  private let copied = CopiedTexts()
+
+  private func model(historyEnabled: Bool = true) -> TranslationScreenModel {
+    history.isEnabled = historyEnabled
+    let copied = copied
+    return TranslationScreenModel(
+      sender: sender, detector: StubLanguageDetector(.language(.english)),
+      dictionaryTerms: { [] }, copy: { copied.texts.append($0) }, history: history)
+  }
+
+  private func translated(_ model: TranslationScreenModel) async {
+    model.input = "Thanks."
+    model.translate()
+    await model.waitForSending()
+  }
+
+  @Test("iTRN-14: 訳し終えたら1件保存し、言い直し・続きの質問のたびに同じ件を保存し直す")
+  func recordsSameEntry() async {
+    sender.answers = ["くだけた言い方です。"]
+    let model = model()
+
+    await translated(model)
+    model.adjust(.shorter)
+    await model.waitForSending()
+    model.ask("どんな場面で使う？")
+    await model.waitForSending()
+
+    #expect(history.recorded.count == 3)
+    #expect(Set(history.recorded.map(\.id)).count == 1)
+    let last = history.recorded.last
+    #expect(last?.source == "Thanks.")
+    #expect(last?.target == "ja")
+    #expect(last?.candidates.first?.text == "ありがとう。")
+    #expect(last?.followUps.map(\.answer) == ["くだけた言い方です。"])
+  }
+
+  @Test("iTRN-14: 設定で無効なら残さない。添削・会話は残さない")
+  func skipsWhenDisabledOrNotTranslation() async {
+    let disabled = model(historyEnabled: false)
+    await translated(disabled)
+    #expect(history.recorded.isEmpty)
+
+    let model = model()
+    model.input = "Thanks lot."
+    model.proofread()
+    await model.waitForSending()
+    model.startNew()
+    model.input = "A: Hello"
+    model.translateConversation()
+    await model.waitForSending()
+
+    #expect(history.recorded.isEmpty)
+  }
+
+  @Test("iTRN-14: 履歴から開くと送らずに訳案を出し、コピーだけ使える（言い直し・訳し直しはしない）")
+  func opensHistoryWithoutSending() async {
+    let entry = TranslationHistoryEntry(
+      createdAt: Date(), source: "Hello", sourceLanguage: "en", target: "ja",
+      candidates: [.init(tone: "natural", text: "こんにちは"), .init(tone: "unknown", text: "x")],
+      note: "挨拶です。", followUps: [.init(question: "Q", answer: "A")])
+    history.stored = [entry]
+    let model = model()
+
+    await model.loadHistory()
+    model.openHistory(model.historyEntries[0])
+    model.chooseTarget(.english)
+    await model.waitForSending()
+
+    #expect(sender.requests.isEmpty)
+    #expect(model.isHistoryEntry)
+    #expect(model.phase == .finished)
+    #expect(model.candidates.map(\.text) == ["こんにちは"])
+    #expect(model.target == .japanese)
+    #expect(model.followUps.map(\.answer) == ["A"])
+    #expect(!model.canFollowUp)
+    model.copySelected()
+    #expect(copied.texts == ["こんにちは"])
+    model.startNew()
+    #expect(!model.isHistoryEntry)
+  }
+
+  @Test("iTRN-14: 一覧から1件・すべて消せる")
+  func removesHistory() async {
+    let first = TranslationHistoryEntry(
+      createdAt: Date(), source: "a", sourceLanguage: nil, target: "ja",
+      candidates: [.init(tone: "natural", text: "あ")], note: nil)
+    let second = TranslationHistoryEntry(
+      createdAt: Date(), source: "b", sourceLanguage: nil, target: "ja",
+      candidates: [.init(tone: "natural", text: "い")], note: nil)
+    history.stored = [first, second]
+    let model = model()
+    await model.loadHistory()
+
+    await model.removeHistory(first.id)
+    #expect(model.historyEntries.map(\.id) == [second.id])
+    #expect(history.removed == [first.id])
+    await model.removeAllHistory()
+    #expect(model.historyEntries.isEmpty)
+    #expect(history.removedAll)
+  }
+
+  @Test("iTRN-16: 設定で選んだ値を保存する。訳す先の既定は入力画面で選び直した言語と同じ値")
+  func savesSettings() {
+    let model = model()
+
+    model.setDefaultTarget(.korean)
+    model.setShowsKeyPhrases(false)
+    model.setHistoryEnabled(false)
+    model.setHistoryRetention(.thirtyDays)
+
+    let stored = sender.storedPreferences
+    #expect(stored.lastTarget == TextLanguage.korean.rawValue)
+    #expect(model.target == .korean)
+    #expect(model.defaultTarget == .korean)
+    #expect(!stored.showsKeyPhrases)
+    #expect(!stored.historyEnabled)
+    #expect(stored.historyRetention == .thirtyDays)
+    #expect(!model.showsKeyPhrases)
+    #expect(!model.historyEnabled)
+  }
+}
+
+/// 翻訳の履歴の Stub（ディスクに出ない）
+@MainActor
+final class StubTranslationHistory: TranslationHistoryAccess {
+  var isEnabled = true
+  var stored: [TranslationHistoryEntry] = []
+  private(set) var recorded: [TranslationHistoryEntry] = []
+  private(set) var removed: [UUID] = []
+  private(set) var removedAll = false
+  private(set) var removedExpired = false
+
+  func currentGeneration() -> InputHistoryRemovalGate.Generation {
+    InputHistoryRemovalGate().current
+  }
+
+  func record(_ entry: TranslationHistoryEntry, generation: InputHistoryRemovalGate.Generation)
+    async
+  {
+    recorded.append(entry)
+  }
+
+  func entries() async -> [TranslationHistoryEntry] { stored }
+
+  func remove(_ id: UUID) async { removed.append(id) }
+
+  func removeAll() async { removedAll = true }
+
+  func removeExpired() async { removedExpired = true }
+}
