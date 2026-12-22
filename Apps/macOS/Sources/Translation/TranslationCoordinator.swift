@@ -1119,7 +1119,11 @@ final class TranslationCoordinator {
         }
         content.phase = .finished
       }
-      recordHistory()
+      // 会話を訳す・返信を訳す（TRN-14）は、ほかの人のやり取りを含むため翻訳の履歴に残さない
+      switch kind {
+      case .conversation, .conversationReply: break
+      default: recordHistory()
+      }
     case .adjust:
       guard isCurrent(number) else { return }
       // 読み上げている前の訳案は言い直しで消えるので止める

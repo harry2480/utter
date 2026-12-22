@@ -254,7 +254,10 @@ public struct TranslationRouter: TranslationSending {
         candidates: request.tones.compactMap { tone in
           parsed.text(of: .tone(tone)).map { TranslationCandidate(tone: tone, text: $0) }
         },
-        note: parsed.text(of: .note).flatMap { $0.isEmpty ? nil : $0 }, backTranslation: nil,
+        // 会話への返信は返信だけを返す（解説は求めないため、返ってきても使わない）
+        note: request.kind.isConversationReply
+          ? nil : parsed.text(of: .note).flatMap { $0.isEmpty ? nil : $0 },
+        backTranslation: nil,
         keyPhrases: validator.keyPhrases(parsed, for: request),
         readings: validator.readings(parsed, for: request, unfinished: unfinished), usage: usage)
     case .backTranslate:
