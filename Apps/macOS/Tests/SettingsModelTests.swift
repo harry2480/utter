@@ -291,14 +291,14 @@ struct SettingsModelTests {
     var latest = store.load()
     latest.translationPreferences.modelTier = .accurate
     latest.translationPreferences.style = .natural
-    latest.translationPreferences.sendsOnEnter = false
+    latest.translationPreferences.sendsOnEnter = true
     try store.save(latest)
 
     #expect(model.save())
 
     let loaded = store.load().translationPreferences
     #expect(loaded.modelTier == .accurate)
-    #expect(!loaded.sendsOnEnter)
+    #expect(loaded.sendsOnEnter)
     // この画面で編集した値は編集した値のまま
     #expect(loaded.style == .literal)
   }

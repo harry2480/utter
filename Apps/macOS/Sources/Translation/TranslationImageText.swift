@@ -3,7 +3,7 @@ import Foundation
 import UniformTypeIdentifiers
 import Vision
 
-/// 画像を翻訳（TRN-14）で、画像の中の文字を Mac の中で読み取る。画像そのものは外へ送らない（読み取った文字だけを入力欄に入れる）
+/// 画像を翻訳（TRN-14）で、画像の中の文字を Mac の中で読み取る。画像そのものは外へ送らない（読み取った文字だけを入力欄に入れて訳す）
 protocol TranslationImageTextReading: Sendable {
   /// 画像の中の文字を、読む順に1行ずつ返す。読めない画像なら投げる
   func readLines(in data: Data) async throws -> [String]
@@ -88,6 +88,17 @@ enum TranslationImageInput: Equatable, Sendable {
   static func appending(_ text: String, to draft: String) -> String {
     if draft.allSatisfy(\.isWhitespace) { return text }
     return draft + (draft.hasSuffix("\n") ? "" : "\n") + text
+  }
+
+  /// 読み取った文字をそのまま訳すか。打ちかけの文があるとき（まとめて送らない）・会話の入力のとき（何枚も入れる）・
+  /// 長すぎるとき・訳している途中は、足すだけにして、確かめてから送れるようにする
+  static func translatesRightAway(
+    previousDraft: String, text: String, isTranslateMode: Bool, isConversation: Bool,
+    isTranslating: Bool, maxCharacters: Int
+  ) -> Bool {
+    isTranslateMode && !isConversation && !isTranslating
+      && previousDraft.allSatisfy(\.isWhitespace)
+      && text.trimmingCharacters(in: .whitespacesAndNewlines).count <= maxCharacters
   }
 
   static func isImageFile(_ url: URL) -> Bool {

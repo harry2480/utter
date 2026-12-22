@@ -130,4 +130,23 @@ struct TranslationImageTextTests {
     #expect(await read.value == nil)
     #expect(model.imageReadState == .idle)
   }
+
+  @Test("TRN-14: 読み取った文字は、入力欄が空で訳す欄のときだけそのまま訳す")
+  func translatesRightAwayOnlyWhenEmpty() {
+    func check(
+      _ previous: String = "", _ text: String = "Hello.", translate: Bool = true,
+      conversation: Bool = false, translating: Bool = false
+    ) -> Bool {
+      TranslationImageInput.translatesRightAway(
+        previousDraft: previous, text: text, isTranslateMode: translate,
+        isConversation: conversation, isTranslating: translating, maxCharacters: 10)
+    }
+    #expect(check())
+    #expect(check(" \n"))
+    #expect(!check("打ちかけ"))
+    #expect(!check(translate: false))
+    #expect(!check(conversation: true))
+    #expect(!check(translating: true))
+    #expect(!check("", String(repeating: "a", count: 11)))
+  }
 }

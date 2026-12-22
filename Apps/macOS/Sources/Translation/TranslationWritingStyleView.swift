@@ -7,6 +7,8 @@ import UtterPersistence
 struct TranslationWritingStyleBar: View {
   let model: TranslationPanelModel
   let actions: TranslationPanelActions
+  /// 独自の指示の欄で送るキー（入力欄と同じ）を押したとき。入力欄の文を訳す
+  var submit: () -> Void = {}
 
   private var isTargetJapanese: Bool { model.emptyTarget == .japanese }
 
@@ -89,15 +91,18 @@ struct TranslationWritingStyleBar: View {
     let isTooLong = instruction.count > TranslationWritingStyle.maxInstructionCharacters
     let isFull = model.writingStyles.customStyles.count >= TranslationWritingStyle.maxCustomStyles
     return VStack(alignment: .leading, spacing: 6) {
-      TextField(
-        "例: 子どもに話しかけるように簡単な言葉を使って",
-        text: Binding(get: { model.customInstruction }, set: { model.customInstruction = $0 })
+      // 入力欄と同じキー（Enter・⌘Enter・⌃Enter。「Enter キーで送信」がオフなら Ctrl+Enter・⌘Enter）で、入力欄の文を訳す
+      AskQuestionFieldView(
+        text: Binding(get: { model.customInstruction }, set: { model.customInstruction = $0 }),
+        placeholder: "例: 子どもに話しかけるように簡単な言葉を使って", isEnabled: true,
+        accessibilityLabel: "独自の指示", allowsNewline: false,
+        submitModifier: model.composeKeys.submit,
+        extraSubmitModifiers: model.composeKeys.extraSubmit, focusesOnAppear: false,
+        onSubmit: submit
       )
-      .textFieldStyle(.plain)
-      .padding(.horizontal, 12)
+      .padding(.horizontal, 8)
       .frame(height: 34)
       .background(UtterTheme.translationRow, in: RoundedRectangle(cornerRadius: 10))
-      .accessibilityLabel("独自の指示")
       HStack {
         Text(
           isTooLong
@@ -328,6 +333,18 @@ private struct TranslationWritingStyleEditor: View {
         Button("保存") { save(style) }
           .keyboardShortcut(.defaultAction)
           .disabled(!style.isUsable)
+          // 指示の欄（改行を入れられる）の中でも、⌘Enter・⌃Enter で保存する
+          .background {
+            Group {
+              Button("") { save(style) }.keyboardShortcut(.return, modifiers: .command)
+              Button("") { save(style) }.keyboardShortcut(.return, modifiers: .control)
+            }
+            .disabled(!style.isUsable)
+            // 隠したボタンのショートカットは効かないため、見えなくするだけにする
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+          }
       }
     }
     .padding(22)
