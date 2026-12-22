@@ -168,6 +168,8 @@ public final class TranslationScreenModel {
   /// いまの翻訳を履歴に残すときの件。1回の翻訳につき1件で、言い直し・訳す先の切り替え・続きの質問のたびに同じ件を保存し直す
   @ObservationIgnored private var historyRecord: HistoryRecord?
   @ObservationIgnored private var historyTask: Task<Void, Never>?
+  /// 一覧を消す操作（1件・すべて・オフ）の番号。読み込みの間に進んでいれば、古い一覧で上書きしない
+  @ObservationIgnored private var historyChangeCount = 0
 
   private struct HistoryRecord {
     let id: UUID
@@ -823,11 +825,15 @@ public final class TranslationScreenModel {
   public func loadHistory() async {
     // 訳し終えた直後でも今の件が出るよう、積んである保存を待ってから読む
     await historyTask?.value
-    historyEntries = await history?.entries() ?? []
+    let changeCount = historyChangeCount
+    let loaded = await history?.entries() ?? []
+    guard changeCount == historyChangeCount else { return }
+    historyEntries = loaded
   }
 
   /// 履歴を1件消す
   public func removeHistory(_ id: UUID) async {
+    historyChangeCount += 1
     historyEntries.removeAll { $0.id == id }
     // 今出している件を消したら、この後の言い直し・質問でも、積んである保存でも書き戻さない
     if historyRecord?.id == id { historyRecord = nil }
@@ -837,6 +843,7 @@ public final class TranslationScreenModel {
 
   /// 履歴をすべて消す（設定の「履歴をすべて削除」）
   public func removeAllHistory() async {
+    historyChangeCount += 1
     historyEntries = []
     await history?.removeAll()
   }
@@ -892,6 +899,7 @@ public final class TranslationScreenModel {
     historyEnabled = enabled
     sender.updatePreferences { $0.historyEnabled = enabled }
     if !enabled {
+      historyChangeCount += 1
       historyRecord = nil
       historyEntries = []
     }
