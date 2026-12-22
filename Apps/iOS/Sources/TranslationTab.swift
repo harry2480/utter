@@ -35,7 +35,7 @@ struct TranslationTab: View {
           } else {
             resultContent
           }
-          Text("原文と訳案は、送信に同意した場合だけ Anthropic（Claude API）へ送ります。")
+          Text("原文と訳案は、送信に同意した場合だけ Anthropic（Claude API）へ送ります。選んだ文脈・文体の指示も添えます。履歴は残しません。")
             .font(.system(size: 12))
             .foregroundStyle(Color.utterSecondary)
             .padding(.horizontal, 4)
@@ -71,7 +71,9 @@ struct TranslationTab: View {
         TranslationWritingStyleManageSheet(model: model)
       }
       // 本文の最後に「@」を打ったら、文脈の候補を開く（iTRN-09）
-      .onChange(of: model.input) {
+      // メールアドレス・貼り付け・消したときに開かないよう、行頭か空白のあとに @ を1文字打ち足したときだけにする
+      .onChange(of: model.input) { old, new in
+        guard new.dropLast() == old, old.last?.isWhitespace ?? true else { return }
         if model.consumeTrailingAtSign() { isPickingSituation = true }
       }
     }
@@ -152,6 +154,7 @@ struct TranslationTab: View {
         .buttonStyle(UtterOutlineButtonStyle())
         .frame(maxWidth: 120)
         .disabled(!model.canProofread)
+        .accessibilityHint(model.canTranslate && !model.canProofread ? "リンクは添削しません" : "")
         Button("翻訳する") {
           focus = nil
           model.translate()
@@ -177,12 +180,15 @@ struct TranslationTab: View {
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: 8) {
             ForEach(model.writingStyles.visibleStyles) { style in
+              // 独自の指示が空なら選んだ文体を送るため、そのときは選んだ表示のままにする
               let selected =
-                model.writingStyles.selectedID == style.id && !model.isCustomInstructionOpen
+                model.writingStyles.selectedID == style.id
+                && (!model.isCustomInstructionOpen
+                  || model.customInstruction.allSatisfy(\.isWhitespace))
               Button(style.name) { model.selectWritingStyle(style.id) }
                 .buttonStyle(.bordered)
                 .tint(selected ? Color.accentColor : Color.utterText)
-                .accessibilityValue(selected ? "選んでいます" : "")
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
             Button {
               model.isCustomInstructionOpen.toggle()
@@ -192,6 +198,7 @@ struct TranslationTab: View {
             .buttonStyle(.bordered)
             .tint(model.isCustomInstructionOpen ? Color.accentColor : Color.utterText)
             .accessibilityLabel("独自の指示を書く")
+            .accessibilityValue(model.isCustomInstructionOpen ? "開いています" : "閉じています")
           }
           .buttonBorderShape(.capsule)
           .font(.system(size: 14))
@@ -213,7 +220,17 @@ struct TranslationTab: View {
             Button("また使えるように保存") { model.saveCustomInstruction() }
               .font(.system(size: 13))
               .disabled(
-                count == 0 || count > TranslationWritingStyle.maxInstructionCharacters)
+                count == 0 || count > TranslationWritingStyle.maxInstructionCharacters
+                  || model.writingStyles.customStyles.count
+                    >= TranslationWritingStyle.maxCustomStyles
+              )
+          }
+          if model.isCustomInstructionTooLong {
+            Text(
+              "独自の指示が\(TranslationWritingStyle.maxInstructionCharacters)文字を超えているため、翻訳できません。短くしてください。"
+            )
+            .font(.system(size: 12))
+            .foregroundStyle(Color.red)
           }
         }
         Button("文体を管理") { isManagingStyles = true }
@@ -231,6 +248,7 @@ struct TranslationTab: View {
         Text("@ \(situation)")
           .font(.system(size: 14))
           .lineLimit(2)
+          .accessibilityLabel("文脈：\(situation)")
         Button {
           model.setSituation(nil)
         } label: {
