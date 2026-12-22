@@ -10,7 +10,8 @@ struct LaunchAtLoginSection: View {
     SettingsCardSection(title: "起動") {
       UtterToggleRow(
         title: "ログイン時に開く",
-        detail: "Mac にログインしたときに utter をメニューバーに常駐させます。ウィンドウは開きません。切り替えるとすぐに反映します。",
+        detail:
+          "Mac にログインしたときに utter をメニューバーに常駐させます。初回セットアップの途中と、復旧できる録音があるときを除き、ウィンドウは開きません。切り替えるとすぐに反映します。",
         isOn: Binding(get: { model.isOn }, set: { model.setEnabled($0) }))
       if model.needsApproval {
         UtterCardDivider()
