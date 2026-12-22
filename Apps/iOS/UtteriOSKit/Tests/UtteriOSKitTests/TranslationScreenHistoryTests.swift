@@ -112,6 +112,21 @@ struct TranslationScreenHistoryTests {
     #expect(history.removedAll)
   }
 
+  @Test("iTRN-14: 今出している件を消したら、その後の言い直しでも書き戻さない")
+  func removedEntryIsNotRecordedAgain() async {
+    let model = model()
+    await translated(model)
+    guard let id = history.recorded.last?.id else {
+      Issue.record("保存されていない")
+      return
+    }
+    await model.removeHistory(id)
+    let count = history.recorded.count
+    model.adjust(.shorter)
+    await model.waitForSending()
+    #expect(history.recorded.count == count)
+  }
+
   @Test("iTRN-16: 設定で選んだ値を保存する。訳す先の既定は入力画面で選び直した言語と同じ値")
   func savesSettings() {
     let model = model()

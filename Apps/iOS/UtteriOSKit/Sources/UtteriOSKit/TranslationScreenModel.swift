@@ -805,12 +805,17 @@ public final class TranslationScreenModel {
 
   /// 履歴の一覧を読み直す
   public func loadHistory() async {
+    // 訳し終えた直後でも今の件が出るよう、積んである保存を待ってから読む
+    await historyTask?.value
     historyEntries = await history?.entries() ?? []
   }
 
   /// 履歴を1件消す
   public func removeHistory(_ id: UUID) async {
     historyEntries.removeAll { $0.id == id }
+    // 今出している件を消したら、この後の言い直し・質問でも、積んである保存でも書き戻さない
+    if historyRecord?.id == id { historyRecord = nil }
+    await historyTask?.value
     await history?.remove(id)
   }
 
