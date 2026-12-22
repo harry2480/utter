@@ -58,9 +58,10 @@ public final class MainAppTranslationHistory: TranslationHistoryAccess {
     let settings = settings
     let date = now()
     let store = store
-    // 本体アプリの入力欄で打った文のため、パスワード欄などの判定はない（許可として渡す）
+    // 本体アプリの入力欄で打った文のため、パスワード欄などの判定はない（許可として渡す）。
+    // アプリが空だと判定不能として保存を拒否されるため、自アプリを表す固定の名前を渡す
     let decision = SensitiveInputPolicy().decide(
-      SensitiveInputContext(secureField: .off, secureEventInput: .off, app: nil))
+      SensitiveInputContext(secureField: .off, secureEventInput: .off, app: "utter"))
     _ = try? await Task.detached {
       try store().record(
         entry, startDecision: decision, generation: generation, now: date,

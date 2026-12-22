@@ -167,6 +167,33 @@ struct TranslationScreenHistoryTests {
   }
 }
 
+/// 本番の履歴の読み書き（メモリの中のデータベースを使う）
+@MainActor
+struct MainAppTranslationHistoryTests {
+  @Test("iTRN-14: 本番の読み書きで、有効なら保存して読め、無効なら保存しない", arguments: [true, false])
+  func recordsToDatabase(enabled: Bool) async throws {
+    let database = try UtterDatabase.inMemory()
+    var settings = AppSettings()
+    settings.translationPreferences.historyEnabled = enabled
+    let history = MainAppTranslationHistory(
+      settings: { [settings] in settings }, database: { database })
+    let sender = StubTranslationScreenSender()
+    let model = TranslationScreenModel(
+      sender: sender, detector: StubLanguageDetector(.language(.english)),
+      dictionaryTerms: { [] }, copy: { _ in }, history: history)
+    model.input = "Thanks."
+    model.translate()
+    await model.waitForSending()
+
+    let stored = try TranslationHistoryStore(
+      database: database, removalGate: InputHistoryRemovalGate()
+    ).entries(limit: 10)
+    #expect(stored.map(\.source) == (enabled ? ["Thanks."] : []))
+    await model.loadHistory()
+    #expect(model.historyEntries.count == stored.count)
+  }
+}
+
 /// 翻訳の履歴の Stub（ディスクに出ない）
 @MainActor
 final class StubTranslationHistory: TranslationHistoryAccess {
