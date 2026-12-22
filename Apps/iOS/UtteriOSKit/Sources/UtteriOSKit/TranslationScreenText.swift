@@ -118,6 +118,7 @@ public enum TranslationScreenText {
     case .tooManyFollowUps: "続けて質問できる回数の上限に達しました。あたらしく翻訳してください。"
     case .alreadyInTarget: "原文はすでに訳す先の言語です。上で別の言語を選ぶと訳せます。"
     case .sensitiveInput: "送信しない入力先と判定したため、送信しませんでした。"
+    case .linkAsConversation: "リンクは会話として訳せません。やり取りの本文を貼り付けてください。"
     case .stopped: "中断しました。"
     case .failed: "訳案を取得できませんでした。もう一度押すと送り直します。"
     }
@@ -140,6 +141,8 @@ public enum TranslationScreenProblem: Hashable, Sendable {
   case tooManyFollowUps
   case alreadyInTarget
   case sensitiveInput
+  /// 会話を翻訳の入力がリンクだけ（iTRN-13。リンクは会話として訳さない）
+  case linkAsConversation
   case stopped
   case failed
 
