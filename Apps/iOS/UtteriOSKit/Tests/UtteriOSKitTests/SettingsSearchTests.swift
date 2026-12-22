@@ -85,6 +85,7 @@ struct SettingsSearchTests {
     ("キーフレーズ", .translation),
     ("保持期間", .translation),
     ("訳す先の既定", .translation),
+    ("utter で翻訳", .translation),
     ("履歴を出す", .history),
     ("ライブ変換", .keyboardInput),
     ("学習する", .keyboardInput),

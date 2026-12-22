@@ -55,6 +55,8 @@ struct UtterApp: App {
   private let keyboardCustomization: KeyboardCustomizationModel
   /// 翻訳のタブ（iTRN-01〜07）
   private let translation: TranslationScreenModel
+  /// 共有から翻訳（iTRN-15）の受け渡し。App Group を設定したときだけ
+  private let translationShare: TranslationShareHandoffStore?
 
   init() {
     let speechEngine = Self.speechEngine()
@@ -110,6 +112,9 @@ struct UtterApp: App {
       settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, budgetSource: budgetSource,
       usage: usage)
     let historyDatabase = InputHistoryDatabaseOpener(directory: Self.historyDirectory())
+    translationShare = appGroupIdentifier.flatMap {
+      TranslationShareHandoffStore(groupIdentifier: $0)
+    }
     let translationHistory = MainAppTranslationHistory(
       settings: { AppSettingsStore(defaults: .standard).load() },
       database: { try historyDatabase.database() })
@@ -248,7 +253,7 @@ struct UtterApp: App {
         signingExpiry: signingExpiry, history: history, usageStatistics: usageStatistics,
         dailyCharacterCounts: dailyCharacterCounts, dictionary: dictionary,
         keyboardInput: keyboardInput, keyboardCustomization: keyboardCustomization,
-        translation: translation
+        translation: translation, translationShare: translationShare
       )
       .onOpenURL { url in openedByURL(url) }
       .sheet(item: $editingResult) { editing in
@@ -287,6 +292,12 @@ struct UtterApp: App {
       }
     case .editResult(let sessionID):
       editingResult = EditingResult(sessionID: sessionID)
+    case .translateShared(let handoffID):
+      // 共有拡張が置いた受け渡しを1回だけ読み、翻訳のタブの入力欄に入れる（自動では送らない, iTRN-15）
+      if let handoff = translationShare?.take(handoffID, now: Date()) {
+        let translation = translation
+        Task { await translation.receiveShared(handoff) }
+      }
     case nil:
       return
     }
