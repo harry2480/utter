@@ -90,7 +90,9 @@ public final class TranslationScreenModel {
   }
 
   /// 入力欄の文
-  public var input = ""
+  public var input = "" {
+    didSet { if input.isEmpty { inputHasImageText = false } }
+  }
   public private(set) var phase = Phase.input
   /// いま出している（出そうとしている）結果の種類
   public private(set) var resultKind = ResultKind.translation
@@ -186,7 +188,12 @@ public final class TranslationScreenModel {
   @ObservationIgnored private var targetChosenForInput = false
   /// 入力の途中で履歴を開いたときの下書き。履歴から「あたらしく翻訳」で戻すと入力欄に戻す
   @ObservationIgnored private var draftBeforeHistory:
-    (input: String, situation: String?, customInstruction: String, isCustomInstructionOpen: Bool)?
+    (
+      input: String, situation: String?, customInstruction: String, isCustomInstructionOpen: Bool,
+      hasImageText: Bool
+    )?
+  /// 入力欄に、画像から読み取った文字が入っている。その訳は履歴に残さない（iTRN-07）
+  @ObservationIgnored private var inputHasImageText = false
 
   /// - Parameters:
   ///   - sender: 送信の口
@@ -350,9 +357,9 @@ public final class TranslationScreenModel {
     resultKind = kind
     // 文体は打った文を訳すときと、会話の返信を訳すときだけ添える（添削・画像には添えない, iTRN-12）
     resultWritingStyle = kind == .translation || kind == .conversation ? appliedWritingStyle : nil
-    // 履歴に残すのは打った文の翻訳だけ（設定で有効なときだけ, iTRN-14）
+    // 履歴に残すのは打った文の翻訳だけ（設定で有効なときだけ, iTRN-14）。画像から読み取った文字を含むときは残さない
     historyRecord =
-      if kind == .translation, let history, history.isEnabled {
+      if kind == .translation, !inputHasImageText, let history, history.isEnabled {
         HistoryRecord(id: UUID(), createdAt: Date(), generation: history.currentGeneration())
       } else {
         nil
@@ -469,6 +476,7 @@ public final class TranslationScreenModel {
     target = TextLanguage(rawValue: preferences.lastTarget ?? preferences.defaultTarget)
     if let draft {
       input = draft.input
+      inputHasImageText = draft.hasImageText
       situation = draft.situation
       customInstruction = draft.customInstruction
       isCustomInstructionOpen = draft.isCustomInstructionOpen
@@ -861,7 +869,8 @@ public final class TranslationScreenModel {
     // 入力の途中なら、打った文を「あたらしく翻訳」で戻せるように取っておく
     let draft =
       phase == .input
-      ? (input, situation, customInstruction, isCustomInstructionOpen) : draftBeforeHistory
+      ? (input, situation, customInstruction, isCustomInstructionOpen, inputHasImageText)
+      : draftBeforeHistory
     startNew()
     draftBeforeHistory = draft
     isHistoryEntry = true
@@ -884,23 +893,37 @@ public final class TranslationScreenModel {
   // MARK: - 共有から翻訳（iTRN-15）
 
   /// 共有拡張から受け取ったものを入力欄に入れる。画像は端末の中で文字を読み取ってから入れる。
-  /// 自動では送らず、利用者が「翻訳する」を押したときだけ訳す。送っている途中・出している結果は止めて、空の入力に戻してから入れる
+  /// 自動では送らず、利用者が「翻訳する」を押したときだけ訳す。送っている途中・出している結果は止めて入力に戻す。
+  /// 打ちかけの文（履歴を開く前のものも）は消さずに、その後ろに足す
   public func receiveShared(_ handoff: TranslationShareHandoff) async {
-    // 履歴を開く前の下書き（文脈・独自の指示）を、受け取った文に添えない
-    draftBeforeHistory = nil
     switch handoff {
     case .text(let text):
       let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !trimmed.isEmpty else { return }
-      startNew()
-      input = trimmed
+      prepareInputForShared()
+      appendToInput(trimmed)
       sharedArrival += 1
     case .image(let data):
       guard !data.isEmpty else { return }
-      startNew()
+      prepareInputForShared()
       sharedArrival += 1
       await readImage(data, sendsAfterReading: false)
     }
+  }
+
+  private func prepareInputForShared() {
+    if phase != .input { startNew() }
+    // 打ちかけの文がなければ、前に選んだ文脈・独自の指示を受け取った文に添えない
+    if input.allSatisfy(\.isWhitespace), !isConversationComposing { startNew() }
+  }
+
+  /// 打ちかけの文があれば、改行してその後ろに足す
+  private func appendToInput(_ text: String) {
+    guard !input.allSatisfy(\.isWhitespace) else {
+      input = text
+      return
+    }
+    input += (input.hasSuffix("\n") ? "" : "\n") + text
   }
 
   // MARK: - 設定（iTRN-16）
@@ -1044,12 +1067,10 @@ public final class TranslationScreenModel {
     }
     imageReadState = .idle
     // 打ちかけの文・会話の入力があるときは後ろに足すだけにして、確かめてから送れるようにする（macOS と同じ）
-    guard input.allSatisfy(\.isWhitespace), !isConversationComposing else {
-      input += (input.hasSuffix("\n") || input.isEmpty ? "" : "\n") + text
-      return
-    }
-    input = text
-    if sendsAfterReading { begin(.image) }
+    let hasDraft = !input.allSatisfy(\.isWhitespace) || isConversationComposing
+    appendToInput(text)
+    inputHasImageText = true
+    if sendsAfterReading, !hasDraft { begin(.image) }
   }
 
   /// 画像を翻訳の結果を、読み取った文と訳の組にする。訳は行の対応を保つとは限らないため、

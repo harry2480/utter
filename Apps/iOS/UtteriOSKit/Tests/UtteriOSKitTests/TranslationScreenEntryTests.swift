@@ -52,7 +52,6 @@ struct TranslationScreenEntryTests {
   @Test("iTRN-15: 共有で受け取った画像は、文字を読み取って入力欄に入れるだけで送らない")
   func receivesSharedImageWithoutSending() async {
     let model = model(imageReader: StubImageTextReader(lines: ["Hello", "Thanks"]))
-    model.input = "typing"
 
     await model.receiveShared(.image(Data([1, 2, 3])))
 
@@ -61,6 +60,18 @@ struct TranslationScreenEntryTests {
     #expect(model.input == "Hello\nThanks")
     #expect(model.imageReadState == .idle)
     #expect(model.sharedArrival == 1)
+  }
+
+  @Test("iTRN-15: 打ちかけの文があれば、共有で受け取った文・画像の文字を後ろに足す")
+  func appendsSharedToDraft() async {
+    let model = model(imageReader: StubImageTextReader(lines: ["Hello"]))
+    model.input = "typing"
+
+    await model.receiveShared(.text("Shared"))
+    await model.receiveShared(.image(Data([1])))
+
+    #expect(model.input == "typing\nShared\nHello")
+    #expect(sender.requests.isEmpty)
   }
 
   // MARK: 会話を翻訳（iTRN-13）
