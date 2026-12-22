@@ -59,6 +59,102 @@ struct TranslationScreenModelTests {
     #expect(model.note == "お礼の言い方です。")
   }
 
+  // MARK: 入力画面（iTRN-08〜10）
+
+  @Test("iTRN-09: 選んだ文脈を状況として添え、言い直しにも添える。「あたらしく翻訳」で外す")
+  func sendsSituation() async {
+    sender.events = { _ in [.finished(Self.result)] }
+    let model = model()
+    model.setSituation("  仕事のメールで ")
+
+    await translated(model)
+    model.adjust(.shorter)
+    await model.waitForSending()
+
+    #expect(sender.requests.map(\.situation) == ["仕事のメールで", "仕事のメールで"])
+    model.startNew()
+    #expect(model.situation == nil)
+  }
+
+  @Test("iTRN-09: 空白だけの文脈は外す。候補は macOS と同じ9つ")
+  func clearsBlankSituation() {
+    let model = model()
+    model.setSituation("職場のチャットで")
+    model.setSituation("   ")
+
+    #expect(model.situation == nil)
+    #expect(TranslationScreenModel.situationPresets.count == 9)
+  }
+
+  @Test("iTRN-09: 入力欄の最後の @ を取り除いて候補を開く合図にする。@ で終わらなければ何もしない")
+  func consumesTrailingAtSign() {
+    let model = model()
+    model.input = "Hello @"
+    #expect(model.consumeTrailingAtSign())
+    #expect(model.input == "Hello ")
+    #expect(!model.consumeTrailingAtSign())
+    model.input = "メール＠"
+    #expect(model.consumeTrailingAtSign())
+    #expect(model.input == "メール")
+  }
+
+  @Test("TRN-09: 文脈が長すぎるときは送らずに理由を出し、入力に戻って直せる")
+  func rejectsLongSituation() async {
+    let model = model()
+    model.setSituation(String(repeating: "あ", count: TranslationLimits.maxSituationCharacters + 1))
+
+    await translated(model)
+
+    #expect(sender.requests.isEmpty)
+    #expect(model.phase == .problem(.situationTooLong))
+    #expect(model.canEditInput)
+  }
+
+  @Test("iTRN-10: 添削は自然の1案と解説だけを求め、キーフレーズ・ヨミガナは求めない。言い直し・質問は出さない")
+  func proofreads() async {
+    sender.events = { _ in
+      [
+        .finished(
+          TranslationResult(
+            candidates: [TranslationCandidate(tone: .natural, text: "Thanks a lot.")],
+            note: "語順を直しました。", backTranslation: nil, usage: nil))
+      ]
+    }
+    let model = model()
+    model.input = "Thanks lot a."
+
+    model.proofread()
+    await model.waitForSending()
+
+    let request = sender.requests.first
+    #expect(request?.kind == .proofread)
+    #expect(request?.tones == [.natural])
+    #expect(request?.includesKeyPhrases == false)
+    #expect(request?.includesReadings == false)
+    #expect(model.resultKind == .proofread)
+    #expect(model.phase == .finished)
+    #expect(model.selectedCandidate?.text == "Thanks a lot.")
+    #expect(!model.canFollowUp)
+    model.copySelected()
+    #expect(copied.texts == ["Thanks a lot."])
+  }
+
+  @Test("iTRN-10: 添削の結果で訳す先を変えても送り直さない。あたらしく翻訳で訳す種類に戻る")
+  func proofreadIgnoresTargetChange() async {
+    sender.events = { _ in [.finished(Self.result)] }
+    let model = model()
+    model.input = "Thanks."
+    model.proofread()
+    await model.waitForSending()
+
+    model.chooseTarget(.english)
+    await model.waitForSending()
+
+    #expect(sender.requests.count == 1)
+    model.startNew()
+    #expect(model.resultKind == .translation)
+  }
+
   @Test("iTRN-01: 空白だけなら送らない")
   func ignoresBlankInput() async {
     let model = model()

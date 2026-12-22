@@ -41,6 +41,14 @@ public final class TranslationScreenModel {
     case problem(TranslationScreenProblem)
   }
 
+  /// 結果の種類（iTRN-08・10）。添削の結果には言い直し・戻し訳・続きの質問を出さない
+  public enum ResultKind: Hashable, Sendable {
+    /// 訳す（iTRN-01）
+    case translation
+    /// 添削する（iTRN-10）。直した文を訳案（自然）として、直した所と理由を解説として受け取る
+    case proofread
+  }
+
   /// 言い直しの状態（TRN-06）
   public struct Adjustment: Hashable, Sendable {
     public let adjustment: TranslationAdjustment
@@ -68,6 +76,18 @@ public final class TranslationScreenModel {
   /// 入力欄の文
   public var input = ""
   public private(set) var phase = Phase.input
+  /// いま出している（出そうとしている）結果の種類
+  public private(set) var resultKind = ResultKind.translation
+  /// 入力画面の「@ 文脈や訳し方を追加」で選んだ・書いた文脈（iTRN-09）。次に送る文に状況（TRN-06）として添える。
+  /// 送った後も、同じ原文で送り直す（もう一度・訳す先の切り替え）ときは添える。「あたらしく翻訳」で外す。
+  /// 直近の状況としては保存しない
+  public var situation: String?
+  /// 文体を調整（iTRN-12）の保存済みの状態。本体アプリの設定の中だけに保存する
+  public private(set) var writingStyles: TranslationWritingStyleSettings
+  /// 「＋」で開く独自の指示の欄を開いているか
+  public var isCustomInstructionOpen = false
+  /// 独自の指示（保存していない、この翻訳だけの文体）
+  public var customInstruction = ""
   /// 訳している原文。入力の段階では `nil`
   public private(set) var source: String?
   /// 端末の中で判定した原文の言語
@@ -104,6 +124,8 @@ public final class TranslationScreenModel {
   @ObservationIgnored private let detector: any LanguageDetecting
   @ObservationIgnored private let dictionaryTerms: @MainActor () async -> [String]
   @ObservationIgnored private let copy: @MainActor (String) -> Void
+  /// いまの結果を送ったときの文体（言い直し・返信にも同じ文体を添える）
+  @ObservationIgnored private var resultWritingStyle: TranslationAppliedWritingStyle?
   @ObservationIgnored private var task: Task<Void, Never>?
   /// 送るたびに進める。止めた・次を送った後に届いた古い出来事を捨てる
   @ObservationIgnored private var generation = 0
@@ -126,6 +148,7 @@ public final class TranslationScreenModel {
     self.dictionaryTerms = dictionaryTerms
     self.copy = copy
     let preferences = sender.preferences()
+    writingStyles = preferences.writingStyles
     target = TextLanguage(rawValue: preferences.lastTarget ?? preferences.defaultTarget)
     keyPhrasesExpanded = preferences.keyPhrasesExpanded
     modelTier = preferences.modelTier
@@ -135,9 +158,49 @@ public final class TranslationScreenModel {
 
   // MARK: - 表示
 
-  /// 「翻訳」を押せるか
+  /// 「翻訳する」を押せるか。開いている独自の指示が上限を超えていれば押せない
   public var canTranslate: Bool {
+    phase == .input && !input.allSatisfy(\.isWhitespace) && !isCustomInstructionTooLong
+  }
+
+  /// 「添削する」を押せるか（iTRN-10）。添削には文体を添えないため、独自の指示の長さは見ない。リンクは添削しない
+  public var canProofread: Bool {
     phase == .input && !input.allSatisfy(\.isWhitespace)
+      && !Self.isLink(input)
+  }
+
+  /// 入力がリンク1つだけか（添削しない・文脈を添えない, iTRN-09・10）。URL 翻訳で受け付けない長いリンクもリンクとみなす
+  static func isLink(_ text: String) -> Bool {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, !trimmed.contains(where: \.isWhitespace) else { return false }
+    return TranslationPageLink(trimmed) != nil
+      || trimmed.range(of: #"^https?://"#, options: [.regularExpression, .caseInsensitive]) != nil
+  }
+
+  /// 開いている独自の指示が上限（TRN-14）を超えているか。超えていれば、選んだ文体に黙って替えずに送らない
+  public var isCustomInstructionTooLong: Bool {
+    writingStyles.isEnabled && isCustomInstructionOpen
+      && customInstruction.trimmingCharacters(in: .whitespacesAndNewlines).count
+        > TranslationWritingStyle.maxInstructionCharacters
+  }
+
+  /// 「@ 文脈や訳し方を追加」の候補（macOS の翻訳ウィンドウの入力画面と同じ9つ, TRN-14）
+  public static let situationPresets = [
+    "主語は「私」", "主語は「私たち」", "友達とのチャットで", "職場のチャットで", "仕事のメールで",
+    "ソフトウェア開発で", "顧客対応で", "先生との会話で", "問い合わせフォームで",
+  ]
+
+  /// 文脈を選ぶ・書く（iTRN-09）。空白だけなら外す。上限（TRN-09）を超える文脈は送るときに理由を出す
+  public func setSituation(_ text: String?) {
+    let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    situation = trimmed.isEmpty ? nil : trimmed
+  }
+
+  /// 入力欄の最後に打った「@」を取り除く。取り除いたら `true`（文脈の候補を開く合図にする, iTRN-09）
+  public func consumeTrailingAtSign() -> Bool {
+    guard phase == .input, let last = input.last, last == "@" || last == "＠" else { return false }
+    input.removeLast()
+    return true
   }
 
   /// 何かを送っている途中か
@@ -151,9 +214,10 @@ public final class TranslationScreenModel {
     adjustment != nil && adjustment?.problem == nil
   }
 
-  /// 言い直し・戻し訳・続きの質問を始められるか。全体が届いた訳案があり、ほかに送っていないときだけ
+  /// 言い直し・戻し訳・続きの質問を始められるか。全体が届いた訳案があり、ほかに送っていないときだけ。
+  /// 添削の結果では使わない（iTRN-10）
   public var canFollowUp: Bool {
-    phase == .finished && !candidates.isEmpty && !isSending
+    resultKind == .translation && phase == .finished && !candidates.isEmpty && !isSending
   }
 
   /// 届き終わった訳案（届いている途中の訳案と空の訳案を除く）。コピー・言い直し・質問にはこれだけを使う
@@ -172,9 +236,10 @@ public final class TranslationScreenModel {
     return [.failed, .budgetExceeded, .stopped].contains(problem)
   }
 
-  /// 「入力に戻る」を出すか（原文が長すぎて送らなかったとき。文を残して直せるようにする）
+  /// 「入力に戻る」を出すか（原文・文脈が長すぎて送らなかったとき。文を残して直せるようにする）。
   public var canEditInput: Bool {
-    phase == .problem(.sourceTooLong)
+    guard case .problem(let problem) = phase else { return false }
+    return problem == .sourceTooLong || problem == .situationTooLong
   }
 
   /// 続きの質問を送れるか
@@ -186,9 +251,24 @@ public final class TranslationScreenModel {
 
   /// 入力欄の文を訳す（iTRN-01）。空白だけなら何もしない
   public func translate() {
+    begin(.translation)
+  }
+
+  /// 入力欄の文を、訳さずに同じ言語のまま直す（iTRN-10）。空白だけなら何もしない
+  public func proofread() {
+    guard canProofread else { return }
+    begin(.proofread)
+  }
+
+  private func begin(_ kind: ResultKind) {
     let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard phase == .input, !text.isEmpty else { return }
+    // 独自の指示が上限を超えていれば、選んだ文体に黙って替えずに送らない（添削は文体を使わないため送る）
+    if kind == .translation, isCustomInstructionTooLong { return }
     let detected = detector.detect(text)
+    resultKind = kind
+    // 文体は打った文を訳すときだけ添える（添削には添えない, iTRN-12）
+    resultWritingStyle = kind == .translation ? appliedWritingStyle : nil
     source = text
     sourceLanguage = if case .language(let language) = detected { language } else { nil }
     // 入力の画面で選んだ訳す先はそのまま使う（原文がその言語なら、送らずに別の言語を選ぶよう案内する）
@@ -208,6 +288,8 @@ public final class TranslationScreenModel {
       targetChosenForInput = true
       return
     }
+    // 添削は訳す先を使わないため、送り直さない（次に訳すときの訳す先だけを変える）
+    guard resultKind == .translation else { return }
     send()
   }
 
@@ -262,10 +344,16 @@ public final class TranslationScreenModel {
     generation += 1
     input = ""
     question = ""
+    situation = nil
     targetChosenForInput = false
+    resultKind = .translation
     phase = .input
     source = nil
     sourceLanguage = nil
+    resultWritingStyle = nil
+    // この翻訳だけの独自の指示は、次の翻訳に持ち越さない
+    customInstruction = ""
+    isCustomInstructionOpen = false
     clearResult()
   }
 
@@ -293,15 +381,16 @@ public final class TranslationScreenModel {
     phase = .translating
     let target = target
     let sourceLanguage = sourceLanguage
+    let kind = resultKind
+    let situation = situation
+    let writingStyle = Self.writingStyle(resultWritingStyle, kind: kind, target: target)
     task = Task { [weak self] in
       guard let self else { return }
       let preferences = sender.preferences()
-      let request = TranslationRequest(
-        source: source, sourceLanguage: sourceLanguage, targetLanguage: target,
-        tones: Self.tones(preferences), dictionaryTerms: await dictionaryTerms(),
-        includesKeyPhrases: preferences.showsKeyPhrases,
-        translationStyle: Self.style(preferences.style),
-        includesReadings: preferences.reading != .hidden)
+      let request = Self.request(
+        kind, source: source, sourceLanguage: sourceLanguage, target: target,
+        situation: situation, writingStyle: writingStyle,
+        dictionaryTerms: await dictionaryTerms(), preferences: preferences)
       guard number == generation else { return }
       if let issue = request.issue {
         phase = .problem(TranslationScreenProblem(.request(issue)))
@@ -350,6 +439,45 @@ public final class TranslationScreenModel {
 
   // MARK: - 訳案
 
+  /// 最初の送信（訳す・添削する）の依頼を作る。添削は自然の1案だけを求め、
+  /// キーフレーズ・ヨミガナは求めない
+  static func request(
+    _ kind: ResultKind, source: String, sourceLanguage: TextLanguage?, target: TextLanguage,
+    situation: String?, writingStyle: String? = nil, dictionaryTerms: [String],
+    preferences: TranslationPreferences
+  ) -> TranslationRequest {
+    // 文脈はリンクには使わない（iTRN-09）
+    let situation = isLink(source) ? nil : situation
+    return switch kind {
+    case .translation:
+      TranslationRequest(
+        source: source, sourceLanguage: sourceLanguage, targetLanguage: target,
+        tones: tones(preferences), dictionaryTerms: dictionaryTerms, situation: situation,
+        includesKeyPhrases: preferences.showsKeyPhrases,
+        translationStyle: style(preferences.style),
+        includesReadings: preferences.reading != .hidden, writingStyle: writingStyle)
+    case .proofread:
+      // 添削は同じ言語のまま直す（macOS と同じく、判定できた原文の言語を言語の名前として送る）
+      TranslationRequest(
+        source: source, sourceLanguage: sourceLanguage, targetLanguage: sourceLanguage ?? target,
+        tones: [.natural], dictionaryTerms: dictionaryTerms, situation: situation,
+        kind: .proofread)
+    }
+  }
+
+  /// 送る文体の指示。打った文を訳す・言い直すときだけ添え、日本語のときだけ使う文体は訳す先が日本語のときだけ
+  static func writingStyle(
+    _ style: TranslationAppliedWritingStyle?, kind: ResultKind, target: TextLanguage
+  ) -> String? {
+    guard let style, kind == .translation else { return nil }
+    if style.japaneseOnly,
+      !TranslationLanguageCheck.isAlreadyInTarget(.language(.japanese), target: target)
+    {
+      return nil
+    }
+    return style.instruction
+  }
+
   /// 選んでいる訳案をコピーする
   public func copySelected() {
     guard let candidate = selectedCandidate, phase == .finished else { return }
@@ -388,15 +516,17 @@ public final class TranslationScreenModel {
     let previous = candidates
     let target = target
     let sourceLanguage = sourceLanguage
+    let situation = Self.isLink(source) ? nil : situation
+    let writingStyle = Self.writingStyle(resultWritingStyle, kind: .translation, target: target)
     task = Task { [weak self] in
       guard let self else { return }
       let preferences = sender.preferences()
       let request = TranslationRequest(
         source: source, sourceLanguage: sourceLanguage, targetLanguage: target,
         tones: previous.map(\.tone), dictionaryTerms: await dictionaryTerms(),
-        kind: .adjust(previous: previous, adjustment: chip),
+        situation: situation, kind: .adjust(previous: previous, adjustment: chip),
         translationStyle: Self.style(preferences.style),
-        includesReadings: preferences.reading != .hidden)
+        includesReadings: preferences.reading != .hidden, writingStyle: writingStyle)
       guard number == generation else { return }
       var problem: TranslationScreenProblem = .failed
       switch await sender.translate(request) {
@@ -540,6 +670,93 @@ public final class TranslationScreenModel {
     change(&followUps[index])
   }
 
+  // MARK: - 文体を調整（iTRN-12）
+
+  /// 打った文を訳すときに添える文体。「文体を調整」がオフなら `nil`。独自の指示を書いていれば、選んだ文体より優先する
+  public var appliedWritingStyle: TranslationAppliedWritingStyle? {
+    guard writingStyles.isEnabled else { return nil }
+    let instruction = customInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+    if isCustomInstructionOpen, !instruction.isEmpty,
+      instruction.count <= TranslationWritingStyle.maxInstructionCharacters
+    {
+      return TranslationAppliedWritingStyle(name: "独自の指示", instruction: instruction)
+    }
+    return writingStyles.selectedStyle.map(TranslationAppliedWritingStyle.init)
+  }
+
+  /// 文体を調整のオン・オフ
+  public func setWritingStylesEnabled(_ enabled: Bool) {
+    updateWritingStyles { $0.isEnabled = enabled }
+  }
+
+  /// 文体を選ぶ。選んでいる文体をもう一度押すと外す
+  public func selectWritingStyle(_ id: String) {
+    updateWritingStyles { $0.selectedID = $0.selectedID == id ? nil : id }
+    isCustomInstructionOpen = false
+  }
+
+  /// 独自の指示を、また使えるように独自のスタイルとして保存する。保存できたら `true`
+  @discardableResult
+  public func saveCustomInstruction() -> Bool {
+    let instruction = customInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !instruction.isEmpty else { return false }
+    let style = TranslationWritingStyle(
+      name: Self.styleName(from: instruction), instruction: instruction, color: .green)
+    var settings = writingStyles
+    guard settings.save(style) else { return false }
+    settings.selectedID = style.id
+    updateWritingStyles { $0 = settings }
+    customInstruction = ""
+    isCustomInstructionOpen = false
+    return true
+  }
+
+  /// 独自のスタイルを追加・編集する（「文体を管理」）。保存できたら `true`
+  @discardableResult
+  public func saveWritingStyle(_ style: TranslationWritingStyle) -> Bool {
+    var settings = writingStyles
+    guard settings.save(style) else { return false }
+    updateWritingStyles { $0 = settings }
+    return true
+  }
+
+  /// 独自のスタイルを複製する（名前に「のコピー」を付ける）。複製できたら `true`
+  @discardableResult
+  public func duplicateWritingStyle(_ id: String) -> Bool {
+    guard let original = writingStyles.allStyles.first(where: { $0.id == id }) else { return false }
+    let suffix = "のコピー"
+    let limit = TranslationWritingStyle.maxNameCharacters - suffix.count
+    let copy = TranslationWritingStyle(
+      name: String(original.name.prefix(limit)) + suffix, instruction: original.instruction,
+      japaneseOnly: original.japaneseOnly, color: original.color)
+    return saveWritingStyle(copy)
+  }
+
+  /// 独自のスタイルを消す
+  public func deleteWritingStyle(_ id: String) {
+    updateWritingStyles { $0.delete(id: id) }
+  }
+
+  /// 文体を非表示にする・非表示を解除する
+  public func setWritingStyleHidden(_ hidden: Bool, id: String) {
+    updateWritingStyles { $0.setHidden(hidden, id: id) }
+  }
+
+  private func updateWritingStyles(_ change: (inout TranslationWritingStyleSettings) -> Void) {
+    var settings = writingStyles
+    change(&settings)
+    writingStyles = settings
+    sender.updatePreferences { $0.writingStyles = settings }
+  }
+
+  /// 指示の先頭から、文体の名前を作る（1行目の先頭から、名前の上限まで。macOS と同じ）
+  static func styleName(from instruction: String) -> String {
+    let firstLine =
+      instruction.split(whereSeparator: \.isNewline).first.map(String.init) ?? instruction
+    let limit = TranslationWritingStyle.maxNameCharacters
+    return firstLine.count > limit ? String(firstLine.prefix(limit - 1)) + "…" : firstLine
+  }
+
   // MARK: - 調整（TRN-16）
 
   /// AI モデルを選ぶ。次の送信から使い、いま出ている訳案は言い直さない
@@ -588,12 +805,12 @@ public final class TranslationScreenModel {
     candidates.filter { $0.tone != inProgress && !$0.text.allSatisfy(\.isWhitespace) }
   }
 
-  private static func tones(_ preferences: TranslationPreferences) -> [TranslationTone] {
+  static func tones(_ preferences: TranslationPreferences) -> [TranslationTone] {
     TranslationPreferences.normalizedTones(preferences.tones)
       .compactMap(TranslationTone.init(rawValue:))
   }
 
-  private static func style(_ choice: TranslationStyleChoice) -> TranslationStyle {
+  static func style(_ choice: TranslationStyleChoice) -> TranslationStyle {
     switch choice {
     case .literal: .literal
     case .natural: .natural
