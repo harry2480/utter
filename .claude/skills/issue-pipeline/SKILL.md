@@ -24,6 +24,7 @@ description: Issue 群を1つずつ、計画 → 実装 → レビュー → Cod
    - 直す前に、PR のブランチの作業場所に移る。`git worktree list` で PR のブランチを開いている worktree を探し、あればそこへ移る。なければ `git worktree add ../utter-<PR のブランチ> <PR のブランチ>` で作ってそこへ移る（今の Issue の作業には触れない）。どちらも `git branch --show-current` で PR のブランチにいることを確かめてから直す
    - **指摘のスレッドに日本語で返信する**（`gh api repos/<owner>/<repo>/pulls/<PR>/comments/<コメント id>/replies -f body=…`）。新しい会話（PR へのコメント）は立てない
    - 直さない指摘にも、理由を返信する
+   - レビューの本文にある設計の指摘（Architecture Findings）には返事を書かない（スレッドがなく、PR へのコメントとして新しく立ってしまうため）。直すものは直して push するだけにする
    - 2回目以降のレビューで直すのは、CLAUDE.md の「CodeRabbit の指摘への対応」の3つ（プライバシーの規約違反・ビルドや CI の失敗・普通の使い方で起きる不具合）だけにする。それ以外のエッジケースは直さず、見送る理由をスレッドに日本語で返信して `@coderabbitai approve` を頼む
    - 直した修正は `local/device-build` にも取り込む（PR の側だけを直すと、実機の版が PR より古くなる）
    - 直した後の再レビューは、枠が戻る時刻に `scripts/coderabbit-rereview.sh <PR> <時刻>` で依頼する
