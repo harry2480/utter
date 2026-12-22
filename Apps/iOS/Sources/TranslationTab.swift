@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UtterAI
 import UtterPersistence
@@ -9,12 +10,16 @@ import UtteriOSKit
 /// 入力画面は大きな入力の箱で、箱の中に「@ 文脈や訳し方を追加」、下の段に調整・「添削する」・「翻訳する」を置く（iTRN-08）。
 /// 訳す先は上の言語のボタンで選び直す（原文があれば訳し直す）。訳案はトーンのタブで切り替え、調整（言い直し）・戻して確認・コピーができる。
 /// 下の欄から訳案について続けて質問できる。添削の結果は、元の文・添削後・直したところに分けて出す（iTRN-10）。
-/// 箱の上に「文体を調整」（iTRN-12）を置く
+/// 箱の上に「文体を調整」（iTRN-12）、箱の下に「画像」（iTRN-11）・「会話」（iTRN-13）の入口を置く
 struct TranslationTab: View {
   @Bindable var model: TranslationScreenModel
   @State private var isShowingAdjust = false
   @State private var isPickingSituation = false
+  @State private var isPickingPhoto = false
+  @State private var photoItem: PhotosPickerItem?
+  @State private var isShowingCamera = false
   @State private var isManagingStyles = false
+  @State private var pasteProblem: String?
   @FocusState private var focus: Field?
 
   private enum Field { case input, question }
@@ -32,13 +37,16 @@ struct TranslationTab: View {
           if model.phase == .input {
             writingStyleCard
             inputCard
+            entryRow
           } else {
             resultContent
           }
-          Text("原文と訳案は、送信に同意した場合だけ Anthropic（Claude API）へ送ります。選んだ文脈・文体の指示も添えます。履歴は残しません。")
-            .font(.system(size: 12))
-            .foregroundStyle(Color.utterSecondary)
-            .padding(.horizontal, 4)
+          Text(
+            "原文と訳案は、送信に同意した場合だけ Anthropic（Claude API）へ送ります。選んだ文脈・文体の指示も添えます。画像は送らず、端末の中で読み取った文字だけを送ります。履歴は残しません。"
+          )
+          .font(.system(size: 12))
+          .foregroundStyle(Color.utterSecondary)
+          .padding(.horizontal, 4)
         }
         .padding(16)
       }
@@ -69,6 +77,19 @@ struct TranslationTab: View {
       }
       .sheet(isPresented: $isManagingStyles) {
         TranslationWritingStyleManageSheet(model: model)
+      }
+      .fullScreenCover(isPresented: $isShowingCamera) {
+        TranslationCameraPicker { data in readImage(data) }
+          .ignoresSafeArea()
+      }
+      // 写真ライブラリから1枚選ぶ。PhotosPicker は写真へのアクセスの許可を求めない（iTRN-11）
+      .photosPicker(isPresented: $isPickingPhoto, selection: $photoItem, matching: .images)
+      .onChange(of: photoItem) {
+        guard let item = photoItem else { return }
+        photoItem = nil
+        Task {
+          if let data = try? await item.loadTransferable(type: Data.self) { readImage(data) }
+        }
       }
       // 本文の最後に「@」を打ったら、文脈の候補を開く（iTRN-09）
       // メールアドレス・貼り付け・消したときに開かないよう、行頭か空白のあとに @ を1文字打ち足したときだけにする
@@ -124,7 +145,7 @@ struct TranslationTab: View {
     VStack(alignment: .leading, spacing: 12) {
       ZStack(alignment: .topLeading) {
         if model.input.isEmpty {
-          Text("好きな言語で入力…")
+          Text(model.isConversationComposing ? "メール・DM のやり取りを貼り付け…" : "好きな言語で入力…")
             .foregroundStyle(Color.utterSecondary)
             .padding(.top, 8)
             .padding(.leading, 5)
@@ -147,24 +168,97 @@ struct TranslationTab: View {
         }
         .accessibilityLabel("調整")
         Spacer()
-        Button("添削する") {
-          focus = nil
-          model.proofread()
+        if !model.isConversationComposing {
+          Button("添削する") {
+            focus = nil
+            model.proofread()
+          }
+          .buttonStyle(UtterOutlineButtonStyle())
+          .frame(maxWidth: 120)
+          .disabled(!model.canProofread)
+          .accessibilityHint(model.canTranslate && !model.canProofread ? "リンクは添削しません" : "")
         }
-        .buttonStyle(UtterOutlineButtonStyle())
-        .frame(maxWidth: 120)
-        .disabled(!model.canProofread)
-        .accessibilityHint(model.canTranslate && !model.canProofread ? "リンクは添削しません" : "")
-        Button("翻訳する") {
+        Button(model.isConversationComposing ? "会話を訳す" : "翻訳する") {
           focus = nil
-          model.translate()
+          if model.isConversationComposing {
+            model.translateConversation()
+          } else {
+            model.translate()
+          }
         }
         .buttonStyle(UtterFilledButtonStyle(height: 44))
         .frame(maxWidth: 130)
         .disabled(!model.canTranslate)
       }
+      if let problem = model.inputProblem {
+        Label(TranslationScreenText.text(for: problem), systemImage: "exclamationmark.circle")
+          .font(.system(size: 13))
+          .foregroundStyle(Color.utterSecondary)
+      }
     }
     .utterCard()
+  }
+
+  /// 箱の下の入口（iTRN-11・13）。「画像」は写真を選ぶ・撮影する・貼り付け、「会話」は入力画面を会話を翻訳に切り替える
+  private var entryRow: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 10) {
+        if model.canReadImages {
+          Menu {
+            Button("写真を選ぶ", systemImage: "photo.on.rectangle") { isPickingPhoto = true }
+            if TranslationCameraPicker.isAvailable {
+              Button("撮影する", systemImage: "camera") { isShowingCamera = true }
+            }
+            Button("貼り付け", systemImage: "doc.on.clipboard") {
+              if let data = TranslationPastedImage.data() {
+                pasteProblem = nil
+                readImage(data)
+              } else {
+                pasteProblem = "クリップボードに画像がありません。"
+              }
+            }
+          } label: {
+            Label("画像", systemImage: "photo")
+          }
+          .disabled(model.imageReadState == .reading)
+        }
+        Button {
+          model.isConversationComposing.toggle()
+        } label: {
+          Label("会話", systemImage: "bubble.left.and.bubble.right")
+        }
+        .tint(model.isConversationComposing ? Color.accentColor : Color.utterText)
+        .accessibilityValue(model.isConversationComposing ? "選んでいます" : "")
+        Spacer()
+      }
+      .font(.system(size: 14))
+      .buttonStyle(.bordered)
+      .buttonBorderShape(.capsule)
+      if model.isConversationComposing {
+        Text("やり取りを話し手ごとに訳します。訳したあとに、返信を書いて相手の言語に訳せます。")
+          .font(.system(size: 12)).foregroundStyle(Color.utterSecondary)
+      }
+      switch model.imageReadState {
+      case .idle:
+        if let pasteProblem {
+          Text(pasteProblem).font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
+        }
+      case .reading:
+        HStack(spacing: 8) {
+          ProgressView().controlSize(.small)
+          Text("画像から文字を読み取っています…")
+        }
+        .font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
+      case .problem(let problem):
+        Text(problem.message).font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
+      }
+    }
+    .padding(.horizontal, 4)
+  }
+
+  private func readImage(_ data: Data) {
+    focus = nil
+    Task { await model.translateImage(data) }
   }
 
   /// 文体を調整（iTRN-12）。オンにすると文体をチップで並べる。「＋」でこの翻訳だけの独自の指示を書ける
@@ -298,7 +392,9 @@ struct TranslationTab: View {
       }
       .utterCard()
     }
-    if !model.candidates.isEmpty {
+    if model.resultKind == .image, model.phase == .finished {
+      imageResultCard
+    } else if !model.candidates.isEmpty {
       candidateCard
       if let note = model.note, !note.isEmpty {
         VStack(alignment: .leading, spacing: 6) {
@@ -325,6 +421,9 @@ struct TranslationTab: View {
       ForEach(model.followUps) { followUp in
         followUpCard(followUp)
       }
+      if model.resultKind == .conversation, model.phase == .finished {
+        conversationReplyCard
+      }
     }
   }
 
@@ -342,6 +441,89 @@ struct TranslationTab: View {
     case .conversation: "相手が求めていること"
     case .translation, .image: "解説"
     }
+  }
+
+  /// 画像を翻訳の結果（iTRN-11）。読み取った文と訳を並べる
+  private var imageResultCard: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      UtterSectionLabel("画像の文字と訳（\(TranslationScreenText.name(of: model.target))）")
+      ForEach(Array(model.imagePairs.enumerated()), id: \.offset) { _, pair in
+        VStack(alignment: .leading, spacing: 4) {
+          Text(pair.source).font(.system(size: 14)).foregroundStyle(Color.utterSecondary)
+          Text(pair.translation).font(.system(size: 16, weight: .semibold))
+        }
+        .textSelection(.enabled)
+      }
+      HStack(spacing: 8) {
+        Button {
+          model.copyAllImageTranslation()
+        } label: {
+          Label(model.copiedTone != nil ? "コピーしました" : "すべてコピー", systemImage: "doc.on.doc")
+        }
+        Button {
+          model.chooseAnotherImage()
+        } label: {
+          Label("別の画像", systemImage: "photo")
+        }
+        Spacer()
+      }
+      .font(.system(size: 14))
+      .buttonStyle(.bordered)
+      .buttonBorderShape(.capsule)
+    }
+    .utterCard()
+  }
+
+  /// 「自分の返信も訳す」（iTRN-13）。会話を言い回しの参考として添え、会話の相手の言語に訳す
+  private var conversationReplyCard: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      UtterSectionLabel("自分の返信も訳す")
+      TextField("好きな言語で返事を書く", text: $model.replyDraft, axis: .vertical)
+        .lineLimit(2...6)
+        .padding(10)
+        .background(Color.utterBackground, in: RoundedRectangle(cornerRadius: 10))
+      HStack {
+        Text("会話は言い回しの参考として一緒に送ります")
+          .font(.system(size: 12)).foregroundStyle(Color.utterSecondary)
+        Spacer()
+        Button("返信を訳す") {
+          focus = nil
+          model.replyToConversation()
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .disabled(!model.canReply)
+      }
+      if let reply = model.conversationReply {
+        VStack(alignment: .leading, spacing: 6) {
+          UtterSectionLabel("返信の訳（\(TranslationScreenText.name(of: reply.target))）")
+          if let problem = reply.problem {
+            Text(TranslationScreenText.text(for: problem)).font(.system(size: 13))
+          } else if reply.isRunning, reply.text.isEmpty {
+            HStack(spacing: 8) {
+              ProgressView().controlSize(.small)
+              Text("返信を訳しています…").font(.system(size: 13))
+            }
+          } else {
+            Text(reply.text).font(.system(size: 16)).selectable(!reply.isRunning)
+            if !reply.isRunning {
+              Button {
+                model.copyConversationReply()
+              } label: {
+                Label(reply.isCopied ? "コピーしました" : "コピー", systemImage: "doc.on.doc")
+              }
+              .font(.system(size: 14))
+              .buttonStyle(.bordered)
+              .buttonBorderShape(.capsule)
+            }
+          }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.utterBackground, in: RoundedRectangle(cornerRadius: 12))
+      }
+    }
+    .utterCard()
   }
 
   private func problemCard(_ problem: TranslationScreenProblem) -> some View {
@@ -367,6 +549,8 @@ struct TranslationTab: View {
     VStack(alignment: .leading, spacing: 12) {
       if model.resultKind == .proofread {
         UtterSectionLabel("添削後")
+      } else if model.resultKind == .conversation {
+        UtterSectionLabel("会話の訳")
       }
       if model.candidates.count > 1 {
         Picker(
