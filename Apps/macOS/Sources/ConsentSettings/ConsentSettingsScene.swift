@@ -26,6 +26,9 @@ struct ConsentSettingsScene: Scene {
       ConsentSettingsView(model: model)
     }
     .windowResizability(.contentMinSize)
+    // 起動時・前回の状態の復元で開かない（ログイン時はウィンドウを開かない, WIN-06）
+    .defaultLaunchBehavior(.suppressed)
+    .restorationBehavior(.disabled)
   }
 }
 

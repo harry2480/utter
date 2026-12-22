@@ -16,6 +16,8 @@ final class SettingsModels {
   let openAIAPIKeyModel: APIKeySettingsModel
   /// 「整形の実行先と費用」タブの Sign in with ChatGPT の状態（#50）
   let chatGPTAccount: ChatGPTAccountSettingsModel
+  /// 「録音とショートカット」タブの「ログイン時に開く」の状態（WIN-06）
+  let launchAtLogin: LaunchAtLoginSettingsModel
   /// 「認識モデルと省電力」タブのモデルの取得状態。OS が管理するモデルを使うエンジンを選んだときだけ（PERM-03）
   let speechModel: SpeechModelSettingsModel?
   let sttEngine: STTEngineKind?
@@ -71,6 +73,8 @@ final class SettingsModels {
     // サインインは利用者の操作でだけ始める。作るだけではネットワークを使わない
     self.chatGPTAccount = ChatGPTAccountSettingsModel(
       session: chatGPTAccount, server: NetworkLoopbackServer(), browser: WorkspaceBrowser())
+    // 作るだけでは登録しない。状態はタブを開いたときに読む
+    launchAtLogin = LaunchAtLoginSettingsModel(service: SystemLoginItemService())
     // 作るだけで、状態の確認はタブを開いたときにする（どちらもネットワークを使わない）
     speechModel = STTEngineSetting.makeModelAssets(for: sttEngine).map {
       SpeechModelSettingsModel(assets: $0)
