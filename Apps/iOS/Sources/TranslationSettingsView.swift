@@ -12,6 +12,7 @@ struct TranslationSettingsView: View {
   /// 共有から翻訳を使えるか（App Group を設定したときだけ共有メニューに出る）
   let sharingAvailable: Bool
   @State private var isConfirmingRemoveAll = false
+  @State private var removeAllFailed = false
 
   var body: some View {
     Form {
@@ -19,11 +20,9 @@ struct TranslationSettingsView: View {
         Picker(
           "訳す先の既定",
           selection: Binding(
-            get: { model.defaultTarget }, set: { $0.map(model.setDefaultTarget) })
+            get: { model.defaultTarget }, set: { model.setDefaultTarget($0) })
         ) {
-          if model.defaultTarget == nil {
-            Text("原文の言語から決める").tag(TextLanguage?.none)
-          }
+          Text("原文の言語から決める").tag(TextLanguage?.none)
           ForEach(TranslationScreenText.languageChoices, id: \.self) { language in
             Text(TranslationScreenText.name(of: language)).tag(Optional(language))
           }
@@ -101,10 +100,15 @@ struct TranslationSettingsView: View {
       "翻訳の履歴をすべて削除しますか？", isPresented: $isConfirmingRemoveAll, titleVisibility: .visible
     ) {
       Button("すべて削除", role: .destructive) {
-        Task { await model.removeAllHistory() }
+        Task { removeAllFailed = await !model.removeAllHistory() }
       }
     } message: {
       Text("削除した履歴は元に戻せません。")
+    }
+    .alert("履歴を削除できませんでした", isPresented: $removeAllFailed) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text("履歴は残っています。時間をおいて、もう一度削除してください。")
     }
   }
 }
