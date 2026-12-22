@@ -90,6 +90,28 @@ struct TranslationShareHandoffStoreTests {
     #expect(files().isEmpty)
   }
 
+  @Test("iTRN-15: 期限内の画像が残っていても次を置け、いちばん新しい画像を読む。見出しのない画像は消す")
+  func keepsAliveImageOnSave() throws {
+    let old = try store.saveImage(Data([1]), now: now)
+    let orphan = directory.url.appending(path: "\(UUID().uuidString).image")
+    try Data([9]).write(to: orphan)
+    let new = try store.saveImage(Data([2]), now: now.addingTimeInterval(60))
+
+    #expect(
+      Set(files().map(\.lastPathComponent))
+        == Set([old, new].flatMap { ["\($0.uuidString).json", "\($0.uuidString).image"] }))
+    #expect(store.takeLatest(now: now.addingTimeInterval(120)) == .image(Data([2])))
+    #expect(files().isEmpty)
+  }
+
+  @Test("iTRN-15: 受け渡しを端末のバックアップに含めない")
+  func excludesFromBackup() throws {
+    _ = try store.save("Hello", now: now)
+    let values = try URL(filePath: directory.url.path())
+      .resourceValues(forKeys: [.isExcludedFromBackupKey])
+    #expect(values.isExcludedFromBackup == true)
+  }
+
   @Test("iTRN-15: 30MB を超える画像・空の画像は置かない。期限を過ぎた画像は見出しごと消す")
   func rejectsLargeImagesAndExpiresThem() throws {
     #expect(throws: TranslationShareHandoffStore.SaveError.imageTooLarge) {

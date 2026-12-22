@@ -94,19 +94,25 @@ public struct TranslationShareHandoffStore: Sendable {
   /// ほかの受け渡し（前に置いて開かなかったもの）も消す（あとで今の作業を上書きしない）
   public func take(_ id: UUID, now: Date) -> TranslationShareHandoff? {
     defer { removeAll() }
-    return read(id, now: now)?.handoff
+    return header(id, now: now).flatMap { content(id, $0) }
   }
 
   /// 期限内の受け渡しのうち、いちばん新しいものを1回だけ読み、すぐ消す（URL で開けず、利用者が本体アプリを開いたとき）。
   /// ほかの受け渡しも消す
   public func takeLatest(now: Date) -> TranslationShareHandoff? {
     defer { removeAll() }
-    return ids().compactMap { read($0, now: now) }.max { $0.createdAt < $1.createdAt }?.handoff
+    // 見出しだけで新しい順に並べ、使う1件の画像だけを読む（画像を何枚もメモリに載せない）
+    let headers = ids().compactMap { id in header(id, now: now).map { (id: id, payload: $0) } }
+      .sorted { $0.payload.createdAt > $1.payload.createdAt }
+    for (id, payload) in headers {
+      if let handoff = content(id, payload) { return handoff }
+    }
+    return nil
   }
 
-  /// 期限を過ぎた受け渡しを消す（見出しのない画像も消す）
+  /// 期限を過ぎた受け渡しを消す（見出しのない画像も消す）。共有拡張はメモリが限られるため、画像は読まない
   public func removeExpired(now: Date) {
-    let alive = Set(ids().filter { read($0, now: now) != nil })
+    let alive = Set(ids().filter { header($0, now: now) != nil })
     for url in allFileURLs() {
       guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
         alive.contains(id)
@@ -122,6 +128,11 @@ public struct TranslationShareHandoffStore: Sendable {
     let id = UUID()
     do {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      // 文・画像を端末のバックアップに含めない（この専用のディレクトリだけを除外する）
+      var excluded = URLResourceValues()
+      excluded.isExcludedFromBackup = true
+      var directory = directory
+      try directory.setResourceValues(excluded)
       let options: Data.WritingOptions = [
         .atomic, .completeFileProtectionUntilFirstUserAuthentication,
       ]
@@ -135,15 +146,20 @@ public struct TranslationShareHandoffStore: Sendable {
     return id
   }
 
-  private func read(_ id: UUID, now: Date) -> (handoff: TranslationShareHandoff, createdAt: Date)? {
+  /// 期限内の見出し。画像は読まない
+  private func header(_ id: UUID, now: Date) -> Payload? {
     guard let data = try? Data(contentsOf: payloadURL(id)),
       let payload = try? JSONDecoder().decode(Payload.self, from: data)
     else { return nil }
     let age = now.timeIntervalSince(payload.createdAt)
-    guard age >= 0, age <= lifetime else { return nil }
-    if let text = payload.text { return (.text(text), payload.createdAt) }
+    return age >= 0 && age <= lifetime ? payload : nil
+  }
+
+  /// 見出しの指す文か画像
+  private func content(_ id: UUID, _ payload: Payload) -> TranslationShareHandoff? {
+    if let text = payload.text { return .text(text) }
     guard let image = try? Data(contentsOf: imageURL(id)), !image.isEmpty else { return nil }
-    return (.image(image), payload.createdAt)
+    return .image(image)
   }
 
   private func removeAll() {
