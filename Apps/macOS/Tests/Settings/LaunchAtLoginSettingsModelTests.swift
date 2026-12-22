@@ -56,6 +56,26 @@ struct LaunchAtLoginSettingsModelTests {
     #expect(model.failure?.message == "ログイン項目から外せませんでした。")
   }
 
+  @Test("WIN-06: 登録済みでエラーになっても、状態がオンなら失敗を出さない")
+  func alreadyRegistered() {
+    let service = StubLoginItemService(status: .enabled)
+    service.fails = true
+    let model = model(service)
+    model.setEnabled(true)
+    #expect(model.isOn)
+    #expect(model.failure == nil)
+  }
+
+  @Test("WIN-06: 登録がないときの解除でエラーになっても、状態がオフなら失敗を出さない")
+  func alreadyUnregistered() {
+    let service = StubLoginItemService()
+    service.fails = true
+    let model = model(service)
+    model.setEnabled(false)
+    #expect(!model.isOn)
+    #expect(model.failure == nil)
+  }
+
   @Test("WIN-06: システム設定での許可が要るときは、失敗ではなく案内を出す")
   func requiresApproval() {
     let service = StubLoginItemService(status: .requiresApproval)

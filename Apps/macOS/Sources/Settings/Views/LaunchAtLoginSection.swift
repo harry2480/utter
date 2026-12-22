@@ -15,7 +15,7 @@ struct LaunchAtLoginSection: View {
       if model.needsApproval {
         UtterCardDivider()
         UtterSettingRow(
-          title: "システム設定で許可が必要です",
+          title: "ログイン時に開くには、システム設定で許可が必要です",
           detail: "システム設定 > 一般 > ログイン項目で、utter を許可してください。"
         ) {
           Button("システム設定を開く") { model.openSystemSettings() }
