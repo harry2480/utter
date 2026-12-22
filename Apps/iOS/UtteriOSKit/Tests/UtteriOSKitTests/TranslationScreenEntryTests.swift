@@ -102,4 +102,40 @@ struct TranslationScreenEntryTests {
     model.selectWritingStyle(id)
     #expect(model.appliedWritingStyle == nil)
   }
+
+  @Test("iTRN-12: 上限を超えた独自の指示では送らず、「あたらしく翻訳」で独自の指示を外す")
+  func customInstructionLimitAndReset() async {
+    let model = model()
+    model.setWritingStylesEnabled(true)
+    model.input = "Thanks."
+    model.isCustomInstructionOpen = true
+    model.customInstruction = String(
+      repeating: "a", count: TranslationWritingStyle.maxInstructionCharacters + 1)
+    #expect(model.isCustomInstructionTooLong)
+    #expect(!model.canTranslate)
+    model.translate()
+    #expect(model.phase == .input)
+    #expect(sender.requests.isEmpty)
+    // 添削は文体を使わないため、独自の指示が長くても送れる
+    #expect(model.canProofread)
+
+    model.customInstruction = "子ども向けに"
+    sender.events = { _ in [.finished(Self.result("ありがとう"))] }
+    model.translate()
+    await model.waitForSending()
+    #expect(sender.requests.last?.writingStyle == "子ども向けに")
+    model.startNew()
+    #expect(model.customInstruction.isEmpty)
+    #expect(!model.isCustomInstructionOpen)
+  }
+
+  @Test("iTRN-10: リンクは添削しない")
+  func doesNotProofreadLink() {
+    let model = model()
+    model.input = "https://example.com/article"
+    #expect(!model.canProofread)
+    model.proofread()
+    #expect(model.phase == .input)
+    #expect(sender.requests.isEmpty)
+  }
 }

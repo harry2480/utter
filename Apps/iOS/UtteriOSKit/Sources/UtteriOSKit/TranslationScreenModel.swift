@@ -158,9 +158,22 @@ public final class TranslationScreenModel {
 
   // MARK: - 表示
 
-  /// 「翻訳する」「添削する」を押せるか
+  /// 「翻訳する」を押せるか。開いている独自の指示が上限を超えていれば押せない
   public var canTranslate: Bool {
+    phase == .input && !input.allSatisfy(\.isWhitespace) && !isCustomInstructionTooLong
+  }
+
+  /// 「添削する」を押せるか（iTRN-10）。添削には文体を添えないため、独自の指示の長さは見ない。リンクは添削しない
+  public var canProofread: Bool {
     phase == .input && !input.allSatisfy(\.isWhitespace)
+      && TranslationPageLink(input.trimmingCharacters(in: .whitespacesAndNewlines)) == nil
+  }
+
+  /// 開いている独自の指示が上限（TRN-14）を超えているか。超えていれば、選んだ文体に黙って替えずに送らない
+  public var isCustomInstructionTooLong: Bool {
+    writingStyles.isEnabled && isCustomInstructionOpen
+      && customInstruction.trimmingCharacters(in: .whitespacesAndNewlines).count
+        > TranslationWritingStyle.maxInstructionCharacters
   }
 
   /// 「@ 文脈や訳し方を追加」の候補（macOS の翻訳ウィンドウの入力画面と同じ9つ, TRN-14）
@@ -235,12 +248,15 @@ public final class TranslationScreenModel {
 
   /// 入力欄の文を、訳さずに同じ言語のまま直す（iTRN-10）。空白だけなら何もしない
   public func proofread() {
+    guard canProofread else { return }
     begin(.proofread)
   }
 
   private func begin(_ kind: ResultKind) {
     let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard phase == .input, !text.isEmpty else { return }
+    // 独自の指示が上限を超えていれば、選んだ文体に黙って替えずに送らない（添削は文体を使わないため送る）
+    if kind == .translation, isCustomInstructionTooLong { return }
     let detected = detector.detect(text)
     resultKind = kind
     // 文体は打った文を訳すときだけ添える（添削には添えない, iTRN-12）
@@ -327,6 +343,9 @@ public final class TranslationScreenModel {
     source = nil
     sourceLanguage = nil
     resultWritingStyle = nil
+    // この翻訳だけの独自の指示は、次の翻訳に持ち越さない
+    customInstruction = ""
+    isCustomInstructionOpen = false
     clearResult()
   }
 
