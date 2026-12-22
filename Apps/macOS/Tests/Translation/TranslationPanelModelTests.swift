@@ -222,6 +222,25 @@ struct TranslationPanelModelTests {
     #expect(!model.isManagingWritingStyles)
   }
 
+  @Test("TRN-14: 設定画面へ移るときは、会話として訳す文だったことも預けて戻す")
+  func keepsConversationModeForSettings() {
+    let model = TranslationPanelModel()
+    model.isConversationComposing = true
+    model.keepDraftForSettings("Alice: Hi")
+    model.reset()
+    #expect(!model.isConversationComposing)
+    #expect(model.takeKeptDraft() == "Alice: Hi")
+    #expect(model.isConversationComposing)
+  }
+
+  @Test("TRN-14: 返信の下書きはモデルに持ち、ウィンドウを閉じると消す")
+  func resetClearsConversationReplyDraft() {
+    let model = TranslationPanelModel()
+    model.conversationReplyDraft = "了解です"
+    model.reset()
+    #expect(model.conversationReplyDraft.isEmpty)
+  }
+
   @Test("TRN-14: 設定画面へ移るときは、開いていた独自の指示も預けて戻す")
   func keepsCustomInstructionForSettings() {
     let model = TranslationPanelModel()

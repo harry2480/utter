@@ -119,8 +119,17 @@ struct TranslationWindowView: View {
                 }
                 situation(content)
                 // 訳す先を変えて使えなくなった文体（関西弁など）は、送っていないため出さない
-                if let style = content.writingStyle, style.applies(to: content.target) {
+                // 会話の訳には文体を添えない（返信を訳すときだけ添える）ため、会話では出さない
+                if !content.isConversation, let style = content.writingStyle,
+                  style.applies(to: content.target)
+                {
                   appliedWritingStyleChip(style)
+                }
+                if content.isConversation, content.phase == .finished {
+                  TranslationConversationReplyCard(
+                    content: content, draft: Bindable(model).conversationReplyDraft,
+                    keys: model.composeKeys, actions: actions,
+                    onFocusChange: { model.isComposing = $0 })
                 }
               } else {
                 emptyState
@@ -379,15 +388,13 @@ struct TranslationWindowView: View {
   // MARK: - 空の状態
 
   /// 翻訳のない状態の入力画面（TRN-14）。上の大きな箱で打って訳す。
-  /// 文体・文脈・添削・画像・会話は見た目だけを置き、まだ押せない（準備中）
+  /// 文体・文脈・添削・画像を翻訳・会話を翻訳を使える
   private var emptyState: some View {
     VStack(alignment: .leading, spacing: 16) {
       emptyComposeBox
       HStack(spacing: 16) {
         imageTile
-        comingSoonTile(
-          title: "会話を翻訳", systemImage: "bubble.left.and.bubble.right", detail: "メールや DM など、文章の会話を翻訳"
-        )
+        conversationTile
       }
       HStack(spacing: 8) {
         Circle()
@@ -428,14 +435,21 @@ struct TranslationWindowView: View {
       }
       .padding(.horizontal, 8)
       .padding(.top, 2)
+      if model.isConversationComposing {
+        conversationModeBanner
+          .padding(.horizontal, 8)
+      }
       if model.writingStyles.isEnabled {
         TranslationWritingStyleBar(model: model, actions: actions)
           .padding(.horizontal, 8)
       }
       VStack(alignment: .leading, spacing: 12) {
         AskQuestionFieldView(
-          text: Bindable(model).composeDraft, placeholder: "好きな言語で入力…", isEnabled: true,
-          accessibilityLabel: "翻訳する文", allowsNewline: true,
+          text: Bindable(model).composeDraft,
+          placeholder: model.isConversationComposing
+            ? "メールや DM のやり取りを貼り付け…" : "好きな言語で入力…", isEnabled: true,
+          accessibilityLabel: model.isConversationComposing ? "訳す会話" : "翻訳する文",
+          allowsNewline: true,
           newlineModifier: model.composeKeys.newline, submitModifier: model.composeKeys.submit,
           extraSubmitModifiers: model.composeKeys.extraSubmit,
           extraNewlineModifiers: model.composeKeys.extraNewline,
@@ -457,26 +471,31 @@ struct TranslationWindowView: View {
         HStack(spacing: 10) {
           adjustButton(bottomPadding: 0)
           Spacer()
-          let isEmpty = composeDraft.allSatisfy(\.isWhitespace)
+          // 会話の入力では、リンクは会話として訳さないため押せなくする
+          let isEmpty =
+            composeDraft.allSatisfy(\.isWhitespace)
+            || (model.isConversationComposing && TranslationPageLink(composeDraft) != nil)
           // リンクはページを読ませる入口（TRN-19）のため、添削しない
           let cannotProofread = isEmpty || TranslationPageLink(composeDraft) != nil
-          Button(action: submitProofread) {
-            Text("添削する")
-              .font(.body.weight(.bold))
-              .padding(.horizontal, 18)
-              .frame(height: 40)
-              .overlay(Capsule().strokeBorder(UtterTheme.translationStroke))
-              .contentShape(Capsule())
+          if !model.isConversationComposing {
+            Button(action: submitProofread) {
+              Text("添削する")
+                .font(.body.weight(.bold))
+                .padding(.horizontal, 18)
+                .frame(height: 40)
+                .overlay(Capsule().strokeBorder(UtterTheme.translationStroke))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(
+              cannotProofread ? UtterTheme.translationSecondaryText : UtterTheme.translationText
+            )
+            .disabled(cannotProofread)
+            .help("訳さずに、同じ言語のまま誤字・文法・言い回しを直す")
           }
-          .buttonStyle(.plain)
-          .foregroundStyle(
-            cannotProofread ? UtterTheme.translationSecondaryText : UtterTheme.translationText
-          )
-          .disabled(cannotProofread)
-          .help("訳さずに、同じ言語のまま誤字・文法・言い回しを直す")
           Button(action: submitCompose) {
             HStack(spacing: 8) {
-              Text("翻訳する")
+              Text(model.isConversationComposing ? "会話を訳す" : "翻訳する")
               Image(systemName: "arrow.up")
             }
             .font(.body.weight(.bold))
@@ -492,7 +511,9 @@ struct TranslationWindowView: View {
           }
           .buttonStyle(.plain)
           .disabled(isEmpty)
-          .help("翻訳する（\(model.composeKeys.submitKeysLabel)・\(model.composeKeys.newlineLabel) で改行）")
+          .help(
+            "\(model.isConversationComposing ? "会話を訳す" : "翻訳する")（\(model.composeKeys.submitKeysLabel)・\(model.composeKeys.newlineLabel) で改行）"
+          )
         }
       }
       .padding(.horizontal, 18)
@@ -599,6 +620,60 @@ struct TranslationWindowView: View {
     .font(.callout)
   }
 
+  /// 会話を翻訳（TRN-14）の入口。押すと入力欄を会話の入力にする（もう一度押すとふつうの翻訳に戻す）
+  private var conversationTile: some View {
+    Button {
+      model.isConversationComposing.toggle()
+      model.composeFocusRequest += 1
+    } label: {
+      VStack(alignment: .leading, spacing: 8) {
+        Label("会話を翻訳", systemImage: "bubble.left.and.bubble.right")
+          .font(.body.weight(.bold))
+        Text("メールや DM など、文章の会話を翻訳")
+          .font(.callout)
+          .foregroundStyle(UtterTheme.translationSecondaryText)
+      }
+      .padding(.horizontal, 16)
+      .padding(.vertical, 14)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(
+        model.isConversationComposing ? UtterTheme.translationAccent.opacity(0.15) : Color.clear,
+        in: RoundedRectangle(cornerRadius: 18)
+      )
+      .overlay(
+        RoundedRectangle(cornerRadius: 18).strokeBorder(
+          model.isConversationComposing
+            ? UtterTheme.translationAccent : UtterTheme.translationStroke, lineWidth: 1.5)
+      )
+      .contentShape(RoundedRectangle(cornerRadius: 18))
+    }
+    .buttonStyle(.plain)
+    .help("やり取りを貼り付けて話し手ごとに訳し、訳を見ながら返信を書いて相手の言語に訳せます")
+    .accessibilityLabel("会話を翻訳")
+    .accessibilityValue(model.isConversationComposing ? "選んでいます" : "")
+  }
+
+  /// 入力欄を会話の入力にしている間の案内。押すとふつうの翻訳に戻す
+  private var conversationModeBanner: some View {
+    HStack(spacing: 8) {
+      Label("会話を翻訳", systemImage: "bubble.left.and.bubble.right")
+        .font(.callout.weight(.semibold))
+      Text("訳したあとに、返信を書いて相手の言語に訳せます")
+        .font(.caption)
+        .foregroundStyle(UtterTheme.translationSecondaryText)
+      Spacer()
+      Button {
+        model.isConversationComposing = false
+      } label: {
+        Image(systemName: "xmark.circle.fill")
+          .foregroundStyle(UtterTheme.translationSecondaryText)
+      }
+      .buttonStyle(.plain)
+      .help("ふつうの翻訳に戻す")
+      .accessibilityLabel("ふつうの翻訳に戻す")
+    }
+  }
+
   /// 画像を翻訳（TRN-14）の入口。押すと画像のファイルを選ぶ。入力欄への貼り付け・ドラッグ & ドロップでも受ける
   private var imageTile: some View {
     Button(action: chooseImageFile) {
@@ -677,27 +752,6 @@ struct TranslationWindowView: View {
       composeDraft = TranslationImageInput.appending(text, to: composeDraft)
       model.composeFocusRequest += 1
     }
-  }
-
-  /// まだ使えない入口の点線の枠（準備中）
-  private func comingSoonTile(title: String, systemImage: String, detail: String) -> some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Label(title, systemImage: systemImage)
-        .font(.body.weight(.bold))
-      Text(detail)
-        .font(.callout)
-        .foregroundStyle(UtterTheme.translationSecondaryText)
-    }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 14)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .overlay(
-      RoundedRectangle(cornerRadius: 18).strokeBorder(
-        UtterTheme.translationStroke, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-    )
-    .help("準備中")
-    .accessibilityElement(children: .combine)
-    .accessibilityLabel("\(title)（準備中）")
   }
 
   // MARK: - 原文
@@ -844,6 +898,10 @@ struct TranslationWindowView: View {
     let sent =
       if model.content?.isProofread == true {
         actions.proofreadText(sourceDraft, model.content?.situation)
+      } else if let content = model.content, content.isConversation {
+        actions.translateConversation(
+          sourceDraft,
+          TranslationTypedOptions(situation: content.situation, writingStyle: content.writingStyle))
       } else {
         actions.translateEditedSource(sourceDraft)
       }
@@ -856,6 +914,7 @@ struct TranslationWindowView: View {
   static func sourceKindNote(_ content: TranslationPanelContent) -> String {
     if content.isPage { return "Claude がリンクのページを読んで全文訳します。訳はコピーして使います" }
     if content.isProofread { return "添削した文はコピーして使います" }
+    if content.isConversation { return "会話の訳はコピーして使います" }
     return switch content.sourceKind {
     case .typed: "打った文の訳はコピーして使います"
     case .history: "履歴の訳はコピーして使います"
@@ -933,6 +992,7 @@ struct TranslationWindowView: View {
   static func resultHeading(_ content: TranslationPanelContent) -> String {
     if content.isPageReply, content.phase == .finished { return "Claude からの返事（ページの訳ではありません）" }
     if content.isProofread { return content.phase == .finished ? "添削しました" : "添削しています…" }
+    if content.isConversation { return content.phase == .finished ? "会話を訳しました" : "会話を訳しています…" }
     return switch (content.isPage, content.phase == .finished) {
     case (true, true): "ページを訳しました"
     case (true, false): "ページを訳しています…"
@@ -943,7 +1003,10 @@ struct TranslationWindowView: View {
 
   /// 読み込み中（点が順に弾む）
   private func loading(_ content: TranslationPanelContent) -> some View {
-    let text = content.isPage ? "ページを読んでいます…" : content.isProofread ? "添削しています…" : "訳しています…"
+    let text =
+      content.isPage
+      ? "ページを読んでいます…"
+      : content.isProofread ? "添削しています…" : content.isConversation ? "会話を訳しています…" : "訳しています…"
     return HStack(spacing: 12) {
       AppMark(size: 30)
       BouncingDots(animated: !reduceMotion)
@@ -1192,7 +1255,17 @@ struct TranslationWindowView: View {
       // 独自の指示が上限を超えていれば、選んだ文体に黙って替えずに送らない（直せるよう打った文を残す）
       if model.content == nil, model.isCustomInstructionTooLong { return }
       let sent =
-        if model.content == nil {
+        if model.content == nil, model.isConversationComposing {
+          actions.translateConversation(
+            composeDraft,
+            TranslationTypedOptions(
+              situation: model.emptySituation, writingStyle: model.appliedWritingStyle))
+        } else if let failed = model.content, failed.resendsTypedAsConversation {
+          // 断られて入力欄に戻した会話は、直して送り直しても会話として訳す
+          actions.translateConversation(
+            composeDraft,
+            TranslationTypedOptions(situation: failed.situation, writingStyle: failed.writingStyle))
+        } else if model.content == nil {
           actions.translateTypedText(
             composeDraft,
             TranslationTypedOptions(
@@ -1409,7 +1482,10 @@ private struct TranslationResultCard: View {
               ? "Claude からの返事"
               : content.isPage
                 ? "ページの訳"
-                : content.isProofread ? "添削した文" : "訳案（\(TranslationMessage.name(of: shown.tone))）"
+                : content.isProofread
+                  ? "添削した文"
+                  : content.isConversation
+                    ? "会話の訳" : "訳案（\(TranslationMessage.name(of: shown.tone))）"
           )
           .accessibilityValue(shown.text)
         // ヨミガナ（TRN-16）。表示するだけで、置き換え・コピー（Enter・⌘C）には入れない

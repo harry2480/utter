@@ -430,13 +430,24 @@ struct TranslationPanelContent: Hashable, Sendable {
   /// 入力画面の「文体を調整」で選んだ文体（TRN-14）。訳す・言い直すときに訳し方の指示として添える。選んでいなければ `nil`
   var writingStyle: TranslationAppliedWritingStyle?
 
+  /// 会話を翻訳しているか（TRN-14）。訳は話し手ごとの Markdown として訳案に、相手が求めていることは解説に出す。
+  /// 訳し終えたら、利用者が書いた返信を会話の相手の言語に訳せる。翻訳の履歴には残さない
+  var isConversation = false
+  /// 会話の返信の訳（TRN-14）。返信を訳していなければ `nil`。会話を訳し直すと消す
+  var conversationReply: TranslationConversationReplyState?
+
+  /// 会話の返信を訳せるか。会話の訳が届き終わり、ほかに送っていないときだけ
+  var canReplyToConversation: Bool {
+    isConversation && phase == .finished && !completedCandidates.isEmpty && !isSending
+  }
+
   /// 打った文を訳さずに添削しているか（TRN-14）。結果は自然のトーンの訳案として出し、直した所は解説に出す。
   /// 言い直し・戻し訳・わかりやすく・続きの質問は使わない。翻訳の履歴にも残さない
   var isProofread = false
 
   /// 訳案をもとにした追いの操作（言い直し・戻し訳・わかりやすく・続きの質問）を使わない結果か。URL 翻訳と添削
   var isFixedResult: Bool {
-    isPage || isProofread
+    isPage || isProofread || isConversation
   }
 
   /// URL 翻訳（TRN-19）か。原文がリンク1つだけなら、Claude にそのページを読ませて全文訳する。
@@ -469,9 +480,10 @@ struct TranslationPanelContent: Hashable, Sendable {
     !isFixedResult && canFollowUp
   }
 
-  /// 訳している途中で、Esc ×2 で中断できるか（TRN-14）。URL 翻訳の続きは、今の訳を残すため中断できない
+  /// 訳している途中で、Esc ×2 で中断できるか（TRN-14）。URL 翻訳の続きは、今の訳を残すため中断できない。
+  /// 会話への返信を訳している途中も中断できる（会話の訳は残す）
   var canCancelTranslation: Bool {
-    phase == .translating && pageContinuationBase == nil
+    (phase == .translating && pageContinuationBase == nil) || conversationReply?.isRunning == true
   }
 
   /// 続きの質問の回答が届いている途中か
@@ -505,6 +517,7 @@ struct TranslationPanelContent: Hashable, Sendable {
   var isSending: Bool {
     phase == .translating || adjustment?.isRunning == true
       || backTranslation?.isRunning == true || plain?.isRunning == true || isAnsweringFollowUp
+      || conversationReply?.isRunning == true
   }
 
   /// チップで言い直す・戻し訳を出せるか。全体が届いて検証を通った訳案があり、ほかに送っていないときだけ
@@ -831,6 +844,15 @@ extension TranslationPanelContent {
 
   /// 設定画面へ移るためにウィンドウを閉じるとき、入力欄が空なら代わりに預ける原文。
   /// 打った文が訳し終わっていない（訳している途中・断られた・訳す先と同じ言語）ときだけ。訳し終えたものは履歴に残る
+  /// 断られて入力欄に戻した会話（TRN-14）を、直して送り直すときも会話として訳すか。
+  /// 入力欄に戻す失敗（長すぎるなど、そのままでは送り直せないもの）のときだけ。中断・通信の失敗のあとに打つ文は普通の翻訳
+  var resendsTypedAsConversation: Bool {
+    guard isConversation, sourceKind == .typed, case .problem(let problem) = phase,
+      !problem.canRetry
+    else { return false }
+    return true
+  }
+
   var sourceToKeepForSettings: String? {
     guard sourceKind == .typed, phase != .finished else { return nil }
     return source
@@ -898,6 +920,38 @@ extension TranslationTypedOptions: CustomStringConvertible, CustomReflectable {
       children: [
         "situationLength": situation?.count ?? 0,
         "writingStyle": writingStyle.map(String.init(describing:)) ?? "nil",
+      ])
+  }
+}
+
+/// 会話の返信の訳（TRN-14）。返信・訳は利用者の文のため、文字列表現・リフレクションでは文字数だけを出す
+struct TranslationConversationReplyState: Hashable, Sendable {
+  /// 利用者が書いた返信
+  let draft: String
+  /// 訳す先（会話の相手の言語）
+  let target: TextLanguage
+  /// 届いた訳。届く前は `nil`
+  var text: String?
+  /// 訳せなかった理由。送り直すときは、もう一度「相手の言語に訳す」を押す（TRN-07）
+  var problem: TranslationProblem?
+  /// すべて届いたか
+  var isFinished = false
+
+  /// 送っている途中か
+  var isRunning: Bool { problem == nil && !isFinished }
+}
+
+extension TranslationConversationReplyState: CustomStringConvertible, CustomReflectable {
+  var description: String {
+    "TranslationConversationReplyState(draftLength: \(draft.count), target: \(target), "
+      + "textLength: \(text?.count ?? 0), finished: \(isFinished))"
+  }
+
+  var customMirror: Mirror {
+    Mirror(
+      self,
+      children: [
+        "draftLength": draft.count, "target": target.rawValue, "textLength": text?.count as Any,
       ])
   }
 }

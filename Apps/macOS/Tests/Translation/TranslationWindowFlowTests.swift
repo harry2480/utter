@@ -208,6 +208,120 @@ struct TranslationWindowFlowTests {
     #expect(history.stored.isEmpty)
   }
 
+  @Test("TRN-14: 会話を話し手ごとに訳し、書いた返信を会話を参考に相手の言語へ訳す。文体は返信にだけ添え、履歴には残さない")
+  func translatesConversationAndReply() async {
+    sender.events = { request in
+      let text =
+        if case .conversationReply = request.kind { "How about Friday?" } else {
+          "**Alice**\n金曜に会えますか？"
+        }
+      return [
+        .finished(
+          TranslationResult(
+            candidates: [TranslationCandidate(tone: .natural, text: text)],
+            note: request.kind == .conversation ? "会う日を決めたい" : nil, backTranslation: nil,
+            usage: nil))
+      ]
+    }
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    #expect(!coordinator.translateConversation("https://example.com/a"))
+    let polite = TranslationAppliedWritingStyle(name: "丁寧", instruction: "丁寧に")
+    // 返信を書けるのは会話の訳が届いてから
+    #expect(!coordinator.replyToConversation("金曜は？"))
+    #expect(
+      coordinator.translateConversation("Alice: Can we meet on Friday?", writingStyle: polite))
+    await coordinator.waitForTranslation()
+    await coordinator.waitForHistory()
+
+    let first = sender.requests.last
+    #expect(first?.kind == .conversation)
+    #expect(first?.targetLanguage == .japanese)
+    #expect(first?.writingStyle == nil)
+    #expect(coordinator.content?.isConversation == true)
+    #expect(coordinator.content?.note == "会う日を決めたい")
+    #expect(coordinator.content?.canRephrase == false)
+    #expect(coordinator.content?.canReplyToConversation == true)
+    #expect(history.stored.isEmpty)
+
+    #expect(coordinator.replyToConversation("  金曜はどうですか  "))
+    await coordinator.waitForTranslation()
+    let reply = sender.requests.last
+    #expect(reply?.kind == .conversationReply(conversation: "Alice: Can we meet on Friday?"))
+    #expect(reply?.source == "金曜はどうですか")
+    #expect(reply?.targetLanguage == .english)
+    #expect(reply?.writingStyle == "丁寧に")
+    #expect(coordinator.content?.conversationReply?.text == "How about Friday?")
+    #expect(coordinator.content?.conversationReply?.isFinished == true)
+    #expect(coordinator.copyConversationReply())
+    #expect(presenter.events.last == .copy("How about Friday?"))
+    // 会話の訳は残す
+    #expect(coordinator.content?.applicableCandidate?.text == "**Alice**\n金曜に会えますか？")
+    #expect(history.stored.isEmpty)
+  }
+
+  @Test("TRN-14: 返信を訳せなければ、会話の訳を残して返信の欄に理由を出す")
+  func conversationReplyFailure() async {
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    #expect(coordinator.translateConversation("Alice: Hi"))
+    await coordinator.waitForTranslation()
+    sender.unavailable = .failed
+    #expect(coordinator.replyToConversation("こんにちは"))
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.conversationReply?.problem == .failed)
+    #expect(coordinator.content?.phase == .finished)
+    #expect(coordinator.content?.canReplyToConversation == true)
+  }
+
+  @Test("TRN-14: 返信を訳している途中は Esc ×2 で返信だけを止め、会話の訳は残す")
+  func cancelsConversationReply() async {
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    #expect(coordinator.translateConversation("Alice: Hi"))
+    await coordinator.waitForTranslation()
+    sender.events = { _ in [] }
+    sender.keepsOpen = true
+    #expect(coordinator.replyToConversation("こんにちは"))
+    for _ in 0..<10_000 where sender.openStream == nil { await Task.yield() }
+    #expect(sender.openStream != nil)
+    #expect(coordinator.content?.canCancelTranslation == true)
+
+    coordinator.cancelTranslation()
+    #expect(coordinator.content?.conversationReply?.problem == .cancelled)
+    #expect(coordinator.content?.phase == .finished)
+    #expect(coordinator.content?.canReplyToConversation == true)
+    sender.openStream?.finish()
+  }
+
+  @Test("TRN-14: 会話の訳を中断したあとに打つ文は、会話として送らない")
+  func cancelledConversationDoesNotResendAsConversation() async {
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    sender.events = { _ in [] }
+    sender.keepsOpen = true
+    #expect(coordinator.translateConversation("Alice: Hi"))
+    for _ in 0..<10_000 where sender.openStream == nil { await Task.yield() }
+    coordinator.cancelTranslation()
+    #expect(coordinator.content?.isConversation == true)
+    #expect(coordinator.content?.resendsTypedAsConversation == false)
+    sender.openStream?.finish()
+  }
+
+  @Test("TRN-14: 長すぎて断られた会話は、直して送り直しても会話として訳す")
+  func resendsRefusedConversation() async {
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    let long = String(repeating: "a", count: TranslationLimits.maxSourceCharacters + 1)
+    _ = coordinator.translateConversation(long)
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.resendsTypedAsConversation == true)
+    // 普通の翻訳の失敗は会話として送り直さない
+    _ = coordinator.translateTyped(long)
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.resendsTypedAsConversation == false)
+  }
+
   @Test("TRN-14: 「文体を調整」で選んだ文体を、訳す・言い直すときの指示として添える。添削・日本語以外の訳す先の関西弁では添えない")
   func typedTranslationWithWritingStyle() async {
     let coordinator = coordinator()

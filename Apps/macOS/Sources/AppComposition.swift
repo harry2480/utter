@@ -355,6 +355,14 @@ final class AppComposition {
           text, situation: options.situation, writingStyle: options.writingStyle) ?? false
       },
       updateWritingStyles: { [weak coordinator] in coordinator?.setWritingStyles($0) },
+      translateConversation: { [weak coordinator] text, options in
+        coordinator?.translateConversation(
+          text, situation: options.situation, writingStyle: options.writingStyle) ?? false
+      },
+      replyToConversation: { [weak coordinator] in coordinator?.replyToConversation($0) ?? false },
+      copyConversationReply: { [weak coordinator] in
+        if coordinator?.copyConversationReply() == false { NSSound.beep() }
+      },
       proofreadText: { [weak coordinator] in
         coordinator?.proofreadTyped($0, situation: $1) ?? false
       },
