@@ -4,13 +4,17 @@ import UtterPersistence
 import UtterText
 import UtteriOSKit
 
-/// 「翻訳」のタブ（iTRN-01〜07）。打った・貼り付けた文を「翻訳」で Claude へ1回送り、訳案をコピーして使う。
+/// 「翻訳」のタブ（iTRN-01〜10）。打った・貼り付けた文を「翻訳する」で Claude へ1回送り、訳案をコピーして使う。
 ///
+/// 入力画面は大きな入力の箱で、箱の中に「@ 文脈や訳し方を追加」、下の段に調整・「添削する」・「翻訳する」を置く（iTRN-08）。
 /// 訳す先は上の言語のボタンで選び直す（原文があれば訳し直す）。訳案はトーンのタブで切り替え、調整（言い直し）・戻して確認・コピーができる。
-/// 下の欄から訳案について続けて質問できる。履歴は残さない（iTRN-07）
+/// 下の欄から訳案について続けて質問できる。添削の結果は、元の文・添削後・直したところに分けて出す（iTRN-10）。
+/// 箱の上に「文体を調整」（iTRN-12）を置く
 struct TranslationTab: View {
   @Bindable var model: TranslationScreenModel
   @State private var isShowingAdjust = false
+  @State private var isPickingSituation = false
+  @State private var isManagingStyles = false
   @FocusState private var focus: Field?
 
   private enum Field { case input, question }
@@ -26,11 +30,12 @@ struct TranslationTab: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 14) {
           if model.phase == .input {
+            writingStyleCard
             inputCard
           } else {
             resultContent
           }
-          Text("原文と訳案は、送信に同意した場合だけ Anthropic（Claude API）へ送ります。履歴は残しません。")
+          Text("原文と訳案は、送信に同意した場合だけ Anthropic（Claude API）へ送ります。")
             .font(.system(size: 12))
             .foregroundStyle(Color.utterSecondary)
             .padding(.horizontal, 4)
@@ -48,13 +53,26 @@ struct TranslationTab: View {
             if model.isSending {
               stopBar
             }
-            questionBar
+            if model.resultKind == .translation {
+              questionBar
+            }
           }
         }
       }
       .sheet(isPresented: $isShowingAdjust) {
         TranslationAdjustSheet(model: model)
           .presentationDetents([.medium, .large])
+      }
+      .sheet(isPresented: $isPickingSituation) {
+        TranslationSituationSheet(model: model)
+          .presentationDetents([.medium, .large])
+      }
+      .sheet(isPresented: $isManagingStyles) {
+        TranslationWritingStyleManageSheet(model: model)
+      }
+      // 本文の最後に「@」を打ったら、文脈の候補を開く（iTRN-09）
+      .onChange(of: model.input) {
+        if model.consumeTrailingAtSign() { isPickingSituation = true }
       }
     }
   }
@@ -99,11 +117,12 @@ struct TranslationTab: View {
 
   // MARK: - 入力
 
+  /// 入力の箱（iTRN-08）。貼り付けは入力欄の編集メニューで行う
   private var inputCard: some View {
     VStack(alignment: .leading, spacing: 12) {
       ZStack(alignment: .topLeading) {
         if model.input.isEmpty {
-          Text("翻訳したい文を入力")
+          Text("好きな言語で入力…")
             .foregroundStyle(Color.utterSecondary)
             .padding(.top, 8)
             .padding(.leading, 5)
@@ -116,24 +135,122 @@ struct TranslationTab: View {
           .accessibilityLabel("翻訳したい文")
       }
       .font(.system(size: 17))
-      HStack(spacing: 10) {
-        PasteButton(payloadType: String.self) { strings in
-          guard let text = strings.first else { return }
-          Task { @MainActor in model.input = text }
+      situationRow
+      HStack(spacing: 8) {
+        Button {
+          isShowingAdjust = true
+        } label: {
+          Image(systemName: "slider.horizontal.3")
+            .frame(width: 44, height: 44)
         }
-        .labelStyle(.titleAndIcon)
-        .buttonBorderShape(.capsule)
+        .accessibilityLabel("調整")
         Spacer()
-        Button("翻訳") {
+        Button("添削する") {
+          focus = nil
+          model.proofread()
+        }
+        .buttonStyle(UtterOutlineButtonStyle())
+        .frame(maxWidth: 120)
+        .disabled(!model.canProofread)
+        Button("翻訳する") {
           focus = nil
           model.translate()
         }
         .buttonStyle(UtterFilledButtonStyle(height: 44))
-        .frame(maxWidth: 140)
+        .frame(maxWidth: 130)
         .disabled(!model.canTranslate)
       }
     }
     .utterCard()
+  }
+
+  /// 文体を調整（iTRN-12）。オンにすると文体をチップで並べる。「＋」でこの翻訳だけの独自の指示を書ける
+  private var writingStyleCard: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Toggle(
+        "文体を調整",
+        isOn: Binding(
+          get: { model.writingStyles.isEnabled }, set: { model.setWritingStylesEnabled($0) })
+      )
+      .font(.system(size: 15, weight: .semibold))
+      if model.writingStyles.isEnabled {
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 8) {
+            ForEach(model.writingStyles.visibleStyles) { style in
+              let selected =
+                model.writingStyles.selectedID == style.id && !model.isCustomInstructionOpen
+              Button(style.name) { model.selectWritingStyle(style.id) }
+                .buttonStyle(.bordered)
+                .tint(selected ? Color.accentColor : Color.utterText)
+                .accessibilityValue(selected ? "選んでいます" : "")
+            }
+            Button {
+              model.isCustomInstructionOpen.toggle()
+            } label: {
+              Image(systemName: "plus")
+            }
+            .buttonStyle(.bordered)
+            .tint(model.isCustomInstructionOpen ? Color.accentColor : Color.utterText)
+            .accessibilityLabel("独自の指示を書く")
+          }
+          .buttonBorderShape(.capsule)
+          .font(.system(size: 14))
+        }
+        if model.isCustomInstructionOpen {
+          TextField("この翻訳だけの訳し方（例：絵文字を使わない）", text: $model.customInstruction, axis: .vertical)
+            .lineLimit(1...4)
+            .padding(10)
+            .background(Color.utterBackground, in: RoundedRectangle(cornerRadius: 10))
+          HStack {
+            let count = model.customInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
+              .count
+            Text("\(count)/\(TranslationWritingStyle.maxInstructionCharacters)文字")
+              .font(.system(size: 12))
+              .foregroundStyle(
+                count > TranslationWritingStyle.maxInstructionCharacters
+                  ? Color.red : Color.utterSecondary)
+            Spacer()
+            Button("また使えるように保存") { model.saveCustomInstruction() }
+              .font(.system(size: 13))
+              .disabled(
+                count == 0 || count > TranslationWritingStyle.maxInstructionCharacters)
+          }
+        }
+        Button("文体を管理") { isManagingStyles = true }
+          .font(.system(size: 13))
+      }
+    }
+    .utterCard()
+  }
+
+  /// 「@ 文脈や訳し方を追加」（iTRN-09）。選んだ文脈は箱の中に出し、× で外す
+  @ViewBuilder
+  private var situationRow: some View {
+    if let situation = model.situation {
+      HStack(spacing: 6) {
+        Text("@ \(situation)")
+          .font(.system(size: 14))
+          .lineLimit(2)
+        Button {
+          model.setSituation(nil)
+        } label: {
+          Image(systemName: "xmark.circle.fill")
+        }
+        .accessibilityLabel("文脈を外す")
+      }
+      .padding(.horizontal, 10)
+      .padding(.vertical, 6)
+      .background(Color.utterBackground, in: Capsule())
+    } else {
+      Button {
+        isPickingSituation = true
+      } label: {
+        Label("文脈や訳し方を追加", systemImage: "at")
+          .font(.system(size: 14))
+      }
+      .buttonStyle(.plain)
+      .foregroundStyle(Color.utterSecondary)
+    }
   }
 
   // MARK: - 結果
@@ -142,7 +259,9 @@ struct TranslationTab: View {
   private var resultContent: some View {
     if let source = model.source {
       VStack(alignment: .leading, spacing: 6) {
-        UtterSectionLabel(TranslationScreenText.sourceLanguageName(model.sourceLanguage))
+        UtterSectionLabel(
+          model.resultKind == .proofread
+            ? "元の文" : TranslationScreenText.sourceLanguageName(model.sourceLanguage))
         Text(source)
           .font(.system(size: 16))
           .textSelection(.enabled)
@@ -155,7 +274,8 @@ struct TranslationTab: View {
     if model.phase == .translating, model.candidates.isEmpty {
       HStack(spacing: 10) {
         ProgressView()
-        Text("訳案を作っています…").foregroundStyle(Color.utterSecondary)
+        Text(progressText)
+          .foregroundStyle(Color.utterSecondary)
         Spacer()
       }
       .utterCard()
@@ -165,7 +285,7 @@ struct TranslationTab: View {
       if let note = model.note, !note.isEmpty {
         VStack(alignment: .leading, spacing: 6) {
           HStack {
-            UtterSectionLabel("解説")
+            UtterSectionLabel(noteLabel)
             Spacer()
             // 長押しの選択は段落ごとになるため、元の文をまとめてコピーするボタンを置く
             if model.phase == .finished {
@@ -181,12 +301,26 @@ struct TranslationTab: View {
       if !model.keyPhrases.isEmpty {
         keyPhrasesCard
       }
-      if model.phase == .finished {
+      if model.phase == .finished, model.resultKind == .translation {
         suggestionsCard
       }
       ForEach(model.followUps) { followUp in
         followUpCard(followUp)
       }
+    }
+  }
+
+  private var progressText: String {
+    switch model.resultKind {
+    case .proofread: "文を確かめています…"
+    case .translation: "訳案を作っています…"
+    }
+  }
+
+  private var noteLabel: String {
+    switch model.resultKind {
+    case .proofread: "直したところ"
+    case .translation: "解説"
     }
   }
 
@@ -211,6 +345,9 @@ struct TranslationTab: View {
 
   private var candidateCard: some View {
     VStack(alignment: .leading, spacing: 12) {
+      if model.resultKind == .proofread {
+        UtterSectionLabel("添削後")
+      }
       if model.candidates.count > 1 {
         Picker(
           "トーン",
@@ -250,20 +387,9 @@ struct TranslationTab: View {
 
   private var candidateActions: some View {
     HStack(spacing: 8) {
-      Menu {
-        ForEach(TranslationAdjustment.allCases, id: \.self) { chip in
-          Button(TranslationScreenText.name(of: chip)) { model.adjust(chip) }
-        }
-      } label: {
-        Label("調整", systemImage: "slider.horizontal.3")
+      if model.resultKind == .translation {
+        translationActions
       }
-      .disabled(!model.canFollowUp)
-      Button {
-        model.backTranslate()
-      } label: {
-        Label("戻して確認", systemImage: "arrow.uturn.backward")
-      }
-      .disabled(!model.canFollowUp)
       Spacer()
       Button {
         model.copySelected()
@@ -276,6 +402,25 @@ struct TranslationTab: View {
     .font(.system(size: 14))
     .buttonStyle(.bordered)
     .buttonBorderShape(.capsule)
+  }
+
+  /// 言い直し・戻し訳（訳した結果だけ。添削の結果には出さない, iTRN-10）
+  @ViewBuilder
+  private var translationActions: some View {
+    Menu {
+      ForEach(TranslationAdjustment.allCases, id: \.self) { chip in
+        Button(TranslationScreenText.name(of: chip)) { model.adjust(chip) }
+      }
+    } label: {
+      Label("調整", systemImage: "slider.horizontal.3")
+    }
+    .disabled(!model.canFollowUp)
+    Button {
+      model.backTranslate()
+    } label: {
+      Label("戻して確認", systemImage: "arrow.uturn.backward")
+    }
+    .disabled(!model.canFollowUp)
   }
 
   @ViewBuilder
@@ -456,6 +601,157 @@ struct TranslationTab: View {
     .padding(.horizontal, 12)
     .padding(.vertical, 8)
     .background(.bar)
+  }
+}
+
+/// 「文体を管理」のシート（iTRN-12）。独自のスタイルの追加・編集・削除・複製と、文体の非表示・非表示の解除
+struct TranslationWritingStyleManageSheet: View {
+  let model: TranslationScreenModel
+  @State private var editing: TranslationWritingStyle?
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    NavigationStack {
+      List {
+        Section {
+          ForEach(model.writingStyles.customStyles) { style in
+            styleRow(style)
+              .swipeActions {
+                Button("削除", role: .destructive) { model.deleteWritingStyle(style.id) }
+                Button("複製") { model.duplicateWritingStyle(style.id) }
+                Button("編集") { editing = style }
+              }
+          }
+          Button("独自のスタイルを追加", systemImage: "plus") {
+            editing = TranslationWritingStyle(name: "", instruction: "")
+          }
+          .disabled(
+            model.writingStyles.customStyles.count >= TranslationWritingStyle.maxCustomStyles)
+        } header: {
+          Text("独自のスタイル")
+        } footer: {
+          Text("\(TranslationWritingStyle.maxCustomStyles)個まで。行を左にスワイプすると編集・複製・削除できます。")
+        }
+        Section("組み込みの文体") {
+          ForEach(TranslationWritingStyle.builtIns) { style in
+            styleRow(style)
+          }
+        }
+      }
+      .utterListStyle()
+      .navigationTitle("文体を管理")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .confirmationAction) {
+          Button("閉じる") { dismiss() }
+        }
+      }
+      .sheet(item: $editing) { style in
+        TranslationWritingStyleEditor(model: model, style: style)
+      }
+    }
+  }
+
+  private func styleRow(_ style: TranslationWritingStyle) -> some View {
+    Toggle(
+      isOn: Binding(
+        get: { !model.writingStyles.isHidden(style.id) },
+        set: { model.setWritingStyleHidden(!$0, id: style.id) })
+    ) {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(style.name)
+        Text(style.japaneseOnly ? "日本語のときだけ・\(style.instruction)" : style.instruction)
+          .font(.system(size: 12)).foregroundStyle(Color.utterSecondary).lineLimit(2)
+      }
+    }
+    .accessibilityHint("オフにするとチップに出しません")
+  }
+}
+
+/// 独自のスタイルの追加・編集（名前は20文字まで、指示は300文字まで）
+struct TranslationWritingStyleEditor: View {
+  let model: TranslationScreenModel
+  @State var style: TranslationWritingStyle
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section {
+          TextField("名前", text: $style.name)
+        } footer: {
+          Text("\(TranslationWritingStyle.maxNameCharacters)文字まで")
+        }
+        Section {
+          TextField("訳し方の指示", text: $style.instruction, axis: .vertical)
+            .lineLimit(3...8)
+          Toggle("訳す先が日本語のときだけ使う", isOn: $style.japaneseOnly)
+        } footer: {
+          Text("\(TranslationWritingStyle.maxInstructionCharacters)文字まで")
+        }
+      }
+      .utterListStyle()
+      .navigationTitle(style.name.isEmpty ? "独自のスタイル" : style.name)
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("キャンセル") { dismiss() }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("保存") {
+            if model.saveWritingStyle(style.trimmed()) { dismiss() }
+          }
+          .disabled(!style.trimmed().isUsable)
+        }
+      }
+    }
+  }
+}
+
+/// 「@ 文脈や訳し方を追加」のシート（iTRN-09）。候補を選ぶか自由に書くと、次に送る文に添える
+struct TranslationSituationSheet: View {
+  let model: TranslationScreenModel
+  @State private var text = ""
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        Section {
+          ForEach(TranslationScreenModel.situationPresets, id: \.self) { preset in
+            Button(preset) {
+              model.setSituation(preset)
+              dismiss()
+            }
+            .foregroundStyle(Color.utterText)
+          }
+        } footer: {
+          Text("本文の入力欄で @ と入力しても開けます。")
+        }
+        Section {
+          TextField("自由に書く（例：相手は取引先の部長）", text: $text, axis: .vertical)
+            .lineLimit(1...4)
+        } footer: {
+          Text("\(TranslationLimits.maxSituationCharacters)文字まで。次に訳す文に添えて送ります。")
+        }
+      }
+      .utterListStyle()
+      .navigationTitle("文脈や訳し方を追加")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button("閉じる") { dismiss() }
+        }
+        ToolbarItem(placement: .confirmationAction) {
+          Button("追加") {
+            model.setSituation(text)
+            dismiss()
+          }
+          .disabled(text.allSatisfy(\.isWhitespace))
+        }
+      }
+      .onAppear { text = model.situation ?? "" }
+    }
   }
 }
 
