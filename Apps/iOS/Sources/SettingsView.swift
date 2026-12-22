@@ -31,6 +31,10 @@ struct SettingsView: View {
   let isRecording: Bool
   /// 個人署名の期限。読めなければ `nil`
   let signingExpiry: SigningExpiry?
+  /// 翻訳のタブの状態（iTRN-16。翻訳の設定は同じ値を読み書きする）
+  let translation: TranslationScreenModel
+  /// 共有から翻訳を使えるか（iTRN-15）
+  let translationSharingAvailable: Bool
   /// 準備の画面を開き直す
   let restartSetup: () -> Void
 
@@ -70,6 +74,9 @@ struct SettingsView: View {
       Text(
         "整形は Claude だけで行います。Claude への送信に同意し、API キーを保存すると使えます。月次予算は任意で、設定したときは単価表も必要になり、上限を超えないときだけ送ります。"
       )
+    }
+    Section(SettingsGroup.translation.title) {
+      rows(of: .translation)
     }
     Section(SettingsGroup.speech.title) {
       rows(of: .speech)
@@ -162,6 +169,12 @@ struct SettingsView: View {
     case .yen:
       NavigationLink(item.title) {
         YenDisplaySettingsView()
+      }
+    case .translation:
+      NavigationLink(item.title) {
+        TranslationSettingsView(
+          model: translation, consentSettings: consentSettings,
+          sharingAvailable: translationSharingAvailable)
       }
     case .speech:
       NavigationLink(item.title) {

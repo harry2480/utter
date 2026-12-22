@@ -60,6 +60,8 @@ targets:
       - package: UtteriOSKit
       - target: UtterKeyboard
         embed: true
+      - target: UtterShare
+        embed: true
     settings:
       base:
         PRODUCT_NAME: utter
@@ -82,6 +84,7 @@ targets:
         # SpeechAnalyzer に要るかは未確認で、Verification/iOSSTTProbe と同じく求めてから使う（不要と分かれば外す）
         INFOPLIST_KEY_NSMicrophoneUsageDescription: 話した内容を文字にするため、録音中だけマイクを使います。音声は保存・送信しません。
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: 話した内容を端末内で文字にするため、音声認識を使います。音声は端末の外に送りません。
+        INFOPLIST_KEY_NSCameraUsageDescription: 翻訳タブの「撮影する」で、写した文字を端末の中で読み取るためにカメラを使います。写真は保存・送信しません。
         # App Group は無料署名で使えるかの判定（#56）待ちのため既定では使わない。キーボード拡張と同じく
         # Config/Local.xcconfig で UTTER_APP_GROUP_ENABLED = YES と UTTER_APP_GROUP_ID を設定したときだけ有効にする。
         # 無効なら Entitlement を付けず、Info.plist の App Group ID を空にする（共有結果・本体アプリの状態を書かない）
@@ -177,11 +180,44 @@ targets:
         UTTER_KEYBOARD_APP_GROUP_ID_NO: ""
         INFOPLIST_PREPROCESS: "YES"
         INFOPLIST_PREPROCESSOR_DEFINITIONS: UTTER_REQUESTS_OPEN_ACCESS_$(UTTER_APP_GROUP_ENABLED)
+  # 共有メニューの「utter で翻訳」（iTRN-15）。テキストか画像1枚を受け取り、App Group に期限付きで置いて本体アプリを開く。
+  # Claude への送信・API キー・同意の確認・マイクを持たない（UtterPersistence の受け渡しだけを使う）
+  UtterShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ../../Extensions/iOSShare/Sources
+      # 本体アプリ・キーボード拡張と同じ色（ボタンのアクセントカラー）
+      - path: Shared
+    dependencies:
+      - package: UtterPersistence
+    settings:
+      base:
+        PRODUCT_NAME: UtterShare
+        PRODUCT_BUNDLE_IDENTIFIER: $(UTTER_BUNDLE_ID_PREFIX).ios.share
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        INFOPLIST_FILE: ../../Extensions/iOSShare/Info.plist
+        # App Group（#56 の判定待ち）を Config/Local.xcconfig で有効にしたときだけ Entitlement を付け、共有メニューに出す。
+        # 無効なら App Group ID を空にし、出す条件を FALSEPREDICATE にする（共有メニューに出さない）
+        CODE_SIGN_ENTITLEMENTS: $(UTTER_SHARE_ENTITLEMENTS_$(UTTER_APP_GROUP_ENABLED))
+        UTTER_SHARE_ENTITLEMENTS_YES: ../../Extensions/iOSShare/Share.entitlements
+        UTTER_SHARE_ENTITLEMENTS_NO: ""
+        UTTER_SHARE_APP_GROUP_ID: $(UTTER_SHARE_APP_GROUP_ID_$(UTTER_APP_GROUP_ENABLED))
+        UTTER_SHARE_APP_GROUP_ID_YES: $(UTTER_APP_GROUP_ID)
+        UTTER_SHARE_APP_GROUP_ID_NO: ""
+        INFOPLIST_PREPROCESS: "YES"
+        INFOPLIST_PREPROCESSOR_DEFINITIONS: UTTER_SHARE_ENABLED_$(UTTER_APP_GROUP_ENABLED)
 schemes:
   UtteriOS:
     build:
       targets:
         UtteriOS: all
         UtterKeyboard: all
+        UtterShare: all
     run:
       config: Debug

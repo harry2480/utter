@@ -47,7 +47,7 @@ extension Array {
 
 /// 設定画面のグループ（iOS-10）。並びは画面の並び
 public enum SettingsGroup: CaseIterable, Sendable, Hashable {
-  case usage, keyboard, refinement, speech, other
+  case usage, keyboard, refinement, translation, speech, other
 
   /// 見出し
   public var title: String {
@@ -55,6 +55,7 @@ public enum SettingsGroup: CaseIterable, Sendable, Hashable {
     case .usage: "使用量"
     case .keyboard: "キーボード"
     case .refinement: "整形（Claude）"
+    case .translation: "翻訳"
     case .speech: "音声認識"
     case .other: "その他"
     }
@@ -64,7 +65,7 @@ public enum SettingsGroup: CaseIterable, Sendable, Hashable {
   var keywords: [String] {
     switch self {
     case .refinement: ["整形", "Claude"]
-    case .usage, .keyboard, .speech, .other: []
+    case .usage, .keyboard, .translation, .speech, .other: []
     }
   }
 
@@ -92,6 +93,7 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
   case usage
   case standby, keyboardInput, customTab, theme, history
   case apiKey, consent, refinement, yen
+  case translation
   case speech
   case restartSetup, signing
 
@@ -100,6 +102,7 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
     case .usage: .usage
     case .standby, .keyboardInput, .customTab, .theme, .history: .keyboard
     case .apiKey, .consent, .refinement, .yen: .refinement
+    case .translation: .translation
     case .speech: .speech
     case .restartSetup, .signing: .other
     }
@@ -118,6 +121,7 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
     case .consent: "送信の同意"
     case .refinement: "モデル・月の予算・単価表"
     case .yen: "円での表示"
+    case .translation: "翻訳の設定"
     case .speech: "認識モデル"
     case .restartSetup: "準備をやり直す"
     case .signing: "署名の期限"
@@ -180,6 +184,12 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
       ]
     case .yen:
       ["円での表示", "円も並べて表示", "円", "ドル", "レート", "為替"]
+    case .translation:
+      [
+        "訳す先の既定", "訳す先", "AIモデル", "高速", "高精度", "翻訳スタイル", "直訳", "自然", "ヨミガナ", "ひらがな",
+        "カタカナ", "キーフレーズを出す", "キーフレーズ", "翻訳の履歴を残す", "翻訳の履歴", "保持期間", "履歴をすべて削除",
+        "送信の同意", "共有から翻訳", "共有", "utter で翻訳",
+      ]
     case .speech:
       ["音声認識の設定", "音声認識", "エンジン", "音声認識モデル", "状態", "モデルを取得"]
     case .restartSetup:

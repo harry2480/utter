@@ -55,6 +55,8 @@ struct UtterApp: App {
   private let keyboardCustomization: KeyboardCustomizationModel
   /// 翻訳のタブ（iTRN-01〜07）
   private let translation: TranslationScreenModel
+  /// 共有から翻訳（iTRN-15）の受け渡し。App Group を設定したときだけ
+  private let translationShare: TranslationShareHandoffStore?
 
   init() {
     let speechEngine = Self.speechEngine()
@@ -109,6 +111,15 @@ struct UtterApp: App {
     let cloudTranslation = CloudTranslation(
       settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, budgetSource: budgetSource,
       usage: usage)
+    let historyDatabase = InputHistoryDatabaseOpener(directory: Self.historyDirectory())
+    translationShare = appGroupIdentifier.flatMap {
+      TranslationShareHandoffStore(groupIdentifier: $0)
+    }
+    let translationHistory = MainAppTranslationHistory(
+      settings: { AppSettingsStore(defaults: .standard).load() },
+      database: { try historyDatabase.database() })
+    // 保持期間を過ぎた翻訳の履歴を起動時に消す（保存のときにも消す, iTRN-14）
+    Task { await translationHistory.removeExpired() }
     translation = TranslationScreenModel(
       sender: cloudTranslation, detector: NaturalLanguageDetector(),
       // 送る文脈は辞書語だけ（iTRN-03 / CTX-03）。送るたびにメインスレッドの外で読む
@@ -116,10 +127,13 @@ struct UtterApp: App {
         await Task.detached { (try? DictionaryStore(database: database.database()).terms()) ?? [] }
           .value
       },
-      copy: { text in Task { await PasteboardCopier().copy(text) } })
+      copy: { text in Task { await PasteboardCopier().copy(text) } },
+      // 画像を翻訳（iTRN-11）。画像の中の文字は端末の中で読み、画像は送らない
+      imageReader: VisionImageTextReader(),
+      // 翻訳の履歴（iTRN-14）。入力履歴と同じ本体アプリの中のデータベースに置き、App Group には置かない
+      history: translationHistory)
     // 入力履歴。履歴のデータベースは推定費用・統計とは別のファイルで、記録と画面で同じ接続を使う（iOS-HIST-05）。
     // 控え（入れた結果のセッションID）は、キーボードと結果を共有しているときだけ読む
-    let historyDatabase = InputHistoryDatabaseOpener(directory: Self.historyDirectory())
     let appGroupForHistory =
       storage.sharing == .appGroup
       ? appGroupIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" : ""
@@ -239,7 +253,7 @@ struct UtterApp: App {
         signingExpiry: signingExpiry, history: history, usageStatistics: usageStatistics,
         dailyCharacterCounts: dailyCharacterCounts, dictionary: dictionary,
         keyboardInput: keyboardInput, keyboardCustomization: keyboardCustomization,
-        translation: translation
+        translation: translation, translationShare: translationShare
       )
       .onOpenURL { url in openedByURL(url) }
       .sheet(item: $editingResult) { editing in
@@ -278,6 +292,12 @@ struct UtterApp: App {
       }
     case .editResult(let sessionID):
       editingResult = EditingResult(sessionID: sessionID)
+    case .translateShared(let handoffID):
+      // 共有拡張が置いた受け渡しを1回だけ読み、翻訳のタブの入力欄に入れる（自動では送らない, iTRN-15）
+      if let handoff = translationShare?.take(handoffID, now: Date()) {
+        let translation = translation
+        Task { await translation.receiveShared(handoff) }
+      }
     case nil:
       return
     }

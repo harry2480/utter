@@ -33,6 +33,21 @@ struct HostAppLaunchRequestTests {
     #expect(HostAppLaunchRequest.editResultURL(scheme: " ", sessionID: id) == nil)
   }
 
+  @Test("iTRN-15: translate/shared は受け渡しの ID として読み、作った URL を読み戻せる。URL に本文は入らない")
+  func translatesShared() throws {
+    let url = try #require(
+      HostAppLaunchRequest.translateSharedURL(scheme: "utterapp", handoffID: Self.requestID))
+
+    #expect(
+      url.absoluteString == "utterapp://translate/shared?handoff=\(Self.requestID.uuidString)")
+    #expect(
+      HostAppLaunchRequest(url: url, scheme: "utterapp")
+        == .translateShared(handoffID: Self.requestID))
+    let broken = try #require(URL(string: "utterapp://translate/shared?handoff=text"))
+    #expect(HostAppLaunchRequest(url: broken, scheme: "utterapp") == nil)
+    #expect(HostAppLaunchRequest.translateSharedURL(scheme: "", handoffID: Self.requestID) == nil)
+  }
+
   @Test("iOS-04: スキームと host の大文字・小文字は区別しない")
   func caseInsensitiveSchemeAndHost() throws {
     let url = try #require(
