@@ -127,7 +127,8 @@ struct TranslationWindowView: View {
                 }
                 if content.isConversation, content.phase == .finished {
                   TranslationConversationReplyCard(
-                    content: content, keys: model.composeKeys, actions: actions,
+                    content: content, draft: Bindable(model).conversationReplyDraft,
+                    keys: model.composeKeys, actions: actions,
                     onFocusChange: { model.isComposing = $0 })
                 }
               } else {
@@ -1259,6 +1260,11 @@ struct TranslationWindowView: View {
             composeDraft,
             TranslationTypedOptions(
               situation: model.emptySituation, writingStyle: model.appliedWritingStyle))
+        } else if let failed = model.content, failed.resendsTypedAsConversation {
+          // 断られて入力欄に戻した会話は、直して送り直しても会話として訳す
+          actions.translateConversation(
+            composeDraft,
+            TranslationTypedOptions(situation: failed.situation, writingStyle: failed.writingStyle))
         } else if model.content == nil {
           actions.translateTypedText(
             composeDraft,

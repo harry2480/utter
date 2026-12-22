@@ -14,6 +14,8 @@ final class TranslationPanelModel {
   var isEditingSituation = false
   /// 入力画面を「会話を翻訳」にしているか（TRN-14）。打った・貼り付けた文を会話として訳す。空の状態にするたびに戻す
   var isConversationComposing = false
+  /// 会話の訳の下で打っている返信（TRN-14）。本体ウィンドウへ移しても残し、ウィンドウを閉じると消す（保存しない）
+  var conversationReplyDraft = ""
 
   /// 文体を調整（TRN-14）の保存済みの状態
   var writingStyles = TranslationWritingStyleSettings()
@@ -167,6 +169,8 @@ final class TranslationPanelModel {
   private(set) var situationKeptForSettings: String?
   /// 設定画面へ移る前に開いていた、この翻訳だけの独自の指示（TRN-14）。開き直したら欄ごと戻す
   @ObservationIgnored private var customInstructionKeptForSettings: String?
+  /// 設定画面へ移る前に預けた文が、会話を翻訳（TRN-14）の会話だったか。開き直したら会話の入力に戻す
+  @ObservationIgnored private var conversationKeptForSettings = false
   /// 下の入力欄を、別の文を訳す欄にするか、続きの質問を打つ欄にするか（TRN-17）
   var composeMode: TranslationComposeMode = .translate
   /// 訳している途中に Esc を1回押して、中断の確認をしているか（TRN-14）。`cancelConfirmDuration` の間に
@@ -266,6 +270,10 @@ final class TranslationPanelModel {
       draftKeptForSettings != nil && isCustomInstructionOpen
         && !customInstruction.allSatisfy(\.isWhitespace)
       ? customInstruction : nil
+    // 会話として訳す文だったかも預ける（戻ったあとに普通の翻訳として送らない）
+    conversationKeptForSettings =
+      draftKeptForSettings != nil
+      && (content == nil ? isConversationComposing : content?.isConversation == true)
   }
 
   /// 預けた打ちかけの文を受け取る（ウィンドウを開いたとき）。受け取ったら手放す。
@@ -275,6 +283,10 @@ final class TranslationPanelModel {
       draftKeptForSettings = nil
       situationKeptForSettings = nil
       customInstructionKeptForSettings = nil
+      conversationKeptForSettings = false
+    }
+    if draftKeptForSettings != nil, content == nil, conversationKeptForSettings {
+      isConversationComposing = true
     }
     if draftKeptForSettings != nil, content == nil, let situation = situationKeptForSettings {
       emptySituation = situation
@@ -310,6 +322,7 @@ final class TranslationPanelModel {
     // 読み取りの途中で閉じたら、後から届いた文字を入力欄に足さない
     cancelImageRead()
     isConversationComposing = false
+    conversationReplyDraft = ""
     isComposing = false
     isAdjustPanelOpen = false
     // 閉じたら「文体を管理」も閉じる（開き直したときに出たままにしない）

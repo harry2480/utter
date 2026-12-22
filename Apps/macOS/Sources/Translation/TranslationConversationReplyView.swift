@@ -6,11 +6,12 @@ import UtterText
 /// 訳はコピーして使う（会話の入力欄は分からないため、置き換えない）
 struct TranslationConversationReplyCard: View {
   let content: TranslationPanelContent
+  /// 打っている返信。本体ウィンドウへ移しても残すよう、翻訳ウィンドウのモデルに持つ
+  @Binding var draft: String
   let keys: TranslationComposeKeys
   let actions: TranslationPanelActions
   /// 打っている間は、Tab・Enter・⌘C・@ を訳案の操作に使わない（ほかの入力欄と同じ）
   let onFocusChange: (Bool) -> Void
-  @State private var draft = ""
 
   private var target: TextLanguage? { content.conversationReply?.target ?? content.sourceLanguage }
   private var targetName: String {

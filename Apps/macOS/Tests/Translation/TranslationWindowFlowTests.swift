@@ -294,6 +294,20 @@ struct TranslationWindowFlowTests {
     sender.openStream?.finish()
   }
 
+  @Test("TRN-14: 長すぎて断られた会話は、直して送り直しても会話として訳す")
+  func resendsRefusedConversation() async {
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    let long = String(repeating: "a", count: TranslationLimits.maxSourceCharacters + 1)
+    _ = coordinator.translateConversation(long)
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.resendsTypedAsConversation == true)
+    // 普通の翻訳の失敗は会話として送り直さない
+    _ = coordinator.translateTyped(long)
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.resendsTypedAsConversation == false)
+  }
+
   @Test("TRN-14: 「文体を調整」で選んだ文体を、訳す・言い直すときの指示として添える。添削・日本語以外の訳す先の関西弁では添えない")
   func typedTranslationWithWritingStyle() async {
     let coordinator = coordinator()
