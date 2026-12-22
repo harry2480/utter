@@ -165,7 +165,7 @@ struct TranslationTab: View {
       if let note = model.note, !note.isEmpty {
         VStack(alignment: .leading, spacing: 6) {
           UtterSectionLabel("解説")
-          Text(note).font(.system(size: 15)).selectable(model.phase == .finished)
+          TranslationMarkdownText(text: note).selectable(model.phase == .finished)
         }
         .utterCard()
       }
@@ -390,7 +390,7 @@ struct TranslationTab: View {
       } else if followUp.isRunning, followUp.answer.isEmpty {
         ProgressView().controlSize(.small)
       } else {
-        Text(followUp.answer).font(.system(size: 15)).selectable(!followUp.isRunning)
+        TranslationMarkdownText(text: followUp.answer).selectable(!followUp.isRunning)
       }
     }
     .utterCard()
