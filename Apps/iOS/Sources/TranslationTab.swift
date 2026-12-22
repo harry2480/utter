@@ -20,9 +20,10 @@ struct TranslationTab: View {
   @State private var isShowingCamera = false
   @State private var isManagingStyles = false
   @State private var pasteProblem: String?
+  @State private var isLoadingPhoto = false
   @FocusState private var focus: Field?
 
-  private enum Field { case input, question }
+  private enum Field { case input, question, reply }
 
   /// 続きの質問の候補（モックのチップ）。押すとその文を質問として送る
   private static let suggestions: [(label: String, question: String)] = [
@@ -87,8 +88,16 @@ struct TranslationTab: View {
       .onChange(of: photoItem) {
         guard let item = photoItem else { return }
         photoItem = nil
+        isLoadingPhoto = true
         Task {
-          if let data = try? await item.loadTransferable(type: Data.self) { readImage(data) }
+          // iCloud の写真を取れないときなども、黙らずに理由を出す
+          let data = try? await item.loadTransferable(type: Data.self)
+          isLoadingPhoto = false
+          if let data {
+            readImage(data)
+          } else {
+            pasteProblem = "写真を読み込めませんでした。もう一度選んでください。"
+          }
         }
       }
       // 本文の最後に「@」を打ったら、文脈の候補を開く（iTRN-09）
@@ -211,16 +220,15 @@ struct TranslationTab: View {
             }
             Button("貼り付け", systemImage: "doc.on.clipboard") {
               if let data = TranslationPastedImage.data() {
-                pasteProblem = nil
                 readImage(data)
               } else {
-                pasteProblem = "クリップボードに画像がありません。"
+                pasteProblem = "クリップボードに画像がないか、貼り付けが許可されませんでした。"
               }
             }
           } label: {
             Label("画像", systemImage: "photo")
           }
-          .disabled(model.imageReadState == .reading)
+          .disabled(model.imageReadState == .reading || isLoadingPhoto)
         }
         Button {
           model.isConversationComposing.toggle()
@@ -240,7 +248,13 @@ struct TranslationTab: View {
       }
       switch model.imageReadState {
       case .idle:
-        if let pasteProblem {
+        if isLoadingPhoto {
+          HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            Text("写真を読み込んでいます…")
+          }
+          .font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
+        } else if let pasteProblem {
           Text(pasteProblem).font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
         }
       case .reading:
@@ -258,6 +272,7 @@ struct TranslationTab: View {
 
   private func readImage(_ data: Data) {
     focus = nil
+    pasteProblem = nil
     Task { await model.translateImage(data) }
   }
 
@@ -479,6 +494,7 @@ struct TranslationTab: View {
     VStack(alignment: .leading, spacing: 10) {
       UtterSectionLabel("自分の返信も訳す")
       TextField("好きな言語で返事を書く", text: $model.replyDraft, axis: .vertical)
+        .focused($focus, equals: .reply)
         .lineLimit(2...6)
         .padding(10)
         .background(Color.utterBackground, in: RoundedRectangle(cornerRadius: 10))
