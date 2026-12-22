@@ -107,9 +107,11 @@ struct TranslationScreenHistoryTests {
     await model.removeHistory(first.id)
     #expect(model.historyEntries.map(\.id) == [second.id])
     #expect(history.removed == [first.id])
-    await model.removeAllHistory()
+    #expect(await model.removeAllHistory())
     #expect(model.historyEntries.isEmpty)
     #expect(history.removedAll)
+    history.failsRemoveAll = true
+    #expect(await !model.removeAllHistory())
   }
 
   @Test("iTRN-14: 入力の途中で履歴を開いても、あたらしく翻訳で打った文に戻る。訳す先は履歴の言語を残さない")
@@ -122,10 +124,14 @@ struct TranslationScreenHistoryTests {
     }
     model.startNew()
     model.input = "打ちかけの文"
+    model.isConversationComposing = true
+    model.chooseTarget(.korean)
     model.openHistory(entry)
     #expect(model.isHistoryEntry)
     model.startNew()
     #expect(model.input == "打ちかけの文")
+    #expect(model.isConversationComposing)
+    #expect(model.target == .korean)
     #expect(!model.isHistoryEntry)
     model.startNew()
     #expect(model.input.isEmpty)
@@ -167,6 +173,17 @@ struct TranslationScreenHistoryTests {
     model.translate()
     await model.waitForSending()
     #expect(history.recorded.map(\.source) == ["Typed"])
+  }
+
+  @Test("iTRN-16: 訳す先の既定を「原文の言語から決める」に戻せる")
+  func clearsDefaultTarget() {
+    let model = model()
+    model.setDefaultTarget(.korean)
+    model.setDefaultTarget(nil)
+
+    #expect(model.defaultTarget == nil)
+    #expect(sender.storedPreferences.lastTarget == nil)
+    #expect(model.target.rawValue == sender.storedPreferences.defaultTarget)
   }
 
   @Test("iTRN-14: 今出している件を消したら、その後の言い直しでも書き戻さない")
@@ -240,6 +257,8 @@ final class StubTranslationHistory: TranslationHistoryAccess {
   private(set) var recorded: [TranslationHistoryEntry] = []
   private(set) var removed: [UUID] = []
   private(set) var removedAll = false
+  /// すべて消す操作を失敗させる
+  var failsRemoveAll = false
   private(set) var removedExpired = false
 
   func currentGeneration() -> InputHistoryRemovalGate.Generation {
@@ -256,7 +275,10 @@ final class StubTranslationHistory: TranslationHistoryAccess {
 
   func remove(_ id: UUID) async { removed.append(id) }
 
-  func removeAll() async { removedAll = true }
+  func removeAll() async -> Bool {
+    removedAll = !failsRemoveAll
+    return removedAll
+  }
 
   func removeExpired() async { removedExpired = true }
 }
