@@ -331,14 +331,16 @@ struct TranslationTab: View {
   private var progressText: String {
     switch model.resultKind {
     case .proofread: "文を確かめています…"
-    case .translation: "訳案を作っています…"
+    case .conversation: "会話を訳しています…"
+    case .translation, .image: "訳案を作っています…"
     }
   }
 
   private var noteLabel: String {
     switch model.resultKind {
     case .proofread: "直したところ"
-    case .translation: "解説"
+    case .conversation: "相手が求めていること"
+    case .translation, .image: "解説"
     }
   }
 
