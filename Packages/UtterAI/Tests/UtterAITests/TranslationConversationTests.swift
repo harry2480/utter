@@ -89,7 +89,7 @@ struct TranslationConversationTests {
 
     let reply = await collect(
       StubAIStreamingProvider.chunks([
-        "@@N1:natural\nHow about 3 p.m. on Friday?\n@@N1:note\nAlice は金曜に会いたい"
+        "@@N1:natural\nHow about 3 p.m. on Friday?\n", "@@N1:note\nAlice は", "金曜に会いたい\n",
       ]),
       TranslationRequest(
         source: "金曜の15時はどうですか", sourceLanguage: .japanese, targetLanguage: .english,
@@ -101,6 +101,12 @@ struct TranslationConversationTests {
     #expect(replied.candidates.first?.text == "How about 3 p.m. on Friday?")
     // 返信は返信だけを返す。求めていない解説は使わない
     #expect(replied.note == nil)
+    var partials = 0
+    for case .partial(let draft) in reply {
+      partials += 1
+      #expect(draft.note == nil)
+    }
+    #expect(partials > 0)
   }
 
   @Test("TRN-14: 会話・返信はトーンの指定によらず自然の1つだけを求め、返信は同じ文が返っても受ける")

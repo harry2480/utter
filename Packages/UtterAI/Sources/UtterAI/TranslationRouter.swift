@@ -100,7 +100,13 @@ public struct TranslationRouter: TranslationSending {
             case .text(let text):
               parser.append(text)
               if !Self.parsesPartial(after: text, for: request) { continue }
-              let draft = Self.parse(parser, final: false, for: request).draft
+              var draft = Self.parse(parser, final: false, for: request).draft
+              // 会話への返信は返信だけを出す（求めていない解説は途中でも出さない）
+              if request.kind.isConversationReply {
+                draft = TranslationDraft(
+                  candidates: draft.candidates, inProgress: draft.inProgress, note: nil,
+                  backTranslation: draft.backTranslation, plain: draft.plain)
+              }
               if Self.announces(draft, after: lastDraft) {
                 lastDraft = draft
                 continuation.yield(.partial(draft))
