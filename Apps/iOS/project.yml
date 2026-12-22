@@ -82,6 +82,7 @@ targets:
         # SpeechAnalyzer に要るかは未確認で、Verification/iOSSTTProbe と同じく求めてから使う（不要と分かれば外す）
         INFOPLIST_KEY_NSMicrophoneUsageDescription: 話した内容を文字にするため、録音中だけマイクを使います。音声は保存・送信しません。
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: 話した内容を端末内で文字にするため、音声認識を使います。音声は端末の外に送りません。
+        INFOPLIST_KEY_NSCameraUsageDescription: 翻訳タブの「撮影する」で、写した文字を端末の中で読み取るためにカメラを使います。写真は保存・送信しません。
         # App Group は無料署名で使えるかの判定（#56）待ちのため既定では使わない。キーボード拡張と同じく
         # Config/Local.xcconfig で UTTER_APP_GROUP_ENABLED = YES と UTTER_APP_GROUP_ID を設定したときだけ有効にする。
         # 無効なら Entitlement を付けず、Info.plist の App Group ID を空にする（共有結果・本体アプリの状態を書かない）

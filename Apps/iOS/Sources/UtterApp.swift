@@ -116,7 +116,9 @@ struct UtterApp: App {
         await Task.detached { (try? DictionaryStore(database: database.database()).terms()) ?? [] }
           .value
       },
-      copy: { text in Task { await PasteboardCopier().copy(text) } })
+      copy: { text in Task { await PasteboardCopier().copy(text) } },
+      // 画像を翻訳（iTRN-11）。画像の中の文字は端末の中で読み、画像は送らない
+      imageReader: VisionImageTextReader())
     // 入力履歴。履歴のデータベースは推定費用・統計とは別のファイルで、記録と画面で同じ接続を使う（iOS-HIST-05）。
     // 控え（入れた結果のセッションID）は、キーボードと結果を共有しているときだけ読む
     let historyDatabase = InputHistoryDatabaseOpener(directory: Self.historyDirectory())
