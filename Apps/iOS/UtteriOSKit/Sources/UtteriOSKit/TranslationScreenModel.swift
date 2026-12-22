@@ -296,7 +296,7 @@ public final class TranslationScreenModel {
   /// 入力欄のやり取りを会話として、話し手ごとに訳す（iTRN-13）。空白だけ・リンクだけなら何もしない
   public func translateConversation() {
     // リンクは会話として訳さない
-    guard TranslationPageLink(input.trimmingCharacters(in: .whitespacesAndNewlines)) == nil else {
+    guard !Self.isLink(input) else {
       inputProblem = .linkAsConversation
       return
     }
@@ -851,16 +851,12 @@ public final class TranslationScreenModel {
     begin(.image)
   }
 
-  /// 画像を翻訳の結果を、読み取った文と訳の組にする（段落ごと）。行の数がそろわなければ全体を1組にする
+  /// 画像を翻訳の結果を、読み取った文と訳の組にする。訳は行の対応を保つとは限らないため、
+  /// 行の数で推し量らずに全体を1組にする
   public var imagePairs: [(source: String, translation: String)] {
     guard resultKind == .image, let source, let translation = completedCandidates.first?.text
     else { return [] }
-    let sourceLines = Self.paragraphs(source)
-    let translationLines = Self.paragraphs(translation)
-    guard sourceLines.count == translationLines.count, sourceLines.count > 1 else {
-      return [(source, translation)]
-    }
-    return Array(zip(sourceLines, translationLines)).map { ($0, $1) }
+    return [(source, translation)]
   }
 
   /// 画像を翻訳の訳をすべてコピーする
@@ -871,12 +867,6 @@ public final class TranslationScreenModel {
   /// 「別の画像」。今の結果を消して入力に戻る（画像を選び直す）
   public func chooseAnotherImage() {
     startNew()
-  }
-
-  private static func paragraphs(_ text: String) -> [String] {
-    text.split(whereSeparator: \.isNewline).map {
-      $0.trimmingCharacters(in: .whitespaces)
-    }.filter { !$0.isEmpty }
   }
 
   // MARK: - 文体を調整（iTRN-12）

@@ -58,6 +58,11 @@ struct TranslationScreenEntryTests {
     #expect(sender.requests.isEmpty)
     #expect(model.phase == .input)
     #expect(model.inputProblem == .linkAsConversation)
+    // URL 翻訳で受け付けない長いリンクも会話として訳さない
+    model.input = "https://example.com/" + String(repeating: "a", count: 240)
+    model.translateConversation()
+    #expect(sender.requests.isEmpty)
+    #expect(model.inputProblem == .linkAsConversation)
     model.input = "A: Hello"
     model.translateConversation()
     await model.waitForSending()
@@ -247,7 +252,7 @@ struct TranslationScreenEntryTests {
 
   // MARK: 画像を翻訳（iTRN-11）
 
-  @Test("iTRN-11: 読み取った文字だけを1回送り、行ごとに訳と組にする。画像そのものは送らない")
+  @Test("iTRN-11: 読み取った文字だけを1回送り、読み取った文と訳を組にする。画像そのものは送らない")
   func translatesImage() async {
     sender.events = { _ in [.finished(Self.result("こんにちは\nありがとう"))] }
     let reader = StubImageTextReader(lines: [" Hello ", "", "Thanks"])
@@ -260,8 +265,8 @@ struct TranslationScreenEntryTests {
     #expect(sender.requests.first?.tones == [.natural])
     #expect(sender.requests.first?.writingStyle == nil)
     #expect(model.resultKind == .image)
-    #expect(model.imagePairs.map(\.source) == ["Hello", "Thanks"])
-    #expect(model.imagePairs.map(\.translation) == ["こんにちは", "ありがとう"])
+    #expect(model.imagePairs.map(\.source) == ["Hello\nThanks"])
+    #expect(model.imagePairs.map(\.translation) == ["こんにちは\nありがとう"])
     model.copyAllImageTranslation()
     #expect(copied.texts == ["こんにちは\nありがとう"])
   }
