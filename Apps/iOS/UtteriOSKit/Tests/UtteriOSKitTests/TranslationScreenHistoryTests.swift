@@ -131,6 +131,22 @@ struct TranslationScreenHistoryTests {
     #expect(model.input.isEmpty)
   }
 
+  @Test("iTRN-15: 履歴を開いている間に共有を受け取ったら、取っておいた文脈を受け取った文に添えない")
+  func sharedTextDropsDraftSituation() async throws {
+    let model = model()
+    await translated(model)
+    let entry = try #require(history.recorded.last)
+    model.startNew()
+    model.input = "打ちかけの文"
+    model.situation = "社外の人へ"
+    model.openHistory(entry)
+
+    await model.receiveShared(.text("Shared"))
+
+    #expect(model.input == "Shared")
+    #expect(model.situation == nil)
+  }
+
   @Test("iTRN-14: 今出している件を消したら、その後の言い直しでも書き戻さない")
   func removedEntryIsNotRecordedAgain() async {
     let model = model()

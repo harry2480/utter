@@ -1,0 +1,170 @@
+import Foundation
+
+/// 共有から翻訳（iTRN-15）で受け渡すもの。文か、画像1枚（本体アプリが端末の中で文字を読み取る）
+public enum TranslationShareHandoff: Hashable, Sendable {
+  case text(String)
+  case image(Data)
+}
+
+// 受け渡しの文・画像はログに出さない（文字列表現・リフレクションには種類と大きさだけを出す）
+extension TranslationShareHandoff: CustomStringConvertible, CustomReflectable {
+  public var description: String {
+    switch self {
+    case .text(let text): "TranslationShareHandoff.text(length: \(text.count))"
+    case .image(let data): "TranslationShareHandoff.image(bytes: \(data.count))"
+    }
+  }
+
+  public var customMirror: Mirror {
+    Mirror(self, children: ["description": description])
+  }
+}
+
+/// 共有から翻訳（iTRN-15）の受け渡し。共有拡張が受け取った文・画像を App Group に期限付きで置き、本体アプリが1回だけ読んだらすぐ消す。
+///
+/// - 文は 5,000 文字まで（TRN-09）、画像は 30MB まで（iTRN-11）。超えるものは置かない
+/// - 期限（既定5分）を過ぎたものは読まずに消す。読むとき・置くときに、期限を過ぎたものをまとめて消す
+/// - 受け渡しの文・画像はログ・エラーメッセージに出さない。ファイル名は受け渡しの ID だけで、本文を含めない
+/// - 秘密情報・生音声は置かない（共有拡張は文と画像だけを受け取る）
+public struct TranslationShareHandoffStore: Sendable {
+  /// 置ける文字数の上限（TRN-09 の選択テキストと同じ）
+  public static let maxCharacters = 5_000
+  /// 置ける画像の大きさの上限（画像を翻訳 iTRN-11 と同じ）
+  public static let maxImageBytes = 30 * 1024 * 1024
+  /// 受け渡しの期限の既定
+  public static let defaultLifetime: TimeInterval = 5 * 60
+
+  /// 置けなかった理由
+  public enum SaveError: Error, Equatable, Sendable {
+    case empty
+    case tooLong
+    /// 画像が大きすぎる
+    case imageTooLarge
+    case unavailable
+  }
+
+  /// 受け渡しの見出し（`<ID>.json`）。画像は同じ ID の `<ID>.image` に置く
+  private struct Payload: Codable {
+    let text: String?
+    let createdAt: Date
+  }
+
+  private static let payloadExtension = "json"
+  private static let imageExtension = "image"
+
+  private let directory: URL
+  private let lifetime: TimeInterval
+
+  /// - Parameters:
+  ///   - directory: 受け渡しだけを置くディレクトリ（本番は App Group のコンテナの下）
+  ///   - lifetime: 受け渡しの期限
+  public init(directory: URL, lifetime: TimeInterval = Self.defaultLifetime) {
+    self.directory = directory
+    self.lifetime = lifetime
+  }
+
+  /// App Group のコンテナの下に置く。App Group を使えなければ `nil`（共有から翻訳を使わない, #56）
+  public init?(groupIdentifier: String, lifetime: TimeInterval = Self.defaultLifetime) {
+    let identifier = groupIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !identifier.isEmpty,
+      let container = FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: identifier)
+    else { return nil }
+    self.init(
+      directory: container.appending(path: "TranslationShare", directoryHint: .isDirectory),
+      lifetime: lifetime)
+  }
+
+  /// 受け取った文を置き、受け渡しの ID を返す
+  public func save(_ text: String, now: Date) throws(SaveError) -> UUID {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { throw .empty }
+    guard trimmed.count <= Self.maxCharacters else { throw .tooLong }
+    return try write(Payload(text: trimmed, createdAt: now), image: nil, now: now)
+  }
+
+  /// 受け取った画像を置き、受け渡しの ID を返す
+  public func saveImage(_ data: Data, now: Date) throws(SaveError) -> UUID {
+    guard !data.isEmpty else { throw .empty }
+    guard data.count <= Self.maxImageBytes else { throw .imageTooLarge }
+    return try write(Payload(text: nil, createdAt: now), image: data, now: now)
+  }
+
+  /// 受け渡しを1回だけ読み、すぐ消す。なければ・期限を過ぎていれば `nil`。
+  /// ほかの受け渡し（前に置いて開かなかったもの）も消す（あとで今の作業を上書きしない）
+  public func take(_ id: UUID, now: Date) -> TranslationShareHandoff? {
+    defer { removeAll() }
+    return read(id, now: now)?.handoff
+  }
+
+  /// 期限内の受け渡しのうち、いちばん新しいものを1回だけ読み、すぐ消す（URL で開けず、利用者が本体アプリを開いたとき）。
+  /// ほかの受け渡しも消す
+  public func takeLatest(now: Date) -> TranslationShareHandoff? {
+    defer { removeAll() }
+    return ids().compactMap { read($0, now: now) }.max { $0.createdAt < $1.createdAt }?.handoff
+  }
+
+  /// 期限を過ぎた受け渡しを消す（見出しのない画像も消す）
+  public func removeExpired(now: Date) {
+    let alive = Set(ids().filter { read($0, now: now) != nil })
+    for url in allFileURLs() {
+      guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
+        alive.contains(id)
+      else {
+        try? FileManager.default.removeItem(at: url)
+        continue
+      }
+    }
+  }
+
+  private func write(_ payload: Payload, image: Data?, now: Date) throws(SaveError) -> UUID {
+    removeExpired(now: now)
+    let id = UUID()
+    do {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      let options: Data.WritingOptions = [
+        .atomic, .completeFileProtectionUntilFirstUserAuthentication,
+      ]
+      // 画像を先に書き、見出しを後に書く（見出しがあれば画像もそろっている）
+      if let image { try image.write(to: imageURL(id), options: options) }
+      try JSONEncoder().encode(payload).write(to: payloadURL(id), options: options)
+    } catch {
+      try? FileManager.default.removeItem(at: imageURL(id))
+      throw .unavailable
+    }
+    return id
+  }
+
+  private func read(_ id: UUID, now: Date) -> (handoff: TranslationShareHandoff, createdAt: Date)? {
+    guard let data = try? Data(contentsOf: payloadURL(id)),
+      let payload = try? JSONDecoder().decode(Payload.self, from: data)
+    else { return nil }
+    let age = now.timeIntervalSince(payload.createdAt)
+    guard age >= 0, age <= lifetime else { return nil }
+    if let text = payload.text { return (.text(text), payload.createdAt) }
+    guard let image = try? Data(contentsOf: imageURL(id)), !image.isEmpty else { return nil }
+    return (.image(image), payload.createdAt)
+  }
+
+  private func removeAll() {
+    for url in allFileURLs() { try? FileManager.default.removeItem(at: url) }
+  }
+
+  private func payloadURL(_ id: UUID) -> URL {
+    directory.appending(path: "\(id.uuidString).\(Self.payloadExtension)")
+  }
+
+  private func imageURL(_ id: UUID) -> URL {
+    directory.appending(path: "\(id.uuidString).\(Self.imageExtension)")
+  }
+
+  private func ids() -> [UUID] {
+    allFileURLs().filter { $0.pathExtension == Self.payloadExtension }
+      .compactMap { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }
+  }
+
+  private func allFileURLs() -> [URL] {
+    (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil))
+      ?? []
+  }
+}

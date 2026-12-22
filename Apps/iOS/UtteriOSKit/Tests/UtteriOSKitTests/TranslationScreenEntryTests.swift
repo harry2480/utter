@@ -28,6 +28,41 @@ struct TranslationScreenEntryTests {
       dictionaryTerms: { [] }, copy: { copied.texts.append($0) }, imageReader: imageReader)
   }
 
+  // MARK: 共有から翻訳（iTRN-15）
+
+  @Test("iTRN-15: 共有で受け取った文は入力欄に入れるだけで送らない。出していた結果は消す")
+  func receivesSharedText() async {
+    sender.events = { _ in [.finished(Self.result("こんにちは"))] }
+    let model = model()
+    model.input = "Hi"
+    model.translate()
+    await model.waitForSending()
+
+    await model.receiveShared(.text("  Shared text \n"))
+
+    #expect(sender.requests.count == 1)
+    #expect(model.phase == .input)
+    #expect(model.input == "Shared text")
+    #expect(model.candidates.isEmpty)
+    #expect(model.sharedArrival == 1)
+    await model.receiveShared(.text("  "))
+    #expect(model.sharedArrival == 1)
+  }
+
+  @Test("iTRN-15: 共有で受け取った画像は、文字を読み取って入力欄に入れるだけで送らない")
+  func receivesSharedImageWithoutSending() async {
+    let model = model(imageReader: StubImageTextReader(lines: ["Hello", "Thanks"]))
+    model.input = "typing"
+
+    await model.receiveShared(.image(Data([1, 2, 3])))
+
+    #expect(sender.requests.isEmpty)
+    #expect(model.phase == .input)
+    #expect(model.input == "Hello\nThanks")
+    #expect(model.imageReadState == .idle)
+    #expect(model.sharedArrival == 1)
+  }
+
   // MARK: 会話を翻訳（iTRN-13）
 
   @Test("iTRN-13: 会話を1回送り、相手が求めていることを解説として出す。言い直し・質問は出さない")

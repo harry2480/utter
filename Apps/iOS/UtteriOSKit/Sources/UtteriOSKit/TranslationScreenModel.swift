@@ -115,6 +115,8 @@ public final class TranslationScreenModel {
   public private(set) var inputProblem: TranslationScreenProblem?
   /// 履歴から開いた訳案を出しているか（iTRN-14）。送らずに出し、コピーだけ使える
   public private(set) var isHistoryEntry = false
+  /// 共有から翻訳（iTRN-15）で文・画像を受け取った回数。増えたら翻訳のタブを開く
+  public private(set) var sharedArrival = 0
   /// 履歴の一覧（新しい順）。一覧を開いたときに読み直す
   public private(set) var historyEntries: [TranslationHistoryEntry] = []
   /// 設定の「翻訳」（iTRN-16）で選ぶ値
@@ -879,6 +881,28 @@ public final class TranslationScreenModel {
     phase = .finished
   }
 
+  // MARK: - 共有から翻訳（iTRN-15）
+
+  /// 共有拡張から受け取ったものを入力欄に入れる。画像は端末の中で文字を読み取ってから入れる。
+  /// 自動では送らず、利用者が「翻訳する」を押したときだけ訳す。送っている途中・出している結果は止めて、空の入力に戻してから入れる
+  public func receiveShared(_ handoff: TranslationShareHandoff) async {
+    // 履歴を開く前の下書き（文脈・独自の指示）を、受け取った文に添えない
+    draftBeforeHistory = nil
+    switch handoff {
+    case .text(let text):
+      let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !trimmed.isEmpty else { return }
+      startNew()
+      input = trimmed
+      sharedArrival += 1
+    case .image(let data):
+      guard !data.isEmpty else { return }
+      startNew()
+      sharedArrival += 1
+      await readImage(data, sendsAfterReading: false)
+    }
+  }
+
   // MARK: - 設定（iTRN-16）
 
   /// 訳す先の既定を選ぶ（入力画面で選び直した言語と同じ値）。入力の画面なら、いまの訳す先も変える
@@ -989,6 +1013,12 @@ public final class TranslationScreenModel {
   /// 画像の中の文字を端末の中で読み取り、読み取った文を訳す。画像そのものは送らない。
   /// 読み取った文字は入力欄にも入れ、送れなかったときは入力に戻って直せるようにする
   public func translateImage(_ data: Data) async {
+    await readImage(data, sendsAfterReading: true)
+  }
+
+  /// 画像の文字を端末の中で読み取り、入力欄に入れる。`sendsAfterReading` なら続けて訳す。
+  /// 共有から受け取った画像（iTRN-15）は入れるだけで送らない
+  private func readImage(_ data: Data, sendsAfterReading: Bool) async {
     guard let imageReader, phase == .input else { return }
     imageReadNumber += 1
     let number = imageReadNumber
@@ -1019,7 +1049,7 @@ public final class TranslationScreenModel {
       return
     }
     input = text
-    begin(.image)
+    if sendsAfterReading { begin(.image) }
   }
 
   /// 画像を翻訳の結果を、読み取った文と訳の組にする。訳は行の対応を保つとは限らないため、
