@@ -75,6 +75,7 @@ struct MainTabView: View {
           keyboardCustomization: keyboardCustomization,
           standby: standby,
           isRecording: !model.canStartRecording, signingExpiry: signingExpiry,
+          translation: translation,
           restartSetup: {
             setupCardDismissed = false
             isShowingSetup = true
