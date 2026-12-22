@@ -322,6 +322,21 @@ struct TranslationScreenModelTests {
     #expect(model.backTranslation?.isRunning == false)
   }
 
+  @Test("iTRN-03: 解説と回答は、元の文のままコピーできる")
+  func copiesNoteAndAnswer() async {
+    let model = model()
+    await translated(model)
+    model.copyNote()
+    #expect(copied.texts.last == "お礼の言い方です。")
+    sender.answers = ["**丁寧**な言い方です。"]
+    model.question = "ていねいの違いは？"
+    model.ask()
+    await model.waitForSending()
+    let id = try? #require(model.followUps.last?.id)
+    model.copyAnswer(of: id ?? -1)
+    #expect(copied.texts.last == "**丁寧**な言い方です。")
+  }
+
   @Test("iTRN-06: 質問の候補を送っても、打ちかけの質問は残す")
   func suggestionKeepsTypedQuestion() async {
     let model = model()

@@ -164,7 +164,16 @@ struct TranslationTab: View {
       candidateCard
       if let note = model.note, !note.isEmpty {
         VStack(alignment: .leading, spacing: 6) {
-          UtterSectionLabel("解説")
+          HStack {
+            UtterSectionLabel("解説")
+            Spacer()
+            // 長押しの選択は段落ごとになるため、元の文をまとめてコピーするボタンを置く
+            if model.phase == .finished {
+              Button("解説をコピー", systemImage: "doc.on.doc") { model.copyNote() }
+                .labelStyle(.iconOnly)
+                .foregroundStyle(Color.utterSecondary)
+            }
+          }
           TranslationMarkdownText(text: note).selectable(model.phase == .finished)
         }
         .utterCard()
@@ -382,9 +391,17 @@ struct TranslationTab: View {
 
   private func followUpCard(_ followUp: TranslationScreenModel.FollowUp) -> some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text(followUp.question)
-        .font(.system(size: 14, weight: .semibold))
-        .foregroundStyle(Color.utterSecondary)
+      HStack(alignment: .firstTextBaseline) {
+        Text(followUp.question)
+          .font(.system(size: 14, weight: .semibold))
+          .foregroundStyle(Color.utterSecondary)
+        Spacer()
+        if !followUp.isRunning, followUp.problem == nil, !followUp.answer.isEmpty {
+          Button("回答をコピー", systemImage: "doc.on.doc") { model.copyAnswer(of: followUp.id) }
+            .labelStyle(.iconOnly)
+            .foregroundStyle(Color.utterSecondary)
+        }
+      }
       if let problem = followUp.problem {
         Text(TranslationScreenText.text(for: problem)).font(.system(size: 14))
       } else if followUp.isRunning, followUp.answer.isEmpty {
