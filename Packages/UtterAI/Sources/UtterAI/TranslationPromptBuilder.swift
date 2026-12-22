@@ -21,7 +21,12 @@ public struct TranslationPromptBuilder: Sendable {
   public func build(_ request: TranslationRequest) -> RefinementPrompt {
     if case .readPage = request.kind { return buildPage(request) }
     let terms = RefinementPromptBuilder.sanitizedTerms(request.dictionaryTerms)
-    let kept = Self.keptSpans(in: request.source)
+    let kept =
+      if case .conversation = request.kind {
+        Self.keptSpansDedupingQuotes(in: request.source)
+      } else {
+        Self.keptSpans(in: request.source)
+      }
     var contents = [request.source] + terms + kept
     if let situation = request.situation { contents.append(situation) }
     if let writingStyle = request.writingStyle { contents.append(writingStyle) }
@@ -189,6 +194,29 @@ public struct TranslationPromptBuilder: Sendable {
         return nil
       }
     }
+  }
+
+  /// 会話を翻訳（TRN-14）で残す URL・コード。返信の中で `>` を付けて繰り返された引用は1回だけ訳すため、
+  /// 引用の記号を取った形がほかに残す URL・コードと同じものは省く（引用を省いた訳を断らない）
+  static func keptSpansDedupingQuotes(in source: String) -> [String] {
+    let spans = keptSpans(in: source)
+    let all = Set(spans)
+    return spans.filter { span in
+      let unquoted = unquotedLines(span)
+      return unquoted == span || !all.contains(unquoted)
+    }
+  }
+
+  /// 各行の頭の引用の記号（`>`、重ねた `> >` も）と、その後の空白1つを取る
+  static func unquotedLines(_ text: String) -> String {
+    text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+      var rest = Substring(line)
+      while let first = rest.first(where: { $0 != " " }), first == ">" {
+        rest = rest.drop(while: { $0 == " " }).dropFirst()
+        if rest.first == " " { rest = rest.dropFirst() }
+      }
+      return String(rest)
+    }.joined(separator: "\n")
   }
 
   static func marker(_ nonce: String, _ section: TranslationSection) -> String {

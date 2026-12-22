@@ -326,6 +326,10 @@ struct TranslationWindowFlowTests {
     coordinator.chooseTarget(.korean)
     await coordinator.waitForTranslation()
     #expect(sender.requests.last?.writingStyle == nil)
+    // 日本語へ訳し直せば、選んでいた文体をまた使う
+    coordinator.chooseTarget(.japanese)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.writingStyle == "関西弁で")
 
     #expect(coordinator.proofreadTyped("I has a pen."))
     await coordinator.waitForTranslation()
