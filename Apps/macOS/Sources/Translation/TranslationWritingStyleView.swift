@@ -3,7 +3,7 @@ import UtterAI
 import UtterPersistence
 
 /// 入力画面の「文体を調整」をオンにしたときの文体の並び（TRN-14）。押して1つ選び、もう一度押すと外す。
-/// 「＋」で独自の指示の欄を開く
+/// 「＋」で独自の指示の欄を開き、歯車で「文体を管理」を開く
 struct TranslationWritingStyleBar: View {
   let model: TranslationPanelModel
   let actions: TranslationPanelActions
@@ -28,6 +28,16 @@ struct TranslationWritingStyleBar: View {
           .buttonStyle(.plain)
           .help(model.isCustomInstructionOpen ? "独自の指示を閉じる" : "独自の指示を書く")
           .accessibilityLabel("独自の指示")
+          Button {
+            model.isManagingWritingStyles = true
+          } label: {
+            Image(systemName: "gearshape")
+              .frame(width: 30, height: 30)
+              .contentShape(Circle())
+          }
+          .buttonStyle(.plain)
+          .help("文体を管理")
+          .accessibilityLabel("文体を管理")
         }
         .padding(.vertical, 2)
       }
@@ -113,6 +123,214 @@ struct TranslationWritingStyleBar: View {
             : "この指示を独自のスタイルとして保存し、次から一覧で選べるようにします")
       }
     }
+  }
+}
+
+/// 「文体を管理」（TRN-14）。文体の一覧と、独自のスタイルの追加・複製して編集・非表示
+struct TranslationWritingStyleManagerView: View {
+  let settings: TranslationWritingStyleSettings
+  let update: (TranslationWritingStyleSettings) -> Void
+  let close: () -> Void
+  /// 直している文体（足す・複製して編集・編集）。`nil` なら一覧を出す
+  @State private var editing: TranslationWritingStyle?
+
+  /// 独自のスタイルが上限の件数に達しているか（足す・複製して編集はできない）
+  private var isFull: Bool {
+    settings.customStyles.count >= TranslationWritingStyle.maxCustomStyles
+  }
+  private var fullMessage: String {
+    "独自のスタイルは\(TranslationWritingStyle.maxCustomStyles)件まで保存できます"
+  }
+
+  var body: some View {
+    Group {
+      if let editing {
+        TranslationWritingStyleEditor(
+          style: editing,
+          save: { style in
+            var updated = settings
+            // 保存できなければ（件数の上限など）、書いた内容を捨てないよう編集画面のままにする
+            guard updated.save(style) else { return }
+            update(updated)
+            self.editing = nil
+          },
+          cancel: { self.editing = nil })
+      } else {
+        list
+      }
+    }
+    .frame(width: 520, height: 560)
+  }
+
+  private var list: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      HStack(alignment: .top) {
+        VStack(alignment: .leading, spacing: 4) {
+          Text("文体を管理").font(.title2.weight(.bold))
+          Text("よく使う指示を保存しておけば、毎回入力せずに使えます")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+        }
+        Spacer()
+        Button(action: close) {
+          Image(systemName: "xmark")
+        }
+        .buttonStyle(.borderless)
+        .keyboardShortcut(.cancelAction)
+        .help("閉じる")
+        .accessibilityLabel("閉じる")
+      }
+      Button {
+        editing = TranslationWritingStyle(name: "", instruction: "", color: .green)
+      } label: {
+        VStack(alignment: .leading, spacing: 4) {
+          Label("独自のスタイルを追加", systemImage: "plus")
+            .font(.body.weight(.bold))
+          Text("既存のアイテムを複製して編集することもできます")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .overlay(
+          RoundedRectangle(cornerRadius: 12).strokeBorder(
+            .secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+      }
+      .buttonStyle(.plain)
+      .disabled(isFull)
+      .help(isFull ? fullMessage : "独自のスタイルを足します")
+      ScrollView {
+        VStack(alignment: .leading, spacing: 10) {
+          ForEach(settings.allStyles) { style in
+            row(style)
+            Divider()
+          }
+        }
+      }
+    }
+    .padding(22)
+  }
+
+  private func row(_ style: TranslationWritingStyle) -> some View {
+    let isHidden = settings.isHidden(style.id)
+    return VStack(alignment: .leading, spacing: 4) {
+      HStack(spacing: 8) {
+        Circle().fill(style.color.swiftUIColor).frame(width: 8, height: 8)
+        Text(style.name)
+          .font(.body.weight(.semibold))
+          .opacity(isHidden ? 0.55 : 1)
+        if isHidden {
+          Button("非表示を解除") { setHidden(false, style) }
+            .buttonStyle(.link)
+            .font(.caption)
+        }
+        Spacer()
+        if style.japaneseOnly {
+          Text("日本語")
+            .font(.caption)
+            .padding(.horizontal, 6)
+            .overlay(Capsule().strokeBorder(.secondary.opacity(0.5)))
+        }
+        Menu {
+          Button(isHidden ? "非表示を解除" : "非表示にする") { setHidden(!isHidden, style) }
+          Button(isFull ? "複製して編集（\(TranslationWritingStyle.maxCustomStyles)件まで）" : "複製して編集") {
+            var copy = TranslationWritingStyle(
+              name: style.name, instruction: style.instruction, japaneseOnly: style.japaneseOnly,
+              color: style.color)
+            copy.name = TranslationPanelModel.styleName(from: style.name + "のコピー")
+            editing = copy
+          }
+          .disabled(isFull)
+          if !style.isBuiltIn {
+            Button("編集") { editing = style }
+            Button("削除", role: .destructive) {
+              var updated = settings
+              updated.delete(id: style.id)
+              update(updated)
+            }
+          }
+        } label: {
+          Image(systemName: "ellipsis")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("\(style.name)のメニュー")
+      }
+      Text(style.instruction)
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+
+  private func setHidden(_ hidden: Bool, _ style: TranslationWritingStyle) {
+    var updated = settings
+    updated.setHidden(hidden, id: style.id)
+    update(updated)
+  }
+}
+
+/// 独自のスタイルの名前・指示を書く
+private struct TranslationWritingStyleEditor: View {
+  @State var style: TranslationWritingStyle
+  let save: (TranslationWritingStyle) -> Void
+  let cancel: () -> Void
+
+  var body: some View {
+    let name = style.name.trimmingCharacters(in: .whitespacesAndNewlines)
+    let instruction = style.instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+    VStack(alignment: .leading, spacing: 14) {
+      Text("独自のスタイル").font(.title2.weight(.bold))
+      VStack(alignment: .leading, spacing: 6) {
+        Text("名前").font(.callout.weight(.semibold))
+        TextField("例: 社内チャット", text: $style.name)
+          .textFieldStyle(.roundedBorder)
+        if name.count > TranslationWritingStyle.maxNameCharacters {
+          Text("名前は\(TranslationWritingStyle.maxNameCharacters)文字までです。")
+            .font(.caption).foregroundStyle(.secondary)
+        }
+      }
+      VStack(alignment: .leading, spacing: 6) {
+        Text("指示").font(.callout.weight(.semibold))
+        TextEditor(text: $style.instruction)
+          .font(.body)
+          .frame(height: 160)
+          .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.secondary.opacity(0.4)))
+          .accessibilityLabel("指示")
+        Text(
+          instruction.count > TranslationWritingStyle.maxInstructionCharacters
+            ? "指示は\(TranslationWritingStyle.maxInstructionCharacters)文字までです（いま\(instruction.count)文字）。"
+            : "\(instruction.count) / \(TranslationWritingStyle.maxInstructionCharacters)文字。訳し方の指示として、翻訳のたびに Claude へ送ります"
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
+      }
+      Toggle("訳す先が日本語のときだけ使う", isOn: $style.japaneseOnly)
+      Picker("色", selection: $style.color) {
+        ForEach(TranslationWritingStyleColor.allCases, id: \.self) { color in
+          Label {
+            Text(color.label)
+          } icon: {
+            Image(systemName: "circle.fill").foregroundStyle(color.swiftUIColor)
+          }
+          .tag(color)
+        }
+      }
+      .fixedSize()
+      Spacer()
+      HStack {
+        Spacer()
+        Button("キャンセル", action: cancel)
+          .keyboardShortcut(.cancelAction)
+        Button("保存") { save(style) }
+          .keyboardShortcut(.defaultAction)
+          .disabled(!style.isUsable)
+      }
+    }
+    .padding(22)
   }
 }
 

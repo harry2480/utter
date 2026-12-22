@@ -214,6 +214,14 @@ struct TranslationPanelModelTests {
         "上司"))
   }
 
+  @Test("TRN-14: ウィンドウを閉じたら「文体を管理」も閉じる")
+  func resetClosesWritingStyleManager() {
+    let model = TranslationPanelModel()
+    model.isManagingWritingStyles = true
+    model.reset()
+    #expect(!model.isManagingWritingStyles)
+  }
+
   @Test("TRN-14: 設定画面へ移るときは、開いていた独自の指示も預けて戻す")
   func keepsCustomInstructionForSettings() {
     let model = TranslationPanelModel()
