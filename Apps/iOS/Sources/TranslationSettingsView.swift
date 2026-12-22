@@ -4,7 +4,7 @@ import UtterPersistence
 import UtterText
 import UtteriOSKit
 
-/// 設定の「翻訳」（iTRN-16）。訳す先の既定・調整の値・キーフレーズ・履歴・送信の同意への導線・共有から翻訳の案内を置く。
+/// 設定の「翻訳」（iTRN-16）。訳す先の既定・調整の値・キーフレーズ・履歴・送信の同意への導線を置く。
 /// 値は翻訳のタブと同じものを読み書きする。気軽に聞く（macOS だけ）の項目は置かない
 struct TranslationSettingsView: View {
   let model: TranslationScreenModel
@@ -82,12 +82,6 @@ struct TranslationSettingsView: View {
         }
       } footer: {
         Text("翻訳は「翻訳」の行に同意したときだけ Claude へ送ります。")
-      }
-      Section("共有から翻訳") {
-        Text(
-          "ほかのアプリで文を選んで共有し、「utter で翻訳」を選ぶと、翻訳のタブの入力欄に入ります（自動では送りません）。共有のシートに出ないときは、共有のシートの「その他」から追加してください。"
-        )
-        .font(.system(size: 14))
       }
     }
     .utterListStyle()
