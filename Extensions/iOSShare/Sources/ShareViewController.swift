@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -35,17 +36,17 @@ final class ShareViewController: UIViewController {
       state.phase = .failed("共有から翻訳を使えない設定です。")
       return
     }
-    let shared: Shared
-    if let text = await Self.sharedText(in: extensionContext) {
-      shared = .text(text)
-    } else if let image = await Self.sharedImage(in: extensionContext) {
-      shared = .image(image)
-    } else {
-      state.phase = .failed("共有された文・画像を読み取れませんでした。")
-      return
-    }
-    guard !state.isClosed else { return }
     do {
+      let shared: Shared
+      if let text = try await Self.sharedText(in: extensionContext) {
+        shared = .text(text)
+      } else if let image = try await Self.sharedImage(in: extensionContext) {
+        shared = .image(image)
+      } else {
+        state.phase = .failed("共有された文・画像を読み取れませんでした。")
+        return
+      }
+      guard !state.isClosed else { return }
       let id =
         switch shared {
         case .text(let text): try store.save(text, now: Date())
@@ -72,42 +73,72 @@ final class ShareViewController: UIViewController {
     case image(Data)
   }
 
+  private typealias SaveError = TranslationShareHandoffStore.SaveError
+
+  private static func providers(in context: NSExtensionContext?) -> [NSItemProvider] {
+    (context?.inputItems as? [NSExtensionItem])?.flatMap { $0.attachments ?? [] } ?? []
+  }
+
   /// 共有された最初の画像を、元の形式のデータのまま読む（Vision がそのまま読める）
-  private static func sharedImage(in context: NSExtensionContext?) async -> Data? {
-    let providers =
-      (context?.inputItems as? [NSExtensionItem])?.flatMap { $0.attachments ?? [] } ?? []
+  private static func sharedImage(in context: NSExtensionContext?) async throws(SaveError)
+    -> Data?
+  {
     guard
-      let provider = providers.first(where: {
+      let provider = providers(in: context).first(where: {
         $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
       })
     else { return nil }
-    if let data = await loadData(provider, type: .image) { return data }
-    // データで出せないアプリ（UIImage だけを渡すもの）は JPEG にする
+    if let data = try await loadImageFile(provider).get() { return data }
+    // ファイルで出せないアプリ（UIImage だけを渡すもの）は JPEG にする
     let item = try? await provider.loadItem(forTypeIdentifier: UTType.image.identifier)
-    if let url = item as? URL { return try? Data(contentsOf: url) }
+    if let url = item as? URL { return try imageData(at: url).get() }
     return (item as? UIImage)?.jpegData(compressionQuality: 0.9)
   }
 
-  private static func loadData(_ provider: NSItemProvider, type: UTType) async -> Data? {
+  private static func loadImageFile(_ provider: NSItemProvider) async -> Result<Data?, SaveError> {
     await withCheckedContinuation { continuation in
-      _ = provider.loadDataRepresentation(for: type) { data, _ in
-        continuation.resume(returning: data)
+      _ = provider.loadFileRepresentation(for: .image) { url, _, _ in
+        // ファイルはこの中でだけ読める
+        continuation.resume(returning: url.map(imageData(at:)) ?? .success(nil))
       }
     }
   }
 
+  /// 画像のファイルを読む。共有拡張はメモリが限られるため、大きさを先に見て、上限を超えていれば読まない。画像でなければ `nil`
+  private nonisolated static func imageData(at url: URL) -> Result<Data?, SaveError> {
+    guard fileSize(url) <= TranslationShareHandoffStore.maxImageBytes else {
+      return .failure(.imageTooLarge)
+    }
+    guard let data = try? Data(contentsOf: url),
+      let source = CGImageSourceCreateWithData(data as CFData, nil),
+      CGImageSourceGetCount(source) > 0
+    else { return .success(nil) }
+    return .success(data)
+  }
+
   /// 共有された最初のテキストを読む
-  private static func sharedText(in context: NSExtensionContext?) async -> String? {
-    let providers =
-      (context?.inputItems as? [NSExtensionItem])?.flatMap { $0.attachments ?? [] } ?? []
-    for provider in providers
+  private static func sharedText(in context: NSExtensionContext?) async throws(SaveError)
+    -> String?
+  {
+    for provider in providers(in: context)
     where provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
       let item = try? await provider.loadItem(forTypeIdentifier: UTType.plainText.identifier)
-      // 文字列のほか、UTF-8 のデータで渡すアプリもある
+      // 文字列のほか、UTF-8 のデータやファイル（.txt）で渡すアプリもある
       if let text = item as? String { return text }
       if let data = item as? Data, let text = String(data: data, encoding: .utf8) { return text }
+      if let url = item as? URL {
+        guard fileSize(url) <= maxTextFileBytes else { throw .tooLong }
+        if let text = try? String(contentsOf: url, encoding: .utf8) { return text }
+      }
     }
     return nil
+  }
+
+  /// 読むテキストのファイルの上限。文字数の上限より十分に大きくし、文字数は置くときに確かめる
+  private static let maxTextFileBytes = TranslationShareHandoffStore.maxCharacters * 32
+
+  private nonisolated static func fileSize(_ url: URL) -> Int {
+    (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
   }
 }
 
@@ -160,8 +191,10 @@ struct ShareView: View {
         case .saved(let url):
           Label("翻訳タブへ渡しました", systemImage: "checkmark.circle")
             .font(.headline)
-          Text("utter を開くと翻訳タブの入力欄に入っています（画像は文字を読み取って入れます）。「翻訳する」を押したときだけ訳します（5分たつと消えます）。")
-            .foregroundStyle(.secondary)
+          Text(
+            "utter を開くと翻訳タブの入力欄に入っています（画像は文字を読み取って入れます）。「翻訳する」を押したときだけ訳します。5分たつと使えなくなり、続けて共有したときは最後の1件だけが入ります。"
+          )
+          .foregroundStyle(.secondary)
           if let url, !state.openFailed {
             Button {
               openURL(url) { accepted in
