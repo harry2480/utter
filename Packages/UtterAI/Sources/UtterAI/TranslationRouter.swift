@@ -100,7 +100,13 @@ public struct TranslationRouter: TranslationSending {
             case .text(let text):
               parser.append(text)
               if !Self.parsesPartial(after: text, for: request) { continue }
-              let draft = Self.parse(parser, final: false, for: request).draft
+              var draft = Self.parse(parser, final: false, for: request).draft
+              // 会話への返信は返信だけを出す（求めていない解説は途中でも出さない）
+              if request.kind.isConversationReply {
+                draft = TranslationDraft(
+                  candidates: draft.candidates, inProgress: draft.inProgress, note: nil,
+                  backTranslation: draft.backTranslation, plain: draft.plain)
+              }
               if Self.announces(draft, after: lastDraft) {
                 lastDraft = draft
                 continuation.yield(.partial(draft))
@@ -249,12 +255,15 @@ public struct TranslationRouter: TranslationSending {
     validator: TranslationValidator, unfinished: TranslationSection? = nil
   ) -> TranslationResult {
     switch request.kind {
-    case .translate, .adjust, .readPage, .proofread:
+    case .translate, .adjust, .readPage, .proofread, .conversation, .conversationReply:
       TranslationResult(
         candidates: request.tones.compactMap { tone in
           parsed.text(of: .tone(tone)).map { TranslationCandidate(tone: tone, text: $0) }
         },
-        note: parsed.text(of: .note).flatMap { $0.isEmpty ? nil : $0 }, backTranslation: nil,
+        // 会話への返信は返信だけを返す（解説は求めないため、返ってきても使わない）
+        note: request.kind.isConversationReply
+          ? nil : parsed.text(of: .note).flatMap { $0.isEmpty ? nil : $0 },
+        backTranslation: nil,
         keyPhrases: validator.keyPhrases(parsed, for: request),
         readings: validator.readings(parsed, for: request, unfinished: unfinished), usage: usage)
     case .backTranslate:

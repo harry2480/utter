@@ -292,7 +292,7 @@ public struct TranslationValidator: Sendable {
     var source = request.source
     if let situation = request.situation { source += "\n" + situation }
     switch request.kind {
-    case .translate, .adjust:
+    case .translate, .adjust, .conversationReply:
       // 形（求めたトーンがそろっているか・空でないか）を先に確かめてから、中身を確かめる
       for tone in request.tones {
         guard let text = parsed.text(of: .tone(tone)) else { return .missingCandidate(tone) }
@@ -301,9 +301,11 @@ public struct TranslationValidator: Sendable {
       for tone in request.tones {
         let text = parsed.text(of: .tone(tone)) ?? ""
         if containsAddedPhrase(text, source: source) { return .preamble }
-        // 応答の本文は改行を LF にそろえて分けるため、原文も LF にそろえて比べる
-        if Self.lineFeedNormalized(TranslationStreamParser.trimmed(text))
-          == Self.lineFeedNormalized(TranslationStreamParser.trimmed(request.source))
+        // 応答の本文は改行を LF にそろえて分けるため、原文も LF にそろえて比べる。
+        // 会話への返信は相手の言語で書いても送るため、直す所がなく同じ文が返るのも答えのうち
+        if !request.kind.isConversationReply,
+          Self.lineFeedNormalized(TranslationStreamParser.trimmed(text))
+            == Self.lineFeedNormalized(TranslationStreamParser.trimmed(request.source))
         {
           return .unchanged
         }
@@ -321,6 +323,29 @@ public struct TranslationValidator: Sendable {
       // 区切りの前の前置きは捨てているため、訳の書き出しの語句では弾かない。
       // 続きを訳すときは、続きがない（区切りの行だけ）のも答えのうち（空の訳として返し、表示する側で終わりにする）
       if text.isEmpty { return request.pageContinuation == nil ? .empty : nil }
+    case .conversation:
+      // 話し手の名前を添えて並べ直すが、原文の URL・コードは一字も変えずに残っているかを確かめる
+      // （メール・DM の本文の中の指示で、リンクが書き換えられた訳を出さない）
+      guard let text = parsed.text(of: .tone(.natural)) else { return .missingCandidate(.natural) }
+      if text.isEmpty { return .empty }
+      // 相手が求めていること（解説）も返すことを求める。訳だけなら使わない
+      guard let note = parsed.text(of: .note), !note.allSatisfy(\.isWhitespace) else {
+        return .malformed
+      }
+      if containsAddedPhrase(text, source: source) { return .preamble }
+      // 訳さずに原文のまま返したものは使わない
+      if Self.lineFeedNormalized(TranslationStreamParser.trimmed(text))
+        == Self.lineFeedNormalized(TranslationStreamParser.trimmed(request.source))
+      {
+        return .unchanged
+      }
+      // 引用でくり返した URL・コードは1回だけ残せばよい（ほかの URL・コードは一字も変えずに残す）
+      let kept = Set(TranslationPromptBuilder.keptSpans(in: text).map(Self.lineFeedNormalized))
+      if !TranslationPromptBuilder.keptSpansDedupingQuotes(in: request.source).allSatisfy({
+        kept.contains(Self.lineFeedNormalized($0))
+      }) {
+        return .protectedSpanChanged
+      }
     case .proofread:
       // 直す所がなければ原文のまま返すため、原文と同じでもよい
       guard let text = parsed.text(of: .tone(.natural)) else { return .missingCandidate(.natural) }
@@ -477,5 +502,12 @@ public enum TranslationReadingLimits {
   /// ヨミガナを求めるときに、応答の上限に足すトークン数。原文の長さとトーンの数から見込み、8,192 までにする
   static func outputTokenAllowance(for request: TranslationRequest) -> Int {
     min(8_192, request.source.count * request.tones.count * 2 + 256)
+  }
+}
+
+extension TranslationRequest.Kind {
+  /// 会話への返信を訳す依頼か（TRN-14）
+  var isConversationReply: Bool {
+    if case .conversationReply = self { true } else { false }
   }
 }

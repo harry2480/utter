@@ -85,6 +85,12 @@ public struct TranslationRequest: Hashable, Sendable {
     /// 添削（TRN-14）。原文を訳さず、同じ言語のまま誤字・文法・不自然な言い回しを直す。
     /// 直した文は自然のトーンの訳案（`natural`）として、直した所は解説として返す
     case proofread
+    /// 会話を翻訳（TRN-14）。原文はメール・DM などのやり取りで、メッセージごとに話し手がわかるように訳す。
+    /// 訳は自然のトーンの訳案（`natural`）として、相手が求めていることは解説として返す
+    case conversation
+    /// 会話の返信を訳す（TRN-14）。原文は利用者が書いた返信で、会話（`conversation`）を言い回し・ていねいさの参考にして、
+    /// 会話の相手の言語（訳す先）に訳す。訳は自然のトーンの訳案（`natural`）として返す
+    case conversationReply(conversation: String)
 
     /// ログ・文字列表現に出す種類の名前。前の訳案などの本文は含めない
     public var logName: String {
@@ -95,6 +101,8 @@ public struct TranslationRequest: Hashable, Sendable {
       case .simplify: "simplify"
       case .readPage: "readPage"
       case .proofread: "proofread"
+      case .conversation: "conversation"
+      case .conversationReply: "conversationReply"
       }
     }
   }
@@ -142,9 +150,9 @@ public struct TranslationRequest: Hashable, Sendable {
     self.source = source
     self.sourceLanguage = sourceLanguage
     self.targetLanguage = targetLanguage
-    // URL 翻訳・添削は自然のトーンの本文だけを返す。頼み方と応答の組み立てがずれないよう、指定によらず自然にする
+    // URL 翻訳・添削・会話・会話への返信は自然のトーンの本文だけを返す。頼み方と応答の組み立てがずれないよう、指定によらず自然にする
     switch kind {
-    case .readPage, .proofread: self.tones = [.natural]
+    case .readPage, .proofread, .conversation, .conversationReply: self.tones = [.natural]
     default: self.tones = tones
     }
     self.style = style
@@ -163,7 +171,7 @@ public struct TranslationRequest: Hashable, Sendable {
       self.includesReadings =
         includesReadings
         && TranslationLanguageCheck.isAlreadyInTarget(.language(.japanese), target: targetLanguage)
-    case .backTranslate, .simplify, .readPage, .proofread:
+    case .backTranslate, .simplify, .readPage, .proofread, .conversation, .conversationReply:
       self.includesReadings = false
     }
     if case .readPage = kind, let pageContinuation,
@@ -179,12 +187,12 @@ public struct TranslationRequest: Hashable, Sendable {
     }
     let writingStyle = writingStyle?.trimmingCharacters(in: .whitespacesAndNewlines)
     switch kind {
-    case .translate, .adjust:
+    case .translate, .adjust, .conversationReply:
       self.writingStyle =
         writingStyle.flatMap {
           $0.isEmpty || $0.count > TranslationLimits.maxWritingStyleCharacters ? nil : $0
         }
-    case .backTranslate, .simplify, .readPage, .proofread:
+    case .backTranslate, .simplify, .readPage, .proofread, .conversation:
       self.writingStyle = nil
     }
   }
@@ -214,6 +222,12 @@ public struct TranslationRequest: Hashable, Sendable {
     case .backTranslate(let candidate), .simplify(let candidate):
       if candidate.text.allSatisfy(\.isWhitespace) { return .emptyCandidate }
       if candidate.text.count > TranslationLimits.maxSourceCharacters { return .sourceTooLong }
+    case .conversation:
+      if isAlreadyInTarget { return .alreadyInTarget }
+    case .conversationReply(let conversation):
+      // 返信は訳す先（相手の言語）と同じ言語で書いても送る（言い回しを会話に合わせて整える）
+      if conversation.allSatisfy(\.isWhitespace) { return .emptySource }
+      if conversation.count > TranslationLimits.maxSourceCharacters { return .sourceTooLong }
     case .readPage, .proofread:
       // 添削は同じ言語のまま直すため、訳す先の言語と同じでも送る
       break
@@ -243,7 +257,8 @@ public struct TranslationRequest: Hashable, Sendable {
     case .backTranslate: [.backTranslation]
     case .simplify: [.plain]
     case .readPage: [.tone(.natural)]
-    case .proofread: [.tone(.natural), .note]
+    case .proofread, .conversation: [.tone(.natural), .note]
+    case .conversationReply: [.tone(.natural)]
     }
   }
 }

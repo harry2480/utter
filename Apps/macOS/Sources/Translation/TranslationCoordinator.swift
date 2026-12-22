@@ -1041,7 +1041,8 @@ final class TranslationCoordinator {
   private func receive(_ draft: TranslationDraft, _ kind: TranslationRequest.Kind, _ number: Int) {
     update(number) { content in
       switch kind {
-      case .translate, .readPage, .proofread:
+      // 会話を訳す・返信を訳す（TRN-14）は、まだ入力画面から送らない（次の変更で結線する）
+      case .translate, .readPage, .proofread, .conversation, .conversationReply:
         if let base = content.pageContinuationBase {
           // 続きの訳は、前回までの訳の後につなげて出す
           content.candidates = [
@@ -1087,7 +1088,8 @@ final class TranslationCoordinator {
       return
     }
     switch kind {
-    case .translate, .readPage, .proofread:
+    // 会話を訳す・返信を訳す（TRN-14）は、まだ入力画面から送らない（次の変更で結線する）
+    case .translate, .readPage, .proofread, .conversation, .conversationReply:
       update(number) { content in
         let continued = content.pageContinuationBase != nil
         let previousNote = content.note
@@ -1117,7 +1119,11 @@ final class TranslationCoordinator {
         }
         content.phase = .finished
       }
-      recordHistory()
+      // 会話を訳す・返信を訳す（TRN-14）は、ほかの人のやり取りを含むため翻訳の履歴に残さない
+      switch kind {
+      case .conversation, .conversationReply: break
+      default: recordHistory()
+      }
     case .adjust:
       guard isCurrent(number) else { return }
       // 読み上げている前の訳案は言い直しで消えるので止める
@@ -1188,7 +1194,8 @@ final class TranslationCoordinator {
           .compactMap { $0 }.joined(separator: "\n")
         content.phase = .finished
       }
-    case .translate, .readPage, .proofread:
+    // 会話を訳す・返信を訳す（TRN-14）は、まだ入力画面から送らない（次の変更で結線する）
+    case .translate, .readPage, .proofread, .conversation, .conversationReply:
       // 失敗画面では訳案の行（止めるボタン）が隠れるので、出す前に読み上げを止める。
       stopSpeaking()
       update(number) { content in
