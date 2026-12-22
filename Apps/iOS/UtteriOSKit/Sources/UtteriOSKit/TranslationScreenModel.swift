@@ -299,8 +299,11 @@ public final class TranslationScreenModel {
     let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard phase == .input, !text.isEmpty else { return }
     // 独自の指示が上限を超えていれば、選んだ文体に黙って替えずに送らない（添削は文体を使わないため送る）
-    if kind == .translation, isCustomInstructionTooLong { return }
+    if kind == .translation || kind == .conversation, isCustomInstructionTooLong { return }
     inputProblem = nil
+    // 読み取りの途中で送ったときは、その読み取りの結果を使わずに表示を戻す
+    imageReadNumber += 1
+    imageReadState = .idle
     let detected = detector.detect(text)
     resultKind = kind
     // 文体は打った文を訳すときと、会話の返信を訳すときだけ添える（添削・画像には添えない, iTRN-12）
@@ -325,7 +328,8 @@ public final class TranslationScreenModel {
       return
     }
     // 添削は訳す先を使わないため、送り直さない（次に訳すときの訳す先だけを変える）
-    guard resultKind == .translation else { return }
+    // 会話・画像は、選び直した訳す先で送り直す
+    guard resultKind != .proofread else { return }
     send()
   }
 
@@ -366,6 +370,8 @@ public final class TranslationScreenModel {
     if conversationReply?.isRunning == true {
       conversationReply?.isRunning = false
       conversationReply?.problem = .stopped
+      // 確かめていない書きかけの訳は出さない
+      conversationReply?.text = ""
     }
     followUps = followUps.map {
       var followUp = $0
@@ -826,6 +832,11 @@ public final class TranslationScreenModel {
       return
     }
     imageReadState = .idle
+    // 打ちかけの文・会話の入力があるときは後ろに足すだけにして、確かめてから送れるようにする（macOS と同じ）
+    guard input.allSatisfy(\.isWhitespace), !isConversationComposing else {
+      input += (input.hasSuffix("\n") || input.isEmpty ? "" : "\n") + text
+      return
+    }
     input = text
     begin(.image)
   }

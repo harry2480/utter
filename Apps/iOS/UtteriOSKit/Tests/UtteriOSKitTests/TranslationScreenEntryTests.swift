@@ -252,6 +252,36 @@ struct TranslationScreenEntryTests {
     #expect(copied.texts == ["こんにちは\nありがとう"])
   }
 
+  @Test("iTRN-11: 画像の訳のあとで訳す先を変えると、読み取った文字をその言語で送り直す")
+  func imageRetranslatesOnTargetChange() async {
+    sender.events = { _ in [.finished(Self.result("こんにちは"))] }
+    let model = model(imageReader: StubImageTextReader(lines: ["Hello"]))
+    await model.translateImage(Data([1]))
+    await model.waitForSending()
+    model.chooseTarget(.korean)
+    await model.waitForSending()
+    #expect(sender.requests.count == 2)
+    #expect(sender.requests.last?.targetLanguage == .korean)
+    #expect(model.resultKind == .image)
+  }
+
+  @Test("iTRN-11: 打ちかけの文・会話の入力があるときは、読み取った文字を後ろに足すだけで送らない")
+  func appendsReadTextToDraft() async {
+    let model = model(imageReader: StubImageTextReader(lines: ["Hello"]))
+    model.input = "メモ"
+    await model.translateImage(Data([1]))
+    #expect(model.input == "メモ\nHello")
+    #expect(model.phase == .input)
+
+    model.input = ""
+    model.isConversationComposing = true
+    await model.translateImage(Data([1]))
+    #expect(model.input == "Hello")
+    #expect(model.phase == .input)
+    #expect(sender.requests.isEmpty)
+    #expect(model.imageReadState == .idle)
+  }
+
   @Test("iTRN-11: 大きすぎる・読めない・文字のない画像は送らずに理由を出す")
   func rejectsUnreadableImages() async {
     let model = model(imageReader: StubImageTextReader(lines: []))
