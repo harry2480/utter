@@ -13,6 +13,7 @@ import UtterText
 /// 検証・保存・表示値は `SettingsModel` / `SettingsForm` / `CloudCostBridge` が持ち、ここは並べるだけにする。
 /// 入力はまとめて「保存」で検証・保存する（数値・通貨・サイトなどの入力途中の値を保存しない）。
 /// API キー（AC-12）とサインイン（#50）は、それぞれの欄で Keychain にすぐ保存し、下の「保存」とは別に扱う。
+/// 「ログイン時に開く」（WIN-06）も、押すとすぐにシステムへ登録・解除し、下の「保存」とは別に扱う。
 struct SettingsView: View {
   @Bindable var model: SettingsModel
   /// 「整形の実行先と費用」タブの Claude API キーの状態。キーは Keychain に即時に保存し、下の「保存」とは別に扱う（AC-12）
@@ -22,6 +23,8 @@ struct SettingsView: View {
   let openAIAPIKeyModel: APIKeySettingsModel
   /// 「整形の実行先と費用」タブの Sign in with ChatGPT（#50）の状態。サインインは Keychain に即時に保存し、下の「保存」とは別に扱う
   let chatGPTAccount: ChatGPTAccountSettingsModel
+  /// 「録音とショートカット」タブの「ログイン時に開く」の状態（WIN-06）
+  let launchAtLogin: LaunchAtLoginSettingsModel
   /// 「認識モデルと省電力」タブに出すローカルのエンジン。ビルド設定で選び、この画面では変えない（未選択なら `nil`）。
   /// ローカルのエンジンとクラウド STT のどちらを使うかは、このタブで選んで「保存」する（#188）
   let sttEngine: STTEngineKind?
@@ -42,6 +45,7 @@ struct SettingsView: View {
     apiKeyModel = models.apiKeyModel
     openAIAPIKeyModel = models.openAIAPIKeyModel
     chatGPTAccount = models.chatGPTAccount
+    launchAtLogin = models.launchAtLogin
     sttEngine = models.sttEngine
     speechModel = models.speechModel
     navigation = models.navigation
@@ -114,7 +118,7 @@ struct SettingsView: View {
   @ViewBuilder private var detail: some View {
     switch navigation.selection {
     case .recording:
-      RecordingSettingsTab(model: model)
+      RecordingSettingsTab(model: model, launchAtLogin: launchAtLogin)
     case .styleAndDictionary:
       StyleAndDictionarySettingsTab(model: model, openDictionary: openDictionary)
     case .refinement:
@@ -197,6 +201,7 @@ private struct SettingsFooter: View {
 
 private struct RecordingSettingsTab: View {
   @Bindable var model: SettingsModel
+  let launchAtLogin: LaunchAtLoginSettingsModel
   /// 有効なシステムのショートカット（修飾キー単独の Push-to-talk を使えない理由を出すため, #404）。画面を開いたときに読む
   @State private var systemShortcuts: [ShortcutBinding] = []
 
@@ -238,6 +243,7 @@ private struct RecordingSettingsTab: View {
 
   var body: some View {
     SettingsTabPage {
+      LaunchAtLoginSection(model: launchAtLogin)
       SettingsCardSection(title: "録音") {
         RecordingShortcutRow(model: model)
         UtterCardDivider()
