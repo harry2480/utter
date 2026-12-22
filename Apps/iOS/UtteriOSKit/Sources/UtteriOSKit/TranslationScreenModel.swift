@@ -180,6 +180,9 @@ public final class TranslationScreenModel {
   @ObservationIgnored private var nextFollowUpID = 0
   /// 入力の画面で訳す先を選んだか。選んだら、訳すときに原文から決め直さない
   @ObservationIgnored private var targetChosenForInput = false
+  /// 入力の途中で履歴を開いたときの下書き。履歴から「あたらしく翻訳」で戻すと入力欄に戻す
+  @ObservationIgnored private var draftBeforeHistory:
+    (input: String, situation: String?, customInstruction: String, isCustomInstructionOpen: Bool)?
 
   /// - Parameters:
   ///   - sender: 送信の口
@@ -430,6 +433,9 @@ public final class TranslationScreenModel {
 
   /// 「あたらしく翻訳」。送っているものを止め、空の入力欄に戻す
   public func startNew() {
+    let returningFromHistory = isHistoryEntry
+    let draft = draftBeforeHistory
+    draftBeforeHistory = nil
     task?.cancel()
     task = nil
     generation += 1
@@ -453,6 +459,16 @@ public final class TranslationScreenModel {
     imageReadNumber += 1
     imageReadState = .idle
     clearResult()
+    guard returningFromHistory else { return }
+    // 履歴の訳す先を残さず、送るときに決まる訳す先を出す
+    let preferences = sender.preferences()
+    target = TextLanguage(rawValue: preferences.lastTarget ?? preferences.defaultTarget)
+    if let draft {
+      input = draft.input
+      situation = draft.situation
+      customInstruction = draft.customInstruction
+      isCustomInstructionOpen = draft.isCustomInstructionOpen
+    }
   }
 
   private func clearResult() {
@@ -827,13 +843,18 @@ public final class TranslationScreenModel {
 
   /// 履歴から開く。送らずに保存した訳案・解説・キーフレーズ・続きの質問を出す（コピーだけ使える）
   public func openHistory(_ entry: TranslationHistoryEntry) {
-    startNew()
     let candidates = entry.candidates.compactMap { candidate in
       TranslationTone(rawValue: candidate.tone).map {
         TranslationCandidate(tone: $0, text: candidate.text)
       }
     }
     guard !candidates.isEmpty else { return }
+    // 入力の途中なら、打った文を「あたらしく翻訳」で戻せるように取っておく
+    let draft =
+      phase == .input
+      ? (input, situation, customInstruction, isCustomInstructionOpen) : draftBeforeHistory
+    startNew()
+    draftBeforeHistory = draft
     isHistoryEntry = true
     resultKind = .translation
     source = entry.source

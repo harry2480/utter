@@ -112,6 +112,25 @@ struct TranslationScreenHistoryTests {
     #expect(history.removedAll)
   }
 
+  @Test("iTRN-14: 入力の途中で履歴を開いても、あたらしく翻訳で打った文に戻る。訳す先は履歴の言語を残さない")
+  func restoresDraftAfterHistory() async {
+    let model = model()
+    await translated(model)
+    guard let entry = history.recorded.last else {
+      Issue.record("履歴がない")
+      return
+    }
+    model.startNew()
+    model.input = "打ちかけの文"
+    model.openHistory(entry)
+    #expect(model.isHistoryEntry)
+    model.startNew()
+    #expect(model.input == "打ちかけの文")
+    #expect(!model.isHistoryEntry)
+    model.startNew()
+    #expect(model.input.isEmpty)
+  }
+
   @Test("iTRN-14: 今出している件を消したら、その後の言い直しでも書き戻さない")
   func removedEntryIsNotRecordedAgain() async {
     let model = model()
