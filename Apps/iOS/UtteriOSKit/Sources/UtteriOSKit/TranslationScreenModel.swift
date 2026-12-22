@@ -928,6 +928,8 @@ public final class TranslationScreenModel {
   }
 
   private func prepareInputForShared() {
+    // 長すぎて送れなかった文など、入力に戻って直せるものは残す
+    if canEditInput { editInput() }
     if phase != .input { startNew() }
     // 打ちかけの文がなければ、前に選んだ文脈・独自の指示を受け取った文に添えない
     if input.allSatisfy(\.isWhitespace), !isConversationComposing { startNew() }

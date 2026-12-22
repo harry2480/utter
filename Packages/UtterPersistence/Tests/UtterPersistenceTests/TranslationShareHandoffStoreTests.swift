@@ -14,7 +14,7 @@ struct TranslationShareHandoffStoreTests {
 
   private func files() -> [URL] {
     (try? FileManager.default.contentsOfDirectory(
-      at: directory.url, includingPropertiesForKeys: nil))
+      at: directory.url, includingPropertiesForKeys: nil, options: .skipsHiddenFiles))
       ?? []
   }
 
@@ -36,6 +36,32 @@ struct TranslationShareHandoffStoreTests {
     #expect(store.take(id, now: now.addingTimeInterval(20)) == .text("new"))
     #expect(files().isEmpty)
     #expect(store.takeLatest(now: now.addingTimeInterval(30)) == nil)
+  }
+
+  @Test("iTRN-15: 読み終わった ID でもう一度開かれても、後から届いた受け渡しを消さない")
+  func missingIDKeepsOthers() throws {
+    let used = try store.save("used", now: now)
+    #expect(store.take(used, now: now) == .text("used"))
+    let id = try store.save("next", now: now)
+
+    #expect(store.take(used, now: now) == nil)
+    #expect(store.take(id, now: now) == .text("next"))
+  }
+
+  @Test("iTRN-15: 同時に読んでも、受け取れるのは1回だけ")
+  func concurrentTakesReturnOnce() async throws {
+    let id = try store.save("once", now: now)
+    let store = store
+    let now = now
+    let taken = await withTaskGroup(of: TranslationShareHandoff?.self) { group in
+      for index in 0..<8 {
+        group.addTask {
+          index.isMultiple(of: 2) ? store.take(id, now: now) : store.takeLatest(now: now)
+        }
+      }
+      return await group.reduce(into: []) { $0.append($1) }
+    }
+    #expect(taken.compactMap { $0 } == [.text("once")])
   }
 
   @Test("iTRN-15: 期限を過ぎたものは読まずに消す")

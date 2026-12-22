@@ -74,6 +74,21 @@ struct TranslationScreenEntryTests {
     #expect(sender.requests.isEmpty)
   }
 
+  @Test("iTRN-15: 長すぎて送れなかった文は、共有を受け取っても消さずに後ろに足す")
+  func keepsTooLongSourceOnShared() async {
+    let model = model()
+    let long = String(repeating: "a", count: TranslationLimits.maxSourceCharacters + 1)
+    model.input = long
+    model.translate()
+    await model.waitForSending()
+    #expect(model.canEditInput)
+
+    await model.receiveShared(.text("Shared"))
+
+    #expect(model.phase == .input)
+    #expect(model.input == long + "\nShared")
+  }
+
   // MARK: 会話を翻訳（iTRN-13）
 
   @Test("iTRN-13: 会話を1回送り、相手が求めていることを解説として出す。言い直し・質問は出さない")

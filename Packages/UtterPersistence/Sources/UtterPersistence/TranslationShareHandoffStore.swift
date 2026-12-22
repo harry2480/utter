@@ -91,27 +91,36 @@ public struct TranslationShareHandoffStore: Sendable {
   }
 
   /// 受け渡しを1回だけ読み、すぐ消す。なければ・期限を過ぎていれば `nil`。
-  /// ほかの受け渡し（前に置いて開かなかったもの）も消す（あとで今の作業を上書きしない）
+  /// 読めたら、ほかの受け渡し（前に置いて開かなかったもの）も消す（あとで今の作業を上書きしない）
   public func take(_ id: UUID, now: Date) -> TranslationShareHandoff? {
-    defer { removeAll() }
-    return header(id, now: now).flatMap { content(id, $0) }
+    withFileLock {
+      removeExpiredFiles(now: now)
+      return header(id, now: now).flatMap { consume(id, $0) }
+    } ?? nil
   }
 
   /// 期限内の受け渡しのうち、いちばん新しいものを1回だけ読み、すぐ消す（URL で開けず、利用者が本体アプリを開いたとき）。
   /// ほかの受け渡しも消す
   public func takeLatest(now: Date) -> TranslationShareHandoff? {
-    defer { removeAll() }
-    // 見出しだけで新しい順に並べ、使う1件の画像だけを読む（画像を何枚もメモリに載せない）
-    let headers = ids().compactMap { id in header(id, now: now).map { (id: id, payload: $0) } }
-      .sorted { $0.payload.createdAt > $1.payload.createdAt }
-    for (id, payload) in headers {
-      if let handoff = content(id, payload) { return handoff }
-    }
-    return nil
+    withFileLock {
+      removeExpiredFiles(now: now)
+      // 見出しだけで新しい順に並べ、使う1件の画像だけを読む（画像を何枚もメモリに載せない）
+      let headers = ids().compactMap { id in header(id, now: now).map { (id: id, payload: $0) } }
+        .sorted { $0.payload.createdAt > $1.payload.createdAt }
+      for (id, payload) in headers {
+        if let handoff = consume(id, payload) { return handoff }
+      }
+      return nil
+    } ?? nil
   }
 
-  /// 期限を過ぎた受け渡しを消す（見出しのない画像も消す）。共有拡張はメモリが限られるため、画像は読まない
+  /// 期限を過ぎた受け渡しを消す（見出しのない画像も消す）
   public func removeExpired(now: Date) {
+    withFileLock { removeExpiredFiles(now: now) }
+  }
+
+  /// 共有拡張はメモリが限られるため、画像は読まない
+  private func removeExpiredFiles(now: Date) {
     let alive = Set(ids().filter { header($0, now: now) != nil })
     for url in allFileURLs() {
       guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
@@ -123,9 +132,18 @@ public struct TranslationShareHandoffStore: Sendable {
     }
   }
 
-  private func write(_ payload: Payload, image: Data?, now: Date) throws(SaveError) -> UUID {
-    removeExpired(now: now)
-    let id = UUID()
+  /// 見出しを消せたときだけ中身を返す（2回読めるままにしない）。ほかの受け渡しも消す
+  private func consume(_ id: UUID, _ payload: Payload) -> TranslationShareHandoff? {
+    guard let handoff = content(id, payload),
+      (try? FileManager.default.removeItem(at: payloadURL(id))) != nil
+    else { return nil }
+    for url in allFileURLs() { try? FileManager.default.removeItem(at: url) }
+    return handoff
+  }
+
+  /// 共有拡張と本体アプリが同時に使っても、書きかけの画像を消したり、同じものを2回読んだりしないようにする。
+  /// ロックを取れなければ `nil`
+  private func withFileLock<T>(_ body: () -> T) -> T? {
     do {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       // 文・画像を端末のバックアップに含めない（この専用のディレクトリだけを除外する）
@@ -133,16 +151,35 @@ public struct TranslationShareHandoffStore: Sendable {
       excluded.isExcludedFromBackup = true
       var directory = directory
       try directory.setResourceValues(excluded)
+    } catch {
+      return nil
+    }
+    let descriptor = open(directory.appending(path: ".lock").path, O_CREAT | O_RDWR, 0o600)
+    guard descriptor >= 0 else { return nil }
+    defer { close(descriptor) }
+    guard flock(descriptor, LOCK_EX) == 0 else { return nil }
+    defer { flock(descriptor, LOCK_UN) }
+    return body()
+  }
+
+  private func write(_ payload: Payload, image: Data?, now: Date) throws(SaveError) -> UUID {
+    let id = UUID()
+    let isSaved = withFileLock {
+      removeExpiredFiles(now: now)
       let options: Data.WritingOptions = [
         .atomic, .completeFileProtectionUntilFirstUserAuthentication,
       ]
-      // 画像を先に書き、見出しを後に書く（見出しがあれば画像もそろっている）
-      if let image { try image.write(to: imageURL(id), options: options) }
-      try JSONEncoder().encode(payload).write(to: payloadURL(id), options: options)
-    } catch {
-      try? FileManager.default.removeItem(at: imageURL(id))
-      throw .unavailable
+      do {
+        // 画像を先に書き、見出しを後に書く（見出しがあれば画像もそろっている）
+        if let image { try image.write(to: imageURL(id), options: options) }
+        try JSONEncoder().encode(payload).write(to: payloadURL(id), options: options)
+        return true
+      } catch {
+        try? FileManager.default.removeItem(at: imageURL(id))
+        return false
+      }
     }
+    guard isSaved == true else { throw .unavailable }
     return id
   }
 
@@ -162,10 +199,6 @@ public struct TranslationShareHandoffStore: Sendable {
     return .image(image)
   }
 
-  private func removeAll() {
-    for url in allFileURLs() { try? FileManager.default.removeItem(at: url) }
-  }
-
   private func payloadURL(_ id: UUID) -> URL {
     directory.appending(path: "\(id.uuidString).\(Self.payloadExtension)")
   }
@@ -180,7 +213,8 @@ public struct TranslationShareHandoffStore: Sendable {
   }
 
   private func allFileURLs() -> [URL] {
-    (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil))
-      ?? []
+    // ロックのファイル（.lock）は除く
+    (try? FileManager.default.contentsOfDirectory(
+      at: directory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
   }
 }
