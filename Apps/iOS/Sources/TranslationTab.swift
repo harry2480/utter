@@ -18,6 +18,10 @@ struct TranslationTab: View {
   @State private var isPickingPhoto = false
   @State private var photoItem: PhotosPickerItem?
   @State private var isShowingCamera = false
+  /// 「@」で候補を開いたときの文脈。何も選ばずに閉じたら、取り除いた「@」を戻す（貼り付けた @ を消さない）
+  @State private var situationBeforeAtSign: String??
+  @State private var isRestoringAtSign = false
+  @State private var atSign: Character = "@"
   @State private var isManagingStyles = false
   @State private var pasteProblem: String?
   @State private var isLoadingPhoto = false
@@ -72,7 +76,7 @@ struct TranslationTab: View {
         TranslationAdjustSheet(model: model)
           .presentationDetents([.medium, .large])
       }
-      .sheet(isPresented: $isPickingSituation) {
+      .sheet(isPresented: $isPickingSituation, onDismiss: restoreAtSignIfUnchosen) {
         TranslationSituationSheet(model: model)
           .presentationDetents([.medium, .large])
       }
@@ -103,10 +107,26 @@ struct TranslationTab: View {
       // 本文の最後に「@」を打ったら、文脈の候補を開く（iTRN-09）
       // メールアドレス・貼り付け・消したときに開かないよう、行頭か空白のあとに @ を1文字打ち足したときだけにする
       .onChange(of: model.input) { old, new in
+        guard !isRestoringAtSign else {
+          isRestoringAtSign = false
+          return
+        }
         guard new.dropLast() == old, old.last?.isWhitespace ?? true else { return }
-        if model.consumeTrailingAtSign() { isPickingSituation = true }
+        let before = model.situation
+        guard let last = new.last, model.consumeTrailingAtSign() else { return }
+        situationBeforeAtSign = .some(before)
+        atSign = last
+        isPickingSituation = true
       }
     }
+  }
+
+  private func restoreAtSignIfUnchosen() {
+    guard let before = situationBeforeAtSign else { return }
+    situationBeforeAtSign = nil
+    guard model.situation == before, model.phase == .input else { return }
+    isRestoringAtSign = true
+    model.input.append(atSign)
   }
 
   // MARK: - 上のバー
@@ -341,6 +361,13 @@ struct TranslationTab: View {
             .font(.system(size: 12))
             .foregroundStyle(Color.red)
           }
+        }
+        if let style = model.writingStyles.selectedStyle, style.japaneseOnly,
+          !model.isCustomInstructionOpen || model.customInstruction.allSatisfy(\.isWhitespace)
+        {
+          Text("「\(style.name)」は日本語に訳すときだけ添えます。ほかの言語に訳すときは添えません。")
+            .font(.system(size: 12))
+            .foregroundStyle(Color.utterSecondary)
         }
         Button("文体を管理") { isManagingStyles = true }
           .font(.system(size: 13))
@@ -839,6 +866,9 @@ struct TranslationWritingStyleManageSheet: View {
               .swipeActions {
                 Button("削除", role: .destructive) { model.deleteWritingStyle(style.id) }
                 Button("複製") { model.duplicateWritingStyle(style.id) }
+                  .disabled(
+                    model.writingStyles.customStyles.count
+                      >= TranslationWritingStyle.maxCustomStyles)
                 Button("編集") { editing = style }
               }
           }
@@ -967,7 +997,11 @@ struct TranslationSituationSheet: View {
             model.setSituation(text)
             dismiss()
           }
-          .disabled(text.allSatisfy(\.isWhitespace))
+          .disabled(
+            text.allSatisfy(\.isWhitespace)
+              || text.trimmingCharacters(in: .whitespacesAndNewlines).count
+                > TranslationLimits.maxSituationCharacters
+          )
         }
       }
       .onAppear { text = model.situation ?? "" }
