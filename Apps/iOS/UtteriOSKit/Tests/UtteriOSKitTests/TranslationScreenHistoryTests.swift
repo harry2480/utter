@@ -131,8 +131,8 @@ struct TranslationScreenHistoryTests {
     #expect(model.input.isEmpty)
   }
 
-  @Test("iTRN-15: 履歴を開いている間に共有を受け取ったら、取っておいた文脈を受け取った文に添えない")
-  func sharedTextDropsDraftSituation() async throws {
+  @Test("iTRN-15: 履歴を開いている間に共有を受け取っても、打ちかけの文と文脈を残して後ろに足す")
+  func sharedTextKeepsDraft() async throws {
     let model = model()
     await translated(model)
     let entry = try #require(history.recorded.last)
@@ -143,8 +143,30 @@ struct TranslationScreenHistoryTests {
 
     await model.receiveShared(.text("Shared"))
 
-    #expect(model.input == "Shared")
-    #expect(model.situation == nil)
+    #expect(model.input == "打ちかけの文\nShared")
+    #expect(model.situation == "社外の人へ")
+  }
+
+  @Test("iTRN-07・15: 共有した画像から読み取った文字の訳は履歴に残さない。入力欄を空にして打ち直した文は残す")
+  func doesNotRecordSharedImageText() async throws {
+    let model = TranslationScreenModel(
+      sender: sender, detector: StubLanguageDetector(.language(.english)),
+      dictionaryTerms: { [] }, copy: { _ in },
+      imageReader: StubImageTextReader(lines: ["Hello"]), history: history)
+    await model.receiveShared(.image(Data([1])))
+    model.input += " there"
+    model.translate()
+    await model.waitForSending()
+    #expect(model.phase == .finished)
+    #expect(history.recorded.isEmpty)
+
+    model.startNew()
+    await model.receiveShared(.image(Data([1])))
+    model.input = ""
+    model.input = "Typed"
+    model.translate()
+    await model.waitForSending()
+    #expect(history.recorded.map(\.source) == ["Typed"])
   }
 
   @Test("iTRN-14: 今出している件を消したら、その後の言い直しでも書き戻さない")
