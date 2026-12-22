@@ -13,6 +13,8 @@ public enum HostAppLaunchRequest: Equatable, Sendable {
   case startStandby(requestID: UUID)
   /// 挿入前の結果（`sessionID`）を本体アプリで手で直す（iOS-05）
   case editResult(sessionID: SessionID)
+  /// 共有から翻訳（iTRN-15）。`handoffID` は共有拡張が App Group に置いた受け渡しの ID（URL に本文は入れない）
+  case translateShared(handoffID: UUID)
 
   static let standbyHost = "standby"
   static let startPath = "/start"
@@ -20,6 +22,9 @@ public enum HostAppLaunchRequest: Equatable, Sendable {
   static let resultHost = "result"
   static let editPath = "/edit"
   static let sessionQueryName = "session"
+  static let translateHost = "translate"
+  static let sharedPath = "/shared"
+  static let handoffQueryName = "handoff"
 
   /// - Parameters:
   ///   - url: 開かれた URL
@@ -41,6 +46,9 @@ public enum HostAppLaunchRequest: Equatable, Sendable {
     case (Self.resultHost, Self.editPath):
       guard let id = uuid(Self.sessionQueryName) else { return nil }
       self = .editResult(sessionID: SessionID(rawValue: id))
+    case (Self.translateHost, Self.sharedPath):
+      guard let id = uuid(Self.handoffQueryName) else { return nil }
+      self = .translateShared(handoffID: id)
     default:
       return nil
     }
@@ -57,6 +65,18 @@ public enum HostAppLaunchRequest: Equatable, Sendable {
     components.queryItems = [
       URLQueryItem(name: sessionQueryName, value: sessionID.rawValue.uuidString)
     ]
+    return components.url
+  }
+
+  /// 共有拡張が開く、共有から翻訳の URL（iTRN-15）。受け渡しの ID だけを入れる。スキームが空・URL にできなければ `nil`
+  public static func translateSharedURL(scheme: String, handoffID: UUID) -> URL? {
+    let scheme = scheme.trimmingCharacters(in: .whitespaces)
+    guard !scheme.isEmpty else { return nil }
+    var components = URLComponents()
+    components.scheme = scheme
+    components.host = translateHost
+    components.path = sharedPath
+    components.queryItems = [URLQueryItem(name: handoffQueryName, value: handoffID.uuidString)]
     return components.url
   }
 

@@ -327,6 +327,25 @@ if runs ios; then
       echo "既定のビルドでキーボード拡張に App Group ID が入っています（Config/Local.xcconfig で有効にしたときだけ入れる）。" >&2
       exit 1
     fi
+    # 共有拡張（Extensions/iOSShare, iTRN-15）も本体アプリに埋め込まれる。既定のビルドでは App Group ID を持たず、
+    # 共有メニューに出さない（出す条件が FALSEPREDICATE）
+    share_info_plist="$ios_derived_data/App/Build/Products/Debug-iphonesimulator/utter.app/PlugIns/UtterShare.appex/Info.plist"
+    if [[ ! -f "$share_info_plist" ]]; then
+      echo "共有拡張のビルド成果物が見つかりません: $share_info_plist" >&2
+      exit 1
+    fi
+    if [[ "$(plist_value "$share_info_plist" NSExtension:NSExtensionPointIdentifier)" != "com.apple.share-services" ]]; then
+      echo "共有拡張の NSExtensionPointIdentifier が com.apple.share-services ではありません。" >&2
+      exit 1
+    fi
+    if [[ "$(plist_value "$share_info_plist" NSExtension:NSExtensionAttributes:NSExtensionActivationRule)" != "FALSEPREDICATE" ]]; then
+      echo "既定のビルドで共有拡張が共有メニューに出ます（App Group を有効にしたときだけ出す）。" >&2
+      exit 1
+    fi
+    if [[ -n "$(plist_value "$share_info_plist" UtterAppGroupID)" ]]; then
+      echo "既定のビルドで共有拡張に App Group ID が入っています（Config/Local.xcconfig で有効にしたときだけ入れる）。" >&2
+      exit 1
+    fi
     # キーボード拡張は UtterCore と UtterPersistence だけに依存する（iAC-08: STT・クラウド AI を持たない）。
     # Swift のシンボルに UtterSpeech / UtterAI のモジュール名が出ないことを確かめる。
     # 拡張の中のすべての Mach-O（入れ子のフレームワークを含む）と、拡張が @rpath で読みうる本体アプリの Frameworks/ をすべて見る

@@ -46,7 +46,7 @@ platform_macos_resign() {
 # --- iOS ------------------------------------------------------------------
 platform_ios_label() { echo "iOS"; }
 platform_ios_profile() { echo "$repo_root/build/device/Build/Products/Debug-iphoneos/utter.app/embedded.mobileprovision"; }
-platform_ios_app_ids() { printf '%s\n' ios ios.keyboard; }
+platform_ios_app_ids() { printf '%s\n' ios ios.keyboard ios.share; }
 platform_ios_resign() {
   local args=()
   if [[ -n "$ios_device" ]]; then

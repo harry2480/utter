@@ -60,6 +60,8 @@ targets:
       - package: UtteriOSKit
       - target: UtterKeyboard
         embed: true
+      - target: UtterShare
+        embed: true
     settings:
       base:
         PRODUCT_NAME: utter
@@ -178,11 +180,44 @@ targets:
         UTTER_KEYBOARD_APP_GROUP_ID_NO: ""
         INFOPLIST_PREPROCESS: "YES"
         INFOPLIST_PREPROCESSOR_DEFINITIONS: UTTER_REQUESTS_OPEN_ACCESS_$(UTTER_APP_GROUP_ENABLED)
+  # 共有メニューの「utter で翻訳」（iTRN-15）。テキストか画像1枚を受け取り、App Group に期限付きで置いて本体アプリを開く。
+  # Claude への送信・API キー・同意の確認・マイクを持たない（UtterPersistence の受け渡しだけを使う）
+  UtterShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ../../Extensions/iOSShare/Sources
+      # 本体アプリ・キーボード拡張と同じ色（ボタンのアクセントカラー）
+      - path: Shared
+    dependencies:
+      - package: UtterPersistence
+    settings:
+      base:
+        PRODUCT_NAME: UtterShare
+        PRODUCT_BUNDLE_IDENTIFIER: $(UTTER_BUNDLE_ID_PREFIX).ios.share
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+        MARKETING_VERSION: "0.1"
+        CURRENT_PROJECT_VERSION: "1"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        INFOPLIST_FILE: ../../Extensions/iOSShare/Info.plist
+        # App Group（#56 の判定待ち）を Config/Local.xcconfig で有効にしたときだけ Entitlement を付け、共有メニューに出す。
+        # 無効なら App Group ID を空にし、出す条件を FALSEPREDICATE にする（共有メニューに出さない）
+        CODE_SIGN_ENTITLEMENTS: $(UTTER_SHARE_ENTITLEMENTS_$(UTTER_APP_GROUP_ENABLED))
+        UTTER_SHARE_ENTITLEMENTS_YES: ../../Extensions/iOSShare/Share.entitlements
+        UTTER_SHARE_ENTITLEMENTS_NO: ""
+        UTTER_SHARE_APP_GROUP_ID: $(UTTER_SHARE_APP_GROUP_ID_$(UTTER_APP_GROUP_ENABLED))
+        UTTER_SHARE_APP_GROUP_ID_YES: $(UTTER_APP_GROUP_ID)
+        UTTER_SHARE_APP_GROUP_ID_NO: ""
+        INFOPLIST_PREPROCESS: "YES"
+        INFOPLIST_PREPROCESSOR_DEFINITIONS: UTTER_SHARE_ENABLED_$(UTTER_APP_GROUP_ENABLED)
 schemes:
   UtteriOS:
     build:
       targets:
         UtteriOS: all
         UtterKeyboard: all
+        UtterShare: all
     run:
       config: Debug

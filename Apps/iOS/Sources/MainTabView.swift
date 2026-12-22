@@ -43,6 +43,8 @@ struct MainTabView: View {
   let keyboardCustomization: KeyboardCustomizationModel
   /// 翻訳のタブ（iTRN-01〜07）
   let translation: TranslationScreenModel
+  /// 共有から翻訳（iTRN-15）の受け渡し。App Group を設定したときだけ
+  let translationShare: TranslationShareHandoffStore?
   @Environment(\.scenePhase) private var scenePhase
   @State private var selection = Destination.home
   @State private var isShowingSetup = false
@@ -75,7 +77,7 @@ struct MainTabView: View {
           keyboardCustomization: keyboardCustomization,
           standby: standby,
           isRecording: !model.canStartRecording, signingExpiry: signingExpiry,
-          translation: translation,
+          translation: translation, translationSharingAvailable: translationShare != nil,
           restartSetup: {
             setupCardDismissed = false
             isShowingSetup = true
@@ -97,6 +99,10 @@ struct MainTabView: View {
         setup: setup, home: home, refinementSettings: refinementSettings,
         speechEngine: speechEngine, speechModel: speechModel, signingExpiry: signingExpiry)
     }
+    // 共有から翻訳で文・画像を受け取ったら、翻訳のタブを開く（iTRN-15）。画面が出る前に受け取った分も見る
+    .onChange(of: translation.sharedArrival, initial: true) { _, arrival in
+      if arrival > 0 { selection = .translation }
+    }
     .onChange(of: selection) { _, destination in
       // 設定で変えた整形先・同意・処理系を、ほかのタブとキーボード拡張の案内に反映する（iAC-07）
       if destination != .settings {
@@ -109,6 +115,11 @@ struct MainTabView: View {
       if setup.presentsOnLaunch {
         isShowingSetup = true
       }
+      // 冷えた状態から開いたとき（scenePhase の変化がないとき）も、期限内の共有の受け渡しを入れる（iTRN-15）
+      if let handoff = translationShare?.takeLatest(now: Date()) {
+        // 画像の文字の読み取りで、この後の準備を待たせない
+        Task { await translation.receiveShared(handoff) }
+      }
       await model.prepareResults()
       // 起動時に本体アプリの状態を書く（iAC-07）
       await hostAppStatus?.publish()
@@ -119,6 +130,10 @@ struct MainTabView: View {
         Task { await hostAppStatus?.publish() }
       }
       if phase == .active {
+        // 共有拡張から開けなかったとき（利用者が自分で開いたとき）も、期限内の受け渡しを翻訳のタブに入れる（iTRN-15）
+        if let handoff = translationShare?.takeLatest(now: Date()) {
+          Task { await translation.receiveShared(handoff) }
+        }
         reloadHome()
         Task { await model.prepareResults() }
         Task { await setup.refresh() }

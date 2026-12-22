@@ -33,6 +33,8 @@ struct SettingsView: View {
   let signingExpiry: SigningExpiry?
   /// 翻訳のタブの状態（iTRN-16。翻訳の設定は同じ値を読み書きする）
   let translation: TranslationScreenModel
+  /// 共有から翻訳を使えるか（iTRN-15）
+  let translationSharingAvailable: Bool
   /// 準備の画面を開き直す
   let restartSetup: () -> Void
 
@@ -170,7 +172,9 @@ struct SettingsView: View {
       }
     case .translation:
       NavigationLink(item.title) {
-        TranslationSettingsView(model: translation, consentSettings: consentSettings)
+        TranslationSettingsView(
+          model: translation, consentSettings: consentSettings,
+          sharingAvailable: translationSharingAvailable)
       }
     case .speech:
       NavigationLink(item.title) {

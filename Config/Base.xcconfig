@@ -3,12 +3,12 @@
 // （docs/ビルド・配布規約.md「署名と識別子」）。雛形は Local.xcconfig.example。
 // 既定値は署名なしビルド（scripts/verify.sh・CI）用のダミーで、このままでも署名なしならビルドできる。
 
-// Bundle ID の接頭辞。macOS アプリは <接頭辞>.mac、iOS アプリは <接頭辞>.ios、キーボード拡張は <接頭辞>.ios.keyboard になる
+// Bundle ID の接頭辞。macOS アプリは <接頭辞>.mac、iOS アプリは <接頭辞>.ios、キーボード拡張は <接頭辞>.ios.keyboard、共有拡張は <接頭辞>.ios.share になる
 UTTER_BUNDLE_ID_PREFIX = invalid.utter
 DEVELOPMENT_TEAM =
 
 // App Group（Phase i0 #56 の判定待ち。既定は無効）。Local.xcconfig で UTTER_APP_GROUP_ENABLED = YES と
-// UTTER_APP_GROUP_ID を設定したときだけ、本体アプリとキーボード拡張に App Group の Entitlement を付け、
+// UTTER_APP_GROUP_ID を設定したときだけ、本体アプリ・キーボード拡張・共有拡張に App Group の Entitlement を付け、
 // 本体アプリは共有結果と本体アプリの状態を書き、拡張はフルアクセスを要求（RequestsOpenAccess）して読む。
 // 無効なら共有結果は iOS アプリの中にだけ保存し、拡張は「本体アプリでの共有が未設定」と表示する
 UTTER_APP_GROUP_ENABLED = NO
