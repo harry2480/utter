@@ -47,21 +47,24 @@ struct TranslationMarkdownText: View {
       .font(.system(size: size))
       .padding(.leading, CGFloat(depth) * 16)
     case .quote(let text):
-      HStack(spacing: 10) {
-        RoundedRectangle(cornerRadius: 1.5)
-          .fill(Color.utterSecondary.opacity(0.4))
-          .frame(width: 3)
-          .accessibilityHidden(true)
-        Group {
-          if quoteDepth < Self.maxQuoteDepth {
-            AnyView(TranslationMarkdownText(text: text, size: size, quoteDepth: quoteDepth + 1))
-          } else {
-            Text(text).font(.system(size: size))
-          }
+      if quoteDepth < Self.maxQuoteDepth {
+        HStack(spacing: 10) {
+          RoundedRectangle(cornerRadius: 1.5)
+            .fill(Color.utterSecondary.opacity(0.4))
+            .frame(width: 3)
+            .accessibilityHidden(true)
+          AnyView(TranslationMarkdownText(text: text, size: size, quoteDepth: quoteDepth + 1))
+            .foregroundStyle(Color.utterSecondary)
         }
-        .foregroundStyle(Color.utterSecondary)
+        .fixedSize(horizontal: false, vertical: true)
+      } else {
+        // 深すぎる引用は枠を作らず、外した「>」も付けて原文のまま出す
+        Text("> " + text)
+          .font(.system(size: size))
+          .foregroundStyle(Color.utterSecondary)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .fixedSize(horizontal: false, vertical: true)
     case .code(let code):
       Text(code)
         .font(.system(size: max(size - 2, 11), design: .monospaced))
@@ -143,7 +146,7 @@ struct TranslationMarkdownText: View {
       }
     }
     for run in result.runs where run.inlinePresentationIntent?.contains(.code) == true {
-      result[run.range].font = .system(size: size - 1, design: .monospaced)
+      result[run.range].font = .system(size: size, design: .monospaced)
       result[run.range].foregroundColor = Color.utterAccent
     }
     return result
