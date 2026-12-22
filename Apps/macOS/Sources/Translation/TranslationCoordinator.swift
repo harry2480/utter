@@ -464,10 +464,9 @@ final class TranslationCoordinator {
     content.isProofread = proofreads
     content.isConversation = mode == .conversation && !isPage
     // 文体は訳すときだけ添える。日本語のときだけ使う文体（関西弁など）は、訳す先が日本語のときだけ（TRN-14）。
+    // 訳す先で使えない文体も選んだまま持っておき、送るときに外す（あとで日本語へ訳し直せば使う）。
     // 会話を翻訳では、会話の訳には添えず、返信を訳すときに添える（訳す先を確かめるのは返信を送るとき）
-    if !isPage, !proofreads, let writingStyle,
-      content.isConversation || writingStyle.applies(to: target)
-    {
+    if !isPage, !proofreads, let writingStyle {
       content.writingStyle = writingStyle
     }
     content.keyPhrasesExpanded = preferences.keyPhrasesExpanded
@@ -948,10 +947,10 @@ final class TranslationCoordinator {
     // テストが、中断した送信の後始末（遅れて届いた分を捨てる）まで待てるように持っておく
     cancelledTranslationTask = translationTask
     stopTranslation()
-    stopSpeaking()
     // 止めたあとに遅れて届いた分を出さない
     requestNumber += 1
-    // 会話への返信の訳だけを止める。会話の訳は残し、返信の欄に理由を出す（もう一度押せば送り直せる）
+    // 会話への返信の訳だけを止める。会話の訳は残し、返信の欄に理由を出す（もう一度押せば送り直せる）。
+    // 会話の訳の読み上げは止めない
     if translation.content.conversationReply?.isRunning == true {
       translation.content.conversationReply?.text = nil
       translation.content.conversationReply?.problem = .cancelled
@@ -960,6 +959,7 @@ final class TranslationCoordinator {
       AppLog.translation.notice("会話への返信の訳を中断しました")
       return
     }
+    stopSpeaking()
     translation.content.candidates = []
     translation.content.inProgress = nil
     translation.content.note = nil
@@ -1207,7 +1207,11 @@ final class TranslationCoordinator {
         }
         content.phase = .finished
       }
-      recordHistory()
+      // 会話を訳す・返信を訳す（TRN-14）は、ほかの人のやり取りを含むため翻訳の履歴に残さない
+      switch kind {
+      case .conversation, .conversationReply: break
+      default: recordHistory()
+      }
     case .adjust:
       guard isCurrent(number) else { return }
       // 読み上げている前の訳案は言い直しで消えるので止める

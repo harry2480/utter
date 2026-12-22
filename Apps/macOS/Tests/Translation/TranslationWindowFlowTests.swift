@@ -294,6 +294,34 @@ struct TranslationWindowFlowTests {
     sender.openStream?.finish()
   }
 
+  @Test("TRN-14: 会話の訳を中断したあとに打つ文は、会話として送らない")
+  func cancelledConversationDoesNotResendAsConversation() async {
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    sender.events = { _ in [] }
+    sender.keepsOpen = true
+    #expect(coordinator.translateConversation("Alice: Hi"))
+    for _ in 0..<10_000 where sender.openStream == nil { await Task.yield() }
+    coordinator.cancelTranslation()
+    #expect(coordinator.content?.isConversation == true)
+    #expect(coordinator.content?.resendsTypedAsConversation == false)
+    sender.openStream?.finish()
+  }
+
+  @Test("TRN-14: 長すぎて断られた会話は、直して送り直しても会話として訳す")
+  func resendsRefusedConversation() async {
+    let coordinator = coordinator()
+    coordinator.openWindow()
+    let long = String(repeating: "a", count: TranslationLimits.maxSourceCharacters + 1)
+    _ = coordinator.translateConversation(long)
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.resendsTypedAsConversation == true)
+    // 普通の翻訳の失敗は会話として送り直さない
+    _ = coordinator.translateTyped(long)
+    await coordinator.waitForTranslation()
+    #expect(coordinator.content?.resendsTypedAsConversation == false)
+  }
+
   @Test("TRN-14: 「文体を調整」で選んだ文体を、訳す・言い直すときの指示として添える。添削・日本語以外の訳す先の関西弁では添えない")
   func typedTranslationWithWritingStyle() async {
     let coordinator = coordinator()
@@ -326,6 +354,10 @@ struct TranslationWindowFlowTests {
     coordinator.chooseTarget(.korean)
     await coordinator.waitForTranslation()
     #expect(sender.requests.last?.writingStyle == nil)
+    // 日本語へ訳し直せば、選んでいた文体をまた使う
+    coordinator.chooseTarget(.japanese)
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.last?.writingStyle == "関西弁で")
 
     #expect(coordinator.proofreadTyped("I has a pen."))
     await coordinator.waitForTranslation()

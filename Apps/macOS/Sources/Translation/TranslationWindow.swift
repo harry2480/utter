@@ -147,6 +147,7 @@ final class TranslationWindow: TranslationPresenting {
       model.customInstruction = ""
       model.isCustomInstructionOpen = false
       model.isConversationComposing = false
+      model.conversationReplyDraft = ""
     }
     model.isEditingSituation = false
     model.isEditingSource = false

@@ -844,6 +844,15 @@ extension TranslationPanelContent {
 
   /// 設定画面へ移るためにウィンドウを閉じるとき、入力欄が空なら代わりに預ける原文。
   /// 打った文が訳し終わっていない（訳している途中・断られた・訳す先と同じ言語）ときだけ。訳し終えたものは履歴に残る
+  /// 断られて入力欄に戻した会話（TRN-14）を、直して送り直すときも会話として訳すか。
+  /// 入力欄に戻す失敗（長すぎるなど、そのままでは送り直せないもの）のときだけ。中断・通信の失敗のあとに打つ文は普通の翻訳
+  var resendsTypedAsConversation: Bool {
+    guard isConversation, sourceKind == .typed, case .problem(let problem) = phase,
+      !problem.canRetry
+    else { return false }
+    return true
+  }
+
   var sourceToKeepForSettings: String? {
     guard sourceKind == .typed, phase != .finished else { return nil }
     return source

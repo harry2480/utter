@@ -222,6 +222,39 @@ struct TranslationPanelModelTests {
     #expect(!model.isManagingWritingStyles)
   }
 
+  @Test("TRN-14: 設定画面へ移るときは、会話として訳す文だったことも預けて戻す")
+  func keepsConversationModeForSettings() {
+    let model = TranslationPanelModel()
+    model.isConversationComposing = true
+    model.keepDraftForSettings("Alice: Hi")
+    model.reset()
+    #expect(!model.isConversationComposing)
+    #expect(model.takeKeptDraft() == "Alice: Hi")
+    #expect(model.isConversationComposing)
+  }
+
+  @Test("TRN-14: 返信の下書きはモデルに持ち、ウィンドウを閉じると消す")
+  func resetClearsConversationReplyDraft() {
+    let model = TranslationPanelModel()
+    model.conversationReplyDraft = "了解です"
+    model.reset()
+    #expect(model.conversationReplyDraft.isEmpty)
+  }
+
+  @Test("TRN-14: 設定画面へ移るときは、開いていた独自の指示も預けて戻す")
+  func keepsCustomInstructionForSettings() {
+    let model = TranslationPanelModel()
+    model.isCustomInstructionOpen = true
+    model.customInstruction = "子ども向けに"
+    model.keepDraftForSettings("打ちかけ")
+    model.reset()
+    model.customInstruction = ""
+    model.isCustomInstructionOpen = false
+    #expect(model.takeKeptDraft() == "打ちかけ")
+    #expect(model.customInstruction == "子ども向けに")
+    #expect(model.isCustomInstructionOpen)
+  }
+
   @Test("TRN-14: 独自の指示を「また使えるように保存」すると、指示の先頭から名前を付けて足し、選ぶ")
   func savesCustomInstruction() {
     let model = TranslationPanelModel()
