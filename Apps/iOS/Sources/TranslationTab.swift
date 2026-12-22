@@ -27,6 +27,7 @@ struct TranslationTab: View {
   @State private var isLoadingPhoto = false
   /// 写真の読み込みの番号。「あたらしく翻訳」で進め、前に始めた読み込みの結果を使わない
   @State private var photoLoadNumber = 0
+  @State private var isShowingHistory = false
   @FocusState private var focus: Field?
 
   private enum Field { case input, question, reply }
@@ -81,6 +82,9 @@ struct TranslationTab: View {
       .sheet(isPresented: $isPickingSituation, onDismiss: restoreAtSignIfUnchosen) {
         TranslationSituationSheet(model: model)
           .presentationDetents([.medium, .large])
+      }
+      .sheet(isPresented: $isShowingHistory) {
+        TranslationHistorySheet(model: model)
       }
       .sheet(isPresented: $isManagingStyles) {
         TranslationWritingStyleManageSheet(model: model)
@@ -139,6 +143,17 @@ struct TranslationTab: View {
 
   @ToolbarContentBuilder
   private var toolbar: some ToolbarContent {
+    // 翻訳の履歴（iTRN-14）。設定で残すときだけ出す
+    if model.historyEnabled {
+      ToolbarItem(placement: .topBarLeading) {
+        Button {
+          isShowingHistory = true
+        } label: {
+          Image(systemName: "clock.arrow.circlepath")
+        }
+        .accessibilityLabel("翻訳の履歴")
+      }
+    }
     ToolbarItem(placement: .principal) {
       Menu {
         Picker(
@@ -159,7 +174,7 @@ struct TranslationTab: View {
         .padding(.vertical, 6)
         .background(Color.utterCard, in: Capsule())
       }
-      .disabled(model.isSending)
+      .disabled(model.isSending || model.isHistoryEntry)
       .accessibilityLabel("訳す先の言語、\(TranslationScreenText.name(of: model.target))")
     }
     ToolbarItem(placement: .topBarTrailing) {
@@ -865,6 +880,54 @@ struct TranslationTab: View {
     .padding(.horizontal, 12)
     .padding(.vertical, 8)
     .background(.bar)
+  }
+}
+
+/// 翻訳の履歴の一覧（iTRN-14）。新しい順に並べ、選ぶと送らずに保存した訳案を出す。スワイプで1件ずつ消せる
+struct TranslationHistorySheet: View {
+  let model: TranslationScreenModel
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    NavigationStack {
+      List {
+        if model.historyEntries.isEmpty {
+          ContentUnavailableView(
+            "履歴はありません", systemImage: "clock",
+            description: Text("訳し終えた翻訳が、この iPhone の中だけに残ります。")
+          )
+          .listRowBackground(Color.clear)
+        }
+        ForEach(model.historyEntries) { entry in
+          Button {
+            model.openHistory(entry)
+            dismiss()
+          } label: {
+            VStack(alignment: .leading, spacing: 4) {
+              Text(entry.source).lineLimit(2).foregroundStyle(Color.utterText)
+              Text(entry.candidates.first?.text ?? "").lineLimit(1)
+                .font(.system(size: 13)).foregroundStyle(Color.utterSecondary)
+              Text(entry.updatedAt, format: .dateTime.month().day().hour().minute())
+                .font(.system(size: 11)).foregroundStyle(Color.utterSecondary)
+            }
+          }
+          .swipeActions {
+            Button("削除", role: .destructive) {
+              Task { await model.removeHistory(entry.id) }
+            }
+          }
+        }
+      }
+      .utterListStyle()
+      .navigationTitle("翻訳の履歴")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .confirmationAction) {
+          Button("閉じる") { dismiss() }
+        }
+      }
+      .task { await model.loadHistory() }
+    }
   }
 }
 
