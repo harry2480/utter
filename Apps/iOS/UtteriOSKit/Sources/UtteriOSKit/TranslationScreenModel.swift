@@ -183,8 +183,17 @@ public final class TranslationScreenModel {
   /// 入力の画面で訳す先を選んだか。選んだら、訳すときに原文から決め直さない
   @ObservationIgnored private var targetChosenForInput = false
   /// 入力の途中で履歴を開いたときの下書き。履歴から「あたらしく翻訳」で戻すと入力欄に戻す
-  @ObservationIgnored private var draftBeforeHistory:
-    (input: String, situation: String?, customInstruction: String, isCustomInstructionOpen: Bool)?
+  @ObservationIgnored private var draftBeforeHistory: InputDraft?
+
+  private struct InputDraft {
+    let input: String
+    let situation: String?
+    let customInstruction: String
+    let isCustomInstructionOpen: Bool
+    let isConversationComposing: Bool
+    /// 入力の画面で選んだ訳す先。選んでいなければ `nil`
+    let chosenTarget: TextLanguage?
+  }
 
   /// - Parameters:
   ///   - sender: 送信の口
@@ -470,6 +479,11 @@ public final class TranslationScreenModel {
       situation = draft.situation
       customInstruction = draft.customInstruction
       isCustomInstructionOpen = draft.isCustomInstructionOpen
+      isConversationComposing = draft.isConversationComposing
+      if let chosenTarget = draft.chosenTarget {
+        target = chosenTarget
+        targetChosenForInput = true
+      }
     }
   }
 
@@ -841,11 +855,11 @@ public final class TranslationScreenModel {
     await history?.remove(id)
   }
 
-  /// 履歴をすべて消す（設定の「履歴をすべて削除」）
-  public func removeAllHistory() async {
+  /// 履歴をすべて消す（設定の「履歴をすべて削除」）。消せたかを返す（消せなければ履歴は残っている）
+  public func removeAllHistory() async -> Bool {
     historyChangeCount += 1
     historyEntries = []
-    await history?.removeAll()
+    return await history?.removeAll() ?? true
   }
 
   /// 履歴から開く。送らずに保存した訳案・解説・キーフレーズ・続きの質問を出す（コピーだけ使える）
@@ -859,7 +873,11 @@ public final class TranslationScreenModel {
     // 入力の途中なら、打った文を「あたらしく翻訳」で戻せるように取っておく
     let draft =
       phase == .input
-      ? (input, situation, customInstruction, isCustomInstructionOpen) : draftBeforeHistory
+      ? InputDraft(
+        input: input, situation: situation, customInstruction: customInstruction,
+        isCustomInstructionOpen: isCustomInstructionOpen,
+        isConversationComposing: isConversationComposing,
+        chosenTarget: targetChosenForInput ? target : nil) : draftBeforeHistory
     startNew()
     draftBeforeHistory = draft
     isHistoryEntry = true
@@ -881,11 +899,15 @@ public final class TranslationScreenModel {
 
   // MARK: - 設定（iTRN-16）
 
-  /// 訳す先の既定を選ぶ（入力画面で選び直した言語と同じ値）。入力の画面なら、いまの訳す先も変える
-  public func setDefaultTarget(_ language: TextLanguage) {
-    sender.updatePreferences { $0.lastTarget = language.rawValue }
+  /// 訳す先の既定を選ぶ（入力画面で選び直した言語と同じ値）。`nil` なら原文の言語から決める。
+  /// 入力の画面なら、いまの訳す先も変える
+  public func setDefaultTarget(_ language: TextLanguage?) {
+    sender.updatePreferences { $0.lastTarget = language?.rawValue }
     defaultTarget = language
-    if source == nil { target = language }
+    guard source == nil else { return }
+    target = language ?? TextLanguage(rawValue: sender.preferences().defaultTarget)
+    // 入力の画面で前に選んだ訳す先より、いま選んだ既定を使う
+    targetChosenForInput = false
   }
 
   /// キーフレーズを出すか（TRN-15）。次の翻訳から使う

@@ -50,7 +50,8 @@ struct TranslationTab: View {
             resultContent
           }
           Text(
-            "原文と訳案は、送信に同意した場合だけ Anthropic（Claude API）へ送ります。選んだ文脈・文体の指示も添えます。画像は送らず、端末の中で読み取った文字だけを送ります。履歴は残しません。"
+            "原文と訳案は、送信に同意した場合だけ Anthropic（Claude API）へ送ります。選んだ文脈・文体の指示も添えます。画像は送らず、端末の中で読み取った文字だけを送ります。"
+              + (model.historyEnabled ? "翻訳の履歴は、この iPhone の中だけに残します。" : "履歴は残しません。")
           )
           .font(.system(size: 12))
           .foregroundStyle(Color.utterSecondary)

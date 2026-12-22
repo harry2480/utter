@@ -17,8 +17,8 @@ public protocol TranslationHistoryAccess: AnyObject {
   func entries() async -> [TranslationHistoryEntry]
   /// 履歴を1件消す。なければ・消せなければ何もしない
   func remove(_ id: UUID) async
-  /// 履歴をすべて消す（設定の「履歴をすべて削除」）
-  func removeAll() async
+  /// 履歴をすべて消す（設定の「履歴をすべて削除」）。消せたかを返す
+  func removeAll() async -> Bool
   /// 保持期間を過ぎた履歴を消す（起動時）
   func removeExpired() async
 }
@@ -82,9 +82,14 @@ public final class MainAppTranslationHistory: TranslationHistoryAccess {
     try? await Task.detached { try store().remove(entry: id) }.value
   }
 
-  public func removeAll() async {
+  public func removeAll() async -> Bool {
     let store = store
-    try? await Task.detached { try store().removeAll() }.value
+    do {
+      try await Task.detached { try store().removeAll() }.value
+      return true
+    } catch {
+      return false
+    }
   }
 
   public func removeExpired() async {
