@@ -97,7 +97,7 @@ struct HUDSessionInfoPresentationTests {
   }
 
   @Test("REC-01: 失敗の表示中は段階もキャンセルも出さない")
-  func failureShowsNoStageOrHints() throws {
+  func failureShowsNoStageOrCancel() throws {
     let failed = try presentation(.failed(.recognition))
     #expect(failed.stage == nil)
     #expect(!failed.canCancel)
@@ -163,7 +163,6 @@ struct HUDSessionInfoPresentationTests {
     #expect(completed.messages == [HUDPresentation.text(for: notice)])
     #expect(completed.announcement(after: inserting) == completed.accessibilityLabel)
   }
-
 }
 
 /// `HUDState` の録音の経過時間と挿入完了（REC-03, REC-05）。
@@ -424,7 +423,7 @@ struct HUDControllerSessionInfoTests {
     #expect(controller.presentation?.inputLevelBars == HUDInputLevel.barCount)
   }
 
-  @Test("#309: チャンク以外の更新（経過時間・キーの案内など）で履歴を表示したら、その時刻から間隔を数える")
+  @Test("#309: チャンク以外の更新（経過時間など）で履歴を表示したら、その時刻から間隔を数える")
   func otherRefreshResetsLevelHistoryInterval() throws {
     let controller = makeController()
     var machine = SessionStateMachine()
@@ -439,7 +438,7 @@ struct HUDControllerSessionInfoTests {
 
     // ほかの更新で、溜まっていた履歴を表示する
     clock.advance(by: .milliseconds(20))
-    controller.recordSpeechRecognition(.local, for: session)
+    controller.update(from: machine)
     #expect(controller.presentation?.levels?.count == 2)
     let calls = presenter.calls.count
 

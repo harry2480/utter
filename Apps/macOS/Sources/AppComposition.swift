@@ -564,7 +564,7 @@ final class AppComposition {
     }
   }
 
-  /// 実行中のアプリの表示名（HUD のチップと挿入完了に出す, REC-03）。起動していない・名前がなければ `nil`
+  /// 実行中のアプリの表示名（HUD の挿入完了に出す, REC-03）。起動していない・名前がなければ `nil`
   private static func appDisplayName(_ bundleID: String?) -> String? {
     guard let bundleID else { return nil }
     let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
