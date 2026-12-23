@@ -28,7 +28,7 @@ struct HUDContainerView: View {
             width: pet.columnWidth - HUDPet.spacing, height: pet.columnHeight, alignment: .bottom
           )
           .padding(.trailing, HUDPet.spacing)
-        HUDView(presentation: presentation, style: appearance.style, size: appearance.size)
+        HUDView(presentation: presentation, size: appearance.size)
           .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
         let trailing = pet.trailingWidth(placement: appearance.placement)
         if trailing > 0 {
@@ -39,7 +39,7 @@ struct HUDContainerView: View {
       }
       .padding(HUDPet.shadowInset)
     } else {
-      HUDView(presentation: presentation, style: appearance.style, size: appearance.size)
+      HUDView(presentation: presentation, size: appearance.size)
     }
   }
 }

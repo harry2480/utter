@@ -82,17 +82,38 @@ struct SettingsFormTests {
     #expect(saved.disabledSpokenSymbols == ["removedSymbol", "slash"])
   }
 
-  // MARK: - HUD の見た目（REC-03, #311）
+  // MARK: - 録音表示（REC-03）
 
-  @Test("REC-03, #311: HUD の見た目を読み込み、選んだ値を保存する")
-  func hudStyleIsSaved() throws {
+  @Test("REC-03, AC-03: 「話した言葉を表示する」は、停止後にまとめて入れる2つの入力モードを切り替える")
+  func spokenWordsToggle() throws {
     let base = AppSettings()
     var form = SettingsForm(settings: base)
-    #expect(form.hudStyle == .compact)
+    #expect(!form.showsSpokenWords)
 
-    form.hudStyle = .detailed
-    #expect(try form.applied(to: base).hudStyle == .detailed)
-    #expect(SettingsForm(settings: AppSettings(hudStyle: .detailed)).hudStyle == .detailed)
+    form.showsSpokenWords = true
+    #expect(try form.applied(to: base).inputMode == .realtimePreview)
+    #expect(SettingsForm(settings: AppSettings(inputMode: .realtimePreview)).showsSpokenWords)
+
+    form.showsSpokenWords = false
+    #expect(try form.applied(to: base).inputMode == .instant)
+  }
+
+  @Test("AC-15: 「話しながら入れる」を選ぶと Realtime Direct になり、「話した言葉を表示する」では変わらない")
+  func insertsWhileSpeakingToggle() throws {
+    let base = AppSettings(inputMode: .realtimePreview)
+    var form = SettingsForm(settings: base)
+    // 今の入れ方を選び直しても、話した言葉の表示を変えない
+    form.insertsWhileSpeaking = false
+    #expect(form.inputMode == .realtimePreview)
+
+    form.insertsWhileSpeaking = true
+    #expect(form.inputMode == .realtimeDirect)
+    #expect(!form.showsSpokenWords)
+    form.showsSpokenWords = true
+    #expect(form.inputMode == .realtimeDirect)
+
+    form.insertsWhileSpeaking = false
+    #expect(form.inputMode == .instant)
   }
 
   @Test("REC-03: HUD の位置と大きさを読み込み、選んだ値を保存する")

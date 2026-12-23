@@ -30,18 +30,16 @@ struct HUDContainerLayoutTests {
   func layoutMatchesPanelSize(size: PetSize) throws {
     let pet = HUDPet(kind: .cat, size: size)
     for placement in HUDPlacement.allCases {
-      for style in HUDStyle.allCases {
-        for presentation in try Self.presentations() {
-          let hud = fittingSize(HUDView(presentation: presentation, style: style))
-          let panel = fittingSize(
-            HUDContainerView(
-              presentation: presentation,
-              appearance: HUDAppearance(style: style, placement: placement, pet: pet)))
-          let expected = pet.panelSize(hud: hud, placement: placement)
-          let label = "\(size) \(placement) \(style) \(presentation.indicator)"
-          #expect(abs(panel.width - expected.width) < 0.5, "\(label)")
-          #expect(abs(panel.height - expected.height) < 0.5, "\(label)")
-        }
+      for presentation in try Self.presentations() {
+        let hud = fittingSize(HUDView(presentation: presentation))
+        let panel = fittingSize(
+          HUDContainerView(
+            presentation: presentation,
+            appearance: HUDAppearance(placement: placement, pet: pet)))
+        let expected = pet.panelSize(hud: hud, placement: placement)
+        let label = "\(size) \(placement) \(presentation.indicator)"
+        #expect(abs(panel.width - expected.width) < 0.5, "\(label)")
+        #expect(abs(panel.height - expected.height) < 0.5, "\(label)")
       }
     }
   }
@@ -49,7 +47,7 @@ struct HUDContainerLayoutTests {
   @Test("ペットがないときは HUD だけの大きさ（今の HUD と同じ）")
   func noPetMatchesHUD() throws {
     for presentation in try Self.presentations() {
-      let hud = fittingSize(HUDView(presentation: presentation, style: .compact))
+      let hud = fittingSize(HUDView(presentation: presentation))
       let panel = fittingSize(
         HUDContainerView(presentation: presentation, appearance: HUDAppearance()))
       #expect(panel == hud)
@@ -61,26 +59,21 @@ struct HUDContainerLayoutTests {
   @Test("パネルに載せる入れ物は、中身の大きさを返す（0 だとパネルが更新のたびにずれて画面の外へ出る）")
   func hostingViewReportsContentSize() throws {
     for pet in [nil, HUDPet(kind: .cat, size: .medium)] {
-      for style in HUDStyle.allCases {
-        for presentation in try Self.presentations() {
-          let view = HUDContainerView(
-            presentation: presentation, appearance: HUDAppearance(style: style, pet: pet))
-          let hostingView = HUDContainerView.makeHostingView(rootView: view)
+      for presentation in try Self.presentations() {
+        let view = HUDContainerView(
+          presentation: presentation, appearance: HUDAppearance(pet: pet))
+        let hostingView = HUDContainerView.makeHostingView(rootView: view)
 
-          #expect(hostingView.fittingSize.width > 1, "\(style) \(presentation.indicator)")
-          #expect(
-            hostingView.fittingSize == fittingSize(view), "\(style) \(presentation.indicator)")
-        }
+        #expect(hostingView.fittingSize.width > 1, "\(presentation.indicator)")
+        #expect(hostingView.fittingSize == fittingSize(view), "\(presentation.indicator)")
       }
     }
   }
 
-  @Test(
-    "入れ物の中身を差し替えた直後も、差し替えた後の大きさを返す（隠した後の表示・内容の更新）",
-    arguments: HUDStyle.allCases)
-  func hostingViewFollowsRootView(style: HUDStyle) throws {
+  @Test("入れ物の中身を差し替えた直後も、差し替えた後の大きさを返す（隠した後の表示・内容の更新）")
+  func hostingViewFollowsRootView() throws {
     let presentations = try Self.presentations()
-    let appearance = HUDAppearance(style: style, pet: nil)
+    let appearance = HUDAppearance(pet: nil)
     let recording = HUDContainerView(presentation: presentations[0], appearance: appearance)
     let failed = HUDContainerView(presentation: presentations[3], appearance: appearance)
     let hidden = HUDContainerView(

@@ -504,21 +504,6 @@ struct AppSettingsTests {
     #expect(mixed.disabledStyleGroups == ["mail"])
   }
 
-  @Test("#311: HUD の見た目は既定でコンパクト。保存・復元でき、ない・知らない値はコンパクトで読む")
-  func hudStyleDefaultsAndMigration() throws {
-    #expect(AppSettings().hudStyle == .compact)
-    #expect(try roundTrip(AppSettings(hudStyle: .detailed)).hudStyle == .detailed)
-
-    // 項目を足す前に保存した版 2 の値は、ほかの項目を変えずにコンパクトで読む（版を上げない）
-    let stored = try decode(#"{"version": 2, "historyEnabled": true}"#)
-    #expect(stored.hudStyle == .compact)
-    #expect(stored.historyEnabled)
-
-    let unknown = try decode(#"{"version": 2, "historyEnabled": true, "hudStyle": "huge"}"#)
-    #expect(unknown.hudStyle == .compact)
-    #expect(unknown.historyEnabled)
-  }
-
   @Test("REC-03: HUD は既定で上・小さめ。保存・復元でき、ない・読めない値は既定で読む")
   func hudPlacementAndSizeDefaultsAndMigration() throws {
     #expect(AppSettings().hudPlacement == .top)
@@ -538,6 +523,14 @@ struct AppSettingsTests {
     #expect(unknown.hudPlacement == .top)
     #expect(unknown.hudSize == .small)
     #expect(unknown.historyEnabled)
+  }
+
+  @Test("REC-03: なくした「HUD の見た目」（コンパクト・詳細）の保存値が残っていても、ほかの項目を変えずに読む")
+  func removedHUDStyleIsIgnored() throws {
+    let stored = try decode(
+      #"{"version": 2, "historyEnabled": true, "hudStyle": "detailed", "hudSize": "standard"}"#)
+    #expect(stored.historyEnabled)
+    #expect(stored.hudSize == .standard)
   }
 
   @Test("REC-07: 入力感度は既定で標準。保存・復元でき、ない・読めない・知らない値は標準で読む")
@@ -1519,7 +1512,7 @@ struct AppSettingsTests {
         "yenPerDollarPublishedOn",
         "usageStatisticsEnabled", "modelRetentionMode",
         "performanceRetentionAllowed", "temporaryAudioRetentionHours",
-        "disabledStyleGroups", "hudStyle", "hudPlacement", "hudSize", "sessionSoundsEnabled",
+        "disabledStyleGroups", "hudPlacement", "hudSize", "sessionSoundsEnabled",
         "inputSensitivity",
         "petEnabled", "petID", "petSize",
         "petPlacement",

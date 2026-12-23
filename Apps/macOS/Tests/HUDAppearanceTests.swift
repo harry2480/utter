@@ -3,7 +3,7 @@ import Testing
 import UtterCore
 import UtterPersistence
 
-/// 表示を始めるときに読む HUD の見た目と、HUD の左のペット（#311, #320）
+/// 表示を始めるときに読む HUD の場所・大きさと、HUD の左のペット（#320）
 struct HUDAppearanceTests {
   @Test("REC-03: 場所と大きさを設定から読む。既定は上・小さめ")
   func placementAndSize() {
@@ -17,8 +17,7 @@ struct HUDAppearanceTests {
 
   @Test("ペットが無効なときは今の HUD と同じ（ペットを出さない）")
   func petDisabled() {
-    let appearance = HUDAppearance(settings: AppSettings(hudStyle: .detailed))
-    #expect(appearance.style == .detailed)
+    let appearance = HUDAppearance(settings: AppSettings())
     #expect(appearance.pet == nil)
   }
 
@@ -27,7 +26,6 @@ struct HUDAppearanceTests {
     let enabled = HUDAppearance(
       settings: AppSettings(petEnabled: true, petID: "dog", petSize: .large))
     #expect(enabled.pet == HUDPet(kind: .dog, size: .large))
-    #expect(enabled.style == .compact)
 
     // 画面の隅に置くときは HUD の横には出さない（#321）
     let corner = HUDAppearance(

@@ -11,7 +11,7 @@ struct HUDDisplayQueue {
     case hide
     /// 表示する。`announcement` は VoiceOver へ読み上げを依頼する文言（なければ `nil`）。
     /// `startsDisplay` は、隠していた HUD を表示し始めるか（表示している内容の更新なら `false`）。
-    /// HUD の見た目（#311）を設定から読むのは表示し始めるときだけ
+    /// HUD の場所・大きさ・ペットを設定から読むのは表示し始めるときだけ
     case show(HUDPresentation, announcement: String?, startsDisplay: Bool)
   }
 
