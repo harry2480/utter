@@ -207,8 +207,13 @@ public struct AppSettings: Hashable, Sendable {
   /// 「キーボードに履歴を出す」の保存値。読むときは `keyboardHistoryEnabled`（履歴が有効なときだけ有効）を使う
   private var keyboardHistoryRequested: Bool
 
-  /// 入力履歴の保存期間（iOS-HIST-03）。既定は30日。過ぎた履歴は iOS の本体アプリが自動で消す（macOS は使わない）
+  /// 入力履歴の保存期間（iOS-HIST-03）。既定は30日。過ぎた履歴は iOS の本体アプリが自動で消す（macOS は `macHistoryRetention` を使う）
   public var historyRetention: InputHistoryRetention
+
+  /// macOS の入力履歴の保存期間（7章）。既定は無期限で、利用者が期間を選んだときだけ、過ぎた履歴を消す。
+  /// macOS は期間を扱う前から `historyRetention` を既定の30日のまま保存していたため、それを読むと選んでいない期限で消してしまう。
+  /// そのため別の項目で持つ
+  public var macHistoryRetention: InputHistoryRetention
 
   /// 「気軽に聞く」の質問の履歴を残すか（既定: 残さない, ASK-08）。端末の中だけに保存し、同期しない
   public var askHistoryEnabled: Bool
@@ -324,6 +329,7 @@ public struct AppSettings: Hashable, Sendable {
     consentState: ConsentState = ConsentState(),
     historyEnabled: Bool = false,
     historyRetention: InputHistoryRetention = .default,
+    macHistoryRetention: InputHistoryRetention = .unlimited,
     askHistoryEnabled: Bool = false,
     askHistoryRetention: AskHistoryRetention = .default,
     keyboardHistoryEnabled: Bool = false,
@@ -378,6 +384,7 @@ public struct AppSettings: Hashable, Sendable {
     self.consentState = consentState
     self.historyEnabled = historyEnabled
     self.historyRetention = historyRetention
+    self.macHistoryRetention = macHistoryRetention
     self.askHistoryEnabled = askHistoryEnabled
     self.askHistoryRetention = askHistoryRetention
     self.keyboardHistoryRequested = historyEnabled && keyboardHistoryEnabled
@@ -533,6 +540,7 @@ extension AppSettings: CustomStringConvertible, CustomReflectable {
       ("yenPerDollar", settings.yenPerDollar as Any),
       ("yenPerDollarPublishedOn", settings.yenPerDollarPublishedOn as Any),
       ("historyRetention", settings.historyRetention),
+      ("macHistoryRetention", settings.macHistoryRetention),
       ("askHistoryEnabled", settings.askHistoryEnabled),
       ("askHistoryRetention", settings.askHistoryRetention),
       ("usageStatisticsEnabled", settings.usageStatisticsEnabled),
@@ -592,6 +600,7 @@ extension AppSettings: Codable {
     case consentState
     case historyEnabled
     case historyRetention
+    case macHistoryRetention
     case askHistoryEnabled
     case askHistoryRetention
     case keyboardHistoryEnabled
@@ -757,6 +766,9 @@ extension AppSettings: Codable {
     usageStatisticsEnabled = value(Bool.self, .usageStatisticsEnabled) ?? usageStatisticsEnabled
     // 読めない・ない・知らない値は30日（既定, iOS-HIST-03）で読む
     historyRetention = value(InputHistoryRetention.self, .historyRetention) ?? historyRetention
+    // 読めない・ない・知らない値は無期限（既定。消さない側に倒す）で読む
+    macHistoryRetention =
+      value(InputHistoryRetention.self, .macHistoryRetention) ?? macHistoryRetention
     // 読めない・ない値は残さない（既定, ASK-08）・7日（既定）で読む
     askHistoryEnabled = value(Bool.self, .askHistoryEnabled) ?? false
     askHistoryRetention =
@@ -837,6 +849,7 @@ extension AppSettings: Codable {
     try container.encode(consentState, forKey: .consentState)
     try container.encode(historyEnabled, forKey: .historyEnabled)
     try container.encode(historyRetention, forKey: .historyRetention)
+    try container.encode(macHistoryRetention, forKey: .macHistoryRetention)
     try container.encode(askHistoryEnabled, forKey: .askHistoryEnabled)
     try container.encode(askHistoryRetention, forKey: .askHistoryRetention)
     try container.encode(keyboardHistoryEnabled, forKey: .keyboardHistoryEnabled)

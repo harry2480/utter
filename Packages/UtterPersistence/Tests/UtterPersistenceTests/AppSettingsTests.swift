@@ -77,6 +77,21 @@ struct AppSettingsTests {
     #expect(settings.usageStatisticsEnabled == false)
   }
 
+  @Test("7章: macOS の履歴の保存期間は既定で無期限で、ない・知らない保存値も無期限で読む（30日の historyRetention は引き継がない）")
+  func macHistoryRetentionDefaultsToUnlimited() throws {
+    #expect(AppSettings().macHistoryRetention == .unlimited)
+    #expect(
+      try decode(#"{"version": 2, "historyRetention": "thirtyDays"}"#).macHistoryRetention
+        == .unlimited)
+    #expect(
+      try decode(#"{"version": 2, "macHistoryRetention": "forever"}"#).macHistoryRetention
+        == .unlimited)
+    for retention in InputHistoryRetention.allCases {
+      #expect(
+        try roundTrip(AppSettings(macHistoryRetention: retention)).macHistoryRetention == retention)
+    }
+  }
+
   @Test("ASK-08: 質問の履歴は既定で残さず、保持期間は7日。ない・知らない・読めない保存値も既定で読み、選んだ値は保存・復元できる")
   func askHistoryDefaults() throws {
     #expect(AppSettings().askHistoryEnabled == false)
@@ -1498,6 +1513,7 @@ struct AppSettingsTests {
         "siteIdentificationAllowed",
         "siteStyleOverrides", "refinementModel",
         "priceTable", "monthlyBudget", "consentState", "historyEnabled", "historyRetention",
+        "macHistoryRetention",
         "askHistoryEnabled", "askHistoryRetention",
         "keyboardHistoryEnabled", "customInstruction", "yenDisplayEnabled", "yenPerDollar",
         "yenPerDollarPublishedOn",

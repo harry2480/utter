@@ -50,6 +50,7 @@ struct SessionCoordinatorRefinementTests {
       inserter: inserter,
       history: InputHistoryRecorder(
         settingsStore: store, historyEnabled: { historyEnabledWhenWriting },
+        retention: { .unlimited },
         database: { database }, now: { RefinementSettings.now }),
       hud: hud,
       deadlineScheduler: StubScheduler(),

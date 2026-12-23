@@ -30,6 +30,7 @@ final class InputHistoryModelProvider {
     if let model { return model }
     let model = InputHistoryScreenModel(
       settingsStore: settingsStore, historyStore: historyStore,
+      retentionKey: \.macHistoryRetention,
       onHistoryChanged: onHistoryChanged)
     self.model = model
     return model

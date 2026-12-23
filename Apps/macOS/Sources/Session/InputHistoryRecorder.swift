@@ -11,6 +11,7 @@ import UtterPersistence
 final class InputHistoryRecorder: SessionHistoryRecording {
   private let settingsStore: AppSettingsStore
   private let historyEnabled: @Sendable () -> Bool
+  private let retention: @Sendable () -> InputHistoryRetention
   private let database: @MainActor () async throws -> UtterDatabase
   private let now: @Sendable () -> Date
   private let didSave: @MainActor () -> Void
@@ -18,12 +19,14 @@ final class InputHistoryRecorder: SessionHistoryRecording {
   /// - Parameters:
   ///   - settingsStore: 除外アプリと履歴の有効・無効を読む保存先。入力履歴の画面と同じものを渡す
   ///   - historyEnabled: 保存の書き込みの中で最新の「履歴が有効か」を読む。`settingsStore` と同じ保存先を読む
+  ///   - retention: 期限切れの削除の書き込みの中で最新の保存期間を読む。`settingsStore` と同じ保存先を読む
   ///   - database: 入力履歴を保存するデータベース。入力履歴の画面と同じものを渡す
   ///   - now: 保存日時
   ///   - didSave: 録音で1件保存した後に呼ぶ。既定は開いているホームの最近の入力に読み直させる知らせ（#328。本文は載せない）
   init(
     settingsStore: AppSettingsStore,
     historyEnabled: @escaping @Sendable () -> Bool,
+    retention: @escaping @Sendable () -> InputHistoryRetention,
     database: @escaping @MainActor () async throws -> UtterDatabase,
     now: @escaping @Sendable () -> Date = { Date() },
     didSave: @escaping @MainActor () -> Void = {
@@ -32,6 +35,7 @@ final class InputHistoryRecorder: SessionHistoryRecording {
   ) {
     self.settingsStore = settingsStore
     self.historyEnabled = historyEnabled
+    self.retention = retention
     self.database = database
     self.now = now
     self.didSave = didSave
@@ -45,6 +49,7 @@ final class InputHistoryRecorder: SessionHistoryRecording {
       settingsStore: AppSettingsStore(defaults: .standard),
       // 書き込みの中で最新の設定を読む（UserDefaults の読み取りはスレッドを問わない）
       historyEnabled: { AppSettingsStore(defaults: .standard).load().historyEnabled },
+      retention: { AppSettingsStore(defaults: .standard).load().macHistoryRetention },
       database: database)
   }
 
@@ -55,6 +60,19 @@ final class InputHistoryRecorder: SessionHistoryRecording {
     if await save(text, session: session, sensitivity: sensitivity) == .saved {
       didSave()
     }
+  }
+
+  /// 起動時に、保存期間を過ぎた履歴を消す（7章）。履歴が無効・期間が無期限（既定）なら、データベースを開かない。
+  /// 消せなくても起動は続ける（次の保存のとき・入力履歴のウインドウを開いたときにも消す）
+  func removeExpired() async {
+    let settings = settingsStore.load()
+    guard settings.historyEnabled, settings.macHistoryRetention != .unlimited,
+      let database = try? await database()
+    else { return }
+    let store = InputHistoryStore(database: database)
+    let retention = retention
+    let date = now()
+    _ = try? await Task.detached { try store.removeExpired(retention: retention, now: date) }.value
   }
 
   /// 保存した結果。本文は含まない
@@ -80,7 +98,10 @@ final class InputHistoryRecorder: SessionHistoryRecording {
     let store = InputHistoryStore(database: database)
     let historyEnabled = historyEnabled
     let date = now()
+    let retention = retention
     return await Task.detached { () -> Outcome in
+      // 保存の前に、保存期間を過ぎた履歴を消す。消せなくても保存は続ける（次の機会に消す）
+      _ = try? store.removeExpired(retention: retention, now: date)
       do {
         let skipped = try store.record(
           text, session: session, at: date, historyEnabled: historyEnabled,

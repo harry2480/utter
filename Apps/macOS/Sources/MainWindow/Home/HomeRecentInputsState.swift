@@ -164,10 +164,15 @@ extension HomeRecentInputsModel {
     removeEntry: @escaping @MainActor (SessionID) async -> Bool = { _ in false }
   ) -> HomeRecentInputsModel {
     HomeRecentInputsModel(calendar: calendar, removeEntry: removeEntry) {
-      guard settingsStore.load().historyEnabled else { return .historyDisabled }
+      let settings = settingsStore.load()
+      guard settings.historyEnabled else { return .historyDisabled }
+      // 保存期間を過ぎて、まだ消していない件は出さない
+      let cutoff = settings.macHistoryRetention.cutoff(at: Date())
       let store = InputHistoryStore(database: try await openDatabase())
       return try await Task.detached(priority: .userInitiated) {
-        .recent(try store.entries(limit: HomeRecentInputsState.limit))
+        let entries = try store.entries(limit: HomeRecentInputsState.limit)
+        return .recent(
+          cutoff.map { cutoff in entries.filter { $0.createdAt >= cutoff } } ?? entries)
       }.value
     }
   }

@@ -5,8 +5,8 @@ import UtterCore
 /// 入力履歴の画面の状態（7章, AC-12, iOS-HIST-01・03）。有効化・無効化・一覧・検索・個別削除・全削除・保存期間を扱う。
 ///
 /// 検索（`search(_:)`）は整形後の文と認識したままの文の部分一致で、検索語は画面を閉じたら手放す。
-/// 保存期間は `managesRetention` を指定したとき（iOS）だけ扱い、読み込み・期間の変更のたびに期間を過ぎた履歴を消す。
-/// 指定しないとき（macOS）は、保存期間を読まず、履歴を期間で消さない（今までどおり）。
+/// 保存期間は `retentionKey` の設定（iOS は `historyRetention`、macOS は `macHistoryRetention`）を使い、
+/// 読み込み・期間の変更のたびに期間を過ぎた履歴を消す。
 ///
 /// 履歴は初期無効のオプトインで、画面で `enable()` を呼んだときだけ有効になる。無効にすると保存済みの履歴をすべて削除する
 /// （`InputHistoryStore` の順序どおり、設定を先に無効にしてから削除する）。無効のまま画面を開いたときも、
@@ -40,14 +40,15 @@ public final class InputHistoryScreenModel {
   public private(set) var isBusy = false
   /// 一覧の検索語。空ならすべてを出す。画面を閉じたら空にする（検索語にも本文が含まれうるため）
   public private(set) var query = ""
-  /// 保存期間。`managesRetention` を指定したときだけ、読み込んだ後に持つ
+  /// 保存期間。読み込んだ後に持つ
   public private(set) var retention: InputHistoryRetention?
-  /// 「キーボードに履歴を出す」（iOS-HIST-04）。`managesRetention` を指定したときだけ、読み込んだ後に持つ
+  /// 「キーボードに履歴を出す」（iOS-HIST-04）。`managesKeyboardHistory` を指定したときだけ、読み込んだ後に持つ
   public private(set) var keyboardHistoryEnabled: Bool?
 
   private let settingsStore: AppSettingsStore
   private let historyStore: InputHistoryStore
-  private let managesRetention: Bool
+  private let managesKeyboardHistory: Bool
+  private let retentionKey: WritableKeyPath<AppSettings, InputHistoryRetention>
   private let now: @Sendable () -> Date
   private let onHistoryChanged: (@MainActor () -> Void)?
   /// `close()` のたびに進める。閉じる前に受け付けた操作の結果を画面に反映しないために使う
@@ -60,18 +61,22 @@ public final class InputHistoryScreenModel {
   private var lastOperation: Task<InputHistoryScreenFailure?, Never>?
 
   /// - Parameters:
-  ///   - managesRetention: 保存期間を扱うか（iOS-HIST-03）。既定は扱わない（macOS）
+  ///   - retentionKey: 保存期間の設定（iOS-HIST-03）。既定は iOS の `historyRetention`。macOS は `macHistoryRetention` を渡す
+  ///   - managesKeyboardHistory: 「キーボードに履歴を出す」を扱うか（iOS-HIST-04）。既定は扱わない（macOS）
   ///   - now: 保存期間の境目を決める現在時刻
   ///   - onHistoryChanged: 履歴・履歴の設定を変えうる操作（検索以外）を終えるたびに呼ぶ。
   ///     iOS はキーボードに出す最近の履歴を書き直す（iOS-HIST-04）
   public init(
     settingsStore: AppSettingsStore, historyStore: InputHistoryStore,
-    managesRetention: Bool = false, now: @escaping @Sendable () -> Date = { Date() },
+    retentionKey: WritableKeyPath<AppSettings, InputHistoryRetention> = \.historyRetention,
+    managesKeyboardHistory: Bool = false,
+    now: @escaping @Sendable () -> Date = { Date() },
     onHistoryChanged: (@MainActor () -> Void)? = nil
   ) {
     self.settingsStore = settingsStore
     self.historyStore = historyStore
-    self.managesRetention = managesRetention
+    self.retentionKey = retentionKey
+    self.managesKeyboardHistory = managesKeyboardHistory
     self.now = now
     self.onHistoryChanged = onHistoryChanged
   }
@@ -86,14 +91,16 @@ public final class InputHistoryScreenModel {
   public func load() async {
     await perform { (generation: Int) async throws(InputHistoryScreenFailure) in
       let settings = self.settingsStore.load()
-      if self.managesRetention, self.isCurrent(generation) {
-        self.retention = settings.historyRetention
-        self.keyboardHistoryEnabled = settings.keyboardHistoryEnabled
+      if self.isCurrent(generation) {
+        self.retention = settings[keyPath: self.retentionKey]
+        if self.managesKeyboardHistory {
+          self.keyboardHistoryEnabled = settings.keyboardHistoryEnabled
+        }
       }
       if settings.historyEnabled {
         // 読み込みに失敗しても、有効の画面（再読み込みの操作）を出す
         self.show(.enabled, generation: generation)
-        await self.removeExpiredEntries(settings.historyRetention)
+        await self.removeExpiredEntries(settings[keyPath: self.retentionKey])
         try await self.reloadEntries(generation: generation, failure: .historyNotLoaded)
       } else {
         self.show(.disabled, generation: generation)
@@ -135,12 +142,11 @@ public final class InputHistoryScreenModel {
     }
   }
 
-  /// 保存期間を変え、期間を過ぎた履歴を消す（iOS-HIST-03）。`managesRetention` を指定していなければ何もしない
+  /// 保存期間を変え、期間を過ぎた履歴を消す（iOS-HIST-03）
   public func setRetention(_ retention: InputHistoryRetention) async {
-    guard managesRetention else { return }
     await perform { (generation: Int) async throws(InputHistoryScreenFailure) in
       var settings = self.settingsStore.load()
-      settings.historyRetention = retention
+      settings[keyPath: self.retentionKey] = retention
       do {
         try self.settingsStore.save(settings)
       } catch {
@@ -153,9 +159,9 @@ public final class InputHistoryScreenModel {
     }
   }
 
-  /// 「キーボードに履歴を出す」を変える（iOS-HIST-04）。履歴が無効なら有効にできない。`managesRetention` を指定していなければ何もしない
+  /// 「キーボードに履歴を出す」を変える（iOS-HIST-04）。履歴が無効なら有効にできない。`managesKeyboardHistory` を指定していなければ何もしない
   public func setKeyboardHistoryEnabled(_ enabled: Bool) async {
-    guard managesRetention else { return }
+    guard managesKeyboardHistory else { return }
     await perform { (generation: Int) async throws(InputHistoryScreenFailure) in
       var settings = self.settingsStore.load()
       settings.keyboardHistoryEnabled = enabled
@@ -248,7 +254,7 @@ public final class InputHistoryScreenModel {
 
   /// 保存した「キーボードに履歴を出す」を画面に反映する（履歴を無効にすると一緒に無効になる）
   private func reflectKeyboardHistory(generation: Int) {
-    guard managesRetention, isCurrent(generation) else { return }
+    guard managesKeyboardHistory, isCurrent(generation) else { return }
     keyboardHistoryEnabled = settingsStore.load().keyboardHistoryEnabled
   }
 
@@ -263,7 +269,7 @@ public final class InputHistoryScreenModel {
     }
   }
 
-  /// 一覧を読み直す。保存期間を扱うときは、期間を過ぎた履歴（消せずに残ったもの）を、どの読み直しでも一覧に出さない
+  /// 一覧を読み直す。期間を過ぎた履歴（消せずに残ったもの）を、どの読み直しでも一覧に出さない
   private func reloadEntries(
     generation: Int, failure: InputHistoryScreenFailure
   ) async throws(InputHistoryScreenFailure) {
@@ -274,7 +280,7 @@ public final class InputHistoryScreenModel {
     }
     let entries: [InputHistoryEntry]
     let query = query
-    let cutoff = managesRetention ? settingsStore.load().historyRetention.cutoff(at: now()) : nil
+    let cutoff = settingsStore.load()[keyPath: retentionKey].cutoff(at: now())
     do {
       entries = try await Self.run(historyStore, failure: failure) {
         try $0.entries(matching: query)
@@ -289,11 +295,11 @@ public final class InputHistoryScreenModel {
     self.entries = cutoff.map { cutoff in entries.filter { $0.createdAt >= cutoff } } ?? entries
   }
 
-  /// 保存期間を過ぎた履歴を消す。保存期間を扱わないとき・無期限のときは何もしない。
+  /// 保存期間を過ぎた履歴を消す。無期限のときは何もしない。
   ///
   /// 消せなくても（端末のロック中など）投げない。一覧の読み込みは続け、期間を過ぎた履歴は一覧に出さない（次の機会に消す）
   private func removeExpiredEntries(_ retention: InputHistoryRetention) async {
-    guard managesRetention, let cutoff = retention.cutoff(at: now()) else { return }
+    guard let cutoff = retention.cutoff(at: now()) else { return }
     _ = try? await Self.run(historyStore, failure: .historyNotRemoved) {
       try $0.removeEntries(createdBefore: cutoff)
     }
