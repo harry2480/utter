@@ -12,10 +12,13 @@ struct SettingsSearchItem: Hashable, Sendable {
   var keywords: String = ""
 
   /// 空白で区切った語がすべて、名前・見出し・分類・ほかの言い方のどれかに含まれる項目。並びは画面の順
-  static func matching(_ query: String) -> [Self] {
+  ///
+  /// - Parameter hasSpeechModel: 「音声認識モデル」のまとまりを出しているか（音声認識のエンジンを選んでいないビルドでは出さない）
+  static func matching(_ query: String, hasSpeechModel: Bool = true) -> [Self] {
     let words = query.split(whereSeparator: \.isWhitespace)
     guard !words.isEmpty else { return [] }
     return all.filter { item in
+      if item == speechModel, !hasSpeechModel { return false }
       let text = [item.title, item.section, item.tab.title, item.keywords].joined(separator: " ")
       // 大文字・小文字と全角・半角は区別しない
       return words.allSatisfy {
@@ -56,23 +59,25 @@ struct SettingsSearchItem: Hashable, Sendable {
       tab: .voiceInput, section: "音声を文字にする場所", title: "場所",
       keywords: "音声認識 クラウド OpenAI この Mac の中"),
     .init(
-      tab: .voiceInput, section: "次の録音への備え", title: "音声認識モデル", keywords: "メモリ 読み込み"),
+      tab: .voiceInput, section: "次の録音への備え", title: "音声認識モデル", keywords: "メモリを多く使うことを許可する 読み込み"),
     .init(
-      tab: .voiceInput, section: "音声認識モデル", title: "音声認識モデルの取得と削除",
-      keywords: "ダウンロード インストール"),
+      tab: .voiceInput, section: "ローカルの音声認識", title: "ローカルの音声認識", keywords: "エンジン"),
+    speechModel,
   ]
+
+  private static let speechModel = Self(
+    tab: .voiceInput, section: "音声認識モデル", title: "音声認識モデルの取得と削除",
+    keywords: "ダウンロード インストール")
 
   private static let text: [Self] = [
     .init(tab: .text, section: "文体", title: "文体", keywords: "そのまま 自然に 整理して 整形"),
     .init(
       tab: .text, section: "文章を整える場所", title: "文章を整える場所",
-      keywords: "整形 クラウド Claude ChatGPT この Mac の中"),
-    .init(
-      tab: .text, section: "文章を整える場所", title: "失敗したら、もう一方で整え直す", keywords: "切り替え"),
+      keywords: "整形 クラウド Claude ChatGPT この Mac の中 失敗したら、もう一方で整え直す 切り替え"),
     .init(tab: .text, section: "辞書", title: "ユーザー辞書", keywords: "単語 登録 固有名詞"),
     .init(
       tab: .text, section: "記号の名前", title: "話した記号の名前を記号にする",
-      keywords: "スラッシュ ハイフン ドット"),
+      keywords: "記号ごとのオン・オフ スラッシュ ハイフン ドット"),
   ]
 
   private static let apps: [Self] = [
@@ -98,7 +103,7 @@ struct SettingsSearchItem: Hashable, Sendable {
     .init(tab: .translation, section: "調整", title: "訳し方", keywords: "翻訳スタイル 直訳 自然"),
     .init(tab: .translation, section: "調整", title: "ヨミガナ（読み仮名）", keywords: "ふりがな"),
     .init(tab: .translation, section: "調整", title: "Enter キーで送信", keywords: "改行 リターン"),
-    .init(tab: .translation, section: "履歴", title: "翻訳の履歴を残す", keywords: "残す期間 消す 削除"),
+    .init(tab: .translation, section: "履歴", title: "翻訳の履歴を残す", keywords: "残す期間 履歴を消す 削除"),
     .init(tab: .translation, section: "状況（@）", title: "最近使った状況", keywords: "消す 削除"),
   ]
 
@@ -106,7 +111,7 @@ struct SettingsSearchItem: Hashable, Sendable {
     .init(tab: .ask, section: "気軽に聞く", title: "気軽に聞くを使う", keywords: "オン オフ"),
     .init(tab: .ask, section: "質問", title: "質問に使うモデル", keywords: "Claude"),
     .init(tab: .ask, section: "質問", title: "アプリに合わせた言葉づかいで答える", keywords: "文体"),
-    .init(tab: .ask, section: "履歴", title: "質問の履歴を残す", keywords: "残す期間 消す 削除"),
+    .init(tab: .ask, section: "履歴", title: "質問の履歴を残す", keywords: "残す期間 履歴を消す 削除"),
   ]
 
   private static let ai: [Self] = [
@@ -132,7 +137,7 @@ struct SettingsSearchItem: Hashable, Sendable {
     .init(tab: .ai, section: "モデル名", title: "OpenAI の API キーで使うモデル名", keywords: "ChatGPT 整形"),
     .init(
       tab: .ai, section: "モデルの単価（100万トークンあたり・ドル）", title: "モデルの単価",
-      keywords: "料金 価格 単価表"),
+      keywords: "料金 価格 単価表 更新日"),
   ]
 
   private static let privacy: [Self] = [

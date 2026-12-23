@@ -44,7 +44,10 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
 final class SettingsNavigation {
   private(set) var selection: SettingsTab
   /// 「設定を探す」に打った文字。空でなければ、タブの中身の代わりに見つけた項目を出す
-  var searchText = ""
+  var searchText = "" {
+    // 探し始めたら前に選んだまとまりを忘れる（探すのをやめて戻ったときに、そこへ飛ばない）
+    didSet { if isSearching { section = nil } }
+  }
   /// 見つけた項目を選んだときに、タブの中で出すまとまりの見出し
   private(set) var section: String?
 

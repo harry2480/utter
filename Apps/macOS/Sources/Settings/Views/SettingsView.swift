@@ -62,7 +62,7 @@ struct SettingsView: View {
       topTabs
       Divider()
       if navigation.isSearching {
-        SettingsSearchResults(items: SettingsSearchItem.matching(navigation.searchText), open: open)
+        SettingsSearchResults(items: foundItems, open: open)
       } else {
         detailArea
           .environment(\.settingsSection, navigation.section)
@@ -110,15 +110,24 @@ struct SettingsView: View {
     )
     .labelsHidden()
     .textFieldStyle(.roundedBorder)
+    .onSubmit { if let first = foundItems.first { open(first) } }
+    .onExitCommand { navigation.searchText = "" }
     .padding(.horizontal, 12)
     .padding(.top, 12)
   }
 
+  private var foundItems: [SettingsSearchItem] {
+    SettingsSearchItem.matching(navigation.searchText, hasSpeechModel: speechModel != nil)
+  }
+
   /// 見つけた項目がある場所を開く
   private func open(_ item: SettingsSearchItem) {
+    let searchText = navigation.searchText
     Task {
       // 使用量は読み終えると背が伸びるため、下のまとまりへ送った位置がずれないよう、先に読んでおく
       if item.tab == .ai, usageStatistics.state == .loading { await usageStatistics.reload() }
+      // 読む間に打ち直した・ほかのタブを選んだ・設定を離れたなら、移らない
+      guard navigation.searchText == searchText else { return }
       navigation.show(item)
     }
   }

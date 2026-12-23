@@ -30,6 +30,22 @@ struct SettingsSearchTests {
     #expect(Set(SettingsSearchItem.all).count == SettingsSearchItem.all.count)
   }
 
+  @Test("音声認識モデルのまとまりを出していないときは、その項目を出さない")
+  func hidesSpeechModel() {
+    #expect(SettingsSearchItem.matching("ダウンロード").count == 1)
+    #expect(SettingsSearchItem.matching("ダウンロード", hasSpeechModel: false).isEmpty)
+  }
+
+  @Test("探し始めたら、前に選んだまとまりを忘れる")
+  func forgetsSectionWhenSearchingAgain() throws {
+    let navigation = SettingsNavigation()
+    navigation.show(try #require(SettingsSearchItem.all.first))
+    #expect(navigation.section != nil)
+    navigation.searchText = "履"
+    navigation.searchText = ""
+    #expect(navigation.section == nil)
+  }
+
   @Test("見つけた項目を選ぶと、その分類とまとまりを開いて検索を終える")
   func opensItem() throws {
     let navigation = SettingsNavigation()
