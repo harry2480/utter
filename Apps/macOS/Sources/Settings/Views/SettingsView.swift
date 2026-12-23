@@ -213,15 +213,17 @@ private struct RecordingSettingsTab: View {
     "送るには、クラウド送信の同意の画面で「選択テキストの編集」への同意と、Claude API キー・月次予算・単価表が要ります。",
   ].joined()
 
-  /// Realtime Direct の説明（2.2節, AC-15）。対応アプリは許可リスト（`RealtimeDirectAllowlist`）から出す
+  /// 「話した言葉を表示する」の説明（AC-03）
   private var spokenWordsCaption: String {
     if model.form.insertsWhileSpeaking {
       return "「話しながら入れる」を選んでいる間は使えません。"
     }
-    return model.form.showsSpokenWords
-      ? "録音中の表示の下に、話した言葉を出します。" : "録音中は、波形と時間だけを出します。"
+    guard model.form.showsSpokenWords else { return "録音中は、波形と時間だけを出します。" }
+    return model.form.cloudSpeechRecognitionEnabled
+      ? "クラウド音声認識を使う間は、録音中に文字が届かないため出ません。" : "録音中の表示の下に、話した言葉を出します。"
   }
 
+  /// Realtime Direct の説明（2.2節, AC-15）。対応アプリは許可リスト（`RealtimeDirectAllowlist`）から出す
   static var realtimeDirectCaption: String {
     let apps = RealtimeDirectAllowlist.launchConfigured().apps.sorted()
     var supported = "対応を確かめたアプリはまだないため、今はどのアプリでも使えません。"

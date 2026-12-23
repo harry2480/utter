@@ -107,6 +107,8 @@ struct SettingsForm: Hashable, Sendable {
   /// 履歴の保持期間
   var askHistoryRetention: AskHistoryRetention
   var inputMode: InputMode
+  /// 「話しながら入れる」に変える前の「話した言葉を表示する」。戻したときに元へ直すために、画面を開いている間だけ覚える
+  private var spokenWordsBeforeDirect = RememberedChoice()
   var hudPlacement: HUDPlacement
   var hudSize: HUDSize
   /// 録音の開始・停止・キャンセルで効果音を鳴らすか（REC-03）
@@ -898,12 +900,25 @@ extension SettingsForm {
     }
   }
 
-  /// 「話しながら入れる」（AC-15。実験中）。オフに戻すと、話し終えてからまとめて入れる
+  /// 「話しながら入れる」（AC-15。実験中）。オフに戻すと、変える前の「話した言葉を表示する」に戻す
   var insertsWhileSpeaking: Bool {
     get { inputMode == .realtimeDirect }
     set {
       guard newValue != insertsWhileSpeaking else { return }
-      inputMode = newValue ? .realtimeDirect : .instant
+      if newValue {
+        spokenWordsBeforeDirect.isOn = showsSpokenWords
+        inputMode = .realtimeDirect
+      } else {
+        inputMode = spokenWordsBeforeDirect.isOn ? .realtimePreview : .instant
+      }
     }
   }
+}
+
+/// 画面を開いている間だけ覚える選択。保存しない値なので、未保存の変更の判定（`SettingsForm` の比較）には含めない
+private struct RememberedChoice: Hashable {
+  var isOn = false
+
+  static func == (lhs: Self, rhs: Self) -> Bool { true }
+  func hash(into hasher: inout Hasher) {}
 }
