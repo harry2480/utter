@@ -161,7 +161,7 @@ struct SessionCoordinatorRefinementTests {
     #expect(presenter.shown.contains { Self.sameText($0, inserting) })
     #expect(presenter.current == HUDPresentation(HUDContent(status: nil, notice: notice)))
     // 送ると決めた整形中は送信先を出す（REC-03）
-    #expect(presenter.shown.contains { $0.title == "整形中" && $0.destination == "Claude へ送信" })
+    #expect(presenter.shown.contains { $0.title == "整えています" && $0.destination == "Claude へ送信" })
   }
 
   @Test("AC-16: 送らなかったとき（同意なし）・クラウド整形が通ったときは、退避の通知を出さない")

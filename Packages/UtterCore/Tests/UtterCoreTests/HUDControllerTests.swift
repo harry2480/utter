@@ -287,7 +287,7 @@ struct HUDControllerTests {
 
   // MARK: - Realtime Preview（2.2節, AC-03）
 
-  @Test("AC-03: 録音中・認識中は渡した認識テキストを表示し、整形へ進んだら捨てる")
+  @Test("AC-03: 録音中・認識中・整形中は渡した認識テキストを表示し、挿入へ進んだら捨てる")
   func showsTranscriptWhileRecognizing() throws {
     let controller = makeController()
     var machine = SessionStateMachine()
@@ -309,10 +309,15 @@ struct HUDControllerTests {
 
     _ = try machine.handle(event(machine, .recognitionCompleted))
     controller.update(from: machine)
-    #expect(controller.presentation == (try presentation(.refining)))
-    // 整形へ進んだ後に遅れて届いても表示しない
+    // 整形中も、待っている間に見返せるよう残す
+    #expect(controller.presentation?.transcript == second)
+
+    _ = try machine.handle(event(machine, .refinementCompleted))
+    controller.update(from: machine)
+    #expect(controller.presentation == (try presentation(.inserting)))
+    // 挿入へ進んだ後に遅れて届いても表示しない
     controller.updateTranscript(second, for: session)
-    #expect(controller.presentation == (try presentation(.refining)))
+    #expect(controller.presentation == (try presentation(.inserting)))
   }
 
   @Test("AC-03: 別のセッションの認識テキストは表示せず、次のセッションに前の発話を残さない")

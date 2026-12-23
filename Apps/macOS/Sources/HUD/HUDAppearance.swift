@@ -7,7 +7,7 @@ struct HUDAppearance: Equatable {
   /// コンパクト・詳細
   var style: HUDStyle = .compact
   /// 録音中・認識中・整形中に画面のどこに出すか（挿入中から後の表示は `HUDPlacement.placement(for:)` で上）
-  var placement: HUDPlacement = .bottom
+  var placement: HUDPlacement = .top
   /// コンパクトの幅
   var size: HUDSize = .small
   /// HUD の左に出すペット。出さないときは `nil`
@@ -16,7 +16,7 @@ struct HUDAppearance: Equatable {
   var cornerPet: PetCornerSettings?
 
   init(
-    style: HUDStyle = .compact, placement: HUDPlacement = .bottom, size: HUDSize = .small,
+    style: HUDStyle = .compact, placement: HUDPlacement = .top, size: HUDSize = .small,
     pet: HUDPet? = nil, cornerPet: PetCornerSettings? = nil
   ) {
     self.style = style

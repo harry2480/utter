@@ -27,7 +27,7 @@ import os
 /// - 入力モードが Realtime Preview なら、認識の `partial` / `confirmed` を `TranscriptPreview` に溜めて HUD に出す（2.2節, AC-03）。
 ///   Instant（既定）と Realtime Direct では出さない。Instant と Realtime Preview の入力欄への挿入は停止後に一括で行う
 /// - 最大録音時間と入力モードは、`useSettings(_:)` で渡した値を次のセッションの開始時から使う。録音中・処理中のセッションは変えない
-/// - 発話本文はログに出さない。HUD に出すのは Realtime Preview の録音中・認識中の認識テキストだけ。
+/// - 発話本文はログに出さない。HUD に出すのは Realtime Preview の録音中・認識中・整形中の認識テキストだけ。
 ///   挿入できなければ挿入側がコピー可能なプレビューへ退避する（AC-09）
 /// - 録音のチャンクは一時音声の差し込み口にも渡す。STT Worker の異常終了で認識が失敗したら、録音が止まるのを待って
 ///   メモリ上の録音全体で1回だけ認識し直す（7章, AC-10）
@@ -500,6 +500,11 @@ final class SessionCoordinator {
     let directCompletion = writesDirectly ? realtimeDirect?.completion : nil
     if case .stoppedBeforeWriting = directCompletion {
       hud.recordRealtimeDirectFallback(.stoppedBeforeWriting, for: session)
+    }
+    // 整形中も残す途中の文字を、確定した全文に置き換える（末尾の暫定や、認識し直す前の文を残さない）。
+    // クラウド STT は途中経過を出さないため、終わってからも出さない
+    if inputMode == .realtimePreview, !usesCloud {
+      hud.updateTranscript(HUDTranscript(confirmedText: text, provisionalText: ""), for: session)
     }
     guard apply(.recognitionCompleted, session: session) else { return }
     switch directCompletion {

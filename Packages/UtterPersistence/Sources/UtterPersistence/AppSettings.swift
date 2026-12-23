@@ -249,7 +249,7 @@ public struct AppSettings: Hashable, Sendable {
   /// HUD の見た目（REC-03, #311）。既定はコンパクト
   public var hudStyle: HUDStyle
 
-  /// 録音中・認識中・整形中の HUD を出す場所（REC-03）。既定は下（Dock の上）。挿入中から後の表示は、これによらず上に出す
+  /// 録音中・認識中・整形中の HUD を出す場所（REC-03）。既定は上（メニューバーの下）。挿入中から後の表示は、これによらず上に出す
   public var hudPlacement: HUDPlacement
 
   /// HUD の大きさ（REC-03）。既定は小さめ
@@ -343,7 +343,7 @@ public struct AppSettings: Hashable, Sendable {
     temporaryAudioRetentionHours: Int = AppSettings.defaultTemporaryAudioRetentionHours,
     disabledStyleGroups: [String] = [],
     hudStyle: HUDStyle = .compact,
-    hudPlacement: HUDPlacement = .bottom,
+    hudPlacement: HUDPlacement = .top,
     hudSize: HUDSize = .small,
     sessionSoundsEnabled: Bool = true,
     petEnabled: Bool = false,
@@ -742,7 +742,7 @@ extension AppSettings: Codable {
     disabledStyleGroups = Self.normalizedIdentifiers((groupNames ?? []).compactMap(\.value))
     // 読めない・ない・知らない値はコンパクト（既定）で読む（#311）
     hudStyle = value(HUDStyle.self, .hudStyle) ?? hudStyle
-    // 読めない・ない・知らない値は既定（下・小さめ）で読む（REC-03）
+    // 読めない・ない・知らない値は既定（上・小さめ）で読む（REC-03）
     hudPlacement = value(HUDPlacement.self, .hudPlacement) ?? hudPlacement
     hudSize = value(HUDSize.self, .hudSize) ?? hudSize
     // 読めない・ない値はオン（既定）で読む（REC-03）

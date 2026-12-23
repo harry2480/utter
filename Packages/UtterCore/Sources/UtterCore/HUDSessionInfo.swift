@@ -98,11 +98,9 @@ public struct HUDRecordingTime: Hashable, Sendable {
     self.limit = limit
   }
 
-  /// 表示する文言（例: `0:07 / 5:00`）。秒未満は切り捨てる
+  /// 表示する文言（例: `0:07`）。秒未満は切り捨てる。最大録音時間は出さない（達したときは通知で知らせる, REC-05）
   public var text: String {
-    let elapsedText = Self.minutesAndSeconds(elapsed)
-    guard let limit else { return elapsedText }
-    return "\(elapsedText) / \(Self.minutesAndSeconds(limit))"
+    Self.minutesAndSeconds(elapsed)
   }
 
   private static func minutesAndSeconds(_ duration: Duration) -> String {

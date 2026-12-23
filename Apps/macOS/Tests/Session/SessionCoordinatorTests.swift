@@ -75,7 +75,7 @@ struct SessionCoordinatorTests {
 
     session.toggle()
     #expect(session.phase == .recognizing)
-    #expect(presenter.current?.title == "認識中")
+    #expect(presenter.current?.title == "文字にしています")
     #expect(await eventually { session.phase == .idle })
 
     #expect(insertedTexts == ["こんにちは"])
@@ -83,7 +83,7 @@ struct SessionCoordinatorTests {
     #expect(!recorder.isRecording)
     #expect(!presenter.isVisible)
     // 録音中は入力音量が届くたびに表示を更新するため、同じ1行目が続く表示はまとめて比べる
-    #expect(presenter.titles == ["録音中", "認識中", "整形中", "挿入中"])
+    #expect(presenter.titles == ["録音中", "文字にしています", "整えています", "入れています"])
     let id = try #require(
       retention.events.first.flatMap { event -> SessionID? in
         if case .begin(let id) = event { return id }
@@ -107,7 +107,7 @@ struct SessionCoordinatorTests {
 
     session.toggle()
     #expect(presenter.current?.chips == ["自然な文", "ターミナル：コマンド", "ローカルSTT"])
-    #expect(presenter.current?.recordingTimeText == "0:00 / 5:00")
+    #expect(presenter.current?.recordingTimeText == "0:00")
     #expect(presenter.current?.inputLevelBars == 0)
     #expect(await eventually { recorder.isRecording })
     recorder.feed([Float](repeating: 0.5, count: 1_600))
@@ -129,7 +129,7 @@ struct SessionCoordinatorTests {
     session.toggle()
     #expect(await eventually { session.phase == .idle })
 
-    #expect(presenter.current?.title == "エディター に挿入しました")
+    #expect(presenter.current?.title == "エディター に入れました")
     #expect(presenter.current?.indicator == .completed)
     clock.advance(by: HUDConfiguration.defaultCompletionDisplayDuration)
     hudScheduler.fire()
@@ -140,7 +140,7 @@ struct SessionCoordinatorTests {
     "REC-03, INS-05: クリップボード経由で確かめられずに入れたとき、アプリそのものを入力対象にしたかを HUD の挿入完了に渡す",
     arguments: [
       (true, "エディター に貼り付けました"),
-      (false, "エディター へ入力しました（反映を確認できません）"),
+      (false, "エディター に入れました（反映を確認できません）"),
     ])
   func passesApplicationLevelTargetToHUD(isApplicationLevel: Bool, title: String) async {
     inserter.outcome = .finished(.unconfirmed(.pasteboard))
@@ -365,7 +365,7 @@ struct SessionCoordinatorTests {
     session.toggle()
 
     #expect(session.phase == .error(.recognition))
-    #expect(presenter.current?.title == "認識に失敗しました")
+    #expect(presenter.current?.title == "文字にできませんでした")
     #expect(presenter.current?.message == "音声認識が設定されていません")
     #expect(microphone.requestCount == 0)
     #expect(!recorder.isRecording)
@@ -388,7 +388,7 @@ struct SessionCoordinatorTests {
     #expect(await eventually { session.phase == .error(.recognition) })
     #expect(await eventually { !recorder.isRecording })
     #expect(insertedTexts.isEmpty)
-    #expect(presenter.current?.title == "認識に失敗しました")
+    #expect(presenter.current?.title == "文字にできませんでした")
     #expect(presenter.current?.message == nil)
   }
 

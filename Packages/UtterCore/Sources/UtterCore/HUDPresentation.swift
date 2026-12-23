@@ -1,12 +1,12 @@
 /// HUD に表示する文言と表示の種類（REC-03, REC-05, 4.1節）。
 ///
 /// 文言は `HUDContent`（状態と通知の区分）だけから組み立てるため、API キー・トークン・エラー詳細を含まない。
-/// 発話本文を持つのは Realtime Preview（2.2節, AC-03）の `transcript` だけで、録音中・認識中に限る。
+/// 発話本文を持つのは Realtime Preview（2.2節, AC-03）の `transcript` だけで、録音中・認識中・整形中に限る。
 /// `transcript` は VoiceOver の読み上げ（`accessibilityLabel` / `announcement`）と `description` に含めない。
 /// 画面（Apps）はこの値をそのまま描画し、文言を独自に作らない。
 ///
 /// 状態と通知のほかに、`HUDSessionInfo` から次を組み立てる（REC-03, REC-05）。
-/// - 録音中: 経過時間と最大録音時間、レベルメーター、音量の履歴（波形用）、チップ（整形モード・アプリ別スタイル・音声認識の種別）
+/// - 録音中: 経過時間、レベルメーター、音量の履歴（波形用）、チップ（整形モード・アプリ別スタイル・音声認識の種別）
 /// - 処理中: 4段階（録音 → 認識 → 整形 → 挿入）のどこにいるか（コンパクトな HUD では描画しない, #327）
 /// - クラウドへ送る間（クラウド STT の認識中、クラウド整形を送ると決めた整形中）: 送信先
 /// - キャンセルが効く間（録音中・認識中・整形中）: 停止とキャンセルのキー。使えるキーだけを出す
@@ -18,9 +18,9 @@ public struct HUDPresentation: Hashable, Sendable {
   public let title: String
   /// 2行目以降に1件ずつ出す通知の文言。`HUDContent.notices` の順（録音停止または失敗の理由、Realtime Direct の無効化、整形の退避）
   public let messages: [String]
-  /// Realtime Preview の確定済み・暫定テキスト。録音中・認識中で、表示する文字があるときだけ持つ
+  /// Realtime Preview の確定済み・暫定テキスト。録音中・認識中・整形中で、表示する文字があるときだけ持つ
   public let transcript: HUDTranscript?
-  /// 録音の経過時間と最大録音時間（例: `0:07 / 5:00`）。録音中だけ持つ
+  /// 録音の経過時間（例: `0:07`）。録音中だけ持つ
   public let recordingTimeText: String?
   /// レベルメーターの点灯する本数（0〜`HUDInputLevel.barCount`）。録音中だけ持つ
   public let inputLevelBars: Int?
@@ -37,7 +37,7 @@ public struct HUDPresentation: Hashable, Sendable {
 
   /// 状態も通知も挿入完了もない内容では `nil`（何も表示しない）。
   /// - Parameters:
-  ///   - transcript: Realtime Preview の認識テキスト。録音中・認識中のときだけ使い、それ以外の段階では捨てる
+  ///   - transcript: Realtime Preview の認識テキスト。録音中・認識中・整形中のときだけ使い、それ以外の段階では捨てる
   ///   - info: 状態以外に表示に添える情報。段階ごとに使う部分だけを使う
   public init?(
     _ content: HUDContent, transcript: HUDTranscript? = nil,
@@ -45,9 +45,9 @@ public struct HUDPresentation: Hashable, Sendable {
   ) {
     let status = content.status
     switch status {
-    case .recording, .recognizing:
+    case .recording, .recognizing, .refining:
       self.transcript = transcript.flatMap { $0.isEmpty ? nil : $0 }
-    case .refining, .inserting, .failed, nil:
+    case .inserting, .failed, nil:
       self.transcript = nil
     }
     let texts = content.notices.map(Self.text(for:))
@@ -138,26 +138,26 @@ public struct HUDPresentation: Hashable, Sendable {
   static func text(for status: HUDStatus) -> String {
     switch status {
     case .recording: "録音中"
-    case .recognizing: "認識中"
-    case .refining: "整形中"
-    case .inserting: "挿入中"
+    case .recognizing: "文字にしています"
+    case .refining: "整えています"
+    case .inserting: "入れています"
     case .failed(.recording): "録音に失敗しました"
-    case .failed(.recognition): "認識に失敗しました"
-    case .failed(.refinement): "整形に失敗しました"
-    case .failed(.insertion): "挿入に失敗しました"
+    case .failed(.recognition): "文字にできませんでした"
+    case .failed(.refinement): "整えられませんでした"
+    case .failed(.insertion): "入れられませんでした"
     }
   }
 
-  /// 挿入完了の1行目。読み戻しで確かめられなかったときは、入ったと言い切らない（INS-05）。
+  /// 挿入完了の1行目。読み戻しで確かめられなかったときは、確かめられていないことを添える（INS-05）。
   /// 入力欄を読めないアプリへ貼り付けたときは、したこと（貼り付け）だけを言い、毎回の但し書きは出さない
   static func insertionText(for insertion: HUDInsertion) -> String {
     if insertion.isConfirmed {
-      return "\(insertion.appName) に挿入しました"
+      return "\(insertion.appName) に入れました"
     }
     if insertion.isPastedIntoApplication {
       return "\(insertion.appName) に貼り付けました"
     }
-    return "\(insertion.appName) へ入力しました（反映を確認できません）"
+    return "\(insertion.appName) に入れました（反映を確認できません）"
   }
 
   /// 処理中の段階。録音中・失敗の表示中は `nil`
@@ -204,7 +204,7 @@ public struct HUDPresentation: Hashable, Sendable {
       }
     case .recognizing, .refining:
       if let cancelKey = hints.cancelKey {
-        result.append(HUDKeyHint(key: cancelKey, action: "キャンセル（挿入しません）"))
+        result.append(HUDKeyHint(key: cancelKey, action: "キャンセル（入れません）"))
       }
     case .inserting, .failed:
       break
@@ -257,7 +257,7 @@ public struct HUDPresentation: Hashable, Sendable {
     case .recordingInterrupted(let cause): "\(reason(for: cause))ため、録音を停止しました"
     case .speechRecognitionNotConfigured: "音声認識が設定されていません"
     case .microphoneAccessDenied: "マイクの使用が許可されていません"
-    case .refinementFellBack(let fallback): "\(reason(for: fallback))ため、ローカルで整形しました"
+    case .refinementFellBack(let fallback): "\(reason(for: fallback))ため、この Mac で整えました"
     case .cloudSpeechRecognitionFailed(let failure):
       "\(reason(for: failure))ため、クラウドで音声認識できませんでした"
     case .realtimeDirectDisabled(let fallback): realtimeDirectText(for: fallback)

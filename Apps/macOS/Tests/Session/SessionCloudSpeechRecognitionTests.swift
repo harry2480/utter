@@ -139,7 +139,7 @@ struct SessionCloudSpeechRecognitionTests {
     session.toggle()
     #expect(await eventually { session.phase == .error(.recognition) })
 
-    #expect(presenter.current?.title == "認識に失敗しました")
+    #expect(presenter.current?.title == "文字にできませんでした")
     #expect(
       presenter.current?.message
         == "クラウド音声認識への音声の送信に同意していないため、クラウドで音声認識できませんでした")
