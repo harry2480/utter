@@ -278,7 +278,7 @@ enum ShortcutRecordingIssue: Error, Hashable, Sendable {
     case .multipleModifiers:
       "修飾キーだけで割り当てるときは、Fn か右 Option などの修飾キーを1つだけ押して離してください。"
     case .functionModifier:
-      "録音ショートカットの Fn（地球儀キー）は、Toggle で単独のときだけ割り当てられます。Fn＋キーは Edit Mode・翻訳・気軽に聞くに割り当てられます。"
+      "録音ショートカットの Fn（地球儀キー）は、「押して開始、もう一度押して停止」で単独のときだけ割り当てられます。Fn＋キーは Edit Mode・翻訳・気軽に聞くに割り当てられます。"
     case .unsupportedKey:
       "このキーには対応していません。英数字・Space・Return・Tab・Delete・矢印・F1〜F20 などを使ってください。"
     case .missingModifier:
@@ -288,9 +288,9 @@ enum ShortcutRecordingIssue: Error, Hashable, Sendable {
     case .conflictsWithSystemShortcut:
       "システムのショートカットと重なっています。システム設定で外すか、別の組み合わせにしてください。"
     case .modifierOverlapsSystemShortcut:
-      "この修飾キーを含むシステムのショートカットと重なるため、Push-to-talk では使えません。Toggle にするか、別のキーにしてください。"
+      "この修飾キーを含むシステムのショートカットと重なるため、「押している間だけ録音」では使えません。「音声入力」の「録音のしかた」を「押して開始、もう一度押して停止」にするか、別のキーにしてください。"
     case .functionPushToTalk:
-      "Fn は Fn+← などの普段の操作にも使うため、Push-to-talk では使えません。Toggle にするか、別のキーにしてください。"
+      "Fn は Fn+← などの普段の操作にも使うため、「押している間だけ録音」では使えません。「音声入力」の「録音のしかた」を「押して開始、もう一度押して停止」にするか、別のキーにしてください。"
     case .unsupportedFunctionChordKey:
       "Fn と組み合わせられるのは英字・数字のキーです。"
     case .systemGlobeChord:

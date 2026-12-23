@@ -83,6 +83,9 @@ struct SettingsView: View {
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) {
       _ in model.saveImmediately()
     }
+    .onReceive(
+      NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
+    ) { _ in model.applicationResignedActive() }
   }
 
   private var detailArea: some View {
@@ -201,21 +204,21 @@ private struct GeneralSettingsTab: View {
           model: model, title: "声で編集（Edit Mode）", shortcut: \.editModeShortcut,
           issueKinds: [.editModeShortcut, .editModeShortcutSameAsRecording],
           acceptsModifierOnly: false,
-          caption: "選んだ文を、声の指示で直します。Claude への送信の同意・API キー・月次予算・単価表が要ります。")
+          caption: "選んだ文を、声の指示で Claude が直します。送信の同意と API キーが要ります。")
         UtterCardDivider()
         RecordingShortcutRow(
           model: model, title: "翻訳", shortcut: \.translationShortcut,
           issueKinds: [.translationShortcut, .translationShortcutConflict],
           acceptsModifierOnly: false,
           caption: model.form.translationEnabled
-            ? "選んだ文を訳します。開いている間にもう一度押すと閉じます。" : "「翻訳」で「翻訳を使う」をオンにすると使えます。")
+            ? "選んだ文を Claude が訳します。開いている間にもう一度押すと閉じます。" : "「翻訳」で「翻訳を使う」をオンにすると使えます。")
         UtterCardDivider()
         RecordingShortcutRow(
           model: model, title: "気軽に聞く", shortcut: \.askShortcut,
           issueKinds: [.askShortcut, .askShortcutConflict],
           acceptsModifierOnly: false,
           caption: model.form.askEnabled
-            ? "AI に質問する小さな画面を開きます。文を選んでいれば、その文を添えます。"
+            ? "Claude に質問する小さな画面を開きます。文を選んでいれば、その文を添えます。"
             : "「気軽に聞く」で「気軽に聞くを使う」をオンにすると使えます。")
       }
       SettingsCardSection(title: "録音表示") {
@@ -262,16 +265,16 @@ private struct AISettingsTab: View {
   let chatGPTAccount: ChatGPTAccountSettingsModel
   /// Claude API キー。この欄で Keychain にすぐ保存する（AC-12）
   let apiKey: APIKeySettingsModel
-  /// OpenAI API キー（クラウド STT と共用）。OpenAI API キー方式を選んだときだけ出す。この欄で Keychain にすぐ保存する
+  /// OpenAI API キー（クラウド STT と共用）。この欄で Keychain にすぐ保存する
   let openAIAPIKey: APIKeySettingsModel
 
   /// OpenAI API キー方式の説明（AI-01, AI-04, AI-05, AC-06, CTX-03）
   static let openAIAPIKeyCaption = [
-    "OpenAI API キー方式は、あなたの OpenAI API キーで ChatGPT（OpenAI）へ送って整形します。API の利用料がかかります。",
-    "送るのは整形する本文・スタイル区分・辞書語だけです。",
-    "送信の同意（Sign in with ChatGPT と同じ「ChatGPT」への同意）・下の OpenAI API キー・整形用モデル名・",
-    "月次予算と、単価表のそのモデルの単価がそろうまで送らず、この Mac で整形します。",
-    "失敗したときは Local Basic で整形し、Sign in with ChatGPT や Claude へは切り替えません。",
+    "「ChatGPT（API キー）」は、あなたの OpenAI の API キーで文章を OpenAI へ送って整えます。使ったぶんの料金がかかります。",
+    "送るのは、整える本文・文体の区分・辞書の語だけです。",
+    "送信の同意（Sign in with ChatGPT と同じ「ChatGPT」への同意）・OpenAI の API キー・モデル名がそろうまで送らず、この Mac の中で整えます。",
+    "月の上限を入れたときは、そのモデルの単価もあり、上限に収まるときだけ送ります。",
+    "失敗したときはこの Mac の中で整え、ほかのサービスへは切り替えません。",
   ].joined()
 
   var body: some View {
@@ -499,10 +502,10 @@ private struct TextSettingsTab: View {
 
   /// 失敗時の切り替えの説明（AI-04, AC-06）
   static let fallbackCaption = [
-    "Claude か ChatGPT（Sign in with ChatGPT）の整形が失敗したら、もう一方で1回だけ整形し直します。既定はオフです。",
-    "切り替え先へは、その送信先への送信に同意していて、API キーと予算（Claude）またはサインインとモデル（ChatGPT）が",
-    "そろっているときだけ送ります。そろわなければ送らず、この Mac で整形します。",
-    "OpenAI API キー方式へは切り替えず、OpenAI API キー方式を選んでいるときは切り替えません。",
+    "Claude か ChatGPT（ChatGPT プラン）で失敗したら、もう一方で1回だけ整え直します。",
+    "切り替え先へは、その送信先への送信に同意していて、API キー（Claude）またはサインインとモデル（ChatGPT）が",
+    "そろっているときだけ送ります。そろわなければ、この Mac の中で整えます。",
+    "「ChatGPT（API キー）」へは切り替えません。",
   ].joined()
 
   var body: some View {

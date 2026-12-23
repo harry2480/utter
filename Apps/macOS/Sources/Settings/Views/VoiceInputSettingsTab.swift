@@ -111,7 +111,7 @@ struct VoiceInputSettingsTab: View {
         UtterCardDivider()
         UtterSettingRow(
           title: "文字にしている途中でもう一度押したとき",
-          detail: "録音中に押したときは、操作の方式に従って録音を止めます。入力欄への入力が始まった後は取り消しません。"
+          detail: "録音中に押したときは、「録音のしかた」に従って録音を止めます。入力欄への入力が始まった後は取り消しません。"
         ) {
           Picker("文字にしている途中でもう一度押したとき", selection: $settings.form.pressWhileProcessing) {
             ForEach(ShortcutPressWhileProcessing.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -124,8 +124,8 @@ struct VoiceInputSettingsTab: View {
         title: "音声を文字にする場所",
         footer: [
           "クラウド音声認識は、録音した音声を OpenAI へ送って認識します（MVP 外）。",
-          "送るには、同意の画面の「クラウド音声認識」への同意（整形とは別）と、このタブの下の OpenAI API キーが要ります。",
-          "「AIと料金」タブの月次予算と、単価表のモデル \(CloudSpeechRecognitionPipeline.model) の単価も要ります。",
+          "送るには、同意の画面の「クラウド音声認識」への同意（整形とは別）と、「AIと料金」の OpenAI API キーが要ります。",
+          "「AIと料金」タブで月次予算を入れたときは、単価表に \(CloudSpeechRecognitionPipeline.model) の単価があり、上限に収まるときだけ送ります。",
           "そろわなければ送らず、HUD に理由を出します。変更は次の録音から使います。",
         ].joined(separator: "\n")
       ) {

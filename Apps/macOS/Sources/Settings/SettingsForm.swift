@@ -931,7 +931,7 @@ enum SettingsNotice: Hashable, Sendable {
   var message: String {
     switch self {
     case .performanceRetentionNotAllowed:
-      "高速モードでのモデル保持を許可していないため、バランスモードとして扱います。"
+      "メモリを多く使うことを許可するまで、「バランス」として扱います。"
     case .budgetNotSet:
       "月次予算が空欄のため、クラウド AI へは上限なしで送ります。上限を設けるには、円で金額を入れてください。"
     case .legacyBudget(let limit, let code):
