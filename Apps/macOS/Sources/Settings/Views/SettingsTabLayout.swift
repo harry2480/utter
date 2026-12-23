@@ -3,15 +3,22 @@ import SwiftUI
 /// 設定のタブの中身（#334, #335, #336）。見出しとカード（`UtterCard`）を縦に並べ、タブごとにスクロールする。
 /// 本体ウィンドウのほかの画面と同じ面の色・余白にそろえる。保存の問題の知らせは `SettingsView` が下に出す
 struct SettingsTabPage<Content: View>: View {
+  @Environment(\.settingsSection) private var section
   @ViewBuilder let content: Content
 
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: UtterSpacing.extraLarge) {
-        content
+    ScrollViewReader { proxy in
+      ScrollView {
+        VStack(alignment: .leading, spacing: UtterSpacing.extraLarge) {
+          content
+        }
+        .padding(UtterSpacing.extraLarge)
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .padding(UtterSpacing.extraLarge)
-      .frame(maxWidth: .infinity, alignment: .leading)
+      .task(id: section) {
+        // 「設定を探す」で選んだまとまりまで送る。今の設定では出していないまとまりなら、先頭のまま
+        if let section { proxy.scrollTo(section, anchor: .top) }
+      }
     }
     .background(UtterTheme.windowSurface)
   }
@@ -36,7 +43,13 @@ struct SettingsCardSection<Content: View>: View {
         SettingsCaption(footer)
       }
     }
+    .id(title)
   }
+}
+
+extension EnvironmentValues {
+  /// タブを開いたときに出すまとまりの見出し（`SettingsNavigation.section`）
+  @Entry var settingsSection: String?
 }
 
 /// カードの中の、共通の設定の行（名前と操作部品）に収まらない行（「追加」のボタンの並び・入力欄を並べた行など）。

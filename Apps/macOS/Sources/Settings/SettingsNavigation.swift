@@ -43,6 +43,12 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
 @Observable
 final class SettingsNavigation {
   private(set) var selection: SettingsTab
+  /// 「設定を探す」に打った文字。空でなければ、タブの中身の代わりに見つけた項目を出す
+  var searchText = ""
+  /// 見つけた項目を選んだときに、タブの中で出すまとまりの見出し
+  private(set) var section: String?
+
+  var isSearching: Bool { searchText.contains { !$0.isWhitespace } }
 
   init(selection: SettingsTab = .general) {
     self.selection = selection
@@ -50,5 +56,19 @@ final class SettingsNavigation {
 
   func show(_ tab: SettingsTab) {
     selection = tab
+    section = nil
+    searchText = ""
+  }
+
+  /// 「設定を探す」で見つけた項目がある場所を開く
+  func show(_ item: SettingsSearchItem) {
+    show(item.tab)
+    section = item.section
+  }
+
+  /// 画面を離れたとき。次に開いたときに、前の検索と位置を持ち越さない
+  func screenDisappeared() {
+    section = nil
+    searchText = ""
   }
 }
