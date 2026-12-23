@@ -1,13 +1,14 @@
 import SwiftUI
 import UtterCore
 
-/// 送るのに足りないものと、「AIと料金」を開くボタン（AC-06）。そろっていれば、準備ができていると示す
+/// 送るのに足りないものと、「AIと料金」を開くボタン（AC-06）。そろっていれば、そのことを示す。
+/// 状態は設定画面がタブを開くたびに読む（`SettingsView`）
 struct CloudReadinessRow: View {
   let models: SettingsModels
   let use: CloudUse
   /// 足りない間にどうなるか
   var fallback = ""
-  /// そろっているときに、準備ができていると示すか
+  /// そろっているときに、そのことを示すか
   var showsReady = true
 
   var body: some View {
@@ -15,7 +16,7 @@ struct CloudReadinessRow: View {
       if let missing = models.readiness.missing(for: use) {
         if missing.isEmpty {
           if showsReady {
-            UtterSettingRow(title: "使う準備ができています") {
+            UtterSettingRow(title: "必要なものはそろっています") {
               Image(systemName: "checkmark.circle")
                 .foregroundStyle(UtterTheme.windowSecondaryText)
                 .accessibilityHidden(true)
@@ -30,7 +31,6 @@ struct CloudReadinessRow: View {
         }
       }
     }
-    .task { await models.refreshReadiness() }
   }
 }
 
@@ -41,7 +41,7 @@ struct ConsentToggleSection: View {
   let rows: [(title: String, transmission: CloudTransmission)]
 
   var body: some View {
-    SettingsCardSection(title: title, footer: footer) {
+    SettingsCardSection(title: title, footer: "オフにすると、次から送りません。") {
       ForEach(rows.indices, id: \.self) { index in
         let row = rows[index]
         let disclosure = ConsentDisclosure(scope: .transmission(row.transmission))
@@ -49,7 +49,7 @@ struct ConsentToggleSection: View {
         UtterToggleRow(
           title: row.title,
           detail:
-            "送るもの：\(disclosure.content)。\n送らないもの：\(disclosure.notSent.joined(separator: "、"))。\n"
+            "送信先：\(disclosure.destination)\n送るもの：\(disclosure.content)。\n送らないもの：\(disclosure.notSent.joined(separator: "、"))。\n"
             + (disclosure.note ?? ""),
           isOn: Binding(
             get: { model.screen.consent.allows(row.transmission) },
@@ -61,12 +61,4 @@ struct ConsentToggleSection: View {
     }
   }
 
-  private var footer: String {
-    var destinations: [String] = []
-    for row in rows {
-      let name = ConsentDisclosure(scope: .transmission(row.transmission)).destination
-      if !destinations.contains(name) { destinations.append(name) }
-    }
-    return "送信先は \(destinations.joined(separator: "・")) です。オフにすると、次から送りません。"
-  }
 }
