@@ -1,5 +1,6 @@
 import SwiftUI
 import UtterAI
+import UtterCore
 import UtterPersistence
 import UtterSpeech
 
@@ -23,10 +24,14 @@ final class SettingsModels {
   let sttEngine: STTEngineKind?
   /// 選んでいるタブ。本体ウィンドウのスタイル画面と共有する（#316）
   let navigation: SettingsNavigation
+  /// 送信の許可（AC-06）。同意の画面と「AIと料金」のスイッチで共有する
+  let consent: ConsentSettingsModel
   /// 「使用量」タブの統計（AI-08, #297）
   let usageStatistics: UsageStatisticsModel
 
   /// - Parameters:
+  ///   - consentStore: 同意の保存先。整形・Edit Mode の送信（`AppComposition`）と同じものを渡す。
+  ///     撤回の保存が同意の写し（`AppSettingsStore.consentMirror`）に届き、送る直前の確認に反映される（#347）
   ///   - claudeAPIKeyStore: Claude API キーの保存先。整形（`SessionRefinementPipeline`）と同じものを渡す
   ///   - openAIAPIKeyStore: OpenAI API キーの保存先。クラウド STT（`CloudSpeechRecognitionPipeline`）と
   ///     整形（`SessionRefinementPipeline`）と同じものを渡す
@@ -39,7 +44,7 @@ final class SettingsModels {
   ///   - askHistoryGate: 質問の履歴の全削除の世代。聞くの保存（`AskHistoryAccessor`）と同じものを渡す（ASK-08）
   ///   - translationHistoryGate: 翻訳の履歴の全削除の世代。翻訳の保存（`TranslationHistoryAccessor`）と同じものを渡す（TRN-12）
   init(
-    claudeAPIKeyStore: any APIKeyStore, openAIAPIKeyStore: any APIKeyStore,
+    consentStore: AppSettingsStore, claudeAPIKeyStore: any APIKeyStore, openAIAPIKeyStore: any APIKeyStore,
     chatGPTAccount: ChatGPTAccountSession, database: AppDatabaseProvider,
     usage: UsageEventRecorder,
     sttEngine: STTEngineKind?, navigation: SettingsNavigation, calendar: Calendar,
@@ -69,6 +74,9 @@ final class SettingsModels {
         return removed
       },
       autosaveDelay: .milliseconds(300))
+    consent = ConsentSettingsModel(
+      controller: ConsentSettingsController(
+        store: consentStore, additionalScopes: ConsentScreenState.macOSScopes))
     apiKeyModel = APIKeySettingsModel(store: claudeAPIKeyStore)
     openAIAPIKeyModel = APIKeySettingsModel(store: openAIAPIKeyStore)
     // サインインは利用者の操作でだけ始める。作るだけではネットワークを使わない
@@ -84,5 +92,20 @@ final class SettingsModels {
     self.navigation = navigation
     usageStatistics = UsageStatisticsModel.standard(
       openDatabase: { try await database.database() }, calendar: calendar)
+  }
+
+  /// 使いみちごとに足りないもの（設定画面の案内）
+  var readiness: CloudReadiness {
+    CloudReadiness(
+      claudeKey: apiKeyModel.status, openAIKey: openAIAPIKeyModel.status,
+      chatGPT: chatGPTAccount.status, consent: consent.screen.consent, form: model.form)
+  }
+
+  /// 案内に使う状態を読み直す（ネットワークを使わない）
+  func refreshReadiness() async {
+    apiKeyModel.refresh()
+    openAIAPIKeyModel.refresh()
+    consent.reload()
+    await chatGPTAccount.refresh()
   }
 }

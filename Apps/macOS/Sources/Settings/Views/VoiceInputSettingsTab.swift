@@ -124,7 +124,7 @@ struct VoiceInputSettingsTab: View {
         title: "音声を文字にする場所",
         footer: [
           "クラウド音声認識は、録音した音声を OpenAI へ送って認識します（MVP 外）。",
-          "送るには、同意の画面の「クラウド音声認識」への同意（整形とは別）と、「AIと料金」の OpenAI API キーが要ります。",
+          "送るには、「AIと料金」での音声の送信の許可（文章とは別）と、OpenAI の API キーが要ります。",
           "「AIと料金」タブで月次予算を入れたときは、単価表に \(CloudSpeechRecognitionPipeline.model) の単価があり、上限に収まるときだけ送ります。",
           "そろわなければ送らず、HUD に理由を出します。変更は次の録音から使います。",
         ].joined(separator: "\n")
