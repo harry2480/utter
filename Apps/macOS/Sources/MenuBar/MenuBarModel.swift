@@ -146,10 +146,10 @@ final class MenuBarModel {
 // MARK: - メニューの文言
 
 extension MenuBarModel {
-  /// メニューバーのアイコン（SF Symbols の名前, #307）。録音中だけ塗りつぶしにする。
+  /// メニューバーのアイコン（アセットカタログの画像の名前, #307）。くまの顔で、録音中だけ別の絵にする。
   /// macOS には「待機」の表示がないため、録音中以外（認識中・整形中・失敗など）はふだんのアイコンのまま
   static func menuBarIconName(_ phase: SessionPhase) -> String {
-    phase == .recording ? "mic.fill" : "mic"
+    phase == .recording ? "MenuBarBearRecording" : "MenuBarBear"
   }
 
   /// メニューバーのアイコンの読み上げの値（#307）。見た目と同じく、録音中だけ伝える
@@ -163,21 +163,21 @@ extension MenuBarModel {
   /// セッションの状態
   static func phaseTitle(_ phase: SessionPhase) -> String {
     switch phase {
-    case .idle: "状態: 待機中"
-    case .recording: "状態: 録音中"
-    case .recognizing: "状態: 認識中"
-    case .refining: "状態: 整形中"
-    case .inserting: "状態: 入力中"
-    case .error(let failure): "状態: \(failureName(failure))に失敗しました"
+    case .idle: "待機中"
+    case .recording: "録音中"
+    case .recognizing: "文字にしています"
+    case .refining: "文章を整えています"
+    case .inserting: "入力しています"
+    case .error(let failure): failureTitle(failure)
     }
   }
 
-  private static func failureName(_ failure: SessionFailure) -> String {
+  private static func failureTitle(_ failure: SessionFailure) -> String {
     switch failure {
-    case .recording: "録音"
-    case .recognition: "認識"
-    case .refinement: "整形"
-    case .insertion: "入力"
+    case .recording: "録音できませんでした"
+    case .recognition: "文字にできませんでした"
+    case .refinement: "文章を整えられませんでした"
+    case .insertion: "入力できませんでした"
     }
   }
 
@@ -185,20 +185,20 @@ extension MenuBarModel {
   static func refinementModeName(_ mode: RefinementModeSetting) -> String {
     switch mode {
     case .raw: "そのまま"
-    case .natural: "自然な文"
-    case .structured: "箇条書き・段落"
+    case .natural: "自然に"
+    case .structured: "整理して"
     }
   }
 
-  /// 整形の実行先の短い名前（メニューのポップアップの項目名）。
+  /// 文章を整える場所の短い名前（メニューのポップアップの項目名）。
   ///
   /// メニューの幅に収めるため、送信の有無・同意の要否は項目名に添えず、`providerNote` で選択中の実行先についてだけ示す
   static func providerName(_ choice: RefinementProviderChoice) -> String {
     switch choice {
-    case .localBasic: "Local Basic"
+    case .localBasic: "この Mac の中"
     case .claude: "Claude"
-    case .chatGPTSignIn: "ChatGPT（Sign in with ChatGPT）"
-    case .openAIAPIKey: "ChatGPT（OpenAI API キー方式）"
+    case .chatGPTSignIn: "ChatGPT"
+    case .openAIAPIKey: "ChatGPT（API キー）"
     }
   }
 

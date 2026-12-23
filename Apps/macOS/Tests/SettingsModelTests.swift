@@ -47,6 +47,21 @@ struct SettingsModelTests {
       autosaveDelay: autosaveDelay)
   }
 
+  @Test("AC-15, AC-03: 「話しながら入れる」にして保存した後でも、戻せば「話した言葉を表示する」が元に戻る", arguments: [true, false])
+  func spokenWordsSurviveSavingWhileInsertingDirectly(showsSpokenWords: Bool) throws {
+    try store.save(AppSettings(inputMode: showsSpokenWords ? .realtimePreview : .instant))
+    let model = makeModel()
+
+    model.form.insertsWhileSpeaking = true
+    #expect(model.save())
+    #expect(store.load().inputMode == .realtimeDirect)
+
+    model.form.insertsWhileSpeaking = false
+    #expect(model.form.showsSpokenWords == showsSpokenWords)
+    #expect(model.save())
+    #expect(store.load().inputMode == (showsSpokenWords ? .realtimePreview : .instant))
+  }
+
   @Test("TRN-06, #442: 直近の状況は件数を出し、「消す」で編集中の値を保存せずに消す。画面を開いている間にパネルが足した分も消す")
   func clearRecentTranslationSituations() throws {
     var settings = AppSettings()
