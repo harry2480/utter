@@ -26,13 +26,16 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 APP_EXECUTABLE = "/Applications/utter.app/Contents/MacOS/utter"
+# 使っているアプリの場所（/Applications か、利用者のホームの Applications）。ビルドフォルダの中の Applications は含めない。
+INSTALLED_PATH = re.compile(r"^(/Users/[^/]+)?/Applications/utter\.app/Contents/")
+# クラッシュログでは、ホームの中のパスの途中が「/Users/USER/*/utter.app/…」と伏せられ、入れた場所か分からない
+REDACTED_PATH = re.compile(r"^/Users/USER/\*/utter\.app/Contents/")
 REPORT_DIRS = [
     Path.home() / "Library/Logs/DiagnosticReports",
     Path("/Library/Logs/DiagnosticReports"),
 ]
 # Bundle ID の接頭辞は人によって違う（UTTER_BUNDLE_ID_PREFIX）ため、末尾とプロセス名で見分ける
 BUNDLE_ID = re.compile(r"\.(mac|ios)(\.[A-Za-z0-9.-]+)?$")
-MAC_APP_CONTENTS = "/Applications/utter.app/Contents/"
 SYSTEM_IMAGE = re.compile(r"^/(System|usr/lib)/")
 APP_IMAGES = {"utter", "UtterSTTWorker", "UtterKeyboard", "UtterShare"}
 CRASH_BUG_TYPE = "309"
@@ -105,7 +108,7 @@ def classify_log(category, message):
     return f"分類していないエラーのログ（{name}）"
 
 
-def log_defects(lines, version, os_version, installed_at=None):
+def log_defects(lines, os_version, installed=None):
     found = {}
     for line in lines:
         try:
@@ -115,19 +118,23 @@ def log_defects(lines, version, os_version, installed_at=None):
         if entry.get("messageType") not in ("Error", "Fault"):
             continue
         # テスト・ビルドフォルダの中のアプリの分を除く
-        if not (entry.get("processImagePath") or "").endswith(APP_EXECUTABLE):
+        path = entry.get("processImagePath") or ""
+        if not INSTALLED_PATH.match(path):
             continue
         seen = parse_time(entry.get("timestamp"))
         title = classify_log(entry.get("category") or "", entry.get("eventMessage") or "")
         if title is None or seen is None:
             continue
-        found.setdefault(title, []).append(seen)
+        found.setdefault(title, []).append((seen, path))
+
+    def version_at(seen, path):
+        # 今の版を入れる前に起きたものに、今の版を書かない
+        version, installed_at = (installed or {}).get(path, ("不明", None))
+        return version if installed_at and seen >= installed_at else "不明"
+
     return [
         Defect(make_key("log", title), f"macOS: {title}", ["検知元: error のログ"], len(times),
-               max(times),
-               # 今の版を入れる前に起きたものに、今の版を書かない
-               version if installed_at is None or max(times) >= installed_at else "不明（今の版より前）",
-               os_version, "mac", {})
+               max(times)[0], version_at(*max(times)), os_version, "mac", {})
         for title, times in found.items()
     ]
 
@@ -159,12 +166,16 @@ def parse_crash(text):
     seen = parse_time(header.get("timestamp"))
     if not bundle or seen is None or header.get("app_name") not in APP_IMAGES:
         return None
+    images = report.get("usedImages") or []
     # シミュレータと、ビルドフォルダの中のアプリの分は除く
     if header.get("is_simulated") or "CoreSimulator" in (report.get("procPath") or ""):
         return None
-    if bundle.group(1) == "mac" and MAC_APP_CONTENTS not in (report.get("procPath") or ""):
-        return None
-    images = report.get("usedImages") or []
+    if bundle.group(1) == "mac":
+        path = report.get("procPath") or ""
+        # 場所が伏せられているときは、開発用（Debug）のビルドだけが持つ .debug.dylib で見分ける
+        is_debug = any((image.get("name") or "").endswith(".debug.dylib") for image in images)
+        if not INSTALLED_PATH.match(path) and (is_debug or not REDACTED_PATH.match(path)):
+            return None
     # テストの実行・デバッガから起動した分は除く
     if any("XCTest" in (image.get("name") or "") for image in images):
         return None
@@ -198,6 +209,8 @@ def parse_crash(text):
     # utter のコードが積まれていなければ、落ちた場所のシステムの関数で見分ける
     places = (own[0] or own[1] or [place(f) for f in (stacks[0] or frames)])[:3]
     platform = bundle.group(1)
+    uuid = str(header.get("slice_uuid") or "")
+    builds = {uuid: seen} if re.match(r"[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$", uuid) else {}
     process = safe(header.get("app_name"), 40)
     name = "macOS" if platform == "mac" else "iOS"
     return Defect(
@@ -207,7 +220,7 @@ def parse_crash(text):
         1, seen,
         safe(f"{header.get('app_version')} ({header.get('build_version')})", 40),
         safe(header.get("os_version"), 60), platform,
-        {safe(header.get("slice_uuid"), 40): seen})
+        builds)
 
 
 def merge(defects):
@@ -260,7 +273,7 @@ def report_paths(value):
 
 
 def copy_iphone_reports(destination):
-    """つながっている iPhone のクラッシュログを写し、結果を1行の文で返す"""
+    """つながっている iPhone のクラッシュログを写し、(結果の文, 調べ残しがないか) を返す"""
     output = Path(destination) / "devicectl.json"
 
     def devicectl(*arguments):
@@ -269,7 +282,7 @@ def copy_iphone_reports(destination):
 
     listing = devicectl("list", "devices")
     if listing is None:
-        return "端末の一覧を取れないため調べていません"
+        return "端末の一覧を取れないため調べていません", False
     reached, copied, failed = 0, 0, 0
     for device in listing["result"]["devices"]:
         properties = device.get("hardwareProperties") or {}
@@ -284,12 +297,13 @@ def copy_iphone_reports(destination):
             name = path.rsplit("/", 1)[-1]
             copy = run_command(
                 ["xcrun", "devicectl", "device", "copy", "from", *target,
-                 "--source", path, "--destination", str(Path(destination) / name)])
+                 "--source", path, "--destination", str(Path(destination) / f"{reached}-{name}")])
             copied += copy.returncode == 0
             failed += copy.returncode != 0
     if not reached:
-        return "クラッシュログを読める端末がないため調べていません"
-    return f"クラッシュログ {copied}件" + (f"（ほかに{failed}件を写せませんでした）" if failed else "")
+        return "クラッシュログを読める端末がないため調べていません", True
+    note = f"（ほかに{failed}件を写せませんでした）" if failed else ""
+    return f"クラッシュログ {copied}件{note}", failed == 0
 
 
 # --- Issue
@@ -315,17 +329,19 @@ def issue_body(defect):
     return "\n".join(lines)
 
 
-def installed_app():
-    """使っているアプリの (版, 入れた時刻)。なければ ("不明", None)"""
-    for root in (Path.home() / "Applications", Path("/Applications")):
-        contents = root / "utter.app/Contents"
-        if (contents / "Info.plist").is_file():
-            info = plistlib.loads((contents / "Info.plist").read_bytes())
+def installed_apps():
+    """使っているアプリの {実行ファイルのパス: (版, 入れた時刻)}"""
+    apps = {}
+    for home in ("", str(Path.home())):
+        executable = Path(home + APP_EXECUTABLE)
+        plist = executable.parent.parent / "Info.plist"
+        if plist.is_file() and executable.is_file():
+            info = plistlib.loads(plist.read_bytes())
             version = f"{info.get('CFBundleShortVersionString')} ({info.get('CFBundleVersion')})"
             # 中のファイルの日時はビルドの日時のことがあるため、入れたときに変わる ctime を使う
-            installed = (contents / "MacOS/utter").stat().st_ctime
-            return safe(version, 40), datetime.fromtimestamp(installed, timezone.utc)
-    return "不明", None
+            installed = datetime.fromtimestamp(executable.stat().st_ctime, timezone.utc)
+            apps[str(executable)] = (safe(version, 40), installed)
+    return apps
 
 
 def main():
@@ -334,20 +350,21 @@ def main():
     options = parser.parse_args()
     now = datetime.now(timezone.utc)
     print(f"{datetime.now().strftime('%Y-%m-%d %H:%M')} 直近{options.days}日を調べます")
-    version, installed_at = installed_app()
     os_version = "macOS " + run_command(["sw_vers", "-productVersion"]).stdout.strip()
     since = now - timedelta(days=options.days)
     defects = crash_defects(REPORT_DIRS, since)
     # 1か所を調べられなくても、残りは続ける（最後に終了コードで知らせる）
     is_complete = True
     try:
-        defects += log_defects(read_log(options.days), version, os_version, installed_at)
+        defects += log_defects(read_log(options.days), os_version, installed_apps())
     except (OSError, subprocess.SubprocessError) as error:
         is_complete = False
         print(f"ログを調べられませんでした: {type(error).__name__}", file=sys.stderr)
     with tempfile.TemporaryDirectory() as directory:
         try:
-            print(f"iPhone: {copy_iphone_reports(directory)}")
+            message, is_iphone_complete = copy_iphone_reports(directory)
+            print(f"iPhone: {message}")
+            is_complete = is_complete and is_iphone_complete
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
             is_complete = False
             print(f"iPhone を調べられませんでした: {type(error).__name__}", file=sys.stderr)
