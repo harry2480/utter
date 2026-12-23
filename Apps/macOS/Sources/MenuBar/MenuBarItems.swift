@@ -35,10 +35,10 @@ struct MenuBarSwitchItems: View {
           .foregroundStyle(.primary)
       }
     }
-    MenuSection(title: "整形の実行先") {
-      // 選択肢は1行のポップアップにまとめ、項目名は送信先の名前だけにする（メニューの幅に収める）。
+    MenuSection(title: "文章を整える場所") {
+      // 選択肢は1行のポップアップにまとめ、項目名は場所の名前だけにする（メニューの幅に収める）。
       // 送信の有無・同意の要否は、選択中の実行先についてだけ下の注記で示す
-      Picker("整形の実行先", selection: providerSelection) {
+      Picker("文章を整える場所", selection: providerSelection) {
         ForEach(RefinementProviderChoice.allCases) { choice in
           Text(MenuBarModel.providerName(choice)).tag(choice)
         }
