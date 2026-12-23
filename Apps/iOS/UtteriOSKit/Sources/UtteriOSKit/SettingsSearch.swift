@@ -111,7 +111,7 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
   /// 一覧に出す名前
   public var title: String {
     switch self {
-    case .usage: "使用量と費用"
+    case .usage: "使用量"
     case .standby: "キーボードの録音"
     case .keyboardInput: "文字入力（入力方式・ライブ変換・学習）"
     case .customTab: "カスタムタブ"
@@ -145,7 +145,10 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
   private var allKeywords: [String] {
     switch self {
     case .usage:
-      ["推定費用", "統計", "期間", "音声入力の文字数", "文字数", "過去30日", "グラフ", "トークン", "円"]
+      [
+        "使用量と費用", "料金", "使った金額", "月末の見込み", "月の上限", "推定費用", "予算", "統計", "期間", "音声入力の文字数", "文字数",
+        "過去30日", "グラフ", "トークン", "円",
+      ]
     case .standby:
       [
         "待機", "止めたら", "止めた後の入れ方", "停止後の挿入", "自動で入れる", "確かめて入れる", "待機を終えるまで", "無操作で終える",

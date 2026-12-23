@@ -70,6 +70,14 @@ public final class UsageStatisticsModel {
     self.thisMonth = thisMonth
   }
 
+  /// 今日の日と今月の日数（グレゴリオ暦）。今月の集計がなければ `nil`
+  public var thisMonthDays: (dayOfMonth: Int, daysInMonth: Int)? {
+    guard case .day(let today)? = thisMonth?.buckets.last?.key,
+      let usageMonth = try? UsageMonth(year: today.year, month: today.month)
+    else { return nil }
+    return (today.day, usageMonth.dayCount)
+  }
+
   /// 予算の進み（`MonthlyBudgetProgress`）に渡す、今月の内訳の合計・今日の日・今月の日数（グレゴリオ暦）。
   /// 今月の集計がない・今月が `month` 月でないときは `nil`
   ///
@@ -80,8 +88,8 @@ public final class UsageStatisticsModel {
     currencyCode: String, month: Int
   ) -> (total: Decimal, dayOfMonth: Int, daysInMonth: Int)? {
     guard let thisMonth, case .day(let today)? = thisMonth.buckets.last?.key,
-      today.month == month, let usageMonth = try? UsageMonth(year: today.year, month: today.month)
+      today.month == month, let days = thisMonthDays
     else { return nil }
-    return (thisMonth.costTotals[currencyCode] ?? 0, today.day, usageMonth.dayCount)
+    return (thisMonth.costTotals[currencyCode] ?? 0, days.dayOfMonth, days.daysInMonth)
   }
 }

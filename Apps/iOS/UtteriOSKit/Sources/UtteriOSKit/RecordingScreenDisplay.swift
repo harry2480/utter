@@ -106,7 +106,7 @@ extension RefinementMode {
   public var styleDescription: String {
     switch self {
     case .raw: "話した言葉を変えずに入れる"
-    case .natural: "句読点を補い、フィラーを除く"
+    case .natural: "句読点を補い、「えーと」などを除く"
     case .structured: "列挙を箇条書きにし、話題ごとに段落を分ける"
     }
   }
