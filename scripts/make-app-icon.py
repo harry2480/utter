@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """utter のアプリアイコン（iOS・macOS の AppIcon）を描き出す。
 
-黒地に白で、音声の波形の最後の1本がテキストカーソル（I 字）になる絵。
+紺がかった黒地に、白い波形の棒4本と、水色のテキストカーソル（I 字）を並べた絵。
+座標は、アーティファクト設計の「アプリアイコン」（一辺 100 の板）に合わせる。
 色や形を変えたら、このスクリプトを実行し直して PNG をコミットする。
 
     python3 scripts/make-app-icon.py
@@ -19,12 +20,20 @@ MAC_ICONSET = ROOT / "Apps/macOS/Resources/Assets.xcassets/AppIcon.appiconset"
 
 # 描画の解像度。最後に縮小してなめらかにする
 CANVAS = 4096
-# わずかに明るい黒（左上）から黒（右下）へのグラデーション
-BACKGROUND_TOP = (0x2C, 0x2C, 0x2E)
-BACKGROUND_BOTTOM = (0x0A, 0x0A, 0x0A)
-FOREGROUND = (0xFF, 0xFF, 0xFF)
-# 背景の一辺に対する絵の大きさ（iOS は角を丸く切り取るため、余白をとる）
-GLYPH_SCALE = 0.74
+# 明るい紺（左上）から黒（右下）へのグラデーション
+BACKGROUND_TOP = (0x23, 0x2A, 0x3A)
+BACKGROUND_BOTTOM = (0x0C, 0x0F, 0x16)
+# グラデーションの向きのうち横方向の割合（CSS の 145deg にあたる。残りが縦方向）
+GRADIENT_HORIZONTAL = 0.412
+BAR_COLOR = (0xFF, 0xFF, 0xFF)
+CURSOR_COLOR = (0x7D, 0xD3, 0xFC)
+# 絵の座標の単位。背景の板の一辺を 100 とする
+UNITS = 100
+# 波形の棒（左端の x, 高さ）。縦は板の中央にそろえる
+BARS = [(17, 18), (29, 38), (41, 54), (53, 32)]
+BAR_WIDTH = 8
+# カーソルの縦棒と上下の横棒（左, 上, 幅, 高さ）
+CURSOR = [(72.3, 23, 5.4, 54), (66, 23, 18, 5.4), (66, 71.6, 18, 5.4)]
 # macOS の角丸の板（1024 のうち 824。Apple のテンプレートに合わせる）
 MAC_INSET_RATIO = 100 / 1024
 MAC_CORNER_RATIO = 0.225
@@ -36,7 +45,7 @@ def lerp(a, b, t):
 
 
 def background(size):
-    """左上から右下への斜めのグラデーション（縦と横のグラデーションを半分ずつ重ねる）"""
+    """左上から右下への斜めのグラデーション（縦と横のグラデーションを重ねる）"""
     vertical = Image.new("RGB", (size, size))
     horizontal = Image.new("RGB", (size, size))
     vd, hd = ImageDraw.Draw(vertical), ImageDraw.Draw(horizontal)
@@ -44,36 +53,27 @@ def background(size):
         color = lerp(BACKGROUND_TOP, BACKGROUND_BOTTOM, i / (size - 1))
         vd.line([(0, i), (size, i)], fill=color)
         hd.line([(i, 0), (i, size)], fill=color)
-    return Image.blend(vertical, horizontal, 0.5)
+    return Image.blend(vertical, horizontal, GRADIENT_HORIZONTAL)
 
 
-def draw_glyph(draw, cx, cy, unit, color):
-    """波形の棒4本と、テキストカーソル（I 字）1本を、中心 (cx, cy)・大きさ unit で描く"""
-    bar_w = 0.085 * unit
-    gap = 0.07 * unit
-    heights = [0.22, 0.42, 0.62, 0.40]
-    count = len(heights) + 1
-    x = cx - (count * bar_w + (count - 1) * gap) / 2
-    for h in heights:
-        half = h * unit / 2
-        draw.rounded_rectangle([x, cy - half, x + bar_w, cy + half], radius=bar_w / 2, fill=color)
-        x += bar_w + gap
-    cursor_h = 0.62 * unit
-    stem = bar_w * 0.62
-    stem_x = x + (bar_w - stem) / 2
-    draw.rounded_rectangle(
-        [stem_x, cy - cursor_h / 2, stem_x + stem, cy + cursor_h / 2], radius=stem / 2, fill=color)
-    serif_w = bar_w * 2.3
-    mid = x + bar_w / 2
-    for top in (cy - cursor_h / 2, cy + cursor_h / 2 - stem):
-        draw.rounded_rectangle(
-            [mid - serif_w / 2, top, mid + serif_w / 2, top + stem], radius=stem / 2, fill=color)
+def draw_glyph(draw, origin, plate):
+    """波形の棒4本とテキストカーソルを、左上 origin・一辺 plate の板に描く"""
+    scale = plate / UNITS
+
+    def pill(x, y, width, height, color):
+        box = [origin + v * scale for v in (x, y, x + width, y + height)]
+        draw.rounded_rectangle(box, radius=min(width, height) * scale / 2, fill=color)
+
+    for x, height in BARS:
+        pill(x, (UNITS - height) / 2, BAR_WIDTH, height, BAR_COLOR)
+    for x, y, width, height in CURSOR:
+        pill(x, y, width, height, CURSOR_COLOR)
 
 
 def ios_icon():
     """iOS は正方形・透明なしで渡す（角の丸めは OS が行う）"""
     img = background(CANVAS)
-    draw_glyph(ImageDraw.Draw(img), CANVAS / 2, CANVAS / 2, CANVAS * GLYPH_SCALE, FOREGROUND)
+    draw_glyph(ImageDraw.Draw(img), 0, CANVAS)
     return img
 
 
@@ -86,7 +86,7 @@ def mac_icon():
     ImageDraw.Draw(mask).rounded_rectangle(
         [0, 0, plate - 1, plate - 1], radius=plate * MAC_CORNER_RATIO, fill=255)
     img.paste(background(plate), (inset, inset), mask)
-    draw_glyph(ImageDraw.Draw(img), CANVAS / 2, CANVAS / 2, plate * GLYPH_SCALE, FOREGROUND + (255,))
+    draw_glyph(ImageDraw.Draw(img), inset, plate)
     return img
 
 
