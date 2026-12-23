@@ -422,7 +422,8 @@ def report(defects, issues, apps, repo, create, run=gh):
     for defect in defects:
         action, issue = decide(defect, issues, apps)
         if action in ("create", "reopen"):
-            if changed >= MAX_NEW_ISSUES:
+            # 表示だけのときは、登録の前に全部を確かめられるように省かない
+            if create and changed >= MAX_NEW_ISSUES:
                 print(f"上限（1日{MAX_NEW_ISSUES}件）のため後の実行に回します: {defect.title}")
                 continue
             changed += 1

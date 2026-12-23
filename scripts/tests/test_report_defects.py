@@ -253,6 +253,13 @@ class IssueTests(unittest.TestCase):
         self.assertEqual(len(calls), rd.MAX_NEW_ISSUES)
         self.assertIn("loop:human", calls[0][0])
 
+    def test_preview_shows_all_details(self):
+        defects = [self.defect._replace(key=str(n)) for n in range(5)]
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            rd.report(defects, [], {}, "o/r", False)
+        self.assertEqual(output.getvalue().count("最後に起きた日"), 5)
+
     def test_counts_issues_created_in_last_day(self):
         now = datetime.now(timezone.utc)
         recent, old = ((now - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ") for hours in (2, 30))
