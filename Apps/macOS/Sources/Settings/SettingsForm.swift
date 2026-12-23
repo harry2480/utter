@@ -4,8 +4,8 @@ import UtterPersistence
 
 /// 設定画面の入力中の値（2.1〜2.3節, 5章, 6章, 7章, AC-05, AC-12, REC-01）。
 ///
-/// 数値・通貨・単価・bundle ID・サイトは文字列のまま持ち、保存するとき（`applied(to:)`）にまとめて検証する。
-/// 検証に通らない項目があれば何も保存せず、項目ごとの問題（`SettingsIssue`）を返す。
+/// 数値・通貨・単価・bundle ID・サイトは文字列のまま持ち、保存するとき（`applying(to:)`）に項目ごとに検証する。
+/// 検証に通らない項目は前の値のままにし、項目ごとの問題（`SettingsIssue`）を返す。
 /// 画面が扱わない項目（同意状態・履歴）は保存の基準にした設定の値をそのまま残す。
 ///
 /// 金額と分数は地域設定によらず、半角数字と小数点（`.`）だけを受け付ける（桁区切りは使わない）。
@@ -421,6 +421,14 @@ struct SettingsForm: Hashable, Sendable {
   /// 入力を検証し、`base` に画面の項目を反映した設定を返す。
   /// 問題があれば、見つかった問題をすべて `SettingsValidationError` で投げる（一部だけを反映しない）
   func applied(to base: AppSettings) throws(SettingsValidationError) -> AppSettings {
+    let (settings, issues) = applying(to: base)
+    guard issues.isEmpty else { throw SettingsValidationError(issues: issues) }
+    return settings
+  }
+
+  /// `base` に画面の値を反映したものと、見つかった問題を返す。問題のある項目は `base` の値のままにする（直すまで前の値を使う, 2.3節）。
+  /// `base` は保存先の最新の値にする（画面で扱わない項目をそのまま残すため）
+  func applying(to base: AppSettings) -> (settings: AppSettings, issues: [SettingsIssue]) {
     var issues: [SettingsIssue] = []
     var settings = base
 
@@ -487,10 +495,39 @@ struct SettingsForm: Hashable, Sendable {
     applyStyles(to: &settings, issues: &issues)
     applyExcludedApps(to: &settings, issues: &issues)
 
-    guard issues.isEmpty else {
-      throw SettingsValidationError(issues: issues)
+    keepBaseValues(of: issues, in: &settings, base: base)
+    return (settings, issues)
+  }
+
+  /// 1つの問題がまとまりのほかの値にも関わる項目を、まとまりごと `base` の値に戻す
+  private func keepBaseValues(
+    of issues: [SettingsIssue], in settings: inout AppSettings, base: AppSettings
+  ) {
+    let groups = Set(issues.compactMap(\.group))
+    // ショートカットどうしは重ならないように決めるため、1つでも問題があれば全部を前の値にする
+    // （一部だけを保存すると、前の値のままのショートカットと同じキーになることがある）
+    if groups.contains(.shortcuts) {
+      settings.recordingShortcut = base.recordingShortcut
+      settings.recordingTrigger = base.recordingTrigger
+      settings.editModeShortcut = base.editModeShortcut
+      settings.translationShortcut = base.translationShortcut
+      settings.askShortcut = base.askShortcut
     }
-    return settings
+    if groups.contains(.priceTable) {
+      settings.priceTable = base.priceTable
+    }
+    if groups.contains(.appStyles) {
+      settings.appStyleOverrides = base.appStyleOverrides
+    }
+    if groups.contains(.siteStyles) {
+      settings.siteStyleOverrides = base.siteStyleOverrides
+    }
+    if groups.contains(.excludedApps) {
+      // 除外は外れるほうが困るため、前の一覧に、正しく入力できている行を足す（7章, AC-12）
+      let known = Set(base.excludedApps.map { $0.lowercased() })
+      settings.excludedApps =
+        base.excludedApps + settings.excludedApps.filter { !known.contains($0.lowercased()) }
+    }
   }
 
   /// 最大録音時間（秒）。入力（分）が数でない・範囲外なら `nil`。
@@ -788,6 +825,25 @@ enum SettingsIssue: Hashable, Sendable {
       id
     default:
       nil
+    }
+  }
+
+  /// 1つでも問題があれば、まとめて前の値のままにする項目のまとまり
+  enum Group {
+    case shortcuts, priceTable, appStyles, siteStyles, excludedApps
+  }
+
+  /// 問題がまとまりのほかの値にも関わるときの、そのまとまり
+  var group: Group? {
+    switch self {
+    case .recordingShortcut, .editModeShortcut, .editModeShortcutSameAsRecording,
+      .translationShortcut, .translationShortcutConflict, .askShortcut, .askShortcutConflict:
+      .shortcuts
+    case .priceUpdatedOnMissing, .priceModelEmpty, .priceModelDuplicate, .priceAmount: .priceTable
+    case .appBundleID, .appBundleIDDuplicate: .appStyles
+    case .siteHost, .siteHostDuplicate: .siteStyles
+    case .excludedAppBundleID, .excludedAppDuplicate: .excludedApps
+    default: nil
     }
   }
 

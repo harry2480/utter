@@ -637,6 +637,35 @@ struct SettingsFormTests {
     #expect(try form.applied(to: saved).monthlyBudget == nil)
   }
 
+  @Test("REC-01: ショートカットに1つでも問題があれば、ほかのショートカットも前の値のままにし、同じキーを2つに割り当てない")
+  func conflictingShortcutsKeepAllPreviousShortcuts() throws {
+    let recording = KeyCombination(key: .space, modifiers: [.option])
+    let translation = KeyCombination(key: .space, modifiers: [.control, .option])
+    let base = AppSettings(recordingShortcut: recording, translationShortcut: translation)
+    var form = SettingsForm(settings: base)
+    form.recordingShortcut = translation
+    form.sessionSoundsEnabled.toggle()
+
+    let (settings, issues) = form.applying(to: base)
+    #expect(issues == [.translationShortcutConflict])
+    #expect(settings.recordingShortcut == recording)
+    #expect(settings.translationShortcut == translation)
+    #expect(settings.sessionSoundsEnabled != base.sessionSoundsEnabled)
+  }
+
+  @Test("7章, AC-12: 除外アプリに問題のある行があっても、前の除外は残し、正しい行は足す")
+  func invalidExcludedAppKeepsPreviousExclusions() {
+    let base = AppSettings(excludedApps: ["com.example.bank"])
+    var form = SettingsForm(settings: base)
+    form.excludedAppRows[0].bundleID = "銀行"
+    let added = form.addExcludedApp(bundleID: "com.example.vault")
+    #expect(added)
+
+    let (settings, issues) = form.applying(to: base)
+    #expect(issues == [.excludedAppBundleID(rowID: form.excludedAppRows[0].id)])
+    #expect(settings.excludedApps == ["com.example.bank", "com.example.vault"])
+  }
+
   @Test("AI-04: 以前にドルで保存した予算は円の欄に出さず案内し、保存すると円の欄の値に置き換える")
   func legacyDollarBudgetIsReplaced() throws {
     var settings = AppSettings()
