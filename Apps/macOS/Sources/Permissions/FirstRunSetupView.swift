@@ -148,7 +148,7 @@ struct FirstRunSetupView: View {
           if model.canAdvance {
             Button("次へ") { model.advance() }
           }
-          Button("この実行先にする") { model.chooseRefinement(refinementChoice) }
+          Button("この場所にする") { model.chooseRefinement(refinementChoice) }
             .buttonStyle(.borderedProminent)
         } else {
           Button("次へ") { model.advance() }

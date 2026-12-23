@@ -14,7 +14,7 @@ struct EditModeMenuItems: View {
       Text(text)
     }
     if editMode.canCancel {
-      Button("声で編集をキャンセル") {
+      Button("「声で編集」をキャンセル") {
         closeMenuBarPanel()
         editMode.cancel()
       }

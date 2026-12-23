@@ -20,7 +20,7 @@ struct SessionMenuItems: View {
     }
     .disabled(!session.canCancel)
     if session.canUndoRealtimeDirect {
-      Button("Realtime Direct の入力を取り消す") {
+      Button("「話しながら入れる」で入れた分を取り消す") {
         closeMenuBarPanel()
         session.undoRealtimeDirect()
       }

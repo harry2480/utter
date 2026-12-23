@@ -54,7 +54,7 @@ final class EditModePanel: EditModePresenting {
 
   func showNotice(_ notice: EditModeNotice) {
     let panel =
-      noticePanel ?? Self.makePanel(title: "utter — Edit", size: NSSize(width: 360, height: 96))
+      noticePanel ?? Self.makePanel(title: "utter — 声で編集", size: NSSize(width: 360, height: 96))
     panel.contentView = NSHostingView(
       rootView: Text(EditModeMessage.text(for: notice))
         .fixedSize(horizontal: false, vertical: true)
@@ -86,7 +86,7 @@ final class EditModePanel: EditModePresenting {
     }
     let panel =
       statusPanel
-      ?? Self.makePanel(title: "utter — Edit", size: NSSize(width: 360, height: 110))
+      ?? Self.makePanel(title: "utter — 声で編集", size: NSSize(width: 360, height: 110))
     panel.contentView = NSHostingView(
       rootView: EditStatusView(
         text: EditModeMessage.text(for: status),

@@ -124,7 +124,7 @@ struct HUDPresentationTests {
       (RefinementFallbackNotice.consentNotGranted, "クラウドへの送信に同意していないため、この Mac で整えました"),
       (.sensitiveInput, "入力先が機密入力のため、この Mac で整えました"),
       (.timeout, "クラウド AI の応答が時間内に届かなかったため、この Mac で整えました"),
-      (.authenticationExpired, "クラウド AI の API キーが無効になっているため、この Mac で整えました"),
+      (.authenticationExpired, "クラウド AI の API キーかサインインが無効になっているため、この Mac で整えました"),
       (.quotaExceeded, "クラウド AI の利用枠が不足しているため、この Mac で整えました"),
       (.budgetExceeded, "今月の料金が月の上限を超えるため、この Mac で整えました"),
       (.budgetUnverifiable, "使うモデルの単価がないなどで、月の上限に収まるかを確かめられないため、この Mac で整えました"),
@@ -344,7 +344,7 @@ struct HUDPresentationTests {
     #expect(presentation.indicator == .recording)
     #expect(presentation.title == "録音中")
     #expect(
-      presentation.messages == ["この入力先は Realtime Direct に対応していないため、停止後にまとめて入力します"])
+      presentation.messages == ["この入力先は「話しながら入れる」に対応していないため、停止後にまとめて入力します"])
 
     let texts = Set(
       RealtimeDirectFallbackNotice.allCases.map {

@@ -280,15 +280,15 @@ public struct HUDPresentation: Hashable, Sendable {
   private static func realtimeDirectText(for fallback: RealtimeDirectFallbackNotice) -> String {
     switch fallback {
     case .unsupportedTarget:
-      "この入力先は Realtime Direct に対応していないため、停止後にまとめて入力します"
+      "この入力先は「話しながら入れる」に対応していないため、停止後にまとめて入力します"
     case .sensitiveInput:
-      "入力先が機密入力のため、Realtime Direct を使いません"
+      "入力先が機密入力のため、「話しながら入れる」を使いません"
     case .cloudSpeechRecognition:
-      "クラウド音声認識では Realtime Direct を使えないため、停止後にまとめて入力します"
+      "クラウド音声認識では「話しながら入れる」を使えないため、停止後にまとめて入力します"
     case .stoppedBeforeWriting:
-      "入力欄の変更などを検知したため、Realtime Direct をやめて停止後にまとめて入力します"
+      "入力欄の変更などを検知したため、「話しながら入れる」をやめて停止後にまとめて入力します"
     case .stoppedAfterWriting:
-      "入力欄の変更などを検知したため、Realtime Direct の入力を途中でやめました"
+      "入力欄の変更などを検知したため、「話しながら入れる」の入力を途中でやめました"
     }
   }
 
@@ -317,7 +317,7 @@ public struct HUDPresentation: Hashable, Sendable {
     case .consentNotGranted: "クラウドへの送信に同意していない"
     case .sensitiveInput: "入力先が機密入力の"
     case .timeout: "クラウド AI の応答が時間内に届かなかった"
-    case .authenticationExpired: "クラウド AI の API キーが無効になっている"
+    case .authenticationExpired: "クラウド AI の API キーかサインインが無効になっている"
     case .quotaExceeded: "クラウド AI の利用枠が不足している"
     case .budgetExceeded: "今月の料金が月の上限を超える"
     case .budgetUnverifiable: "使うモデルの単価がないなどで、月の上限に収まるかを確かめられない"
