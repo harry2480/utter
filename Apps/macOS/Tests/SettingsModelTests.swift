@@ -149,7 +149,7 @@ struct SettingsModelTests {
   func autosavesAfterEditing() async {
     let model = makeModel(autosaveDelay: .zero)
     model.form.recordingTrigger = .pushToTalk
-    for _ in 0..<1_000 where model.saveCount == 0 { await Task.yield() }
+    for _ in 0..<1_000 where model.hasUnsavedChanges { await Task.yield() }
     #expect(store.load().recordingTrigger == .pushToTalk)
     #expect(!model.hasUnsavedChanges)
   }
@@ -161,7 +161,6 @@ struct SettingsModelTests {
     try store.save(AppSettings(refinementMode: .raw))
     model.adoptExternalChanges()
     model.saveImmediately()
-    #expect(model.saveCount == 0)
 
     model.form.recordingTrigger = .pushToTalk
     model.screenDisappeared()
@@ -181,9 +180,46 @@ struct SettingsModelTests {
     #expect(store.load().monthlyBudget?.currencyCode == "USD")
     #expect(model.form.legacyBudget != nil)
 
-    model.clearLegacyBudget()
+    model.form.clearLegacyBudget()
+    #expect(model.save())
     #expect(store.load().monthlyBudget == nil)
     #expect(model.form.legacyBudget == nil)
+  }
+
+  @Test("REC-01, AI-05: 画面を開いている間に保存された録音ショートカットと為替レートを、古い値に戻さない")
+  func keepsShortcutAndRateSavedElsewhere() throws {
+    let model = makeModel()
+    var latest = store.load()
+    latest.recordingShortcut = KeyCombination(key: .space, modifiers: [.option])
+    latest.yenPerDollar = 150
+    try store.save(latest)
+
+    model.form.sessionSoundsEnabled.toggle()
+    #expect(model.save())
+    #expect(store.load().recordingShortcut == latest.recordingShortcut)
+    #expect(store.load().yenPerDollar == 150)
+    #expect(model.form.recordingShortcut == latest.recordingShortcut)
+  }
+
+  @Test("AI-04, AC-12: 予算や除外アプリを打ち直す途中の値は保存せず、打ち終えたときに保存する")
+  func savesTextWhenEditingEnds() throws {
+    let budget = MonthlyBudgetSetting(limitAmount: 5000, currencyCode: "JPY")
+    try store.save(AppSettings(monthlyBudget: budget, excludedApps: ["com.example.bank"]))
+    let model = makeModel(autosaveDelay: .seconds(3_600))
+
+    // 打ち始める前に変えた項目は、打ちかけの値を待たずに保存する
+    model.form.recordingTrigger = .pushToTalk
+    model.type { model.form.budgetLimit = "" }
+    model.type { model.form.excludedAppRows[0].bundleID = "com.example.ban" }
+    #expect(store.load().recordingTrigger == .pushToTalk)
+    #expect(store.load().monthlyBudget == budget)
+    #expect(store.load().excludedApps == ["com.example.bank"])
+
+    model.type { model.form.budgetLimit = "8000" }
+    model.type { model.form.excludedAppRows[0].bundleID = "com.example.vault" }
+    model.saveImmediately()
+    #expect(store.load().monthlyBudget?.limitAmount == 8000)
+    #expect(store.load().excludedApps == ["com.example.vault"])
   }
 
   @Test("2.3節: 行を足して消しただけなら、未保存の変更にしない")

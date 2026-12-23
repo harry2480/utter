@@ -114,6 +114,27 @@ struct NoticeText: View {
   }
 }
 
+/// 設定の文字の欄。打っている間は保存せず、Enter を押すか、ほかの欄に移るか、画面を離れたときに保存する
+struct SettingsTextField: View {
+  let model: SettingsModel
+  let placeholder: String
+  @Binding var text: String
+  @FocusState private var isFocused: Bool
+
+  var body: some View {
+    TextField(
+      placeholder,
+      text: Binding(get: { text }, set: { newValue in model.type { text = newValue } })
+    )
+    .focused($isFocused)
+    .onSubmit { model.saveImmediately() }
+    .onChange(of: isFocused) { _, focused in
+      if !focused { model.saveImmediately() }
+    }
+    .onDisappear { model.saveImmediately() }
+  }
+}
+
 extension View {
   /// 設定の行の右に置く入力欄。行の操作部品の補助文字の色を上書きし、入力した文字を主文字の色で出す
   func settingsField(width: Double) -> some View {

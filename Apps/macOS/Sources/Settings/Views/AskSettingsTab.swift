@@ -59,7 +59,7 @@ struct AskSettingsTab: View {
       }
       SettingsCardSection(title: "質問") {
         UtterSettingRow(title: "質問に使うモデル", detail: "空欄なら、整形用モデル名（「整形の実行先と費用」タブ）を使います。") {
-          TextField("整形用モデル名を使う", text: $model.form.askModel)
+          SettingsTextField(model: model, placeholder: "整形用モデル名を使う", text: $model.form.askModel)
             .settingsField(width: 240)
         }
         UtterCardDivider()

@@ -100,8 +100,8 @@ struct TranslationSettingsTab: View {
           .fixedSize()
         }
         UtterSettingRow(title: "高精度のモデル名", detail: Self.accurateModelCaption) {
-          TextField(
-            TranslationPreferences.defaultAccurateModel,
+          SettingsTextField(
+            model: model, placeholder: TranslationPreferences.defaultAccurateModel,
             text: $model.form.translationAccurateModel
           )
           .frame(width: 200)

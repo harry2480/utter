@@ -29,15 +29,16 @@ final class SettingsModel {
         issues = []
         saveFailed = false
       }
-      if !isAdoptingValues { scheduleAutosave() }
+      guard !isAdoptingValues else { return }
+      if isTyping { hasUncommittedText = true } else { scheduleAutosave() }
     }
   }
   /// 直前の保存で見つかった問題。その項目は前の値のまま使っている
   private(set) var issues: [SettingsIssue] = []
   /// 直前の保存に失敗した（書き込めなかった）か
   private(set) var saveFailed = false
-  /// 保存した値が変わるたびに増える番号。画面が推定費用を読み直す契機に使う
-  private(set) var saveCount = 0
+  /// 保存済みの予算・単価表・為替レートが変わるたびに増える番号。画面が推定費用を読み直す契機に使う
+  private(set) var costInputsVersion = 0
   private(set) var cost: CostState = .loading
 
   /// 「統計を消す」の状態（AI-08）
@@ -128,10 +129,22 @@ final class SettingsModel {
   /// 画面の値を変えてから保存するまでの待ち。文字を打つたびに保存しないため。`nil` なら自動で保存しない（テスト用）
   private let autosaveDelay: Duration?
   private var autosave: Task<Void, Never>?
+  private var isTyping = false
+  /// 文字の欄に、まだ保存していない打ちかけの値があるか
+  private var hasUncommittedText = false
   /// 保存先の値を画面に取り込んでいる途中か。利用者の操作ではないため、自動の保存を始めない
   private var isAdoptingValues = false
   /// 最後に読み込んだ・保存した設定。推定費用の表示はこの値（保存済みの値）で作る
-  private var saved: AppSettings
+  private var saved: AppSettings {
+    didSet {
+      if saved.monthlyBudget != oldValue.monthlyBudget || saved.priceTable != oldValue.priceTable
+        || saved.yenPerDollar != oldValue.yenPerDollar
+        || saved.yenPerDollarPublishedOn != oldValue.yenPerDollarPublishedOn
+      {
+        costInputsVersion += 1
+      }
+    }
+  }
 
   /// 自動で取った為替レート（例：「1 ドル = 161.05 円（2026/12/4 公表）」）。円の予算を保存していなければ `nil`
   var exchangeRateNote: String? {
@@ -180,6 +193,12 @@ final class SettingsModel {
     !form.hasSameValues(as: SettingsForm(settings: saved))
   }
 
+  private func cancelPendingSave() {
+    autosave?.cancel()
+    autosave = nil
+    hasUncommittedText = false
+  }
+
   private func scheduleAutosave() {
     guard let autosaveDelay else { return }
     autosave?.cancel()
@@ -190,9 +209,19 @@ final class SettingsModel {
     }
   }
 
-  /// 待っている自動の保存があれば、すぐに保存する（画面を閉じるとき・アプリを終えるとき）
+  /// 文字の欄の1文字ごとの変更。打ち終える（`saveImmediately()`）か、ほかの項目を変えるまで保存しない。
+  /// 予算を消して打ち直す途中や、除外アプリの bundle ID を直す途中の値で、上限や除外が外れないようにする
+  func type(_ change: () -> Void) {
+    // 先に変えたほかの項目を、打ちかけの値と一緒に保存しない
+    if autosave != nil { save() }
+    isTyping = true
+    defer { isTyping = false }
+    change()
+  }
+
+  /// 待っている保存・打ちかけの文字があれば、すぐに保存する（文字を打ち終えたとき・画面を閉じるとき・アプリを終えるとき）
   func saveImmediately() {
-    guard autosave != nil else { return }
+    guard autosave != nil || hasUncommittedText else { return }
     save()
   }
 
@@ -205,8 +234,7 @@ final class SettingsModel {
 
   /// 保存済みの値を読み直す。画面を開くたびに呼び、ほかの画面（同意など）で変わった値も反映する
   func reload() {
-    autosave?.cancel()
-    autosave = nil
+    cancelPendingSave()
     saved = store.load()
     adopt { form = SettingsForm(settings: saved) }
     recentTranslationSituationCount = saved.translationPreferences.recentSituations.count
@@ -240,7 +268,7 @@ final class SettingsModel {
     visibleScreenCount = max(0, visibleScreenCount - 1)
   }
 
-  /// メニューで保存された文体・整形の実行先を取り込む（#197）。
+  /// ほかの画面で保存された値（文体・整形の実行先・録音ショートカット・為替レートなど）を取り込む（#197）。
   ///
   /// この画面で編集中の項目は編集中の値のままにし、編集していない項目だけを保存先の値にする。
   /// 開いたままの画面で値を変えて保存しても、メニューで変えた値を画面を開いた時点の値に戻さない
@@ -253,6 +281,10 @@ final class SettingsModel {
     if form.inputMode == saved.inputMode {
       form.inputMode = latest.inputMode
     }
+    // 録音ショートカットは初回セットアップでも変えられる
+    if form.recordingShortcut == saved.recordingShortcut {
+      form.recordingShortcut = latest.recordingShortcut
+    }
     if form.refinementMode == saved.refinementMode {
       form.refinementMode = latest.refinementMode
     }
@@ -263,6 +295,10 @@ final class SettingsModel {
         engine: latest.refinementEngine, cloudProvider: latest.cloudRefinementProvider)
     }
     saved.inputMode = latest.inputMode
+    saved.recordingShortcut = latest.recordingShortcut
+    // 為替レートは画面で編集せず、円の上限を入れた後に自動で取って保存する（AI-05）
+    saved.yenPerDollar = latest.yenPerDollar
+    saved.yenPerDollarPublishedOn = latest.yenPerDollarPublishedOn
     saved.refinementMode = latest.refinementMode
     saved.refinementEngine = latest.refinementEngine
     saved.cloudRefinementProvider = latest.cloudRefinementProvider
@@ -311,12 +347,6 @@ final class SettingsModel {
     }
   }
 
-  /// 以前に円以外で保存した月次予算を消し、円の欄の値（空欄なら上限なし）を使う（AI-04）
-  func clearLegacyBudget() {
-    form.clearLegacyBudget()
-    save()
-  }
-
   /// 入力を検証し、問題のない項目を保存する。問題がなく、保存もできたら true。
   ///
   /// 保存の基準には保存先の最新の値を使い、この画面で扱わない項目（同意状態など）をほかの画面の変更ごと残す。
@@ -324,8 +354,7 @@ final class SettingsModel {
   /// - Parameter removingAskHistory: 履歴をオフにする保存のときに、残っている履歴を消すか（ASK-08）
   @discardableResult
   func save(removingAskHistory: Bool = false) -> Bool {
-    autosave?.cancel()
-    autosave = nil
+    cancelPendingSave()
     adoptExternalChanges()
     let latest = store.load()
     var (settings, issues) = form.applying(to: latest)
@@ -342,7 +371,6 @@ final class SettingsModel {
         saveFailed = true
         return false
       }
-      saveCount += 1
     }
     saveFailed = false
     // 履歴をオフにして保存したら、選んだときだけ残っている履歴を消す（ASK-08）。
@@ -420,7 +448,8 @@ final class SettingsModel {
       cost = .unavailable(error)
       return
     }
-    cost = .loading
+    // 読み直すたびに表示を縮めて、下の入力欄を動かさない
+    if case .summary = cost {} else { cost = .loading }
     let openUsageStore = self.openUsageStore
     let usageStore = self.usageStore
     let result = await Task.detached {
