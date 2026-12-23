@@ -67,6 +67,9 @@ if runs macos-packages; then
   echo "==> キーボードの入力欄の ID の読み方の検査（#387）"
   scripts/check-keyboard-proxy.sh
 
+  echo "==> 不具合の自動検知のテスト"
+  python3 -B scripts/tests/test_report_defects.py
+
   echo "==> Swift Package build / test"
   if (( ${#packages[@]} == 0 )); then
     echo "Packages/ にSwift Packageがないためスキップします。"
