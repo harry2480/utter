@@ -273,6 +273,11 @@ public final class InputHistoryScreenModel {
   private func reloadEntries(
     generation: Int, failure: InputHistoryScreenFailure
   ) async throws(InputHistoryScreenFailure) {
+    // ホームでの個別の削除は、無効にした後にも届く。無効なら有効の画面に戻さない
+    guard settingsStore.load().historyEnabled else {
+      show(.disabled, generation: generation)
+      return
+    }
     let entries: [InputHistoryEntry]
     let query = query
     let cutoff = settingsStore.load()[keyPath: retentionKey].cutoff(at: now())

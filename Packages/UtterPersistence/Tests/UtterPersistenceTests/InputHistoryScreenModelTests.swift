@@ -171,6 +171,19 @@ struct InputHistoryScreenModelTests {
     #expect(model.phase == .enabled)
   }
 
+  @Test("7章: 無効にした後に個別の削除が届いても、有効の画面に戻さない")
+  func removeAfterDisableKeepsDisabled() async throws {
+    await model.open()
+    await model.enable()
+    await model.disable()
+
+    #expect(await model.remove(session: SessionID()))
+
+    #expect(model.phase == .disabled)
+    #expect(model.entries.isEmpty)
+    #expect(!settingsStore.load().historyEnabled)
+  }
+
   @Test("7章: 画面を開いていなくても個別に削除でき、削除できたかを返す（ホームの最近の入力）")
   func removeSingleEntryWhileClosed() async throws {
     await model.enable()

@@ -89,6 +89,8 @@ final class HomeRecentInputsModel {
   private var isOpen = false
   /// 読み込みを重ねたとき・閉じたとき、最後に始めた読み込みの結果だけを出すための番号
   private var generation = 0
+  /// 削除を重ねたとき・閉じたとき、最後に始めた削除の失敗だけを出すための番号
+  private var removalGeneration = 0
 
   /// - Parameters:
   ///   - calendar: 日時の表記に使う暦
@@ -129,9 +131,10 @@ final class HomeRecentInputsModel {
   func remove(_ id: SessionID) async {
     guard isOpen else { return }
     removeFailed = false
+    removalGeneration += 1
+    let current = removalGeneration
     let removed = await removeEntry(id)
-    guard isOpen else { return }
-    if !removed { removeFailed = true }
+    if !removed, current == removalGeneration { removeFailed = true }
     await reload()
   }
 
@@ -140,6 +143,7 @@ final class HomeRecentInputsModel {
     isOpen = false
     generation += 1
     state = .loading
+    removalGeneration += 1
     removeFailed = false
   }
 }
