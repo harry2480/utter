@@ -8,7 +8,7 @@ import UtterText
 /// 使うか・ショートカット・訳す先・表示するトーン・前面のアプリの文体を使うか・置き換えた後に閉じるか・
 /// AI モデル・翻訳スタイル・ヨミガナ・Enter キーで送信（翻訳ウィンドウの調整パネルと同じ値, TRN-16）・履歴（TRN-12）を選ぶ。
 /// 送るには同意の画面での「翻訳」への同意と Claude API キーが要るため、同意の画面への導線と案内を出す。
-/// 変更は下の「保存」で反映する。
+/// 変更はすぐに反映する。
 struct TranslationSettingsTab: View {
   @Bindable var model: SettingsModel
   @Environment(\.openWindow) private var openWindow

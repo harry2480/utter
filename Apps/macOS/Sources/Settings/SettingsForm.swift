@@ -145,8 +145,8 @@ struct SettingsForm: Hashable, Sendable {
 
   /// 月次予算の上限（円）。空欄なら上限なし（AI-04）。判定では自動で取った為替レートでドルに直す（AI-05 の macOS の例外）
   var budgetLimit: String
-  /// 以前にドルなど円以外で保存した月次予算。画面では編集せず、保存すると円の欄の値（空欄なら上限なし）に置き換わる
-  let legacyBudget: MonthlyBudgetSetting?
+  /// 以前にドルなど円以外で保存した月次予算。円の欄に金額を入れるか、画面のボタンで消すまで、上限の判定に使い続ける
+  private(set) var legacyBudget: MonthlyBudgetSetting?
   var priceUpdatedOn: CalendarDay?
   var priceRows: [PriceRow]
 
@@ -426,6 +426,11 @@ struct SettingsForm: Hashable, Sendable {
     return settings
   }
 
+  /// 以前に円以外で保存した月次予算を使うのをやめる（円の欄が空欄なら上限なしになる, AI-04）
+  mutating func clearLegacyBudget() {
+    legacyBudget = nil
+  }
+
   /// `base` に画面の値を反映したものと、見つかった問題を返す。問題のある項目は `base` の値のままにする（直すまで前の値を使う, 2.3節）。
   /// `base` は保存先の最新の値にする（画面で扱わない項目をそのまま残すため）
   func applying(to base: AppSettings) -> (settings: AppSettings, issues: [SettingsIssue]) {
@@ -626,8 +631,8 @@ struct SettingsForm: Hashable, Sendable {
     let currency = CloudCostBridge.dollarCode
 
     if budgetLimit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      // 空欄なら上限なし（AI-04）。以前の円以外の予算もここで消える
-      settings.monthlyBudget = nil
+      // 空欄なら上限なし（AI-04）。以前の円以外の予算は、画面のボタンで消すまで残す（知らないうちに上限なしにしない）
+      if legacyBudget == nil { settings.monthlyBudget = nil }
     } else if let limit = Self.amount(budgetLimit) {
       settings.monthlyBudget = MonthlyBudgetSetting(
         limitAmount: limit, currencyCode: CloudCostBridge.yenCode)
@@ -863,7 +868,7 @@ enum SettingsIssue: Hashable, Sendable {
     case .askShortcutConflict:
       return "気軽に聞くのショートカットは、録音・Edit Mode・翻訳のショートカットとは別のキーにしてください。"
     case .askHistoryRemoving:
-      return "残っている質問の履歴を消している途中です。消し終えてから、もう一度オンにして保存してください。"
+      return "残っている質問の履歴を消している途中です。消し終えてから、もう一度オンにしてください。"
     case .editModeShortcutSameAsRecording:
       return "Edit Mode のショートカットは、録音のショートカットとは別のキーにしてください。"
     case .maxRecordingDuration:
@@ -902,7 +907,7 @@ enum SettingsNotice: Hashable, Sendable {
   case performanceRetentionNotAllowed
   /// クラウド AI を選んでいて、月次予算が未設定（AI-04）。上限なしで送る
   case budgetNotSet
-  /// 以前に円以外で保存した月次予算がある。保存すると円の欄の値に置き換わる
+  /// 以前に円以外で保存した月次予算がある。円の金額を入れるか、消すまで使い続ける
   case legacyBudget(limit: Decimal, currencyCode: String)
   /// 月次予算はあるが、単価表に選んだ送信先（Claude・OpenAI API キー方式）の整形用モデルがない（AI-05）。費用を推定できない
   case refinementModelNotInPriceTable
@@ -930,7 +935,7 @@ enum SettingsNotice: Hashable, Sendable {
     case .budgetNotSet:
       "月次予算が空欄のため、クラウド AI へは上限なしで送ります。上限を設けるには、円で金額を入れてください。"
     case .legacyBudget(let limit, let code):
-      "以前に \(limit.formatted(.currency(code: code))) で設定した月次予算が、今も上限の判定に使われています。保存すると円の欄の値に置き換わります（空欄なら上限なし）。"
+      "以前に \(limit.formatted(.currency(code: code))) で設定した月次予算が、今も上限の判定に使われています。円の欄に金額を入れると置き換わります。"
     case .refinementModelNotInPriceTable:
       "単価表に整形用モデルがないため、費用を推定できません。予算の判定では、推定できない送信は行いません。"
     case .translationAccurateModelNotInPriceTable:

@@ -7,7 +7,7 @@ import UtterCore
 /// 共通の設定の行（`UtterSettingRow`）に載せ、説明は行の補足、保存時の問題は行の下に出す（#334）。
 ///
 /// 録音ショートカットと Edit Mode のショートカットで共有する。どの項目を編集するかは `shortcut` で選ぶ。
-/// 記録した組み合わせは `SettingsForm` の `shortcut` の項目に入れるだけで、ほかの項目と同じ「保存」で保存する。
+/// 記録した組み合わせは `SettingsForm` の `shortcut` の項目に入れるだけで、ほかの項目と同じくすぐに保存する。
 /// 記録中だけ設定ウインドウのキー入力を受け取り、画面が消えたとき（ウインドウを閉じた・タブを移った）、
 /// 設定ウインドウがキーウインドウでなくなったとき（辞書などほかのウインドウに移った）、
 /// アプリが前面でなくなったときに記録をやめる。
@@ -24,7 +24,7 @@ struct RecordingShortcutRow: View {
   /// 行の補足に出す説明
   var caption =
     "Command・Option・Control のいずれかを含む組み合わせ、F1〜F20、または Fn や右 Option などの修飾キー1つ（押して離す）を割り当てられます。"
-    + "Fn は Toggle のときだけ使えます。修飾キー1つのときは、入力監視の許可が要ります。変更は「保存」で反映します。"
+    + "Fn は Toggle のときだけ使えます。修飾キー1つのときは、入力監視の許可が要ります。"
   @State private var recording = ShortcutRecordingMonitor()
 
   var body: some View {

@@ -11,22 +11,22 @@ import UtterText
 ///
 /// 録音とショートカット・文体と辞書・整形の実行先と費用・アプリ別の設定・プライバシー・認識モデルと省電力・使用量の7つのタブに分ける。
 /// 検証・保存・表示値は `SettingsModel` / `SettingsForm` / `CloudCostBridge` が持ち、ここは並べるだけにする。
-/// 入力はまとめて「保存」で検証・保存する（数値・通貨・サイトなどの入力途中の値を保存しない）。
-/// API キー（AC-12）とサインイン（#50）は、それぞれの欄で Keychain にすぐ保存し、下の「保存」とは別に扱う。
-/// 「ログイン時に開く」（WIN-06）も、押すとすぐにシステムへ登録・解除し、下の「保存」とは別に扱う。
+/// 値を変えるとすぐに保存して反映する。問題のある項目は、直すまで前の値を使う（2.3節）。
+/// API キー（AC-12）とサインイン（#50）は、それぞれの欄で Keychain にすぐ保存する。
+/// 「ログイン時に開く」（WIN-06）も、押すとすぐにシステムへ登録・解除する。
 struct SettingsView: View {
   @Bindable var model: SettingsModel
-  /// 「整形の実行先と費用」タブの Claude API キーの状態。キーは Keychain に即時に保存し、下の「保存」とは別に扱う（AC-12）
+  /// 「整形の実行先と費用」タブの Claude API キーの状態。キーは Keychain にすぐ保存する（AC-12）
   let apiKeyModel: APIKeySettingsModel
   /// OpenAI API キーの状態。「認識モデルと省電力」タブ（クラウド STT, #188）と、「整形の実行先と費用」タブで
   /// OpenAI API キー方式（#58）を選んだときに出す。同じキーを使う
   let openAIAPIKeyModel: APIKeySettingsModel
-  /// 「整形の実行先と費用」タブの Sign in with ChatGPT（#50）の状態。サインインは Keychain に即時に保存し、下の「保存」とは別に扱う
+  /// 「整形の実行先と費用」タブの Sign in with ChatGPT（#50）の状態。サインインは Keychain にすぐ保存する
   let chatGPTAccount: ChatGPTAccountSettingsModel
   /// 「録音とショートカット」タブの「ログイン時に開く」の状態（WIN-06）
   let launchAtLogin: LaunchAtLoginSettingsModel
   /// 「認識モデルと省電力」タブに出すローカルのエンジン。ビルド設定で選び、この画面では変えない（未選択なら `nil`）。
-  /// ローカルのエンジンとクラウド STT のどちらを使うかは、このタブで選んで「保存」する（#188）
+  /// ローカルのエンジンとクラウド STT のどちらを使うかは、このタブで選ぶ（#188）
   let sttEngine: STTEngineKind?
   /// 「認識モデルと省電力」タブのモデルの取得状態。モデルの取得・削除はタブのボタンからだけ行う（PERM-03）
   let speechModel: SpeechModelSettingsModel?
@@ -59,22 +59,30 @@ struct SettingsView: View {
       topTabs
       Divider()
       detailArea
-      Divider()
-      SettingsFooter(model: model)
-        .padding()
+      if model.saveFailed || !model.issues.isEmpty {
+        Divider()
+        SettingsFooter(model: model)
+          .padding()
+      }
     }
     .background(UtterTheme.pageBackground)
     .tint(UtterTheme.accent)
     // タブの中身は、もとの設定のウィンドウ（860 − 左の一覧 230）と同じ幅を下回らない（#324）
     .frame(minWidth: 630)
     .onAppear {
-      // ほかに表示中の画面がなければ読み直す（閉じて開き直したら、保存していない入力を捨てる, #324）
+      // ほかに表示中の画面がなければ読み直す（閉じて開き直したら、問題があって保存していない入力を捨てる, #324）
       model.screenAppeared()
       // メニューで変えた文体・整形の実行先を、開いたままの画面にも反映する（#197）
       model.followStoreChanges()
       Task { await model.refreshCost() }
     }
     .onDisappear { model.screenDisappeared() }
+    .onChange(of: model.saveCount) {
+      Task { await model.refreshCost() }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) {
+      _ in model.saveImmediately()
+    }
   }
 
   private var detailArea: some View {
@@ -152,48 +160,18 @@ struct SettingsView: View {
 private struct SettingsFooter: View {
   let model: SettingsModel
 
-  /// 「保存しました」を出しておく時間
-  private static let savedNoticeDuration: Duration = .seconds(3)
-
   var body: some View {
-    HStack(alignment: .top) {
-      VStack(alignment: .leading, spacing: 4) {
-        if model.saveFailed {
-          Text("設定を保存できませんでした。").foregroundStyle(.red)
-        } else if !model.issues.isEmpty {
-          Text("入力に問題があるため保存していません（\(model.issues.count) 件）。各タブの赤字を確認してください。")
-            .foregroundStyle(.red)
-        } else if model.hasUnsavedChanges {
-          Text("保存していない変更があります。").foregroundStyle(.secondary)
-        } else if model.canSave {
-          // 変更がなくても「保存」を押せる理由を、どのタブでも見えるようにする（保存すると上限が変わるため）
-          Text("以前の月次予算が残っています。保存すると、円の欄の値（空欄なら上限なし）に置き換わります。")
-            .foregroundStyle(.secondary)
-        } else if model.showsSavedNotice {
-          Label("保存しました", systemImage: "checkmark.circle.fill")
-            .foregroundStyle(.green)
-        }
+    HStack {
+      if model.saveFailed {
+        Text("設定を保存できませんでした。").foregroundStyle(.red)
+        Button("もう一度保存") { model.save() }
+      } else {
+        Text("直すまで前の値を使う項目が \(model.issues.count) 件あります。各タブの赤字を確認してください。")
+          .foregroundStyle(.red)
       }
-      .font(.callout)
       Spacer()
-      // 変更がない間は押しても何も変わらないため、押せなくする
-      Button("元に戻す") { model.revert() }
-        .disabled(!model.hasUnsavedChanges)
-      Button("保存") {
-        if model.save() {
-          Task { await model.refreshCost() }
-        }
-      }
-      .keyboardShortcut(.defaultAction)
-      .disabled(!model.canSave)
     }
-    .task(id: model.savedNoticeID) {
-      guard model.showsSavedNotice else { return }
-      let id = model.savedNoticeID
-      try? await Task.sleep(for: Self.savedNoticeDuration)
-      guard !Task.isCancelled else { return }
-      model.hideSavedNotice(id: id)
-    }
+    .font(.callout)
   }
 }
 
@@ -264,7 +242,7 @@ private struct RecordingSettingsTab: View {
           .labelsHidden()
           .fixedSize()
         }
-        // 記録した後に操作方式を Push-to-talk に変えたときも、保存する前に使えない理由を出す（#404）
+        // 記録した後に操作方式を Push-to-talk に変えたときも、使えない理由を出す（#404）
         if let issue = model.form.recordingTriggerIssue(systemShortcuts: systemShortcuts) {
           SettingsErrorText(issue.message)
         }
@@ -368,7 +346,7 @@ private struct RecordingSettingsTab: View {
 private struct RefinementSettingsTab: View {
   @Bindable var model: SettingsModel
   let chatGPTAccount: ChatGPTAccountSettingsModel
-  /// Claude API キー。この欄で Keychain にすぐ保存し、下の「保存」とは別に扱う（AC-12）
+  /// Claude API キー。この欄で Keychain にすぐ保存する（AC-12）
   let apiKey: APIKeySettingsModel
   /// OpenAI API キー（クラウド STT と共用）。OpenAI API キー方式を選んだときだけ出す。この欄で Keychain にすぐ保存する
   let openAIAPIKey: APIKeySettingsModel
@@ -489,6 +467,11 @@ private struct CostSections: View {
       }
       ForEach(model.form.notices.filter(\.isCostNotice), id: \.self) {
         NoticeText(notice: $0)
+      }
+      if model.form.legacyBudget != nil {
+        UtterSettingRow(title: "以前の月次予算") {
+          Button("消して円の欄を使う") { model.clearLegacyBudget() }
+        }
       }
     }
     SettingsCardSection(
@@ -821,7 +804,7 @@ private struct ExcludedAppsSection: View {
   var body: some View {
     SettingsCardSection(
       title: "除外アプリ",
-      footer: "ここに追加したアプリへの入力では、録音・クラウドへの送信・入力履歴への保存をしません。追加・削除は「保存」で反映します。"
+      footer: "ここに追加したアプリへの入力では、録音・クラウドへの送信・入力履歴への保存をしません。"
     ) {
       ForEach($model.form.excludedAppRows) { $row in
         ExcludedAppRowView(row: $row, issues: model.issues(forRow: row.id)) {

@@ -67,7 +67,8 @@ final class SettingsModels {
         // 開いている翻訳ウィンドウの一覧を読み直させる
         NotificationCenter.default.post(name: .translationHistoryRemovedAll, object: nil)
         return removed
-      })
+      },
+      autosaveDelay: .milliseconds(300))
     apiKeyModel = APIKeySettingsModel(store: claudeAPIKeyStore)
     openAIAPIKeyModel = APIKeySettingsModel(store: openAIAPIKeyStore)
     // サインインは利用者の操作でだけ始める。作るだけではネットワークを使わない

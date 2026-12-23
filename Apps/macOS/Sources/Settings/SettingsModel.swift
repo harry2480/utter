@@ -6,7 +6,8 @@ import UtterPersistence
 /// 設定画面の状態（2.1〜2.3節, 5章, 6章, AC-05, AI-05, CTX-01, CTX-02）。
 ///
 /// 入力の検証は `SettingsForm`、保存は UtterPersistence の `AppSettingsStore`（版 2）、
-/// 推定費用の表示用の値は `CloudCostBridge` が作る。ここは三者をつなぎ、保存できたときだけ画面の内容を進める。
+/// 推定費用の表示用の値は `CloudCostBridge` が作る。ここは三者をつなぎ、画面の値を変えると、少し待ってから自動で保存する（`autosaveDelay`）。
+/// 問題のある項目は直すまで前の値を使い、ほかの項目だけを保存する。
 /// 推定費用の累計はデータベースから読むため、メインスレッドの外で読む。
 @MainActor
 @Observable
@@ -21,24 +22,22 @@ final class SettingsModel {
     case unreadable
   }
 
-  /// 編集中の値。保存済みの値に戻ったら、前の保存で出た問題の表示を消す
-  /// （「元に戻す」は変更がない間は押せず、「保存」も以前の円以外の予算が残っていなければ押せないため、ほかに消す手段がない）
+  /// 編集中の値。変えたら自動で保存する。保存済みの値に戻ったら、前の保存で出た問題の表示を消す
   var form: SettingsForm {
     didSet {
       if !hasUnsavedChanges {
         issues = []
         saveFailed = false
       }
+      if !isAdoptingValues { scheduleAutosave() }
     }
   }
-  /// 直前の保存で見つかった問題。保存に成功するか、元に戻すと空になる
+  /// 直前の保存で見つかった問題。その項目は前の値のまま使っている
   private(set) var issues: [SettingsIssue] = []
   /// 直前の保存に失敗した（書き込めなかった）か
   private(set) var saveFailed = false
-  /// 直前の「保存」が成功したことを知らせているか。画面が数秒後に `hideSavedNotice(id:)` で消す
-  private(set) var showsSavedNotice = false
-  /// 保存に成功するたびに増える番号。前の保存の知らせを消す処理が、新しい保存の知らせを消さないために使う
-  private(set) var savedNoticeID = 0
+  /// 保存した値が変わるたびに増える番号。画面が推定費用を読み直す契機に使う
+  private(set) var saveCount = 0
   private(set) var cost: CostState = .loading
 
   /// 「統計を消す」の状態（AI-08）
@@ -106,13 +105,10 @@ final class SettingsModel {
     translationHistoryRemovalState = await removeTranslationHistoryAction() ? .removed : .failed
   }
 
-  /// 質問の履歴をオフにして保存するときに、残っている履歴を消すか（ASK-08）。既定は消す。
-  /// 保存済みの設定で履歴がオンのまま、画面でオフにしたときだけ使う
-  var removesAskHistoryOnDisable = true
-
-  /// 画面で履歴をオフにしていて、保存すると履歴を使わなくなるか（残っている履歴を消すかを選ぶ欄を出す）
-  var isDisablingAskHistory: Bool {
-    saved.askHistoryEnabled && !form.askHistoryEnabled
+  /// 質問の履歴を残すのをやめる（ASK-08）。残っている履歴を消すかは、画面で確かめてから渡す
+  func disableAskHistory(removingHistory: Bool) {
+    form.askHistoryEnabled = false
+    save(removingAskHistory: removingHistory)
   }
 
   private let store: AppSettingsStore
@@ -129,6 +125,11 @@ final class SettingsModel {
   private var usageStore: MonthlyUsageStore?
   private let now: @Sendable () -> Date
   private let calendar: Calendar
+  /// 画面の値を変えてから保存するまでの待ち。文字を打つたびに保存しないため。`nil` なら自動で保存しない（テスト用）
+  private let autosaveDelay: Duration?
+  private var autosave: Task<Void, Never>?
+  /// 保存先の値を画面に取り込んでいる途中か。利用者の操作ではないため、自動の保存を始めない
+  private var isAdoptingValues = false
   /// 最後に読み込んだ・保存した設定。推定費用の表示はこの値（保存済みの値）で作る
   private var saved: AppSettings
 
@@ -157,7 +158,8 @@ final class SettingsModel {
     removeAskHistory: @escaping @MainActor () async -> Bool = { true },
     removeTranslationHistory: @escaping @MainActor () async -> Bool = { true },
     now: @escaping @Sendable () -> Date = { Date() },
-    calendar: Calendar = .current
+    calendar: Calendar = .current,
+    autosaveDelay: Duration? = nil
   ) {
     self.store = store
     self.openUsageStore = openUsageStore
@@ -166,39 +168,51 @@ final class SettingsModel {
     self.removeTranslationHistoryAction = removeTranslationHistory
     self.now = now
     self.calendar = calendar
+    self.autosaveDelay = autosaveDelay
     let settings = store.load()
     saved = settings
     form = SettingsForm(settings: settings)
     recentTranslationSituationCount = settings.translationPreferences.recentSituations.count
   }
 
-  /// まだ保存していない変更があるか。編集中の値が、最後に読み込んだ・保存した値と違えば true
+  /// 編集中の値が、最後に読み込んだ・保存した値と違うか（保存を待っている、または問題があって保存していない項目がある）
   var hasUnsavedChanges: Bool {
     !form.hasSameValues(as: SettingsForm(settings: saved))
   }
 
-  /// 「保存」を押せるか。未保存の変更があるときに加え、以前の円以外の月次予算が残っている間も押せる。
-  /// 旧予算は円の欄に出さないため、欄が空欄のままでは変更がないと判定される。それでも保存すれば
-  /// 円の欄の値（空欄なら上限なし）に置き換わると案内しているため、そのまま保存できるようにする（AI-04）
-  var canSave: Bool {
-    hasUnsavedChanges || form.legacyBudget != nil
+  private func scheduleAutosave() {
+    guard let autosaveDelay else { return }
+    autosave?.cancel()
+    autosave = Task { [weak self] in
+      try? await Task.sleep(for: autosaveDelay)
+      guard !Task.isCancelled else { return }
+      self?.save()
+    }
   }
 
-  /// 保存の知らせを消す。`id` が最新の保存のものでなければ何もしない
-  func hideSavedNotice(id: Int) {
-    guard id == savedNoticeID else { return }
-    showsSavedNotice = false
+  /// 待っている自動の保存があれば、すぐに保存する（画面を閉じるとき・アプリを終えるとき）
+  func saveImmediately() {
+    guard autosave != nil else { return }
+    save()
+  }
+
+  /// 保存先の値を画面に取り込む（自動の保存を始めない）
+  private func adopt(_ change: () -> Void) {
+    isAdoptingValues = true
+    defer { isAdoptingValues = false }
+    change()
   }
 
   /// 保存済みの値を読み直す。画面を開くたびに呼び、ほかの画面（同意など）で変わった値も反映する
   func reload() {
+    autosave?.cancel()
+    autosave = nil
     saved = store.load()
-    form = SettingsForm(settings: saved)
+    adopt { form = SettingsForm(settings: saved) }
     recentTranslationSituationCount = saved.translationPreferences.recentSituations.count
     recentTranslationSituationsClearFailed = false
     issues = []
     saveFailed = false
-    showsSavedNotice = false
     // 前に開いたときの「統計を消す」の結果は出し直さない（消している途中ならそのまま）
     if usageStatisticsRemoval != .removing { usageStatisticsRemoval = .idle }
   }
@@ -207,7 +221,7 @@ final class SettingsModel {
   private(set) var visibleScreenCount = 0
 
   /// 設定の画面が表示されたときに呼ぶ。ほかに表示中の画面がなければ保存済みの値を読み直す（`reload()`。
-  /// 閉じて開き直したり、ほかの画面に移って戻ったりしたら、保存していない入力と問題の表示を捨てる）。
+  /// 閉じて開き直したり、ほかの画面に移って戻ったりしたら、問題があって保存していない入力と問題の表示を捨てる）。
   /// ほかの画面が表示中なら、そこで入力中の値と問題の表示を残し、メニューで変えた値だけを取り込む（`adoptExternalChanges()`）。
   ///
   /// 設定を出す画面が2つになっても、片方を開いたときにもう片方の入力を消さない
@@ -222,14 +236,19 @@ final class SettingsModel {
 
   /// 設定の画面が隠れたとき（ウィンドウを閉じた・本体ウィンドウでほかの画面に移った）に呼ぶ
   func screenDisappeared() {
+    saveImmediately()
     visibleScreenCount = max(0, visibleScreenCount - 1)
   }
 
   /// メニューで保存された文体・整形の実行先を取り込む（#197）。
   ///
   /// この画面で編集中の項目は編集中の値のままにし、編集していない項目だけを保存先の値にする。
-  /// 開いたままの画面で「保存」しても、メニューで変えた値を画面を開いた時点の値に戻さない
+  /// 開いたままの画面で値を変えて保存しても、メニューで変えた値を画面を開いた時点の値に戻さない
   func adoptExternalChanges() {
+    adopt { mergeExternalChanges() }
+  }
+
+  private func mergeExternalChanges() {
     let latest = store.load()
     if form.inputMode == saved.inputMode {
       form.inputMode = latest.inputMode
@@ -292,60 +311,55 @@ final class SettingsModel {
     }
   }
 
-  /// 編集中の値を捨て、保存済みの値に戻す
-  func revert() {
-    form = SettingsForm(settings: saved)
-    issues = []
-    saveFailed = false
-    showsSavedNotice = false
+  /// 以前に円以外で保存した月次予算を消し、円の欄の値（空欄なら上限なし）を使う（AI-04）
+  func clearLegacyBudget() {
+    form.clearLegacyBudget()
+    save()
   }
 
-  /// 入力を検証して保存する。成功したら true。
+  /// 入力を検証し、問題のない項目を保存する。問題がなく、保存もできたら true。
   ///
-  /// 保存の基準には保存先の最新の値を使い、この画面で扱わない項目（同意状態など）をほかの画面の変更ごと残す
+  /// 保存の基準には保存先の最新の値を使い、この画面で扱わない項目（同意状態など）をほかの画面の変更ごと残す。
+  /// 打っている途中の入力欄を書き換えないよう、画面の値は保存した値に置き換えない
+  /// - Parameter removingAskHistory: 履歴をオフにする保存のときに、残っている履歴を消すか（ASK-08）
   @discardableResult
-  func save() -> Bool {
+  func save(removingAskHistory: Bool = false) -> Bool {
+    autosave?.cancel()
+    autosave = nil
     adoptExternalChanges()
     let latest = store.load()
-    let settings: AppSettings
-    do throws(SettingsValidationError) {
-      settings = try form.applied(to: latest)
-      // 消している途中に履歴をオンにすると、次の会話が削除の前の世代で始まり、保存できなくなる
-      if settings.askHistoryEnabled, !latest.askHistoryEnabled, askHistoryRemovalState == .removing
-      {
-        throw SettingsValidationError(issues: [.askHistoryRemoving])
+    var (settings, issues) = form.applying(to: latest)
+    // 消している途中に履歴をオンにすると、次の会話が削除の前の世代で始まり、保存できなくなる
+    if settings.askHistoryEnabled, !latest.askHistoryEnabled, askHistoryRemovalState == .removing {
+      settings.askHistoryEnabled = false
+      issues.append(.askHistoryRemoving)
+    }
+    self.issues = issues
+    if settings != latest {
+      do {
+        try store.save(settings)
+      } catch {
+        saveFailed = true
+        return false
       }
-    } catch {
-      issues = error.issues
-      saveFailed = false
-      showsSavedNotice = false
-      return false
+      saveCount += 1
     }
-    do {
-      try store.save(settings)
-    } catch {
-      issues = []
-      saveFailed = true
-      showsSavedNotice = false
-      return false
-    }
+    saveFailed = false
     // 履歴をオフにして保存したら、選んだときだけ残っている履歴を消す（ASK-08）。
     // 保存済みの値で判定し、ほかの画面で先にオフにしていたときは消さない
-    if latest.askHistoryEnabled, !settings.askHistoryEnabled, removesAskHistoryOnDisable {
+    if latest.askHistoryEnabled, !settings.askHistoryEnabled, removingAskHistory {
       startAskHistoryRemoval()
     } else if settings.askHistoryEnabled, askHistoryRemovalState == .failed {
       // 履歴を使い直すと決めたら、消せなかった知らせと再試行を下げる
       askHistoryRemovalState = .idle
     }
-    removesAskHistoryOnDisable = true
     saved = settings
-    form = SettingsForm(settings: settings)
+    // 円の予算に置き換わったら、以前の予算の案内を下げる
+    if form.legacyBudget != nil, SettingsForm(settings: settings).legacyBudget == nil {
+      adopt { form.clearLegacyBudget() }
+    }
     recentTranslationSituationCount = settings.translationPreferences.recentSituations.count
-    issues = []
-    saveFailed = false
-    savedNoticeID += 1
-    showsSavedNotice = true
-    return true
+    return issues.isEmpty
   }
 
   /// 消せなかった履歴をもう一度消す（ASK-08）。履歴がオフのまま、前に消せなかったときだけ

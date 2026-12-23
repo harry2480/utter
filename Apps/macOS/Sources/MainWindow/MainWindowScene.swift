@@ -151,7 +151,7 @@ private struct MainWindowDetail: View {
     Group {
       switch route {
       case .settings:
-        // 設定はタブごとに自分でスクロールし、下に「保存」を置くため、外側をスクロールにしない（#324）
+        // 設定はタブごとに自分でスクロールし、下に保存の問題の知らせを出すため、外側をスクロールにしない（#324）
         SettingsView(models: settings, openDictionary: { navigation.show(.dictionary) })
       default:
         ScrollView {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 設定のタブの中身（#334, #335, #336）。見出しとカード（`UtterCard`）を縦に並べ、タブごとにスクロールする。
-/// 本体ウィンドウのほかの画面と同じ面の色・余白にそろえる。下の「保存」は `SettingsView` が出す
+/// 本体ウィンドウのほかの画面と同じ面の色・余白にそろえる。保存の問題の知らせは `SettingsView` が下に出す
 struct SettingsTabPage<Content: View>: View {
   @ViewBuilder let content: Content
 

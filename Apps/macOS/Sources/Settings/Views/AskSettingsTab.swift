@@ -4,12 +4,13 @@ import UtterPersistence
 /// 設定画面の「気軽に聞く」タブ（2.9節, ASK-01・03・08, #446）。
 ///
 /// 使うか・ショートカット・質問に使うモデル・スタイル区分を添えるか・履歴を残すかと期間を選ぶ。
-/// 履歴をオフにして保存するときは、残っている履歴を消すかを選べる（ASK-08）。
+/// 履歴をオフにするときは、残っている履歴を消すかをその場で選ぶ（ASK-08）。
 /// 送るには同意の画面での「Claude への質問」への同意と Claude API キーが要るため、同意の画面への導線と案内を出す。
-/// 変更は下の「保存」で反映する。
+/// 変更はすぐに反映する。
 struct AskSettingsTab: View {
   @Bindable var model: SettingsModel
   @Environment(\.openWindow) private var openWindow
+  @State private var confirmsDisablingHistory = false
 
   /// 聞くのショートカットの説明
   static let shortcutCaption = [
@@ -30,6 +31,19 @@ struct AskSettingsTab: View {
   /// 履歴の説明（ASK-08）
   static let historyCaption =
     "オンにしたときだけ、質問と回答をこの Mac の中に保存します（同期しません）。期間を過ぎたものは自動で消します。パスワード欄・機密アプリ・除外アプリで送れなかったやり取りは残しません。"
+
+  /// オフにするときは、残っている履歴をどうするかを確かめてから変える
+  private var keepsHistory: Binding<Bool> {
+    Binding(
+      get: { model.form.askHistoryEnabled },
+      set: { isOn in
+        if isOn {
+          model.form.askHistoryEnabled = true
+        } else {
+          confirmsDisablingHistory = true
+        }
+      })
+  }
 
   var body: some View {
     SettingsTabPage {
@@ -55,8 +69,17 @@ struct AskSettingsTab: View {
           isOn: $model.form.askUsesAppStyle)
       }
       SettingsCardSection(title: "履歴", footer: Self.historyCaption) {
-        UtterToggleRow(title: "質問の履歴を残す", isOn: $model.form.askHistoryEnabled)
+        UtterToggleRow(title: "質問の履歴を残す", isOn: keepsHistory)
           .disabled(model.askHistoryRemovalState == .removing)
+          .confirmationDialog("残っている質問の履歴を消しますか？", isPresented: $confirmsDisablingHistory) {
+            Button("履歴を消してオフにする", role: .destructive) {
+              model.disableAskHistory(removingHistory: true)
+            }
+            Button("履歴を残してオフにする") { model.disableAskHistory(removingHistory: false) }
+            Button("キャンセル", role: .cancel) {}
+          } message: {
+            Text("消した履歴は元に戻せません。")
+          }
         IssueText(issues: model.issues(in: [.askHistoryRemoving]))
         switch model.askHistoryRemovalState {
         case .removing:
@@ -79,18 +102,6 @@ struct AskSettingsTab: View {
               }
             }
             .labelsHidden()
-            .fixedSize()
-          }
-        }
-        if model.isDisablingAskHistory {
-          UtterCardDivider()
-          UtterSettingRow(title: "残っている履歴", detail: "履歴をオフにして保存するときに、これまでの履歴をどうするかを選びます。") {
-            Picker("残っている履歴", selection: $model.removesAskHistoryOnDisable) {
-              Text("消す").tag(true)
-              Text("残す").tag(false)
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
             .fixedSize()
           }
         }
