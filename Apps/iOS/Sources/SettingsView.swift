@@ -72,7 +72,7 @@ struct SettingsView: View {
       Text(SettingsGroup.refinement.title)
     } footer: {
       Text(
-        "整形は Claude だけで行います。Claude への送信に同意し、API キーを保存すると使えます。月次予算は任意で、設定したときは単価表も必要になり、上限を超えないときだけ送ります。"
+        "文章を整えるのは Claude だけで行います。Claude への送信に同意し、API キーを保存すると使えます。月次予算は任意で、設定したときは単価表も必要になり、上限を超えないときだけ送ります。"
       )
     }
     Section(SettingsGroup.translation.title) {

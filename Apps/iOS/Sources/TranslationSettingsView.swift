@@ -39,7 +39,7 @@ struct TranslationSettingsView: View {
           }
         }
         Picker(
-          "翻訳スタイル", selection: Binding(get: { model.style }, set: { model.setStyle($0) })
+          "訳し方", selection: Binding(get: { model.style }, set: { model.setStyle($0) })
         ) {
           ForEach(TranslationStyleChoice.allCases, id: \.self) { style in
             Text(TranslationScreenText.name(of: style)).tag(style)

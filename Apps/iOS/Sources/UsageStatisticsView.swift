@@ -14,7 +14,7 @@ struct UsageStatisticsView: View {
   @Bindable var statistics: UsageStatisticsModel
   /// 音声入力の文字数の日ごとの推移と過去30日の合計（#298）
   let dailyCharacterCounts: DailyCharacterCountsModel
-  /// 今月の推定費用と、「統計を記録する」の設定がある画面（整形と予算）
+  /// 今月の推定費用と、「統計を記録する」の設定がある画面（文章を整える設定と予算）
   let refinementSettings: RefinementSettingsModel
   /// 円での表示（#298）。表示のための換算で、予算の判定と記録はドルのまま。オフ・レート未設定なら `nil`
   @State private var yen: YenDisplay?
@@ -32,9 +32,9 @@ struct UsageStatisticsView: View {
         ProgressView()
       case .notRecording:
         Section {
-          Text("統計を記録しない設定のため、使用量と費用の統計はありません。「整形と予算」で「統計を記録する」をオンにすると、その後の利用から記録します。")
+          Text("統計を記録しない設定のため、使用量と費用の統計はありません。「文章を整える設定と予算」で「統計を記録する」をオンにすると、その後の利用から記録します。")
             .foregroundStyle(.secondary)
-          NavigationLink("整形と予算を開く") {
+          NavigationLink("文章を整える設定と予算を開く") {
             RefinementSettingsView(model: refinementSettings)
           }
         }
@@ -93,7 +93,7 @@ struct UsageStatisticsView: View {
     case .loading: "読み込んでいます。"
     case .unreadable: "推定費用の記録を読み込めませんでした。"
     case .summary: "今月の統計を読めないため、予算の進みを出せません。"
-    case .unavailable: "月次予算と単価表を「整形と予算」で設定すると、今月の予算の進みを出します。"
+    case .unavailable: "月次予算と単価表を「文章を整える設定と予算」で設定すると、今月の予算の進みを出します。"
     }
   }
 

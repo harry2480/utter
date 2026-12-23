@@ -113,7 +113,7 @@ struct DictionaryTab: View {
       }
     } footer: {
       Text(
-        "これらの語を入力したとおりに書きます。辞書語は Claude への整形に添えます。読みを付けた語は、キーボードで読みを入れたときの変換の候補にも出ます（キーボードのフルアクセスがオンのとき）。"
+        "これらの語を入力したとおりに書きます。辞書語は Claude で整えるときに添えます。読みを付けた語は、キーボードで読みを入れたときの変換の候補にも出ます（キーボードのフルアクセスがオンのとき）。"
       )
     }
   }
@@ -137,7 +137,7 @@ struct DictionaryTab: View {
         Task { for pattern in removed { await model.removeRule(pattern: pattern) } }
       }
     } footer: {
-      Text("置換はこの端末の中で、整形の前に行います。")
+      Text("置換はこの端末の中で、整える前に行います。")
     }
   }
 }

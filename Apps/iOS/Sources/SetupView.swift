@@ -230,9 +230,9 @@ struct SetupView: View {
       .font(.system(size: 15))
       .foregroundStyle(Color.utterText)
     Text(
-      "この手順は飛ばせます。ただし整形は Claude だけで行うため、Claude への送信に同意して API キーを設定するまで、文体が「そのまま」以外では話しても入力しません（認識した文は本体アプリでコピーできます）。「そのまま」は整形しないため、設定しなくても入力できます。"
+      "この手順は飛ばせます。ただし文章を整えるのは Claude だけで行うため、Claude への送信に同意して API キーを設定するまで、文体が「そのまま」以外では話しても入力しません（認識した文は本体アプリでコピーできます）。「そのまま」は整えないため、設定しなくても入力できます。"
     )
-    NavigationLink("整形と予算") {
+    NavigationLink("文章を整える設定と予算") {
       RefinementSettingsView(model: refinementSettings)
     }
     .font(.system(size: 15, weight: .bold))
@@ -275,7 +275,7 @@ extension SetupStep {
     case .fullAccess: "フルアクセスを許可"
     case .microphone: "マイクを許可"
     case .speechModel: "認識モデルを取得"
-    case .refinementDestination: "整形の実行先"
+    case .refinementDestination: "文章を整える場所"
     }
   }
 }

@@ -189,7 +189,7 @@ struct ComposeConsentRowTests {
     let macOS = ConsentScreenState(additionalScopes: ConsentScreenState.macOSScopes)
     #expect(!macOS.rows.map(\.scope).contains(.transmission(.compose(.claude))))
     let disclosure = ConsentDisclosure(scope: .transmission(.compose(.claude)))
-    #expect(disclosure.title.contains("Compose"))
+    #expect(disclosure.title.contains("話して文章を作る"))
     #expect(disclosure.notSent.contains("入力欄の既存本文"))
   }
 }

@@ -76,7 +76,7 @@ public struct ProcessingDestination: Hashable, Sendable {
   }
 
   /// 整形しない（文体が「そのまま」）
-  static let unrefined = ProcessingDestination(name: "整形しない", sendsText: false)
+  static let unrefined = ProcessingDestination(name: "整えない", sendsText: false)
   /// 端末内の整形
   static let localBasic = ProcessingDestination(name: "Local Basic（端末内）", sendsText: false)
   /// Claude による整形
@@ -105,7 +105,7 @@ extension RefinementMode {
   /// 文体の説明
   public var styleDescription: String {
     switch self {
-    case .raw: "整形せず、認識した文を入れる"
+    case .raw: "話した言葉を変えずに入れる"
     case .natural: "句読点を補い、フィラーを除く"
     case .structured: "列挙を箇条書きにし、話題ごとに段落を分ける"
     }

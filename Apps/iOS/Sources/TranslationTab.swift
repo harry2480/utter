@@ -945,7 +945,7 @@ struct TranslationHistorySheet: View {
   }
 }
 
-/// 「文体を管理」のシート（iTRN-12）。独自のスタイルの追加・編集・削除・複製と、文体の非表示・非表示の解除
+/// 「文体を管理」のシート（iTRN-12）。独自の文体の追加・編集・削除・複製と、文体の非表示・非表示の解除
 struct TranslationWritingStyleManageSheet: View {
   let model: TranslationScreenModel
   @State private var editing: TranslationWritingStyle?
@@ -966,13 +966,13 @@ struct TranslationWritingStyleManageSheet: View {
                 Button("編集") { editing = style }
               }
           }
-          Button("独自のスタイルを追加", systemImage: "plus") {
+          Button("独自の文体を追加", systemImage: "plus") {
             editing = TranslationWritingStyle(name: "", instruction: "")
           }
           .disabled(
             model.writingStyles.customStyles.count >= TranslationWritingStyle.maxCustomStyles)
         } header: {
-          Text("独自のスタイル")
+          Text("独自の文体")
         } footer: {
           Text("\(TranslationWritingStyle.maxCustomStyles)個まで。行を左にスワイプすると編集・複製・削除できます。")
         }
@@ -1012,7 +1012,7 @@ struct TranslationWritingStyleManageSheet: View {
   }
 }
 
-/// 独自のスタイルの追加・編集（名前は20文字まで、指示は300文字まで）
+/// 独自の文体の追加・編集（名前は20文字まで、指示は300文字まで）
 struct TranslationWritingStyleEditor: View {
   let model: TranslationScreenModel
   @State var style: TranslationWritingStyle
@@ -1035,7 +1035,7 @@ struct TranslationWritingStyleEditor: View {
         }
       }
       .utterListStyle()
-      .navigationTitle(style.name.isEmpty ? "独自のスタイル" : style.name)
+      .navigationTitle(style.name.isEmpty ? "独自の文体" : style.name)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
@@ -1125,8 +1125,8 @@ struct TranslationAdjustSheet: View {
         } footer: {
           Text("センシティブ用モデル：機密を含む文のための別のモデルは、呼ぶモデルが決まっていないため、まだ選べません。")
         }
-        Section("翻訳スタイル") {
-          Picker("翻訳スタイル", selection: Binding(get: { model.style }, set: { model.setStyle($0) })) {
+        Section("訳し方") {
+          Picker("訳し方", selection: Binding(get: { model.style }, set: { model.setStyle($0) })) {
             ForEach(TranslationStyleChoice.allCases, id: \.self) { style in
               Text(TranslationScreenText.name(of: style)).tag(style)
             }

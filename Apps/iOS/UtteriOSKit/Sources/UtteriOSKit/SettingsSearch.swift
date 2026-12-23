@@ -54,7 +54,7 @@ public enum SettingsGroup: CaseIterable, Sendable, Hashable {
     switch self {
     case .usage: "使用量"
     case .keyboard: "キーボード"
-    case .refinement: "整形（Claude）"
+    case .refinement: "文章を整える（Claude）"
     case .translation: "翻訳"
     case .speech: "音声認識"
     case .other: "その他"
@@ -133,7 +133,7 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
   func keywords(_ availability: SettingsSearchAvailability = .init()) -> [String] {
     switch self {
     case .history where !availability.keyboardHistory:
-      ["入力履歴", "保存期間", "履歴をすべて削除", "すべて削除", "削除", "コピー", "認識したまま"]
+      ["入力履歴", "保存期間", "履歴をすべて削除", "すべて削除", "削除", "コピー", "話したまま"]
     case .speech where !availability.speechModel:
       ["音声認識の設定", "音声認識", "エンジン"]
     default:
@@ -148,7 +148,7 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
       ["推定費用", "統計", "期間", "音声入力の文字数", "文字数", "過去30日", "グラフ", "トークン", "円"]
     case .standby:
       [
-        "待機", "止めたら", "停止後の挿入", "自動で入れる", "確かめて入れる", "待機を終えるまで", "無操作で終える",
+        "待機", "止めたら", "止めた後の入れ方", "自動で入れる", "確かめて入れる", "待機を終えるまで", "無操作で終える",
         "閉じても録音を続ける", "マイク",
       ]
     case .keyboardInput:
@@ -166,18 +166,19 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
     case .history:
       [
         "入力履歴", "保存期間", "キーボードに履歴を出す", "履歴をすべて削除", "すべて削除", "削除", "コピー",
-        "認識したまま",
+        "話したまま",
       ]
     case .apiKey:
       ["Claude API キー", "状態", "保存", "削除"]
     case .consent:
       // 同意の画面の行の見出し（整形・文章作成）は同意の画面と同じ文言から作る
-      ["クラウド送信の同意", "クラウド", "送る内容", "送信先", "送らないもの"]
+      // 前の呼び名（文章整形・Compose）でも探せるようにする
+      ["クラウド送信の同意", "クラウド", "送る内容", "送信先", "送らないもの", "文章整形", "Compose"]
         + ConsentScreenState(additionalScopes: ConsentScreenState.iOSScopes).rows.map(
           \.disclosure.title)
     case .refinement:
       [
-        "整形と予算", "処理系", "整形用モデル名", "モデル名", "月次予算", "月次予算を設定する", "上限", "通貨",
+        "文章を整える設定と予算", "整形と予算", "処理系", "文章を整えるモデル名", "モデル名", "月次予算", "月次予算を設定する", "上限", "通貨",
         "今月の推定費用", "推定費用", "予算の推定の残り", "使用量と費用の統計", "使用量", "統計を記録する", "統計を消す",
         "トークン", "単価表", "単価", "入力", "出力", "単価を追加", "更新日", "単価表の更新日", "今日の日付を入れる", "記号の名前",
         "話した記号の名前を記号にする",
@@ -186,7 +187,7 @@ public enum SettingsItem: CaseIterable, Sendable, Hashable {
       ["円での表示", "円も並べて表示", "円", "ドル", "レート", "為替"]
     case .translation:
       [
-        "訳す先の既定", "訳す先", "AIモデル", "高速", "高精度", "翻訳スタイル", "直訳", "自然", "ヨミガナ", "ひらがな",
+        "訳す先の既定", "訳す先", "AIモデル", "高速", "高精度", "訳し方", "翻訳スタイル", "直訳", "自然", "ヨミガナ", "ひらがな",
         "カタカナ", "キーフレーズを出す", "キーフレーズ", "翻訳の履歴を残す", "翻訳の履歴", "保持期間", "履歴をすべて削除",
         "送信の同意", "共有から翻訳", "共有", "utter で翻訳",
       ]
