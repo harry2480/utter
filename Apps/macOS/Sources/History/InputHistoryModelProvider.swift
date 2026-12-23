@@ -1,3 +1,4 @@
+import UtterCore
 import UtterPersistence
 
 /// 入力履歴の画面の状態をアプリ全体で1つだけ作って共有する。
@@ -32,5 +33,12 @@ final class InputHistoryModelProvider {
       onHistoryChanged: onHistoryChanged)
     self.model = model
     return model
+  }
+
+  /// 1件を削除し、削除できたかを返す（ホームの最近の入力, #328）。
+  /// 入力履歴のウインドウと同じ状態を通すため、開いているウインドウの一覧からも消える
+  func remove(session: SessionID) async -> Bool {
+    guard let model = try? await screenModel() else { return false }
+    return await model.remove(session: session)
   }
 }

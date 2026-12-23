@@ -1,6 +1,7 @@
 import AppKit
 import Charts
 import SwiftUI
+import UtterCore
 
 /// ホーム画面に出す状態一式（#313, #328）
 @MainActor
@@ -18,7 +19,7 @@ struct HomeScreenModels {
 /// 上から、録音ショートカットの案内・今日の文字数と連続日数・過去30日の文字数の棒グラフ・最近の入力を出す。
 /// 挨拶（名前は出さない）は画面の見出しに出す（`MainWindowDetail`）。
 /// 「統計を記録しない」設定のときは、その旨と設定（プライバシー）への案内を出す。
-/// 最近の入力は入力履歴が有効なときだけ出し、無効なときは入力履歴のウインドウへの案内を出す。読むだけで、記録・送信はしない
+/// 最近の入力は入力履歴が有効なときだけ出し、無効なときは入力履歴のウインドウへの案内を出す。最近の入力はコピー・削除できる。記録・送信はしない
 struct HomeScreen: View {
   let models: HomeScreenModels
   /// 設定の「プライバシー」（「統計を記録する」がある）を出す
@@ -120,16 +121,37 @@ private struct HomeShortcutCard: View {
 }
 
 /// 最近の入力。入力履歴が無効なときは、入力履歴のウインドウへの案内を出す。
-/// コピー・削除などの操作は置かない（入力履歴のウインドウで行う）
+/// 1件ごとにコピー・削除でき、5件より前の履歴と全削除は「すべて見る」で開く入力履歴のウインドウで行う
 private struct HomeRecentInputsView: View {
   let model: HomeRecentInputsModel
 
   @Environment(\.openWindow) private var openWindow
+  /// 削除してよいか確かめている1件（本文は持たない）
+  @State private var removing: SessionID?
 
   var body: some View {
     VStack(alignment: .leading, spacing: UtterSpacing.medium) {
-      UtterSectionHeader(title: "最近の入力", subtitle: subtitle)
+      HStack(alignment: .top) {
+        UtterSectionHeader(title: "最近の入力", subtitle: subtitle)
+        if case .recent = model.state {
+          Button("すべて見る", action: openInputHistory)
+        }
+      }
+      if model.removeFailed {
+        HomeFailureText(text: "履歴を削除できませんでした。もう一度お試しください")
+      }
       content
+    }
+    .confirmationDialog(
+      "この履歴を削除しますか？",
+      isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+      titleVisibility: .visible, presenting: removing
+    ) { id in
+      Button("削除", role: .destructive) {
+        Task { await model.remove(id) }
+      }
+    } message: { _ in
+      Text("削除した履歴は元に戻せません。")
     }
   }
 
@@ -165,7 +187,7 @@ private struct HomeRecentInputsView: View {
         }
         ForEach(Array(inputs.enumerated()), id: \.element.id) { index, input in
           if index > 0 { UtterCardDivider() }
-          HomeRecentInputRow(input: input)
+          HomeRecentInputRow(input: input) { removing = input.id }
         }
       }
     }
@@ -177,11 +199,21 @@ private struct HomeRecentInputsView: View {
   }
 }
 
-/// 最近の入力の1件。日時と本文（2行まで）だけを出し、選択・コピーはさせない
+/// 最近の入力の1件。日時と本文（2行まで）と、コピー・削除のボタンを出す。コピーは省いた分も含む全文
 private struct HomeRecentInputRow: View {
   let input: HomeRecentInput
+  let remove: () -> Void
 
   var body: some View {
+    HStack(spacing: UtterSpacing.small) {
+      text
+      HistoryCopyButton(text: input.text)
+      Button("削除", role: .destructive, action: remove)
+    }
+    .padding(.vertical, UtterSpacing.extraSmall)
+  }
+
+  private var text: some View {
     VStack(alignment: .leading, spacing: UtterSpacing.hairline) {
       Text(input.timeText)
         .font(UtterTypography.caption)
@@ -193,7 +225,6 @@ private struct HomeRecentInputRow: View {
         .truncationMode(.tail)
     }
     .frame(maxWidth: .infinity, minHeight: UtterMetrics.rowMinHeight, alignment: .leading)
-    .padding(.vertical, UtterSpacing.extraSmall)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(input.accessibilityLabel)
   }

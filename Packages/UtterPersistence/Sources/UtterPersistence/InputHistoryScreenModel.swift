@@ -57,7 +57,7 @@ public final class InputHistoryScreenModel {
   /// 受け付けて終わっていない操作の数
   private var pendingOperations = 0
   /// 最後に受け付けた操作。次の操作はこの完了を待つ
-  private var lastOperation: Task<Void, Never>?
+  private var lastOperation: Task<InputHistoryScreenFailure?, Never>?
 
   /// - Parameters:
   ///   - managesRetention: 保存期間を扱うか（iOS-HIST-03）。既定は扱わない（macOS）
@@ -168,14 +168,18 @@ public final class InputHistoryScreenModel {
     }
   }
 
-  /// セッションの履歴を削除する
-  public func remove(session: SessionID) async {
-    await perform { (generation: Int) async throws(InputHistoryScreenFailure) in
+  /// セッションの履歴を削除し、削除できたかを返す。
+  /// 画面を開いていなくても削除する（macOS のホームの最近の入力）。そのときは失敗を `failure` に出さないため、戻り値で確かめる
+  @discardableResult
+  public func remove(session: SessionID) async -> Bool {
+    let failure = await perform { (generation: Int) async throws(InputHistoryScreenFailure) in
       try await Self.run(self.historyStore, failure: .historyNotRemoved) {
         try $0.remove(session: session)
       }
       try await self.reloadEntries(generation: generation, failure: .historyNotLoaded)
     }
+    // 削除した後の読み直しだけに失敗したときは、削除できている
+    return failure != .historyNotRemoved
   }
 
   /// 履歴をすべて削除する。履歴は有効のまま
@@ -200,30 +204,35 @@ public final class InputHistoryScreenModel {
 
   // MARK: - 内部
 
-  /// 操作を受け付けた順に1つずつ行い、失敗を画面に反映する。前の操作（閉じる前のものを含む）の完了を待ってから始める
+  /// 操作を受け付けた順に1つずつ行い、失敗を画面に反映する。前の操作（閉じる前のものを含む）の完了を待ってから始める。
+  /// 失敗を返す（閉じていて画面に反映しなかったものも含む）
+  @discardableResult
   private func perform(
     changesHistory: Bool = true,
     _ operation: @escaping @MainActor (Int) async throws(InputHistoryScreenFailure) -> Void
-  ) async {
+  ) async -> InputHistoryScreenFailure? {
     let previous = lastOperation
     let generation = generation
     pendingOperations += 1
     isBusy = true
-    let current = Task { @MainActor in
-      await previous?.value
+    let current = Task { @MainActor () -> InputHistoryScreenFailure? in
+      _ = await previous?.value
+      var failure: InputHistoryScreenFailure?
       if self.isCurrent(generation) { self.failure = nil }
       do throws(InputHistoryScreenFailure) {
         try await operation(generation)
       } catch {
+        failure = error
         if self.isCurrent(generation) { self.failure = error }
       }
       // 失敗しても途中まで変えたかもしれないため、知らせる
       if changesHistory { self.onHistoryChanged?() }
       self.pendingOperations -= 1
       self.isBusy = self.pendingOperations > 0
+      return failure
     }
     lastOperation = current
-    await current.value
+    return await current.value
   }
 
   /// 開いていて、閉じる前に受け付けた操作でもないか。画面に結果を反映してよいとき `true`
@@ -258,6 +267,11 @@ public final class InputHistoryScreenModel {
   private func reloadEntries(
     generation: Int, failure: InputHistoryScreenFailure
   ) async throws(InputHistoryScreenFailure) {
+    // ホームでの個別の削除は、無効にした後にも届く。無効なら有効の画面に戻さない
+    guard settingsStore.load().historyEnabled else {
+      show(.disabled, generation: generation)
+      return
+    }
     let entries: [InputHistoryEntry]
     let query = query
     let cutoff = managesRetention ? settingsStore.load().historyRetention.cutoff(at: now()) : nil
