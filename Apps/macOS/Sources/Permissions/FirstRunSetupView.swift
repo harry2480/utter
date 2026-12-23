@@ -579,7 +579,7 @@ private struct RefinementStepSection: View {
           .font(.caption).foregroundStyle(.secondary)
       case .openAIAPIKey:
         Text(
-          "ChatGPT（OpenAI API キー方式）へは、同意の画面での送信の同意と、設定画面の OpenAI API キー・モデル名がそろうまで送信しません。"
+          "ChatGPT（API キー）へは、同意の画面での送信の同意と、設定画面の OpenAI API キー・モデル名がそろうまで送信しません。"
         )
         .font(.caption).foregroundStyle(.secondary)
       case .localBasic:
@@ -588,7 +588,9 @@ private struct RefinementStepSection: View {
     } header: {
       Text("整形の実行先")
     } footer: {
-      Text("既定は「この Mac の中（無料）」で、どこへも送りません。「あとで」を選ぶと既定のままにします。設定画面の「AIと料金」タブで変えられます。")
+      Text(
+        "既定は「この Mac の中（無料）」で、どこへも送りません。「あとで」を選ぶと既定のままにします。設定の「文章」で変えられます。API キーとサインインは「AIと料金」にあります。"
+      )
     }
   }
 }

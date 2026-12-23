@@ -44,7 +44,7 @@ enum EditModeMessage {
       "パスワード欄など、送信しない入力先のため送信しませんでした。選択範囲は変えていません。"
     case .providerFailed(.budgetExceeded): "予算の上限に達するため、送信しませんでした。選択範囲は変えていません。"
     case .providerFailed(.budgetUnverifiable):
-      "単価表に整形用モデルがないなどで、月次予算に収まるかを確かめられないため、送信しませんでした。選択範囲は変えていません。設定画面の「費用」で単価表を確かめてください。"
+      "単価表に整形用モデルがないなどで、月次予算に収まるかを確かめられないため、送信しませんでした。選択範囲は変えていません。設定画面の「AIと料金」で単価表を確かめてください。"
     case .providerFailed(.timeout): "応答が時間内に届かなかったため、編集しませんでした。選択範囲は変えていません。"
     case .providerFailed: "編集案を取得できませんでした。選択範囲は変えていません。"
     case .validationFailed(.unchanged): "編集案が選択テキストと変わらなかったため、編集しませんでした。"
@@ -55,11 +55,11 @@ enum EditModeMessage {
   static func text(for reason: EditSendUnavailableReason) -> String {
     switch reason {
     case .apiKeyNotSet:
-      "Claude API キーが保存されていないため、送信しませんでした。設定画面の「API キー」で保存してください。"
+      "Claude API キーが保存されていないため、送信しませんでした。設定画面の「AIと料金」で保存してください。"
     case .apiKeyUnavailable: "Claude API キーを読み出せないため、送信しませんでした。選択範囲は変えていません。"
     case .cloudUnavailable: "送信の設定（整形用モデル名）を使えないため、送信しませんでした。選択範囲は変えていません。"
     case .budgetUnavailable:
-      "予算の上限を確かめられないため、送信しませんでした。設定画面の「費用」で月次予算と単価表を設定してください。"
+      "予算の上限を確かめられないため、送信しませんでした。設定画面の「AIと料金」で月次予算と単価表を設定してください。"
     }
   }
 

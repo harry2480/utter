@@ -15,11 +15,11 @@ extension RefinementProviderChoice {
 
   /// 送るのに要るもの（AC-06, AI-04, AI-05）。どこにも送らない選択肢は `nil`
   var needsCaption: String? {
-    let missing = "。そろうまでは、この Mac の中で整えます。"
+    let missing = "（月の上限を入れたときは、モデルの単価も）。そろうまでは、この Mac の中で整えます。"
     return switch self {
     case .localBasic: nil
     case .claude: "Claude の API キーと、送信の同意" + missing
-    case .chatGPTSignIn: "ChatGPT へのサインイン・モデルの選択と、送信の同意" + missing
+    case .chatGPTSignIn: "ChatGPT へのサインイン・モデルの選択と、送信の同意。そろうまでは、この Mac の中で整えます。"
     case .openAIAPIKey: "OpenAI の API キー・モデル名と、送信の同意" + missing
     }
   }

@@ -17,7 +17,7 @@ struct AskSettingsTab: View {
     "パネルに打った質問と、添えると選んだ選択テキスト・クリップボード、同じ会話のこれまでのやり取り、スタイル区分を Claude へ送ります。",
     "前面のアプリの名前・ウインドウ名・入力欄のほかの文・URL は送りません。",
     "送るには、同意の画面で「Claude への質問」への同意と、「AIと料金」タブで Claude API キーの保存が要ります（整形に ChatGPT を使っているときも、質問には Claude API キーが要ります）。",
-    "月次予算を設定しているときは、上限に収まるときだけ送ります。",
+    "月の上限を入れているときは、上限に収まるときだけ送ります。",
   ].joined()
 
   /// 履歴の説明（ASK-08）
@@ -45,14 +45,14 @@ struct AskSettingsTab: View {
           isOn: $model.form.askEnabled)
       }
       SettingsCardSection(title: "質問") {
-        UtterSettingRow(title: "質問に使うモデル", detail: "空欄なら、整形用モデル名（「AIと料金」タブ）を使います。") {
-          SettingsTextField(model: model, placeholder: "整形用モデル名を使う", text: $model.form.askModel)
+        UtterSettingRow(title: "質問に使うモデル", detail: "空欄なら、「AIと料金」の「文章に使う Claude のモデル名」を使います。") {
+          SettingsTextField(model: model, placeholder: "文章と同じモデル", text: $model.form.askModel)
             .settingsField(width: 240)
         }
         UtterCardDivider()
         UtterToggleRow(
           title: "前面のアプリのスタイル区分を添える",
-          detail: "アプリ別の設定のスタイル区分（ビジネスなど）を、回答の言葉づかいの参考として送ります。アプリの名前は送りません。",
+          detail: "「アプリ別」のスタイル区分（ビジネスなど）を、回答の言葉づかいの参考として送ります。アプリの名前は送りません。",
           isOn: $model.form.askUsesAppStyle)
       }
       SettingsCardSection(title: "履歴", footer: Self.historyCaption) {

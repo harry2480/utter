@@ -44,7 +44,7 @@ struct ChatGPTAccountSection: View {
     "サインインはブラウザで行い、utter は ChatGPT のパスワードを扱いません。",
     "トークンはこの Mac の Keychain にだけ保存し、iCloud で同期しません。",
     "送るのは整形する本文・スタイル区分・辞書語だけで、送信にはクラウド送信の同意が要ります。",
-    "失敗したときは Local Basic で整形し、Claude や OpenAI API キー方式へは切り替えません。",
+    "失敗したときはこの Mac の中で整えます。「文章」で切り替えをオンにしたときだけ、Claude で整え直します。",
   ].joined()
 
   @ViewBuilder
@@ -89,7 +89,7 @@ struct ChatGPTAccountSection: View {
         Button("ChatGPT プランの利用を有効にする") { account.signIn(requestsConsent: true) }
           .disabled(account.activity != .idle)
       }
-      SettingsCaption("ChatGPT プランを使わない場合は、Local Basic・Claude・ChatGPT（OpenAI API キー方式）から選んでください。")
+      SettingsCaption("ChatGPT プランを使わない場合は、「文章」の「文章を整える場所」で、ほかの場所を選んでください。")
     case .pausedForUsageLimit:
       SettingsPlainRow {
         Text("Usage limit reached. ChatGPT プランまたは utter の利用上限に達したため、ChatGPT への送信を止めています。")
@@ -143,9 +143,9 @@ struct ChatGPTAccountSection: View {
   private var modelRows: some View {
     if case .signedIn(_, .enabled) = account.status {
       UtterCardDivider()
-      UtterSettingRow(title: "整形用モデル", detail: "サインインしたアカウントで使えるモデルから選びます。") {
+      UtterSettingRow(title: "使うモデル", detail: "サインインしたアカウントで使えるモデルから選びます。") {
         HStack {
-          Picker("整形用モデル", selection: $modelName) {
+          Picker("使うモデル", selection: $modelName) {
             Text("選んでいません").tag("")
             ForEach(modelChoices, id: \.slug) { model in
               Text(model.displayName).tag(model.slug)
