@@ -4,7 +4,7 @@ import UtterCore
 enum SessionInputMode: Hashable, Sendable, CaseIterable {
   /// 停止後にまとめて入力する（MVP 標準）
   case instant
-  /// 録音中・認識中の認識テキストを HUD に出し、入力欄へは停止後にまとめて入力する（AC-03）
+  /// 録音中・認識中・整形中に認識テキストを HUD に出し、入力欄へは停止後にまとめて入力する（AC-03）
   case realtimePreview
   /// 確定済みチャンクを入力欄へ逐次書き込む（実験機能・MVP 外, AC-15）。使えなければ Instant と同じく停止後にまとめて入力する
   case realtimeDirect
