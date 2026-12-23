@@ -4,8 +4,8 @@
 使い方:
   python3 scripts/report-defects.py                      # 見つけた不具合と、作る予定の Issue を表示する（作らない）
   python3 scripts/report-defects.py --create             # Issue を作る・開き直す
-  python3 scripts/report-defects.py --install-schedule   # 毎日 12:30 に --create を実行する（launchd）
-  python3 scripts/report-defects.py --uninstall-schedule # 毎日の実行をやめる
+  python3 scripts/report-defects.py --install-schedule   # ログイン時と1時間ごとに --create を実行する（launchd）
+  python3 scripts/report-defects.py --uninstall-schedule # 自動の実行をやめる
 
 アプリの機能ではなく、開発者が自分の Mac で動かす道具。アプリは何も送らない（テレメトリを実装しない方針は変えない）。
 
@@ -408,18 +408,22 @@ def fetch_issues(repo):
     # 目印はだれでも本文に書けるため、自分が作った Issue だけを見る
     return json.loads(gh(
         "issue", "list", "-R", repo, "--author", "@me", "--state", "all", "--limit", "1000",
-        "--json", "number,state,stateReason,closedAt,body"))
+        "--json", "number,state,stateReason,createdAt,closedAt,body"))
 
 
 def report(defects, issues, apps, repo, create, run=gh):
     """不具合ごとに Issue を作る・開き直す。すべて終えられたら True"""
-    changed = 0
+    # 自動の実行は1時間ごとのため、直近1日に作った分も上限に数える
+    day_ago = datetime.now(timezone.utc) - timedelta(days=1)
+    changed = sum(
+        "<!-- utter-defect:" in issue["body"] and parse_time(issue["createdAt"]) > day_ago
+        for issue in issues)
     is_complete = True
     for defect in defects:
         action, issue = decide(defect, issues, apps)
         if action in ("create", "reopen"):
             if changed >= MAX_NEW_ISSUES:
-                print(f"上限（{MAX_NEW_ISSUES}件）のため次回に回します: {defect.title}")
+                print(f"上限（1日{MAX_NEW_ISSUES}件）のため後の実行に回します: {defect.title}")
                 continue
             changed += 1
         try:
@@ -462,7 +466,7 @@ def apply(defect, action, issue, repo, create, run):
         run("issue", "edit", number, "-R", repo, "--body-file", "-", body=body)
 
 
-# --- 毎日の実行
+# --- 自動の実行
 
 
 def schedule_paths():
@@ -483,7 +487,9 @@ def install_schedule(repo):
     agent.write_bytes(plistlib.dumps({
         "Label": SCHEDULE_LABEL,
         "ProgramArguments": ["/usr/bin/python3", "-u", str(script), "--create", "--repo", repo],
-        "StartCalendarInterval": {"Hour": 12, "Minute": 30},
+        # 毎時0分。スリープで逃した分は、起きたときに1回動く。電源を切っていた分はログイン時に調べる
+        "StartCalendarInterval": {"Minute": 0},
+        "RunAtLoad": True,
         "EnvironmentVariables": {"PATH": f"{Path(gh_path).parent}:/usr/bin:/bin"},
         "StandardOutPath": log,
         "StandardErrorPath": log,
@@ -497,8 +503,8 @@ def install_schedule(repo):
             break
         time.sleep(1)
     else:
-        raise RuntimeError("毎日の実行を登録できませんでした。もう一度実行してください。")
-    print(f"毎日 12:30 に実行します。結果: {log}")
+        raise RuntimeError("自動の実行を登録できませんでした。もう一度実行してください。")
+    print(f"今すぐ1回と、ログイン時・1時間ごとに実行します。結果: {log}")
 
 
 def uninstall_schedule():
@@ -508,7 +514,7 @@ def uninstall_schedule():
     for path in (agent, script):
         if path.exists():
             path.unlink()
-    print("毎日の実行をやめました。")
+    print("自動の実行をやめました。")
 
 
 def installed_apps():
@@ -531,8 +537,8 @@ def main():
     parser.add_argument("--create", action="store_true", help="Issue を作る（付けなければ表示だけ）")
     parser.add_argument("--days", type=int, default=3, help="さかのぼる日数（既定は3）")
     parser.add_argument("--repo", default=REPO, help=f"Issue を作るリポジトリ（既定は {REPO}）")
-    parser.add_argument("--install-schedule", action="store_true", help="毎日の実行を登録する")
-    parser.add_argument("--uninstall-schedule", action="store_true", help="毎日の実行をやめる")
+    parser.add_argument("--install-schedule", action="store_true", help="自動の実行を登録する")
+    parser.add_argument("--uninstall-schedule", action="store_true", help="自動の実行をやめる")
     options = parser.parse_args()
     if options.install_schedule:
         install_schedule(options.repo)
@@ -566,7 +572,7 @@ def main():
     defects = merge(defects)
     if defects:
         try:
-            # 手動と毎日の実行が重なって同じ Issue を2つ作らないよう、調べてから作り終えるまで1つだけにする
+            # 手動と自動の実行が重なって同じ Issue を2つ作らないよう、調べてから作り終えるまで1つだけにする
             with exclusive_lock():
                 issues = fetch_issues(options.repo)
                 is_reported = report(defects, issues, apps, options.repo, options.create)

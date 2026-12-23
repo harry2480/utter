@@ -4,10 +4,12 @@ import contextlib
 import importlib.util
 import io
 import json
+import plistlib
 import tempfile
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 PATH = Path(__file__).resolve().parent.parent / "report-defects.py"
 spec = importlib.util.spec_from_file_location("report_defects", PATH)
@@ -143,6 +145,7 @@ class IssueTests(unittest.TestCase):
 
     def issue(self, state="CLOSED", closed="2026-12-20T00:00:00Z", reason="COMPLETED"):
         return {"number": 7, "state": state, "closedAt": closed, "stateReason": reason,
+                "createdAt": "2026-12-01T00:00:00Z",
                 "body": rd.issue_body(self.defect)}
 
     def test_decides(self):
@@ -249,6 +252,32 @@ class IssueTests(unittest.TestCase):
         calls = self.report(defects, create=True)
         self.assertEqual(len(calls), rd.MAX_NEW_ISSUES)
         self.assertIn("loop:human", calls[0][0])
+
+    def test_counts_issues_created_in_last_day(self):
+        now = datetime.now(timezone.utc)
+        recent, old = ((now - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ") for hours in (2, 30))
+        marked = {**self.issue(state="OPEN", closed=None), "body": rd.marker("other")}
+        issues = [{**marked, "createdAt": recent}, {**marked, "createdAt": old},
+                  {**marked, "createdAt": recent, "body": "手で作った Issue"}]
+        defects = [self.defect._replace(key=str(n)) for n in range(5)]
+        self.assertEqual(len(self.report(defects, True, issues)), rd.MAX_NEW_ISSUES - 1)
+
+
+class ScheduleTests(unittest.TestCase):
+    def test_runs_at_login_and_every_hour(self):
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.object(rd.Path, "home", return_value=Path(home)), \
+                mock.patch.object(rd.shutil, "which", return_value="/opt/homebrew/bin/gh"), \
+                mock.patch.object(rd.subprocess, "run") as run, \
+                contextlib.redirect_stdout(io.StringIO()):
+            run.return_value.returncode = 0
+            rd.install_schedule("o/r")
+            script, agent = rd.schedule_paths()
+            job = plistlib.loads(agent.read_bytes())
+            self.assertTrue(script.is_file())
+        self.assertTrue(job["RunAtLoad"])
+        self.assertEqual(job["StartCalendarInterval"], {"Minute": 0})
+        self.assertEqual(job["ProgramArguments"][2:], [str(script), "--create", "--repo", "o/r"])
 
 
 if __name__ == "__main__":
