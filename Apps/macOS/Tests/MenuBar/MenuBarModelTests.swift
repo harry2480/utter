@@ -48,26 +48,29 @@ struct MenuBarModelTests {
   @Test(
     "#197: メニューの先頭にセッションの状態を出す",
     arguments: [
-      (SessionPhase.idle, "状態: 待機中"),
-      (.recording, "状態: 録音中"),
-      (.recognizing, "状態: 認識中"),
-      (.refining, "状態: 整形中"),
-      (.inserting, "状態: 入力中"),
-      (.error(.recognition), "状態: 認識に失敗しました"),
+      (SessionPhase.idle, "待機中"),
+      (.recording, "録音中"),
+      (.recognizing, "文字にしています"),
+      (.refining, "文章を整えています"),
+      (.inserting, "入力しています"),
+      (.error(.recording), "録音できませんでした"),
+      (.error(.recognition), "文字にできませんでした"),
+      (.error(.refinement), "文章を整えられませんでした"),
+      (.error(.insertion), "入力できませんでした"),
     ])
   func phaseTitle(_ phase: SessionPhase, _ expected: String) {
     #expect(MenuBarModel.phaseTitle(phase) == expected)
   }
 
   @Test(
-    "#307: メニューバーのアイコンは録音中だけ塗りつぶしにする",
+    "#307: メニューバーのアイコンはくまの顔で、録音中だけ別の絵にする",
     arguments: [
-      (SessionPhase.idle, "mic"),
-      (.recording, "mic.fill"),
-      (.recognizing, "mic"),
-      (.refining, "mic"),
-      (.inserting, "mic"),
-      (.error(.recording), "mic"),
+      (SessionPhase.idle, "MenuBarBear"),
+      (.recording, "MenuBarBearRecording"),
+      (.recognizing, "MenuBarBear"),
+      (.refining, "MenuBarBear"),
+      (.inserting, "MenuBarBear"),
+      (.error(.recording), "MenuBarBear"),
     ])
   func menuBarIconName(_ phase: SessionPhase, _ expected: String) {
     #expect(MenuBarModel.menuBarIconName(phase) == expected)
@@ -183,12 +186,19 @@ struct MenuBarModelTests {
     #expect(makeModel().select(provider: .openAIAPIKey) == .saved)
   }
 
-  @Test("AC-06: ポップアップの項目名は送信先の名前だけにする")
+  @Test("TXT-01: 文体の短い名前を、メニューの幅に収まる言い方にする")
+  func refinementModeNames() {
+    #expect(
+      RefinementModeSetting.allCases.map { MenuBarModel.refinementModeName($0) }
+        == ["そのまま", "自然に", "整理して"])
+  }
+
+  @Test("AC-06: ポップアップの項目名は文章を整える場所の名前だけにする")
   func providerNames() {
-    #expect(MenuBarModel.providerName(.localBasic) == "Local Basic")
+    #expect(MenuBarModel.providerName(.localBasic) == "この Mac の中")
     #expect(MenuBarModel.providerName(.claude) == "Claude")
-    #expect(MenuBarModel.providerName(.chatGPTSignIn) == "ChatGPT（Sign in with ChatGPT）")
-    #expect(MenuBarModel.providerName(.openAIAPIKey) == "ChatGPT（OpenAI API キー方式）")
+    #expect(MenuBarModel.providerName(.chatGPTSignIn) == "ChatGPT")
+    #expect(MenuBarModel.providerName(.openAIAPIKey) == "ChatGPT（API キー）")
     let sending = RefinementProviderChoice.allCases.filter { MenuBarModel.sendsText($0) }
     #expect(sending == [.claude, .chatGPTSignIn, .openAIAPIKey])
   }
