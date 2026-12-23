@@ -26,7 +26,7 @@ final class SettingsModels {
   let navigation: SettingsNavigation
   /// 送信の許可（AC-06）。同意の画面と「AIと料金」のスイッチで共有する
   let consent: ConsentSettingsModel
-  /// 「使用量」タブの統計（AI-08, #297）
+  /// 「AIと料金」に出す使用量の統計（AI-08, #297）
   let usageStatistics: UsageStatisticsModel
 
   /// - Parameters:

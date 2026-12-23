@@ -4,52 +4,60 @@ import UtterAI
 import UtterCore
 import UtterPersistence
 
-/// 設定画面の「使用量」タブ（AI-08, AC-22, AI-05, #297）。
+/// 設定画面の「AIと料金」に出す使用量（AI-08, AC-22, AI-05, #297）。
 ///
-/// 選んだ期間（今月・先月・直近12か月）の推定費用の推移・内訳・回数と量・失敗と退避の回数と、今月の予算の進みを出す。
+/// 選んだ期間（今月・先月・直近12か月）の推定費用の推移・内訳・回数と量・失敗と退避の回数と、上限までの残りを出す。
 /// 推定費用は記録した時点の単価表で計算した推定値で、請求額ではない。読むだけで、記録・送信はしない
-struct UsageStatisticsSettingsTab: View {
+struct UsageStatisticsSections: View {
   @Bindable var statistics: UsageStatisticsModel
-  /// 今月の推定費用（予算・単価表から作ったもの。「AIと料金」タブと同じ）
+  /// 今月の推定費用（予算・単価表から作ったもの。「今月の料金」と同じ）
   let cost: SettingsModel.CostState
   /// 推定費用の表示（円の予算なら円を並べる）
   let display: (EstimatedCostSummary) -> CostDisplay
-  /// 「プライバシー」タブ（「統計を記録する」がある）を出す
+  /// 「プライバシー」（「使用量を記録する」がある）を出す
   let openPrivacy: () -> Void
   /// 今月の推定費用を読み直す（統計と同じ時点の使用額で予算の進みを出すため）
   let refreshCost: @MainActor () async -> Void
 
   var body: some View {
-    Form {
-      Section {
-        Picker("期間", selection: $statistics.period) {
-          ForEach(UsageStatisticsPeriod.allCases, id: \.self) { Text($0.displayName).tag($0) }
-        }
-        .pickerStyle(.segmented)
-      }
+    Group {
       switch statistics.state {
       case .loading:
-        ProgressView().controlSize(.small)
+        SettingsCardSection(title: "使用量") {
+          SettingsPlainRow { ProgressView().controlSize(.small) }
+        }
       case .notRecording:
-        Section {
-          Text("統計を記録しない設定のため、使用量と費用の統計はありません。「プライバシー」で「統計を記録する」をオンにすると、その後の利用から記録します。")
-            .foregroundStyle(.secondary)
-          Button("プライバシーの設定を開く", action: openPrivacy)
+        SettingsCardSection(title: "使用量") {
+          UtterSettingRow(title: "使用量を記録していません", detail: "オンにすると、その後に使った分から記録します。") {
+            Button("「プライバシー」を開く", action: openPrivacy)
+          }
         }
       case .failed:
-        Text("統計を読み込めませんでした。").foregroundStyle(.red)
+        SettingsCardSection(title: "使用量") { SettingsErrorText("使用量を読み込めませんでした。") }
       case .recorded(let report):
         BudgetProgressSection(
           progress: statistics.budgetProgress(summary: summary),
-          display: summary.map(display), cost: cost)
-        CostTrendSection(report: report)
-        CostBreakdownSection(report: report)
-        CountsSection(report: report)
-        FailuresSection(report: report)
+          display: summary.map(display))
+        SettingsCardSection(title: "使用量") {
+          UtterSettingRow(title: "期間") {
+            Picker("期間", selection: $statistics.period) {
+              ForEach(UsageStatisticsPeriod.allCases, id: \.self) { Text($0.displayName).tag($0) }
+            }
+            .labelsHidden()
+            .fixedSize()
+          }
+          CostTrendSection(report: report)
+          CountsSection(report: report)
+          DisclosureGroup("くわしい内訳") {
+            CostBreakdownSection(report: report)
+            FailuresSection(report: report)
+          }
+          .foregroundStyle(UtterTheme.windowText)
+          .padding(.vertical, UtterSpacing.small)
+        }
         NotesSection(report: report)
       }
     }
-    .formStyle(.grouped)
     .task(id: statistics.period) {
       await statistics.reload()
       // 記録しない設定のときは、今月の推定費用も読まない
@@ -65,46 +73,27 @@ struct UsageStatisticsSettingsTab: View {
   }
 }
 
-/// 今月の予算の進み
+/// 月の上限までの残り。上限がないとき・今月の統計を読めないときは出さない（理由は「今月の料金」に出る）
 private struct BudgetProgressSection: View {
   let progress: MonthlyBudgetProgress?
   let display: CostDisplay?
-  let cost: SettingsModel.CostState
 
   var body: some View {
-    Section("今月の予算") {
-      if let progress, let display {
-        LabeledContent("使用額（推定）", value: display.amount(progress.spent))
-        LabeledContent("月の上限", value: display.limit ?? "上限なし")
-        LabeledContent("残り（推定）", value: display.amount(progress.remaining))
-        if let rateNote = display.rateNote {
-          LabeledContent("円への換算", value: rateNote)
-        }
+    if let progress, let display {
+      SettingsCardSection(title: "月の上限までの残り") {
+        UtterValueRow(title: "残り（目安）", value: display.amount(progress.remaining))
+        UtterCardDivider()
+        UtterValueRow(
+          title: "月末の見込み（目安）", detail: "今のペースで使い続けた場合です。",
+          value: progress.projectedMonthEnd.map(display.amount) ?? "3日目から出します")
         if let unattributed = progress.unattributed {
-          LabeledContent("内訳に含まれない分", value: display.amount(unattributed))
-          Text("予算の判定に使う今月の合計のうち、統計の内訳に入っていない分です（統計を消した・記録しない間に送ったなど）。")
-            .font(.caption).foregroundStyle(.secondary)
+          UtterCardDivider()
+          UtterValueRow(
+            title: "内訳に含まれない分",
+            detail: "今月の合計のうち、使用量の内訳に入っていない分です（記録を消した・記録しない間に送ったなど）。",
+            value: display.amount(unattributed))
         }
-        if let projected = progress.projectedMonthEnd {
-          LabeledContent("月末の見込み（目安）", value: display.amount(projected))
-        } else {
-          LabeledContent("月末の見込み（目安）", value: "3日目から出します")
-        }
-      } else {
-        Text(message).foregroundStyle(.secondary)
       }
-    }
-  }
-
-  private var message: String {
-    switch cost {
-    case .loading: "読み込んでいます。"
-    case .unreadable: "推定費用の記録を読み込めませんでした。"
-    case .summary(let summary) where summary.isUnlimited:
-      "月の上限が未設定のため、上限なしで送っています。予算を入れると、今月の予算の進みを出します。"
-    case .summary: "今月の統計を読めないため、予算の進みを出せません。"
-    case .unavailable:
-      "月の上限とモデルの単価を「AIと料金」で設定すると、今月の予算の進みを出します。"
     }
   }
 }
@@ -114,7 +103,8 @@ private struct CostTrendSection: View {
   let report: UsageStatisticsReport
 
   var body: some View {
-    Section("推定費用の推移") {
+    VStack(alignment: .leading, spacing: 0) {
+      SettingsSubheading("料金の移り変わり")
       if report.currencies.isEmpty {
         Text(report.unpricedCount > 0 ? "モデルの単価がないため、この期間の推定費用を出せません。" : "この期間の推定費用はありません。")
           .foregroundStyle(.secondary)
@@ -192,7 +182,7 @@ private struct CostBreakdownSection: View {
   let report: UsageStatisticsReport
 
   var body: some View {
-    Section("推定費用の内訳") {
+    VStack(alignment: .leading, spacing: 0) {
       if report.cloudSendCount == 0 {
         Text("この期間のクラウドへの送信はありません。").foregroundStyle(.secondary)
       } else {
@@ -209,7 +199,7 @@ private struct BreakdownGroup: View {
   let lines: [UsageStatisticsReport.Line]
 
   var body: some View {
-    Text(title).font(.headline)
+    SettingsSubheading(title)
     ForEach(lines, id: \.key) { line in
       LabeledContent(line.displayName) {
         VStack(alignment: .trailing, spacing: 2) {
@@ -237,15 +227,17 @@ private struct CountsSection: View {
   let report: UsageStatisticsReport
 
   var body: some View {
-    Section("回数と量") {
-      LabeledContent("音声入力", value: "\(UsageStatisticsText.number(report.dictationCount)) 回")
-      LabeledContent("クラウドへの送信", value: "\(UsageStatisticsText.number(report.cloudSendCount)) 回")
-      LabeledContent("録音の合計時間", value: UsageStatisticsText.duration(report.recordingSeconds))
-      LabeledContent("入れた文字数", value: "\(UsageStatisticsText.number(report.characterCount)) 文字")
-      LabeledContent("入力トークン", value: UsageStatisticsText.number(report.inputTokens))
-      LabeledContent("出力トークン", value: UsageStatisticsText.number(report.outputTokens))
+    VStack(alignment: .leading, spacing: 0) {
+      UtterValueRow(title: "音声入力", value: "\(UsageStatisticsText.number(report.dictationCount)) 回")
+      UtterValueRow(title: "外への送信", value: "\(UsageStatisticsText.number(report.cloudSendCount)) 回")
+      UtterValueRow(title: "録音した時間", value: UsageStatisticsText.duration(report.recordingSeconds))
+      UtterValueRow(
+        title: "入れた文字", value: "\(UsageStatisticsText.number(report.characterCount)) 文字")
+      UtterValueRow(title: "入力トークン", value: UsageStatisticsText.number(report.inputTokens))
+      UtterValueRow(title: "出力トークン", value: UsageStatisticsText.number(report.outputTokens))
       if report.audioSeconds > 0 {
-        LabeledContent("クラウド音声認識へ送った音声", value: UsageStatisticsText.duration(report.audioSeconds))
+        UtterValueRow(
+          title: "クラウド音声認識へ送った音声", value: UsageStatisticsText.duration(report.audioSeconds))
       }
     }
   }
@@ -256,20 +248,23 @@ private struct FailuresSection: View {
   let report: UsageStatisticsReport
 
   var body: some View {
-    Section("失敗と退避") {
+    VStack(alignment: .leading, spacing: 0) {
+      SettingsSubheading("失敗と、この Mac での処理への切り替え")
       if report.failures.isEmpty, report.fallbacks.isEmpty, report.cancelledCount == 0 {
-        Text("この期間の失敗と退避はありません。").foregroundStyle(.secondary)
+        Text("この期間の失敗と切り替えはありません。").foregroundStyle(.secondary)
       }
       ForEach(report.failures, id: \.self) { item in
-        LabeledContent(
-          "失敗：\(item.displayName)", value: "\(UsageStatisticsText.number(item.count)) 回")
+        UtterValueRow(
+          title: "失敗：\(item.displayName)", value: "\(UsageStatisticsText.number(item.count)) 回")
       }
       ForEach(report.fallbacks, id: \.self) { item in
-        LabeledContent(
-          "ローカルへの退避：\(item.displayName)", value: "\(UsageStatisticsText.number(item.count)) 回")
+        UtterValueRow(
+          title: "この Mac での処理へ切り替え：\(item.displayName)",
+          value: "\(UsageStatisticsText.number(item.count)) 回")
       }
       if report.cancelledCount > 0 {
-        LabeledContent("送った後の取消", value: "\(UsageStatisticsText.number(report.cancelledCount)) 回")
+        UtterValueRow(
+          title: "送った後の取消", value: "\(UsageStatisticsText.number(report.cancelledCount)) 回")
       }
     }
   }
@@ -280,13 +275,13 @@ private struct NotesSection: View {
   let report: UsageStatisticsReport
 
   var body: some View {
-    Section {
+    VStack(alignment: .leading, spacing: UtterSpacing.extraSmall) {
       Text("推定費用は、記録した時点のモデルの単価とトークン数から計算した推定値です。プロバイダーの請求額ではありません。通貨が違う金額は足し合わせません。")
       if !report.priceTableDates.isEmpty {
         Text("計算に使ったモデルの単価の更新日：\(report.priceTableDates.map(\.displayText).joined(separator: "、"))")
       }
       Text("Sign in with ChatGPT はトークン課金ではないため、推定費用は対象外です。")
-      Text("統計はこの Mac の中だけに記録し、外部へ送りません。")
+      Text("使用量はこの Mac の中だけに記録し、外部へ送りません。")
     }
     .font(.caption)
     .foregroundStyle(.secondary)

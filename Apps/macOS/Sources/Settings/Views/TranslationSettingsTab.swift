@@ -58,21 +58,21 @@ struct TranslationSettingsTab: View {
       }
       SettingsCardSection(title: "訳す先") {
         languageRow(
-          title: "訳す先の既定", detail: "原文が日本語以外のときに訳す言語です。パネルで別の言語を選ぶと、次からはその言語にします。",
+          title: "日本語以外の文", detail: "パネルで別の言語を選ぶと、次からはその言語にします。",
           selection: $model.form.translationDefaultTarget)
         UtterCardDivider()
         languageRow(
-          title: "日本語を選んだときの訳す先", detail: "原文が日本語のときに訳す言語です。",
+          title: "日本語の文", detail: nil,
           selection: $model.form.translationTargetForJapanese)
       }
       SettingsCardSection(title: "訳案") {
         UtterToggleRow(
-          title: "前面のアプリの文体を使う",
-          detail: "「アプリ別」のスタイル区分（ビジネスなど）を、訳案の言葉づかいの参考として送ります。",
+          title: "アプリに合わせた言葉づかいにする",
+          detail: "アプリの種類に合う文体の区分を、参考として送ります。アプリの名前は送りません。",
           isOn: $model.form.translationUsesAppStyle)
         UtterCardDivider()
         UtterToggleRow(
-          title: "置き換えた後にパネルを閉じる",
+          title: "置き換えたら閉じる",
           detail: "オフにすると、置き換えた後もパネルを開いたままにし、別の訳案で置き換え直したり元に戻したりできます。",
           isOn: $model.form.translationClosesAfterReplace)
         UtterCardDivider()
@@ -110,7 +110,7 @@ struct TranslationSettingsTab: View {
             .foregroundStyle(.secondary)
         }
         UtterCardDivider()
-        UtterSettingRow(title: "翻訳スタイル", detail: "直訳か自然か。どのトーンの訳案にも共通する訳し方です。") {
+        UtterSettingRow(title: "訳し方", detail: "どのトーンの訳案にも共通する訳し方です。") {
           Picker("翻訳スタイル", selection: $model.form.translationStyle) {
             ForEach(TranslationStyleChoice.allCases, id: \.self) { style in
               Text(TranslationMessage.name(of: style)).tag(style)
@@ -169,7 +169,7 @@ struct TranslationSettingsTab: View {
       }
       SettingsCardSection(title: "状況（@）", footer: Self.situationCaption) {
         UtterSettingRow(
-          title: "直近に使った状況",
+          title: "最近使った状況",
           detail: model.recentTranslationSituationCount == 0
             ? "保存している状況はありません。"
             : "\(model.recentTranslationSituationCount)件をこの Mac に保存しています。"
@@ -184,7 +184,7 @@ struct TranslationSettingsTab: View {
     }
   }
 
-  private func languageRow(title: String, detail: String, selection: Binding<String>)
+  private func languageRow(title: String, detail: String?, selection: Binding<String>)
     -> some View
   {
     UtterSettingRow(title: title, detail: detail) {

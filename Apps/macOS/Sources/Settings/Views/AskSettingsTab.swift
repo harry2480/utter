@@ -55,8 +55,8 @@ struct AskSettingsTab: View {
         }
         UtterCardDivider()
         UtterToggleRow(
-          title: "前面のアプリのスタイル区分を添える",
-          detail: "「アプリ別」のスタイル区分（ビジネスなど）を、回答の言葉づかいの参考として送ります。アプリの名前は送りません。",
+          title: "アプリに合わせた言葉づかいで答える",
+          detail: "アプリの種類に合う文体の区分を、参考として送ります。アプリの名前は送りません。",
           isOn: $model.form.askUsesAppStyle)
       }
       SettingsCardSection(title: "履歴", footer: Self.historyCaption) {
