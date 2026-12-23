@@ -6,7 +6,7 @@ import UtterPersistence
 
 /// 設定画面の「AIと料金」に出す使用量（AI-08, AC-22, AI-05, #297）。
 ///
-/// 選んだ期間（今月・先月・直近12か月）の推定費用の推移・内訳・回数と量・失敗と退避の回数と、上限までの残りを出す。
+/// 選んだ期間（今月・先月・直近12か月）の推定費用の推移・内訳・回数と量・失敗と退避の回数と、月末の見込みを出す（上限までの残りは「今月の料金」に出る）。
 /// 推定費用は記録した時点の単価表で計算した推定値で、請求額ではない。読むだけで、記録・送信はしない
 struct UsageStatisticsSections: View {
   @Bindable var statistics: UsageStatisticsModel
@@ -20,7 +20,8 @@ struct UsageStatisticsSections: View {
   let refreshCost: @MainActor () async -> Void
 
   var body: some View {
-    Group {
+    // 読み直しを1回にするため、`Group` ではなく1つのビューにまとめて `.task` を付ける
+    VStack(alignment: .leading, spacing: UtterSpacing.extraLarge) {
       switch statistics.state {
       case .loading:
         SettingsCardSection(title: "使用量") {
@@ -73,18 +74,16 @@ struct UsageStatisticsSections: View {
   }
 }
 
-/// 月の上限までの残り。上限がないとき・今月の統計を読めないときは出さない（理由は「今月の料金」に出る）
+/// 月の上限があるときの月末の見込みと、内訳に含まれない分。上限がないとき・今月の統計を読めないときは出さない（理由は「今月の料金」に出る）
 private struct BudgetProgressSection: View {
   let progress: MonthlyBudgetProgress?
   let display: CostDisplay?
 
   var body: some View {
     if let progress, let display {
-      SettingsCardSection(title: "月の上限までの残り") {
-        UtterValueRow(title: "残り（目安）", value: display.amount(progress.remaining))
-        UtterCardDivider()
+      SettingsCardSection(title: "月末の見込み") {
         UtterValueRow(
-          title: "月末の見込み（目安）", detail: "今のペースで使い続けた場合です。",
+          title: "推定費用（目安）", detail: "今のペースで使い続けた場合です。",
           value: progress.projectedMonthEnd.map(display.amount) ?? "3日目から出します")
         if let unattributed = progress.unattributed {
           UtterCardDivider()
@@ -201,12 +200,9 @@ private struct BreakdownGroup: View {
   var body: some View {
     SettingsSubheading(title)
     ForEach(lines, id: \.key) { line in
-      LabeledContent(line.displayName) {
-        VStack(alignment: .trailing, spacing: 2) {
-          Text(Self.costText(line))
-          Text("\(UsageStatisticsText.number(line.count)) 回").font(.caption)
-        }
-      }
+      UtterValueRow(
+        title: line.displayName, detail: "\(UsageStatisticsText.number(line.count)) 回",
+        value: Self.costText(line))
     }
   }
 

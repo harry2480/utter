@@ -21,8 +21,12 @@ struct PrivacySettingsTab: View {
           title: "アプリの利用状況", value: "送りません")
         UtterCardDivider()
         UtterValueRow(title: "音声", detail: voiceProcessingCaption, value: voiceProcessingLabel)
-      }
-      SettingsCardSection(title: "文章を整えるときに送るもの", footer: Self.contextCaption) {
+        UtterCardDivider()
+        UtterValueRow(title: "話した文", detail: Self.contextCaption, value: "許可したときだけ")
+        UtterCardDivider()
+        UtterValueRow(
+          title: "翻訳・質問・声で編集", detail: Self.requestCaption, value: "許可したときだけ")
+        UtterCardDivider()
         UtterSettingRow(title: "送信の許可") {
           Button("許可を見直す", action: { navigation.show(.ai) })
         }
@@ -53,7 +57,7 @@ struct PrivacySettingsTab: View {
         UtterSettingRow(
           title: "翻訳の履歴",
           detail: model.form.translationHistoryEnabled
-            ? "\(model.form.translationHistoryRetention.days) 日残します" : "残しません"
+            ? "\(model.form.translationHistoryRetention.days) 日残します" : Self.historyOffCaption
         ) {
           Button("設定を開く") { navigation.show(.translation) }
         }
@@ -61,7 +65,7 @@ struct PrivacySettingsTab: View {
         UtterSettingRow(
           title: "質問の履歴",
           detail: model.form.askHistoryEnabled
-            ? "\(model.form.askHistoryRetention.days) 日残します" : "残しません"
+            ? "\(model.form.askHistoryRetention.days) 日残します" : Self.historyOffCaption
         ) {
           Button("設定を開く") { navigation.show(.ask) }
         }
@@ -78,7 +82,7 @@ struct PrivacySettingsTab: View {
     }
   }
 
-  /// 「統計を消す」の確認を出しているか
+  /// 「記録した使用量」の「消す…」の確認を出しているか
   @State private var confirmsStatisticsRemoval = false
 
   /// AI-08: 統計に残すもの・残さないもの
@@ -87,9 +91,16 @@ struct PrivacySettingsTab: View {
     "話した内容・音声・入力先は残さず、外部へも送りません。推定費用は実際の請求額ではありません。",
   ].joined()
 
-  /// CTX-03: 送るもの・送らないもの
+  /// 履歴をオフにしているときの説明。オフにしても前の履歴は自動では消えない（TRN-12, ASK-08）
+  static let historyOffCaption = "新しくは残しません。前の履歴があれば、消すか期限が来るまで残ります。"
+
+  /// AC-06, CTX-03: 翻訳・質問・声で編集で送るもの
+  static let requestCaption =
+    "使ったときに、訳す文・質問と添えた文・選んだ文と編集の指示などを Claude へ送ります。"
+
+  /// CTX-03: 整えるときに送るもの・送らないもの
   static let contextCaption = [
-    "送るのは、整える文と、文体の区分・辞書の語だけです（送信に同意したときだけ）。",
+    "クラウドで整えるときに、整える文と、文体の区分・辞書の語だけを送ります。",
     "ウインドウ名・入力欄にすでにある文・URL（サイトのホスト名を含む）は送りません。",
   ].joined()
 

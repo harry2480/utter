@@ -4,7 +4,7 @@ import UtterAI
 import UtterCore
 import UtterPersistence
 
-/// 設定の「使用量」タブの状態（#297）
+/// 設定の「AIと料金」に出す使用量の状態（#297）
 @MainActor
 struct UsageStatisticsModelTests {
   private let calendar: Calendar = {

@@ -80,7 +80,11 @@ struct SettingsView: View {
     }
     .onDisappear { model.screenDisappeared() }
     .onChange(of: model.costInputsVersion) {
-      Task { await model.refreshCost() }
+      Task {
+        // 内訳と今月の合計を同じ時点でそろえる（合計だけ新しいと「内訳に含まれない分」が多く出る）
+        if navigation.selection == .ai { await usageStatistics.reload() }
+        await model.refreshCost()
+      }
     }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) {
       _ in model.saveImmediately()
@@ -473,7 +477,7 @@ private struct EstimatedCostView: View {
       UtterValueRow(title: "月の上限", value: display.limit ?? "上限なし")
       if let remaining = display.remaining {
         UtterCardDivider()
-        UtterValueRow(title: "予算の推定の残り", value: remaining)
+        UtterValueRow(title: "残り（目安）", value: remaining)
       }
       if let rateNote = display.rateNote {
         UtterCardDivider()

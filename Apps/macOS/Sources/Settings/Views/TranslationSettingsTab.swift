@@ -15,7 +15,7 @@ struct TranslationSettingsTab: View {
 
   /// 送るものと必要なものの説明（AC-06, CTX-03）
   static let sendingCaption = [
-    "選択したテキスト（翻訳ウィンドウの下の入力欄に打った文を含む）と、訳す先・トーン・翻訳スタイル・前面のアプリの文体・辞書の語を Claude へ送ります。",
+    "選択したテキスト（翻訳ウィンドウの下の入力欄に打った文を含む）と、訳す先・トーン・訳し方・前面のアプリの文体・辞書の語を Claude へ送ります。",
     "ウインドウ名・入力欄のほかの文・URL は送りません。",
     "送るには、「AIと料金」での送信の許可と Claude の API キーが要ります。月の上限を入れているときは、上限に収まるときだけ送ります。",
   ].joined()
@@ -35,14 +35,14 @@ struct TranslationSettingsTab: View {
   static let historyCaption = [
     "訳した原文と訳案を、この Mac の中だけに保存し、翻訳ウィンドウの左の一覧から開き直したり消したりできます（開き直した訳はコピーだけ使えます）。",
     "同期・送信はしません。残す期間を過ぎた履歴は自動で消します。",
-    "パスワード欄・機密アプリ・除外アプリで始めた翻訳は残しません。オフにしても残っている履歴は消えないため、消すときは「履歴を消す」を押してください。",
+    "パスワード欄・機密アプリ・「utter を使わないアプリ」で始めた翻訳は残しません。オフにしても残っている履歴は消えないため、消すときは「履歴を消す」を押してください。",
   ].joined()
 
   /// 「@」の状況の説明（TRN-06, CTX-03）
   static let situationCaption = [
     "翻訳パネルで「@」を打つと、相手・場面などの状況を足して訳し直せます。打った状況は、あなた自身の指示として Claude へ送ります。",
     "直近に使った状況は\(TranslationPreferences.maxRecentSituations)件までこの Mac にだけ保存し、候補に出します。",
-    "パスワード欄・機密アプリ・除外アプリで始めた翻訳では保存しません。",
+    "パスワード欄・機密アプリ・「utter を使わないアプリ」で始めた翻訳では保存しません。",
   ].joined()
 
   var body: some View {
@@ -111,7 +111,7 @@ struct TranslationSettingsTab: View {
         }
         UtterCardDivider()
         UtterSettingRow(title: "訳し方", detail: "どのトーンの訳案にも共通する訳し方です。") {
-          Picker("翻訳スタイル", selection: $model.form.translationStyle) {
+          Picker("訳し方", selection: $model.form.translationStyle) {
             ForEach(TranslationStyleChoice.allCases, id: \.self) { style in
               Text(TranslationMessage.name(of: style)).tag(style)
             }
