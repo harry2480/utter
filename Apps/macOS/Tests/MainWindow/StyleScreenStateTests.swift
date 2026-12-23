@@ -3,7 +3,7 @@ import Testing
 import UtterCore
 import UtterPersistence
 
-/// スタイル画面の状態と保存（#316）
+/// 文体の画面の状態と保存（#316）
 @MainActor
 struct StyleScreenStateTests {
   private let suite: TestDefaults
@@ -46,7 +46,7 @@ struct StyleScreenStateTests {
     }
     #expect(
       AppStyleGroup.allCases.map(\.style.styleName) == [
-        "簡潔", "丁寧", "技術語を保持", "コマンドを保護", "段落を整形",
+        "簡潔", "丁寧", "技術語を保つ", "コマンドを保つ", "段落を整える",
       ])
   }
 

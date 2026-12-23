@@ -24,7 +24,7 @@ struct MainWindowScene: Scene {
   ///   - petCorner: 画面の隅のペット。ペット画面で設定を変えたら読み直させる（#319）
   ///   - navigation: 選んでいる画面。メニューの「設定…」と ⌘, でも使う（#325）
   ///   - activation: 本体ウィンドウを開いている間だけ Dock と ⌘Tab に出す（#326）
-  ///   - settings: 設定画面の状態一式。「設定」に出す（#324）。スタイル画面から「アプリ別」を開くときにもタブを使う（#316）
+  ///   - settings: 設定画面の状態一式。「設定」に出す（#324）。文体の画面から「アプリ別」を開くときにもタブを使う（#316）
   ///   - dictionary: 辞書の編集の状態（#314）
   ///   - translation: 翻訳の流れ。「翻訳」の画面で、本体ウィンドウの中に出す（TRN-14）
   ///   - home: ホームの文字数・最近の入力の読み込みと録音ショートカット（#313, #328）
@@ -191,7 +191,8 @@ private struct MainWindowDetail: View {
         openSettings: { navigation.showSettings(.translation, in: settings.navigation) })
     case .home:
       HomeScreen(
-        models: home,
+        models: home, settings: settings.model,
+        openCostSettings: { navigation.showSettings(.ai, in: settings.navigation) },
         openPrivacySettings: { navigation.showSettings(.privacy, in: settings.navigation) },
         openRecordingSettings: { navigation.showSettings(.general, in: settings.navigation) })
     case .settings:

@@ -87,9 +87,9 @@ extension RefinementStyle {
     case .standard: "標準"
     case .concise: "簡潔（チャット）"
     case .polite: "丁寧（メール）"
-    case .technical: "技術語を保持（IDE）"
-    case .command: "コマンドを保護（ターミナル）"
-    case .document: "段落を整形（文書）"
+    case .technical: "技術語を保つ（IDE）"
+    case .command: "コマンドを保つ（ターミナル）"
+    case .document: "段落を整える（文書）"
     }
   }
 }

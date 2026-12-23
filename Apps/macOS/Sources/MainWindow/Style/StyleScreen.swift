@@ -2,7 +2,7 @@ import SwiftUI
 import UtterCore
 import UtterPersistence
 
-/// 本体ウィンドウの「スタイル」画面（CTX-01, #316）。
+/// 本体ウィンドウの「文体」の画面（CTX-01, #316）。
 ///
 /// 前面のアプリの区分（チャット・メール・コード・ターミナル・文書）ごとに、文体の名前と書き方の例を見せ、オン/オフを切り替える。
 /// アプリ・サイトごとの上書きは設定画面の「アプリ別」にあり、ここからはそこへ案内するだけにする（同じ項目を2か所に置かない）
@@ -16,7 +16,7 @@ struct StyleScreen: View {
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {
         UtterSectionHeader(
           title: "アプリに合わせた文体",
-          subtitle: "録音を始めたときに前面にあるアプリに合わせて、整形の文体を選びます。オフにした区分のアプリでは文体を変えません（標準）")
+          subtitle: "録音を始めたときに前面にあるアプリに合わせて、文体を選びます。オフにした区分のアプリでは文体を変えません（標準）")
         if model.saveFailed {
           Text("設定を保存できませんでした。もう一度変えてください")
             .font(UtterTypography.caption)
@@ -33,7 +33,7 @@ struct StyleScreen: View {
               get: { model.state.isEnabled(group) },
               set: { model.setEnabled($0, for: group) }))
         }
-        Text("例は書き方の違いの目安です。実際の結果は、整形の実行先や話した内容によって変わります")
+        Text("例は書き方の違いの目安です。実際の結果は、文章を整える場所や話した内容によって変わります")
           .font(UtterTypography.caption)
           .foregroundStyle(UtterTheme.windowSecondaryText)
           .fixedSize(horizontal: false, vertical: true)
@@ -92,7 +92,7 @@ private struct StyleExample: View {
   var body: some View {
     VStack(alignment: .leading, spacing: UtterSpacing.extraSmall) {
       line(label: "話した言葉", text: spoken)
-      line(label: "整形した後", text: written)
+      line(label: "整えた後", text: written)
     }
     .padding(UtterSpacing.small)
     .frame(maxWidth: .infinity, alignment: .leading)

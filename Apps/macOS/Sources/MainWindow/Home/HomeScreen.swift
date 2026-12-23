@@ -16,12 +16,16 @@ struct HomeScreenModels {
 
 /// 本体ウィンドウの「ホーム」画面（WIN-04, AI-08, #313, #328）。
 ///
-/// 上から、録音ショートカットの案内・今日の文字数と連続日数・過去30日の文字数の棒グラフ・最近の入力を出す。
+/// 上から、録音ショートカットの案内・今日の文字数と連続日数と今月の料金・過去30日の文字数の棒グラフ・最近の入力を出す。
 /// 挨拶（名前は出さない）は画面の見出しに出す（`MainWindowDetail`）。
 /// 「使用量を記録しない」設定のときは、その旨と設定（プライバシー）への案内を出す。
 /// 最近の入力は入力履歴が有効なときだけ出し、無効なときは入力履歴のウインドウへの案内を出す。最近の入力はコピー・削除できる。記録・送信はしない
 struct HomeScreen: View {
   let models: HomeScreenModels
+  /// 今月の推定費用（設定の「AIと料金」と同じもの）
+  let settings: SettingsModel
+  /// 設定の「AIと料金」を出す
+  let openCostSettings: () -> Void
   /// 設定の「プライバシー」（「使用量を記録する」がある）を出す
   let openPrivacySettings: () -> Void
   /// 設定の「一般」を出す
@@ -39,6 +43,11 @@ struct HomeScreen: View {
     // 最近の入力は文字数の読み込みを待たずに読む（待つ間に画面を離れても、離れた後に読み始めない）
     .task { await models.usage.reload() }
     .task { await models.recentInputs.reload() }
+    // 為替レートなど、ほかで保存された値を取り込んでから計算する。設定の保存が後になっても、変わったら計算し直す
+    .task(id: settings.costInputsVersion) {
+      settings.adoptExternalChanges()
+      await settings.refreshCost()
+    }
     // 開いたまま日付が変わったら、今日と30日の並びを読み直す
     .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
       Task { await models.usage.reload() }
@@ -46,6 +55,7 @@ struct HomeScreen: View {
     // 入力履歴のウインドウでの変更は `InputHistoryScene` の知らせで読み直す。念のため、ウインドウが前面に来るたびにも読み直す
     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
       Task { await models.recentInputs.reload() }
+      Task { await settings.refreshCost() }
     }
     // 開いたまま録音で入力履歴に保存されたら読み直す
     .onReceive(NotificationCenter.default.publisher(for: .utterInputHistorySaved)) { _ in
@@ -69,12 +79,22 @@ struct HomeScreen: View {
         ) {
           Button("設定で開く", action: openPrivacySettings)
         }
+        UtterCardDivider()
+        costRow
       }
     case .failed:
       HomeFailureText(text: "文字数を読み込めませんでした。画面を開き直してください")
+      UtterCard { costRow }
     case .recorded(let overview):
-      HomeUsageView(overview: overview)
+      HomeUsageView(overview: overview, costRow: costRow)
     }
+  }
+
+  /// 今月の料金。文字数の記録とは別に数えているため、記録しない設定でも出す
+  private var costRow: HomeCostRow {
+    HomeCostRow(
+      state: HomeCostState(cost: settings.cost, display: settings.costDisplay(for:)),
+      openCostSettings: openCostSettings)
   }
 }
 
@@ -230,9 +250,31 @@ private struct HomeRecentInputRow: View {
   }
 }
 
-/// 今日の文字数・連続日数・30日の推移
+/// 今月の料金（目安）。「内訳を見る」で設定の「AIと料金」を開く
+private struct HomeCostRow: View {
+  let state: HomeCostState
+  let openCostSettings: () -> Void
+
+  var body: some View {
+    UtterSettingRow(
+      title: "今月の料金（目安）", detail: state.detail.isEmpty ? nil : state.detail
+    ) {
+      HStack(spacing: UtterSpacing.medium) {
+        Text(state.value)
+          .font(UtterTypography.rowTitle.weight(.semibold))
+          .foregroundStyle(UtterTheme.windowText)
+          .accessibilityLabel("今月の料金")
+          .accessibilityValue(state.value)
+        Button("内訳を見る", action: openCostSettings)
+      }
+    }
+  }
+}
+
+/// 今日の文字数・連続日数・今月の料金・30日の推移
 private struct HomeUsageView: View {
   let overview: HomeUsageOverview
+  let costRow: HomeCostRow
 
   var body: some View {
     VStack(alignment: .leading, spacing: UtterSpacing.extraLarge) {
@@ -241,6 +283,8 @@ private struct HomeUsageView: View {
         UtterCardDivider()
         UtterValueRow(
           title: "連続日数", detail: "音声入力した日が続いている日数です", value: overview.streakText)
+        UtterCardDivider()
+        costRow
       }
 
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {

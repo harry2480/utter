@@ -3,10 +3,10 @@ import Testing
 /// 本体ウィンドウの画面の切り替え（#306）
 @MainActor
 struct MainWindowNavigationTests {
-  @Test("サイドバーはホーム・辞書・スタイル・翻訳・ペット・設定の順に並ぶ（翻訳は TRN-14）") func sidebarOrder() {
+  @Test("サイドバーはホーム・辞書・文体・翻訳・ペット・設定の順に並ぶ（翻訳は TRN-14）") func sidebarOrder() {
     #expect(
       MainWindowRoute.allCases == [.home, .dictionary, .style, .translation, .pet, .settings])
-    #expect(MainWindowRoute.allCases.map(\.title) == ["ホーム", "辞書", "スタイル", "翻訳", "ペット", "設定"])
+    #expect(MainWindowRoute.allCases.map(\.title) == ["ホーム", "辞書", "文体", "翻訳", "ペット", "設定"])
   }
 
   @Test("名前とアイコンは画面ごとに異なる") func titlesAndIconsAreUnique() {
@@ -50,7 +50,7 @@ struct MainWindowNavigationTests {
     #expect(settings.selection == .privacy)
   }
 
-  @Test("スタイル画面の「設定で開く」は「設定」の「アプリ別」を出す（#316, #325）")
+  @Test("文体の画面の「設定で開く」は「設定」の「アプリ別」を出す（#316, #325）")
   func showSettingsWithTab() {
     let navigation = MainWindowNavigation(selection: .style)
     let settings = SettingsNavigation()

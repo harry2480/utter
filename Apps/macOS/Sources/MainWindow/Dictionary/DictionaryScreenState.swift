@@ -19,7 +19,7 @@ enum DictionaryScreenSection: String, CaseIterable, Identifiable, Sendable {
   var summary: String {
     switch self {
     case .terms:
-      "固有名詞や専門用語など、表記を保ちたい語を登録します。辞書語は整形に渡り、クラウド整形（Claude / ChatGPT）や Edit Mode を使うときは、スタイル区分と一緒にクラウドへ送ります。パスワードなどの秘密情報は登録しないでください"
+      "固有名詞や専門用語など、表記を保ちたい語を登録します。文章を整えるときに使います。Claude か ChatGPT で整えるときと、「声で編集」・翻訳を使うときは、文体の区分と一緒に外へ送ります。パスワードなどの秘密情報は登録しないでください"
     case .rules:
       "聞き取りや変換の誤りを、決まった表記に置き換えます。置換はこの Mac の中で行い、ルールはクラウドへ送りません"
     }

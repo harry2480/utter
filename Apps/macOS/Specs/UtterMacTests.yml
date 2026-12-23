@@ -96,6 +96,8 @@ targets:
       # ホームの最近の入力と録音ショートカットの案内の状態（#328）
       - path: Sources/MainWindow/Home/HomeRecentInputsState.swift
       - path: Sources/MainWindow/Home/HomeShortcutGuide.swift
+      # ホームの「今月の料金」の文字（WIN-04, AI-05）
+      - path: Sources/MainWindow/Home/HomeCostState.swift
       # 録音の割り込みの値（録音エンジンのアダプターは含めない）
       - path: Sources/Audio/MacRecordingInterruptions.swift
     dependencies:
