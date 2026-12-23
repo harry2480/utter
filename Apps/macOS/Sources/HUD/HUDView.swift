@@ -28,7 +28,7 @@ struct HUDView: View {
   /// 波形の大きさ（仮置き。バー 40 本 × 2pt と間隔 1.5pt が収まる幅）
   private static let waveformSize = CGSize(width: 140, height: 20)
   private static let waveformBarWidth: CGFloat = 2
-  /// 小さめのときの波形の幅（バー 40 本 × 1.25pt と間隔 0.75pt が収まる幅。経過時間「00:00 / 00:00」を省かずに並べる）
+  /// 小さめのときの波形の幅（バー 40 本 × 1.25pt と間隔 0.75pt が収まる幅。経過時間「00:00」を省かずに並べる）
   private static let smallWaveformWidth: CGFloat = 80
 
   let presentation: HUDPresentation
@@ -90,7 +90,7 @@ struct HUDView: View {
             .font(.callout.monospacedDigit())
             .foregroundStyle(UtterTheme.hudSecondary)
             .lineLimit(1)
-            // 最大録音時間が長い（`59:59 / 60:00`）ときも省かず、縮めるのは Spacer の側にする
+            // 経過時間が長い（`59:59`）ときも省かず、縮めるのは Spacer の側にする
             .fixedSize()
         }
       } else {
