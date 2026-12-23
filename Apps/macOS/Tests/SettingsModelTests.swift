@@ -7,7 +7,7 @@ import UtterPersistence
 /// テストごとに専用の suite の UserDefaults を作り、終わったら消す
 final class TestDefaults {
   let defaults: UserDefaults
-  private let name: String
+  let name: String
 
   init() throws {
     name = "utter-mac-tests-\(UUID().uuidString)"

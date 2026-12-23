@@ -201,6 +201,22 @@ public struct InputHistoryStore: Sendable {
     }
   }
 
+  /// 保存期間を過ぎた履歴を削除する。無期限なら何もしない。削除した件数を返す
+  ///
+  /// `retention` は書き込みの中で最新の設定を読む。書き込みを待つ間に利用者が期間を延ばしても、前の期間で消さない
+  @discardableResult
+  public func removeExpired(retention: @Sendable () -> InputHistoryRetention, now: Date) throws
+    -> Int
+  {
+    try database.writer.write { db in
+      guard let cutoff = retention().cutoff(at: now) else { return 0 }
+      try db.execute(
+        sql: "DELETE FROM inputHistory WHERE createdAt < ?",
+        arguments: [cutoff.timeIntervalSince1970])
+      return db.changesCount
+    }
+  }
+
   /// 履歴をすべて削除する。履歴を無効にしたとき、利用者が消去を選んだときに使う。
   ///
   /// 削除を書き込む前に全削除の世代を進め、それより前に始めた保存が後から書き込まれないようにする

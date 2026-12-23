@@ -25,8 +25,22 @@ struct InputHistoryRecorderTests {
     let database = database
     let whenWriting = enabledWhenWriting ?? enabled
     return InputHistoryRecorder(
-      settingsStore: store, historyEnabled: { whenWriting }, database: { database },
+      settingsStore: store, historyEnabled: { whenWriting },
+      retention: Self.retention(in: suite), database: { database },
       now: { RefinementSettings.now })
+  }
+
+  /// 書き込みの中で、保存済みの保存期間を読む
+  private static func retention(
+    in suite: TestDefaults
+  ) -> @Sendable () -> InputHistoryRetention {
+    let name = suite.name
+    return {
+      UserDefaults(suiteName: name).map {
+        AppSettingsStore(defaults: $0).load().macHistoryRetention
+      }
+        ?? .unlimited
+    }
   }
 
   private func entries() throws -> [InputHistoryEntry] {
@@ -51,8 +65,8 @@ struct InputHistoryRecorderTests {
     let database = database
     var notified = 0
     let recorder = InputHistoryRecorder(
-      settingsStore: store, historyEnabled: { true }, database: { database },
-      now: { RefinementSettings.now }, didSave: { notified += 1 })
+      settingsStore: store, historyEnabled: { true }, retention: { .unlimited },
+      database: { database }, now: { RefinementSettings.now }, didSave: { notified += 1 })
 
     await recorder.record("本文", session: SessionID(), sensitivity: { Self.safeInput })
     #expect(notified == 1)
@@ -102,7 +116,8 @@ struct InputHistoryRecorderTests {
     let store = AppSettingsStore(defaults: suite.defaults)
     try store.save(AppSettings(historyEnabled: true))
     let recorder = InputHistoryRecorder(
-      settingsStore: store, historyEnabled: { true }, database: { throw CancellationError() })
+      settingsStore: store, historyEnabled: { true }, retention: { .unlimited },
+      database: { throw CancellationError() })
 
     let outcome = await recorder.save("本文", session: SessionID(), sensitivity: { Self.safeInput })
 
@@ -134,6 +149,34 @@ struct InputHistoryRecorderTests {
     #expect(
       await recorder.save("本文", session: SessionID(), sensitivity: { Self.safeInput }) == .saved)
     #expect(try entries().map(\.text) == ["本文"])
+  }
+
+  @Test("7章: データベースを待つ間に保存期間を延ばしたら、前の期間で消さない（起動時・保存の前）")
+  func extendingRetentionWhileWaitingKeepsEntries() async throws {
+    let store = AppSettingsStore(defaults: suite.defaults)
+    let decision = SensitiveInputPolicy().decide(Self.safeInput)
+    try InputHistoryStore(database: database).record(
+      "40日前", session: SessionID(),
+      at: RefinementSettings.now.addingTimeInterval(-40 * 24 * 60 * 60),
+      historyEnabled: { true }, sensitivity: { decision })
+    let shorter = AppSettings(historyEnabled: true, macHistoryRetention: .sevenDays)
+    let longer = AppSettings(historyEnabled: true, macHistoryRetention: .ninetyDays)
+    let database = database
+    let recorder = InputHistoryRecorder(
+      settingsStore: store, historyEnabled: { true }, retention: Self.retention(in: suite),
+      database: {
+        try store.save(longer)
+        return database
+      }, now: { RefinementSettings.now })
+
+    try store.save(shorter)
+    await recorder.removeExpired()
+    #expect(try entries().map(\.text) == ["40日前"])
+
+    try store.save(shorter)
+    #expect(
+      await recorder.save("本文", session: SessionID(), sensitivity: { Self.safeInput }) == .saved)
+    #expect(try entries().map(\.text) == ["本文", "40日前"])
   }
 
   // MARK: 入力先の状態

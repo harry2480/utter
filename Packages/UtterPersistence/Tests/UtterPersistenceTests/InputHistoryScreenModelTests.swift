@@ -62,7 +62,10 @@ struct InputHistoryScreenModelTests {
     // 一時 DB（メモリ上）
     database = try UtterDatabase.inMemory()
     historyStore = InputHistoryStore(database: database)
-    model = InputHistoryScreenModel(settingsStore: settingsStore, historyStore: historyStore)
+    // 保存期間の判定が実行日に左右されないよう、現在時刻を保存日時に合わせる
+    let now = createdAt
+    model = InputHistoryScreenModel(
+      settingsStore: settingsStore, historyStore: historyStore, now: { now })
   }
 
   /// 保存済みの設定に従って記録する（録音から挿入までの結線と同じ読み方）
