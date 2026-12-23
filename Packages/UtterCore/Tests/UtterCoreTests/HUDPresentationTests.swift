@@ -7,9 +7,9 @@ struct HUDPresentationTests {
     "REC-03: 各段階の状態を文言にする",
     arguments: [
       (HUDStatus.recording, HUDIndicator.recording, "録音中"),
-      (.recognizing, .processing, "認識中"),
-      (.refining, .processing, "整形中"),
-      (.inserting, .processing, "挿入中"),
+      (.recognizing, .processing, "文字にしています"),
+      (.refining, .processing, "整えています"),
+      (.inserting, .processing, "入れています"),
     ])
   func statusText(status: HUDStatus, indicator: HUDIndicator, title: String) throws {
     let presentation = try #require(HUDPresentation(HUDContent(status: status, notice: nil)))
@@ -24,9 +24,9 @@ struct HUDPresentationTests {
     "REC-03: 失敗した段階を文言にする",
     arguments: [
       (SessionFailure.recording, "録音に失敗しました"),
-      (.recognition, "認識に失敗しました"),
-      (.refinement, "整形に失敗しました"),
-      (.insertion, "挿入に失敗しました"),
+      (.recognition, "文字にできませんでした"),
+      (.refinement, "整えられませんでした"),
+      (.insertion, "入れられませんでした"),
     ])
   func failureText(failure: SessionFailure, title: String) throws {
     let presentation = try #require(
@@ -40,7 +40,7 @@ struct HUDPresentationTests {
     "REC-03, REC-04: 失敗の理由を2行目に出し、読み上げる",
     arguments: [
       (
-        HUDNotice.speechRecognitionNotConfigured, SessionFailure.recognition, "認識に失敗しました",
+        HUDNotice.speechRecognitionNotConfigured, SessionFailure.recognition, "文字にできませんでした",
         "音声認識が設定されていません"
       ),
       (.microphoneAccessDenied, .recording, "録音に失敗しました", "マイクの使用が許可されていません"),
@@ -75,7 +75,7 @@ struct HUDPresentationTests {
     let processing = try #require(
       HUDPresentation(HUDContent(status: .recognizing, notice: notice)))
     #expect(processing.indicator == .processing)
-    #expect(processing.title == "認識中")
+    #expect(processing.title == "文字にしています")
     #expect(processing.messages == [text])
 
     // セッション終了後に通知だけを残しているときは、通知を1行目に出す
@@ -96,10 +96,10 @@ struct HUDPresentationTests {
       (HUDContent(status: .recording, notice: nil), nil),
       (HUDContent(status: .recognizing, notice: nil), nil),
       (HUDContent(status: .inserting, notice: nil), nil),
-      (HUDContent(status: .failed(.insertion), notice: nil), "挿入に失敗しました"),
+      (HUDContent(status: .failed(.insertion), notice: nil), "入れられませんでした"),
       (
         HUDContent(status: .recognizing, notice: .maxRecordingDurationReached),
-        "認識中。最大録音時間に達したため、録音を停止しました"
+        "文字にしています。最大録音時間に達したため、録音を停止しました"
       ),
       (
         HUDContent(status: nil, notice: .audioBufferLimitReached),
@@ -115,31 +115,31 @@ struct HUDPresentationTests {
     let presentation = try #require(
       HUDPresentation(HUDContent(status: .refining, notice: .maxRecordingDurationReached)))
 
-    #expect(presentation.accessibilityLabel == "整形中。最大録音時間に達したため、録音を停止しました")
+    #expect(presentation.accessibilityLabel == "整えています。最大録音時間に達したため、録音を停止しました")
   }
 
   @Test(
     "AC-16, AI-06: 退避の通知を種類ごとの文言にする",
     arguments: [
-      (RefinementFallbackNotice.consentNotGranted, "クラウドへの送信に同意していないため、ローカルで整形しました"),
-      (.sensitiveInput, "入力先が機密入力のため、ローカルで整形しました"),
-      (.timeout, "クラウド整形の応答が時間内に届かなかったため、ローカルで整形しました"),
-      (.authenticationExpired, "クラウド整形の API キーが無効になっているため、ローカルで整形しました"),
-      (.quotaExceeded, "クラウド整形の利用枠が不足しているため、ローカルで整形しました"),
-      (.budgetExceeded, "月次予算の上限を超えるため、ローカルで整形しました"),
-      (.budgetUnverifiable, "単価表にモデルがないなどで、月次予算に収まるかを確かめられないため、ローカルで整形しました"),
-      (.networkUnavailable, "ネットワークに接続できないため、ローカルで整形しました"),
-      (.invalidResponse, "クラウド整形の応答を解釈できなかったため、ローカルで整形しました"),
-      (.providerCancelled, "クラウド整形が中断されたため、ローカルで整形しました"),
-      (.validationFailed, "クラウド整形の結果が検証を通らなかったため、ローカルで整形しました"),
+      (RefinementFallbackNotice.consentNotGranted, "クラウドへの送信に同意していないため、この Mac で整えました"),
+      (.sensitiveInput, "入力先が機密入力のため、この Mac で整えました"),
+      (.timeout, "クラウド整形の応答が時間内に届かなかったため、この Mac で整えました"),
+      (.authenticationExpired, "クラウド整形の API キーが無効になっているため、この Mac で整えました"),
+      (.quotaExceeded, "クラウド整形の利用枠が不足しているため、この Mac で整えました"),
+      (.budgetExceeded, "月次予算の上限を超えるため、この Mac で整えました"),
+      (.budgetUnverifiable, "単価表にモデルがないなどで、月次予算に収まるかを確かめられないため、この Mac で整えました"),
+      (.networkUnavailable, "ネットワークに接続できないため、この Mac で整えました"),
+      (.invalidResponse, "クラウド整形の応答を解釈できなかったため、この Mac で整えました"),
+      (.providerCancelled, "クラウド整形が中断されたため、この Mac で整えました"),
+      (.validationFailed, "クラウド整形の結果が検証を通らなかったため、この Mac で整えました"),
     ])
   func fallbackText(fallback: RefinementFallbackNotice, text: String) throws {
     let presentation = try #require(
       HUDPresentation(HUDContent(status: .inserting, notice: .refinementFellBack(fallback))))
-    #expect(presentation.title == "挿入中")
+    #expect(presentation.title == "入れています")
     #expect(presentation.messages == [text])
     // 処理中でも通知があれば読み上げる
-    #expect(presentation.announcement == "挿入中。\(text)")
+    #expect(presentation.announcement == "入れています。\(text)")
   }
 
   @Test("AC-16, AI-06: 退避の種類ごとに文言が異なる")
@@ -167,7 +167,7 @@ struct HUDPresentationTests {
         HUDContent(
           status: .failed(.recognition), notice: .cloudSpeechRecognitionFailed(failure))))
     #expect(presentation.indicator == .failure)
-    #expect(presentation.title == "認識に失敗しました")
+    #expect(presentation.title == "文字にできませんでした")
     #expect(presentation.messages == [text])
   }
 
@@ -189,15 +189,15 @@ struct HUDPresentationTests {
           notices: [.maxRecordingDurationReached, .refinementFellBack(.networkUnavailable)])))
 
     #expect(presentation.indicator == .processing)
-    #expect(presentation.title == "整形中")
+    #expect(presentation.title == "整えています")
     #expect(
       presentation.messages == [
-        "最大録音時間に達したため、録音を停止しました", "ネットワークに接続できないため、ローカルで整形しました",
+        "最大録音時間に達したため、録音を停止しました", "ネットワークに接続できないため、この Mac で整えました",
       ])
     #expect(presentation.message == "最大録音時間に達したため、録音を停止しました")
     #expect(
       presentation.accessibilityLabel
-        == "整形中。最大録音時間に達したため、録音を停止しました。ネットワークに接続できないため、ローカルで整形しました")
+        == "整えています。最大録音時間に達したため、録音を停止しました。ネットワークに接続できないため、この Mac で整えました")
     #expect(presentation.announcement == presentation.accessibilityLabel)
   }
 
@@ -210,10 +210,10 @@ struct HUDPresentationTests {
 
     #expect(presentation.indicator == .notice)
     #expect(presentation.title == "録音できる音声の上限に達したため、録音を停止しました")
-    #expect(presentation.messages == ["クラウド整形の応答が時間内に届かなかったため、ローカルで整形しました"])
+    #expect(presentation.messages == ["クラウド整形の応答が時間内に届かなかったため、この Mac で整えました"])
     #expect(
       presentation.announcement
-        == "録音できる音声の上限に達したため、録音を停止しました。クラウド整形の応答が時間内に届かなかったため、ローカルで整形しました")
+        == "録音できる音声の上限に達したため、録音を停止しました。クラウド整形の応答が時間内に届かなかったため、この Mac で整えました")
   }
 
   @Test("REC-04, AC-16: 失敗の理由と退避の通知が重なったら、失敗の理由を先に出す")
@@ -263,7 +263,7 @@ struct HUDPresentationTests {
     // 失敗は直前の通知に含まれていても読み上げる
     let failure = try presentation(.failed(.insertion), [fallback])
     #expect(
-      failure.announcement(after: inserting) == "挿入に失敗しました。クラウド整形の応答が時間内に届かなかったため、ローカルで整形しました")
+      failure.announcement(after: inserting) == "入れられませんでした。クラウド整形の応答が時間内に届かなかったため、この Mac で整えました")
   }
 
   // MARK: - Realtime Preview（2.2節, AC-03）
@@ -271,11 +271,11 @@ struct HUDPresentationTests {
   private static let transcript = HUDTranscript(confirmedText: "今日は", provisionalText: "いい天気")
 
   @Test(
-    "AC-03: 認識テキストは録音中・認識中だけ持ち、他の段階と通知だけの表示では捨てる",
+    "AC-03: 認識テキストは録音中・認識中・整形中だけ持ち、他の段階と通知だけの表示では捨てる",
     arguments: [
       (HUDContent(status: .recording, notice: nil), true),
       (HUDContent(status: .recognizing, notice: .maxRecordingDurationReached), true),
-      (HUDContent(status: .refining, notice: nil), false),
+      (HUDContent(status: .refining, notice: nil), true),
       (HUDContent(status: .inserting, notice: nil), false),
       (HUDContent(status: .failed(.recognition), notice: nil), false),
       (HUDContent(status: nil, notice: .audioBufferLimitReached), false),
@@ -305,7 +305,7 @@ struct HUDPresentationTests {
       HUDPresentation(
         HUDContent(status: .recognizing, notice: .audioBufferLimitReached),
         transcript: Self.transcript))
-    #expect(limited.accessibilityLabel == "認識中。録音できる音声の上限に達したため、録音を停止しました")
+    #expect(limited.accessibilityLabel == "文字にしています。録音できる音声の上限に達したため、録音を停止しました")
   }
 
   @Test("AC-03, REC-03: 認識テキストだけが変わったときは通知を読み上げ直さない")
@@ -319,7 +319,7 @@ struct HUDPresentationTests {
 
     let failed = try #require(
       HUDPresentation(HUDContent(status: .failed(.recognition), notice: nil)))
-    #expect(failed.announcement(after: updated) == "認識に失敗しました")
+    #expect(failed.announcement(after: updated) == "文字にできませんでした")
   }
 
   @Test("AC-03, REC-06: 文字列表現・リフレクションに認識テキストを出さない")

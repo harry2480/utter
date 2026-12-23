@@ -104,7 +104,7 @@ struct HUDView: View {
             .fixedSize()
         }
       } else {
-        // 入力完了の「〇〇 へ入力しました（反映を確認できません）」の但し書きを省かないよう、折り返して全文を出す
+        // 入力完了の「〇〇 に入れました（反映を確認できません）」の但し書きを省かないよう、折り返して全文を出す
         Text(presentation.title)
           .font(.headline)
           .fixedSize(horizontal: false, vertical: true)

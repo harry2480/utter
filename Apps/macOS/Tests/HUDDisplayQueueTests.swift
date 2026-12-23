@@ -63,13 +63,13 @@ struct HUDDisplayQueueTests {
     var queue = HUDDisplayQueue()
     let failed = try presentation(.failed(.recognition))
     queue.requestShow(failed)
-    #expect(queue.flush() == [.show(failed, announcement: "認識に失敗しました", startsDisplay: true)])
+    #expect(queue.flush() == [.show(failed, announcement: "文字にできませんでした", startsDisplay: true)])
 
     queue.requestHide()
     queue.requestShow(failed)
     // 同じ flush で隠してから出すときも、表示し始めとして見た目を読み直す（#311）
     #expect(
-      queue.flush() == [.hide, .show(failed, announcement: "認識に失敗しました", startsDisplay: true)])
+      queue.flush() == [.hide, .show(failed, announcement: "文字にできませんでした", startsDisplay: true)])
   }
 
   @Test("AC-03, REC-03: 認識テキストだけが変わったときは通知を読み上げ直さない")

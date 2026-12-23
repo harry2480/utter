@@ -19,12 +19,12 @@ struct HUDSessionInfoPresentationTests {
   }
 
   @Test(
-    "REC-05: 経過時間と最大録音時間を分:秒で出す",
+    "REC-05: 経過時間を分:秒で出し、最大録音時間で止める",
     arguments: [
-      (Duration.seconds(7), Duration.seconds(300) as Duration?, "0:07 / 5:00"),
-      (.milliseconds(65_900), .seconds(300), "1:05 / 5:00"),
-      (.seconds(400), .seconds(300), "5:00 / 5:00"),
-      (.seconds(-1), .seconds(90), "0:00 / 1:30"),
+      (Duration.seconds(7), Duration.seconds(300) as Duration?, "0:07"),
+      (.milliseconds(65_900), .seconds(300), "1:05"),
+      (.seconds(400), .seconds(300), "5:00"),
+      (.seconds(-1), .seconds(90), "0:00"),
       (.seconds(605), nil, "10:05"),
     ] as [(Duration, Duration?, String)])
   func recordingTimeText(elapsed: Duration, limit: Duration?, text: String) {
@@ -61,7 +61,7 @@ struct HUDSessionInfoPresentationTests {
     let recording = try presentation(.recording, info: info)
 
     #expect(recording.title == "録音中")
-    #expect(recording.recordingTimeText == "0:07 / 5:00")
+    #expect(recording.recordingTimeText == "0:07")
     #expect(recording.inputLevelBars == 3)
     #expect(recording.chips == ["自然な文", "Slack：簡潔", "ローカルSTT"])
     let stop = HUDKeyHint(key: "⌥Space", action: "停止")
@@ -125,7 +125,7 @@ struct HUDSessionInfoPresentationTests {
         inputLevel: HUDInputLevel(bars: 3), keyHints: Self.hints))
 
     #expect(processing.stage == stage)
-    let cancel = HUDKeyHint(key: "Esc", action: "キャンセル（挿入しません）")
+    let cancel = HUDKeyHint(key: "Esc", action: "キャンセル（入れません）")
     #expect(processing.keyHints == (cancellable ? [cancel] : []))
     // 録音中だけの情報は出さない
     #expect(processing.recordingTimeText == nil)
@@ -153,7 +153,7 @@ struct HUDSessionInfoPresentationTests {
       speechRecognition: .cloud)
     let recognizing = try presentation(.recognizing, info: HUDSessionInfo(details: cloud))
     #expect(recognizing.destination == "OpenAI へ送信")
-    #expect(recognizing.accessibilityLabel == "認識中。OpenAI へ送信")
+    #expect(recognizing.accessibilityLabel == "文字にしています。OpenAI へ送信")
     // 録音中はまだ送らない
     #expect(try presentation(.recording, info: HUDSessionInfo(details: cloud)).destination == nil)
 
@@ -179,15 +179,15 @@ struct HUDSessionInfoPresentationTests {
     let confirmed = try presentation(
       nil, insertion: HUDInsertion(appName: "Slack", isConfirmed: true))
     #expect(confirmed.indicator == .completed)
-    #expect(confirmed.title == "Slack に挿入しました")
+    #expect(confirmed.title == "Slack に入れました")
     #expect(confirmed.messages.isEmpty)
-    #expect(confirmed.announcement == "Slack に挿入しました")
+    #expect(confirmed.announcement == "Slack に入れました")
     #expect(confirmed.stage == nil)
     #expect(confirmed.keyHints.isEmpty)
 
     let unconfirmed = try presentation(
       nil, insertion: HUDInsertion(appName: "Slack", isConfirmed: false))
-    #expect(unconfirmed.title == "Slack へ入力しました（反映を確認できません）")
+    #expect(unconfirmed.title == "Slack に入れました（反映を確認できません）")
 
     // 入力欄を読めないアプリ（Electron 製）へ貼り付けたときは、但し書きを付けずに貼り付けたことだけを言う
     let pasted = try presentation(
@@ -204,7 +204,7 @@ struct HUDSessionInfoPresentationTests {
     let completed = try presentation(
       nil, notices: [notice], insertion: HUDInsertion(appName: "Mail", isConfirmed: true))
 
-    #expect(completed.title == "Mail に挿入しました")
+    #expect(completed.title == "Mail に入れました")
     #expect(completed.messages == [HUDPresentation.text(for: notice)])
     #expect(completed.announcement(after: inserting) == completed.accessibilityLabel)
   }
@@ -373,12 +373,12 @@ struct HUDControllerSessionInfoTests {
     let t0 = clock.now
     machine.start(at: t0)
     controller.update(from: machine)
-    #expect(controller.presentation?.recordingTimeText == "0:00 / 5:00")
+    #expect(controller.presentation?.recordingTimeText == "0:00")
     #expect(scheduler.deadline == t0 + .seconds(1))
 
     clock.advance(by: .seconds(1))
     scheduler.fire()
-    #expect(controller.presentation?.recordingTimeText == "0:01 / 5:00")
+    #expect(controller.presentation?.recordingTimeText == "0:01")
     #expect(scheduler.deadline == t0 + .seconds(2))
 
     machine.stopRecording(at: clock.now)
@@ -608,7 +608,7 @@ struct HUDControllerSessionInfoTests {
     controller.recordInsertion(HUDInsertion(appName: "Slack", isConfirmed: true), for: session)
     _ = try machine.handle(event(machine, .insertionCompleted))
     controller.update(from: machine)
-    #expect(controller.presentation?.title == "Slack に挿入しました")
+    #expect(controller.presentation?.title == "Slack に入れました")
     #expect(controller.presentation?.indicator == .completed)
     let expiry = clock.now + HUDConfiguration.defaultCompletionDisplayDuration
     #expect(scheduler.deadline == expiry)

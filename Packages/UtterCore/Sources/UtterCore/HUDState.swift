@@ -55,7 +55,7 @@ public struct HUDState: Hashable, Sendable {
   /// `failureNotice` は失敗の表示に添える理由で、録音の停止理由の通知より優先して表示する。
   /// 失敗の表示に入ったときに渡した値を、失敗の表示を終えるまで保つ（表示中に `nil` で呼んでも消さない）。
   /// `error` 以外では使わない。
-  /// - Parameter maxRecordingDuration: 最大録音時間。録音中の経過時間の表示に添える（`nil` なら経過時間だけ）
+  /// - Parameter maxRecordingDuration: 最大録音時間。録音中の経過時間をここで止める（`nil` なら止めない）
   public mutating func update(
     phase newPhase: SessionPhase,
     activeSession: ActiveSession?,

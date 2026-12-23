@@ -93,7 +93,7 @@ public final class HUDController {
   }
 
   /// セッションの状態を反映する。状態が変わるたびに呼ぶ（同じ状態で何度呼んでもよい）。
-  /// - Parameter maxRecordingDuration: 最大録音時間。録音中の経過時間に添える（`update(from:)` は状態機械の値を渡す）
+  /// - Parameter maxRecordingDuration: 最大録音時間。録音中の経過時間をここで止める（`update(from:)` は状態機械の値を渡す）
   public func update(
     phase: SessionPhase, activeSession: ActiveSession?, failureNotice: HUDNotice? = nil,
     maxRecordingDuration: Duration? = nil
@@ -101,8 +101,8 @@ public final class HUDController {
     state.update(
       phase: phase, activeSession: activeSession, failureNotice: failureNotice,
       maxRecordingDuration: maxRecordingDuration, at: now())
-    // 前のセッションの発話と、録音中・認識中を過ぎた後の認識テキストを残さない
-    showsTranscript = phase == .recording || phase == .recognizing
+    // 前のセッションの発話と、整形中を過ぎた後の認識テキストを残さない
+    showsTranscript = phase == .recording || phase == .recognizing || phase == .refining
     let isOtherSession = activeSession?.id != sessionID
     if isOtherSession || !showsTranscript {
       transcript = nil
@@ -122,7 +122,7 @@ public final class HUDController {
 
   /// Realtime Preview の認識テキストを反映する（2.2節, AC-03）。
   ///
-  /// `session` が表示中のセッションでなければ（キャンセル済み・別のセッション）、録音中・認識中でなければ何もしない。
+  /// `session` が表示中のセッションでなければ（キャンセル済み・別のセッション）、録音中・認識中・整形中でなければ何もしない。
   /// 入力モードが Instant なら呼ばない。
   public func updateTranscript(_ transcript: HUDTranscript?, for session: SessionID) {
     guard session == sessionID, showsTranscript else { return }
