@@ -15,6 +15,8 @@ Issue は公開されるため、載せるのは固定の文言・回数・版�
 """
 
 import argparse
+import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -52,8 +54,9 @@ CRASH_BUG_TYPE = "309"
 IPHONE_DAYS = 30
 COMMAND_TIMEOUT = 180
 
-# 検知した不具合1種類。key が同じものを同じ不具合とみなす。builds は {クラッシュしたバイナリの UUID: 最後に起きた時刻}
-Defect = namedtuple("Defect", "key title details count last_seen version os_version platform builds")
+# 検知した不具合1種類。key が同じものを同じ不具合とみなす。builds は {クラッシュしたバイナリの UUID: 最後に起きた時刻}。
+# path は最後に起きた実行ファイルのパス（公開しない）
+Defect = namedtuple("Defect", "key title details count last_seen version os_version platform builds path")
 
 # error のログを不具合の種類に分ける規則。上から順に当てはめ、最初に一致したものを使う。
 # 種類が None なら想定内の失敗として除く。Issue には一致した文ではなく、ここに書いた固定の文言だけを載せる
@@ -143,7 +146,7 @@ def log_defects(lines, os_version, installed=None):
 
     return [
         Defect(make_key("log", title), f"macOS: {title}", ["検知元: error のログ"], len(times),
-               max(times)[0], version_at(*max(times)), os_version, "mac", {})
+               max(times)[0], version_at(*max(times)), os_version, "mac", {}, max(times)[1])
         for title, times in found.items()
     ]
 
@@ -232,7 +235,7 @@ def parse_crash(text):
         1, seen,
         safe(f"{header.get('app_version')} ({header.get('build_version')})", 40),
         safe(header.get("os_version"), 60), platform,
-        builds)
+        builds, report.get("procPath") or "")
 
 
 def merge(defects):
@@ -347,7 +350,18 @@ def add_builds(body, builds):
     return body.replace("<!-- utter-defect:", lines + "\n<!-- utter-defect:", 1) if lines else body
 
 
-def decide(defect, issues, installed_at):
+def installed_time(path, apps):
+    """そのパスのアプリを入れた時刻。分からなければ None"""
+    if REDACTED_PATH.match(path):
+        path = str(Path.home()) + APP_EXECUTABLE
+    for executable, (_, installed_at) in apps.items():
+        # Worker はアプリの Contents の下にある
+        if path.startswith(executable.split("/MacOS/")[0] + "/"):
+            return installed_at
+    return None
+
+
+def decide(defect, issues, apps):
     """この不具合をどうするか。("create" | "reopen" | "same-build" | "skip", Issue)。
     same-build は、閉じた後も同じ版で起きていて、開き直さないもの"""
     same = [issue for issue in issues if marker(defect.key) in (issue.get("body") or "")]
@@ -364,6 +378,7 @@ def decide(defect, issues, installed_at):
         return "skip", issue
     if defect.platform == "mac":
         # 直した版を入れる前の再発では開き直さない
+        installed_at = installed_time(defect.path, apps)
         is_new_build = installed_at is not None and closed < installed_at <= defect.last_seen
     else:
         is_new_build = any(
@@ -378,6 +393,17 @@ def gh(*arguments, body=None):
     return result.stdout
 
 
+@contextlib.contextmanager
+def exclusive_lock(path=None):
+    path = path or Path(tempfile.gettempdir()) / "utter-report-defects.lock"
+    with open(path, "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError("ほかの実行が Issue を作っています") from None
+        yield
+
+
 def fetch_issues(repo):
     # 目印はだれでも本文に書けるため、自分が作った Issue だけを見る
     return json.loads(gh(
@@ -385,12 +411,12 @@ def fetch_issues(repo):
         "--json", "number,state,stateReason,closedAt,body"))
 
 
-def report(defects, issues, installed_at, repo, create, run=gh):
+def report(defects, issues, apps, repo, create, run=gh):
     """不具合ごとに Issue を作る・開き直す。すべて終えられたら True"""
     changed = 0
     is_complete = True
     for defect in defects:
-        action, issue = decide(defect, issues, installed_at)
+        action, issue = decide(defect, issues, apps)
         if action in ("create", "reopen"):
             if changed >= MAX_NEW_ISSUES:
                 print(f"上限（{MAX_NEW_ISSUES}件）のため次回に回します: {defect.title}")
@@ -539,16 +565,17 @@ def main():
         defects += crash_defects([Path(directory)], now - timedelta(days=max(IPHONE_DAYS, options.days)))
     defects = merge(defects)
     if defects:
-        installed_at = max((installed for _, installed in apps.values()), default=None)
         try:
-            issues = fetch_issues(options.repo)
+            # 手動と毎日の実行が重なって同じ Issue を2つ作らないよう、調べてから作り終えるまで1つだけにする
+            with exclusive_lock():
+                issues = fetch_issues(options.repo)
+                is_reported = report(defects, issues, apps, options.repo, options.create)
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             # 既存の Issue が分からないまま作ると重複するため、見つけた内容だけを出す
-            print(f"Issue を調べられないため、作りません: {error}", file=sys.stderr)
+            print(f"Issue を作りません: {error}", file=sys.stderr)
             for defect in defects:
                 print(f"--- {defect.title}\n{issue_body(defect)}\n")
             return 1
-        is_reported = report(defects, issues, installed_at, options.repo, options.create)
         is_complete = is_complete and is_reported
     else:
         print("不具合は見つかりませんでした。")

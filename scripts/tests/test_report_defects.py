@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import tempfile
 import unittest
 from datetime import timedelta
 from pathlib import Path
@@ -158,7 +159,8 @@ class IssueTests(unittest.TestCase):
             ([self.issue(closed="2026-12-23T05:00:00Z")], installed, "skip"),
         ]
         for issues, installed_at, expected in cases:
-            self.assertEqual(rd.decide(self.defect, issues, installed_at)[0], expected)
+            apps = {APP: ("", installed_at)} if installed_at else {}
+            self.assertEqual(rd.decide(self.defect, issues, apps)[0], expected)
 
     def iphone(self, uuid, time="2026-12-23 10:00:00.00 +0900"):
         return rd.parse_crash(crash(bundle="com.example.voice.ios.keyboard", uuid=uuid, time=time))
@@ -166,11 +168,11 @@ class IssueTests(unittest.TestCase):
     def test_iphone_reopens_only_for_other_build(self):
         old, new = self.iphone(BUILD_A), self.iphone(BUILD_B)
         issue = {**self.issue(), "body": rd.issue_body(old)}
-        self.assertEqual(rd.decide(old, [issue], None)[0], "same-build")
-        self.assertEqual(rd.decide(new, [issue], None)[0], "reopen")
+        self.assertEqual(rd.decide(old, [issue], {})[0], "same-build")
+        self.assertEqual(rd.decide(new, [issue], {})[0], "reopen")
         # 新しいビルドで起きたのが閉じる前だけなら、開き直さない
         mixed = rd.merge([old, self.iphone(BUILD_B, "2026-12-19 10:00:00.00 +0900")])[0]
-        self.assertEqual(rd.decide(mixed, [issue], None)[0], "same-build")
+        self.assertEqual(rd.decide(mixed, [issue], {})[0], "same-build")
 
     def test_iphone_records_builds_in_body(self):
         body = rd.issue_body(self.iphone(BUILD_A))
@@ -182,7 +184,7 @@ class IssueTests(unittest.TestCase):
             self.assertEqual(len(edits), 1)
             self.assertIn(BUILD_A, edits[0])
             self.assertIn(BUILD_B, edits[0])
-            self.assertEqual(rd.decide(new, [{**self.issue(), "body": edits[0]}], None)[0], "same-build")
+            self.assertEqual(rd.decide(new, [{**self.issue(), "body": edits[0]}], {})[0], "same-build")
 
     def report(self, defects, create, issues=()):
         calls = []
@@ -192,12 +194,32 @@ class IssueTests(unittest.TestCase):
             return "https://example.com/1"
 
         with contextlib.redirect_stdout(io.StringIO()):
-            rd.report(defects, list(issues), None, "o/r", create, run=run)
+            rd.report(defects, list(issues), {}, "o/r", create, run=run)
         return calls
+
+    def test_uses_install_time_of_the_app_that_failed(self):
+        hour = timedelta(hours=1)
+        # ホームの utter は閉じた後に入れ直し、/Applications の utter は古いまま
+        apps = {str(Path.home()) + rd.APP_EXECUTABLE: ("", NOW - hour),
+                rd.APP_EXECUTABLE: ("", NOW - timedelta(days=10))}
+        worker = rd.APP_EXECUTABLE.replace("MacOS/utter", "XPCServices/W.xpc/Contents/MacOS/W")
+        for path, expected in ((rd.APP_EXECUTABLE, "same-build"), (worker, "same-build"),
+                               ("/Users/USER/*/utter.app/Contents/MacOS/utter", "reopen")):
+            defect = self.defect._replace(path=path)
+            self.assertEqual(rd.decide(defect, [self.issue()], apps)[0], expected)
+
+    def test_lock_refuses_second_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "lock"
+            with rd.exclusive_lock(path), self.assertRaises(RuntimeError):
+                with rd.exclusive_lock(path):
+                    pass
+            with rd.exclusive_lock(path):
+                pass
 
     def test_duplicate_does_not_hide_original(self):
         duplicate = {**self.issue(reason="DUPLICATE"), "number": 9}
-        action, issue = rd.decide(self.defect, [self.issue(), duplicate], NOW - timedelta(hours=1))
+        action, issue = rd.decide(self.defect, [self.issue(), duplicate], {APP: ("", NOW - timedelta(hours=1))})
         self.assertEqual((action, issue["number"]), ("reopen", 7))
 
     def test_reopen_explains_first(self):
@@ -216,7 +238,7 @@ class IssueTests(unittest.TestCase):
 
         defects = [self.defect._replace(key=str(n)) for n in range(2)]
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            self.assertFalse(rd.report(defects, [], None, "o/r", True, run=run))
+            self.assertFalse(rd.report(defects, [], {}, "o/r", True, run=run))
         self.assertEqual(len(titles), 2)
 
     def test_preview_sends_nothing(self):
