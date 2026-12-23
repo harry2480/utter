@@ -27,8 +27,8 @@ extension HUDPlacement {
 extension HUDSize {
   var label: String {
     switch self {
-    case .small: "小さめ（幅 240）"
-    case .standard: "標準（幅 300）"
+    case .small: "小さめ"
+    case .standard: "標準"
     }
   }
 }
@@ -56,8 +56,8 @@ extension RefinementModeSetting {
 extension ShortcutTriggerMode {
   var label: String {
     switch self {
-    case .toggle: "Toggle（押して開始、もう一度押して停止）"
-    case .pushToTalk: "Push-to-talk（押している間だけ録音）"
+    case .toggle: "押して開始、もう一度押して停止"
+    case .pushToTalk: "押している間だけ録音"
     }
   }
 }
@@ -66,7 +66,7 @@ extension ShortcutPressWhileProcessing {
   var label: String {
     switch self {
     case .ignore: "何もしない"
-    case .confirmCancel: "キャンセルするか確認する"
+    case .confirmCancel: "キャンセルするか確かめる"
     }
   }
 }
@@ -74,9 +74,9 @@ extension ShortcutPressWhileProcessing {
 extension ModelRetentionModeSetting {
   var label: String {
     switch self {
-    case .powerSaving: "省電力（使うたびに解放）"
-    case .balanced: "バランス（短時間保持・標準）"
-    case .performance: "高速（許可とメモリの範囲で保持）"
+    case .powerSaving: "省電力（毎回読み込む）"
+    case .balanced: "バランス"
+    case .performance: "速さを優先（メモリを多く使う）"
     }
   }
 }

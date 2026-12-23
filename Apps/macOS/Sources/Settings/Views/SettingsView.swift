@@ -9,7 +9,7 @@ import UtterText
 /// 設定画面（AC-05, AC-12, AI-04, AI-05, AI-07, CTX-01, CTX-02, CTX-03, PERM-03, REC-01, REC-02, REC-05,
 /// REC-06, 2.2節, 4章, 6章, 7章）。
 ///
-/// 録音とショートカット・文体と辞書・整形の実行先と費用・アプリ別の設定・プライバシー・認識モデルと省電力・使用量の7つのタブに分ける。
+/// 一般・音声入力・文体と辞書・整形の実行先と費用・翻訳・気軽に聞く・アプリ別の設定・プライバシー・使用量の9つのタブに分ける。
 /// 検証・保存・表示値は `SettingsModel` / `SettingsForm` / `CloudCostBridge` が持ち、ここは並べるだけにする。
 /// 値を変えるとすぐに保存して反映する。問題のある項目は、直すまで前の値を使う（2.3節）。
 /// API キー（AC-12）とサインイン（#50）は、それぞれの欄で Keychain にすぐ保存する。
@@ -18,17 +18,17 @@ struct SettingsView: View {
   @Bindable var model: SettingsModel
   /// 「整形の実行先と費用」タブの Claude API キーの状態。キーは Keychain にすぐ保存する（AC-12）
   let apiKeyModel: APIKeySettingsModel
-  /// OpenAI API キーの状態。「認識モデルと省電力」タブ（クラウド STT, #188）と、「整形の実行先と費用」タブで
+  /// OpenAI API キーの状態。「音声入力」タブ（クラウド STT, #188）と、「整形の実行先と費用」タブで
   /// OpenAI API キー方式（#58）を選んだときに出す。同じキーを使う
   let openAIAPIKeyModel: APIKeySettingsModel
   /// 「整形の実行先と費用」タブの Sign in with ChatGPT（#50）の状態。サインインは Keychain にすぐ保存する
   let chatGPTAccount: ChatGPTAccountSettingsModel
-  /// 「録音とショートカット」タブの「ログイン時に開く」の状態（WIN-06）
+  /// 「一般」タブの「ログイン時に開く」の状態（WIN-06）
   let launchAtLogin: LaunchAtLoginSettingsModel
-  /// 「認識モデルと省電力」タブに出すローカルのエンジン。ビルド設定で選び、この画面では変えない（未選択なら `nil`）。
+  /// 「音声入力」タブに出すローカルのエンジン。ビルド設定で選び、この画面では変えない（未選択なら `nil`）。
   /// ローカルのエンジンとクラウド STT のどちらを使うかは、このタブで選ぶ（#188）
   let sttEngine: STTEngineKind?
-  /// 「認識モデルと省電力」タブのモデルの取得状態。モデルの取得・削除はタブのボタンからだけ行う（PERM-03）
+  /// 「音声入力」タブのモデルの取得状態。モデルの取得・削除はタブのボタンからだけ行う（PERM-03）
   let speechModel: SpeechModelSettingsModel?
   /// 選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別の設定」を開くときにも使う（#316）
   let navigation: SettingsNavigation
@@ -125,8 +125,11 @@ struct SettingsView: View {
 
   @ViewBuilder private var detail: some View {
     switch navigation.selection {
-    case .recording:
-      RecordingSettingsTab(model: model, launchAtLogin: launchAtLogin)
+    case .general:
+      GeneralSettingsTab(model: model, launchAtLogin: launchAtLogin)
+    case .voiceInput:
+      VoiceInputSettingsTab(
+        settings: model, engine: sttEngine, model: speechModel, openAIAPIKey: openAIAPIKeyModel)
     case .styleAndDictionary:
       StyleAndDictionarySettingsTab(model: model, openDictionary: openDictionary)
     case .refinement:
@@ -141,19 +144,12 @@ struct SettingsView: View {
       AppSpecificSettingsTab(model: model)
     case .privacy:
       PrivacySettingsTab(model: model)
-    case .speechRecognition:
-      speechRecognitionTab
     case .usage:
       UsageStatisticsSettingsTab(
         statistics: usageStatistics, cost: model.cost, display: model.costDisplay(for:),
         openPrivacy: { navigation.show(.privacy) },
         refreshCost: { await model.refreshCost() })
     }
-  }
-
-  private var speechRecognitionTab: some View {
-    SpeechRecognitionSettingsTab(
-      settings: model, engine: sttEngine, model: speechModel, openAIAPIKey: openAIAPIKeyModel)
   }
 }
 
@@ -175,21 +171,15 @@ private struct SettingsFooter: View {
   }
 }
 
-// MARK: - 録音とショートカット
+// MARK: - 一般
 
-private struct RecordingSettingsTab: View {
+/// ショートカット4つ・録音表示・起動（REC-01, REC-03, WIN-06）
+private struct GeneralSettingsTab: View {
   @Bindable var model: SettingsModel
   let launchAtLogin: LaunchAtLoginSettingsModel
-  /// 有効なシステムのショートカット（修飾キー単独の Push-to-talk を使えない理由を出すため, #404）。画面を開いたときに読む
-  @State private var systemShortcuts: [ShortcutBinding] = []
 
-  /// Edit Mode のショートカットの説明（AC-14, AC-06）
-  static let editModeCaption = [
-    "録音とは別のキーを割り当てます。未割り当ての間は Edit Mode を使いません。",
-    "Fn（地球儀キー）＋英字・数字（Fn＋J など）も割り当てられます（アクセシビリティの許可が要ります）。",
-    "押すと選択テキストを読み、指示を録音します。もう一度押すと録音を止め、選択テキストと指示を Claude へ送って編集案を表示します。",
-    "送るには、クラウド送信の同意の画面で「選択テキストの編集」への同意と、Claude API キー・月次予算・単価表が要ります。",
-  ].joined()
+  static let shortcutCaption =
+    "「記録」を押してから、使いたいキーを押します。録音以外の3つには、Fn（地球儀キー）と英字・数字の組み合わせも使えます（アクセシビリティの許可が要ります）。"
 
   /// 「話した言葉を表示する」の説明（AC-03）
   private var spokenWordsCaption: String {
@@ -201,109 +191,31 @@ private struct RecordingSettingsTab: View {
       ? "クラウド音声認識を使う間は、録音中に文字が届かないため出ません。" : "録音中の表示の下に、話した言葉を出します。"
   }
 
-  /// Realtime Direct の説明（2.2節, AC-15）。対応アプリは許可リスト（`RealtimeDirectAllowlist`）から出す
-  static var realtimeDirectCaption: String {
-    let apps = RealtimeDirectAllowlist.launchConfigured().apps.sorted()
-    var supported = "対応を確かめたアプリはまだないため、今はどのアプリでも使えません。"
-    if !apps.isEmpty {
-      supported = "対応アプリ: \(apps.joined(separator: ", "))。"
-    }
-    return [
-      "実験機能です。確定した認識結果を、整形せずに入力欄へ順に入力します。",
-      supported,
-      "対応していないアプリ・パスワード欄など・クラウド音声認識では自動で使わず、停止後にまとめて入力します。",
-      "途中で入力欄が変わったら入力をやめ、全体をコピーできるようにします。",
-    ].joined()
-  }
-
-  /// Esc でのキャンセルの説明（REC-01）。Esc の捕捉を使わないときは、その旨を足す（`ShortcutCoordinator.capabilities()`）
-  static var escapeCaption: String {
-    var lines = [
-      "録音中・処理中に Esc を押すと、入力をキャンセルします。",
-      "Esc はセッションの間だけ受け取り、ほかのアプリの Esc は妨げません。",
-      "アクセシビリティの許可が必要です。許可がないときや Esc を受け取れないときは、メニューに理由を出し、Esc では止まりません。",
-    ]
-    if !ShortcutCoordinator.capabilities().supportsEscapeCapture {
-      lines.append("Esc でのキャンセルは今は使えません（メニューの「キャンセル」は使えます）。")
-    }
-    return lines.joined()
-  }
-
   var body: some View {
     SettingsTabPage {
-      LaunchAtLoginSection(model: launchAtLogin)
-      SettingsCardSection(title: "録音") {
-        RecordingShortcutRow(model: model)
+      SettingsCardSection(title: "ショートカット", footer: Self.shortcutCaption) {
+        RecordingShortcutRow(model: model, title: "録音")
         UtterCardDivider()
-        UtterSettingRow(title: "録音の操作") {
-          Picker("録音の操作", selection: $model.form.recordingTrigger) {
-            ForEach(ShortcutTriggerMode.allCases, id: \.self) { Text($0.label).tag($0) }
-          }
-          .labelsHidden()
-          .fixedSize()
-        }
-        // 記録した後に操作方式を Push-to-talk に変えたときも、使えない理由を出す（#404）
-        if let issue = model.form.recordingTriggerIssue(systemShortcuts: systemShortcuts) {
-          SettingsErrorText(issue.message)
-        }
-        UtterCardDivider()
-        UtterSettingRow(
-          title: "最大録音時間", detail: "1〜60 分。上限に達したら録音を止め、それまでの音声を入力します。"
-        ) {
-          HStack {
-            TextField("分", text: $model.form.maxRecordingMinutes)
-              .multilineTextAlignment(.trailing)
-              .settingsField(width: 80)
-            Text("分")
-          }
-        }
-        IssueText(issues: model.issues(in: [.maxRecordingDuration]))
-        UtterCardDivider()
-        UtterSettingRow(
-          title: "入力感度",
-          detail: "小さい声でも入力しやすくします。上げると周りの雑音も大きくなります。次の録音から変わります。"
-        ) {
-          Picker("入力感度", selection: $model.form.inputSensitivity) {
-            ForEach(InputSensitivity.allCases, id: \.self) { Text($0.label).tag($0) }
-          }
-          .labelsHidden()
-          .fixedSize()
-        }
-      }
-      SettingsCardSection(title: "録音中・処理中の操作") {
-        UtterSettingRow(
-          title: "認識・整形の途中でもう一度押したとき",
-          detail: "録音中に押したときは、操作の方式に従って録音を止めます。入力欄への入力が始まった後は取り消しません。"
-        ) {
-          Picker("認識・整形の途中でもう一度押したとき", selection: $model.form.pressWhileProcessing) {
-            ForEach(ShortcutPressWhileProcessing.allCases, id: \.self) { Text($0.label).tag($0) }
-          }
-          .labelsHidden()
-          .fixedSize()
-        }
-        UtterCardDivider()
-        UtterToggleRow(
-          title: "Esc でキャンセルする", detail: Self.escapeCaption,
-          isOn: $model.form.escapeCancelEnabled)
-      }
-      SettingsCardSection(title: "Edit Mode（選択テキストを音声の指示で編集）") {
         RecordingShortcutRow(
-          model: model, title: "Edit Mode のショートカット", shortcut: \.editModeShortcut,
+          model: model, title: "声で編集（Edit Mode）", shortcut: \.editModeShortcut,
           issueKinds: [.editModeShortcut, .editModeShortcutSameAsRecording],
-          acceptsModifierOnly: false, caption: Self.editModeCaption)
-      }
-      SettingsCardSection(title: "文字を入れるタイミング") {
-        UtterSettingRow(
-          title: "入れ方",
-          detail: model.form.insertsWhileSpeaking ? Self.realtimeDirectCaption : nil
-        ) {
-          Picker("入れ方", selection: $model.form.insertsWhileSpeaking) {
-            Text("話し終えてから、まとめて入れる").tag(false)
-            Text("話しながら入れる（実験中）").tag(true)
-          }
-          .labelsHidden()
-          .fixedSize()
-        }
+          acceptsModifierOnly: false,
+          caption: "選んだ文を、声の指示で直します。Claude への送信の同意・API キー・月次予算・単価表が要ります。")
+        UtterCardDivider()
+        RecordingShortcutRow(
+          model: model, title: "翻訳", shortcut: \.translationShortcut,
+          issueKinds: [.translationShortcut, .translationShortcutConflict],
+          acceptsModifierOnly: false,
+          caption: model.form.translationEnabled
+            ? "選んだ文を訳します。開いている間にもう一度押すと閉じます。" : "「翻訳」で「翻訳を使う」をオンにすると使えます。")
+        UtterCardDivider()
+        RecordingShortcutRow(
+          model: model, title: "気軽に聞く", shortcut: \.askShortcut,
+          issueKinds: [.askShortcut, .askShortcutConflict],
+          acceptsModifierOnly: false,
+          caption: model.form.askEnabled
+            ? "AI に質問する小さな画面を開きます。文を選んでいれば、その文を添えます。"
+            : "「気軽に聞く」で「気軽に聞くを使う」をオンにすると使えます。")
       }
       SettingsCardSection(title: "録音表示") {
         UtterToggleRow(
@@ -336,8 +248,8 @@ private struct RecordingSettingsTab: View {
           detail: "録音を始めたとき・止めたとき・キャンセルしたときに短い音を鳴らします。次の録音から変わります。",
           isOn: $model.form.sessionSoundsEnabled)
       }
+      LaunchAtLoginSection(model: launchAtLogin)
     }
-    .onAppear { systemShortcuts = SystemShortcuts.loadEnabledBindings() }
   }
 }
 

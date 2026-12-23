@@ -193,7 +193,7 @@ private struct MainWindowDetail: View {
       HomeScreen(
         models: home,
         openPrivacySettings: { navigation.showSettings(.privacy, in: settings.navigation) },
-        openRecordingSettings: { navigation.showSettings(.recording, in: settings.navigation) })
+        openRecordingSettings: { navigation.showSettings(.general, in: settings.navigation) })
     case .settings:
       // 外側をスクロールにしないため `body` で出す。ここには来ない
       EmptyView()

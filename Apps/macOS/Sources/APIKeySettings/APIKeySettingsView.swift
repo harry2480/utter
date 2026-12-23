@@ -3,7 +3,7 @@ import SwiftUI
 import UtterAI
 
 // API キーの欄（AC-12）。Claude（整形・Edit Mode）は設定画面の「整形の実行先と費用」タブに、
-// OpenAI（クラウド STT, #188 と ChatGPT の OpenAI API キー方式の整形, #58 で共用）は「認識モデルと省電力」タブと、
+// OpenAI（クラウド STT, #188 と ChatGPT の OpenAI API キー方式の整形, #58 で共用）は「音声入力」タブと、
 // 「整形の実行先と費用」タブで OpenAI API キー方式を選んだときに置く。状態と操作はキーごとの `APIKeySettingsModel` が持つ。
 //
 // - 入力欄は `SecureField`（伏せ字。コピー・切り取り・ドラッグで取り出せない）

@@ -24,7 +24,7 @@ struct RecordingShortcutRow: View {
   /// 行の補足に出す説明
   var caption =
     "Command・Option・Control のいずれかを含む組み合わせ、F1〜F20、または Fn や右 Option などの修飾キー1つ（押して離す）を割り当てられます。"
-    + "Fn は Toggle のときだけ使えます。修飾キー1つのときは、入力監視の許可が要ります。"
+    + "Fn は、録音のしかたが「押して開始、もう一度押して停止」のときだけ使えます。修飾キー1つのときは、入力監視の許可が要ります。"
   @State private var recording = ShortcutRecordingMonitor()
 
   var body: some View {
