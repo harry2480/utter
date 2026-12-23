@@ -666,7 +666,7 @@ struct SettingsFormTests {
     #expect(settings.excludedApps == ["com.example.bank", "com.example.vault"])
   }
 
-  @Test("AI-04: 以前にドルで保存した予算は円の欄に出さず案内し、保存すると円の欄の値に置き換える")
+  @Test("AI-04: 以前にドルで保存した予算は円の欄に出さず案内し、円の金額を入れるか消すまで残す")
   func legacyDollarBudgetIsReplaced() throws {
     var settings = AppSettings()
     settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 100, currencyCode: "USD")
@@ -674,7 +674,10 @@ struct SettingsFormTests {
 
     #expect(form.budgetLimit.isEmpty)
     #expect(form.notices == [.legacyBudget(limit: 100, currencyCode: "USD")])
-    #expect(try form.applied(to: settings).monthlyBudget == nil)
+    #expect(try form.applied(to: settings).monthlyBudget == settings.monthlyBudget)
+    var cleared = form
+    cleared.clearLegacyBudget()
+    #expect(try cleared.applied(to: settings).monthlyBudget == nil)
 
     form.budgetLimit = "5000"
     #expect(
