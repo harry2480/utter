@@ -19,7 +19,7 @@ enum GlobalShortcutStatusText {
     case .off:
       return nil
     case .ready:
-      return "Esc でキャンセル: 録音〜整形中に使えます"
+      return "Esc でキャンセル: 録音を始めてから、文章を整え終えるまで使えます"
     case .unavailable(.permissionMissing(let permission)):
       return "Esc でキャンセル: \(permissionName(permission))の許可がないため使えません"
     case .unavailable(.tapCreationFailed):

@@ -16,10 +16,10 @@ extension UsageEvent.Purpose {
   public var displayName: String {
     switch self {
     case .dictation: "音声入力"
-    case .refinement: "整形"
+    case .refinement: "文章を整える"
     case .cloudSpeechRecognition: "クラウド音声認識"
-    case .edit: "Edit"
-    case .compose: "Compose"
+    case .edit: "声で編集"
+    case .compose: "話して文章を作る"
     case .translation: "翻訳"
     case .ask: "質問"
     case .translationFollowUp: "翻訳の質問"

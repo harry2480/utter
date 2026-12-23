@@ -573,7 +573,7 @@ private struct TextSettingsTab: View {
   /// 失敗時の切り替えの説明（AI-04, AC-06）
   static let fallbackCaption = [
     "Claude か ChatGPT（ChatGPT プラン）で失敗したら、もう一方で1回だけ整え直します。",
-    "切り替え先へは、その送信先への送信に同意していて、API キー（Claude）またはサインインとモデル（ChatGPT）が",
+    "切り替え先へは、その送信先への送信を許可していて、API キー（Claude）またはサインインとモデル（ChatGPT）が",
     "そろい、月の上限を入れたときは Claude の単価もあって上限に収まるときだけ送ります。そろわなければ、この Mac の中で整えます。",
     "「ChatGPT（API キー）」へは切り替えません。",
   ].joined()
@@ -618,7 +618,7 @@ private struct TextSettingsTab: View {
         disabledSymbols: $model.form.disabledSpokenSymbols)
       SettingsCardSection(
         title: "辞書",
-        footer: "辞書の置換は整形の前にこの Mac で行います。クラウドで整形するときは、辞書の語を整形の手がかりとして送ります。"
+        footer: "辞書の置き換えは、文章を整える前にこの Mac で行います。クラウドで文章を整えるときは、辞書の語を手がかりとして送ります。"
       ) {
         UtterSettingRow(title: "ユーザー辞書") {
           Button("辞書を編集…", action: openDictionary)

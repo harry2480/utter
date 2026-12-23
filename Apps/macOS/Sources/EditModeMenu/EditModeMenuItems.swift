@@ -14,13 +14,13 @@ struct EditModeMenuItems: View {
       Text(text)
     }
     if editMode.canCancel {
-      Button("Edit をキャンセル") {
+      Button("声で編集をキャンセル") {
         closeMenuBarPanel()
         editMode.cancel()
       }
     }
     if editMode.canUndo {
-      Button("直前の Edit を元に戻す") {
+      Button("直前の声での編集を元に戻す") {
         closeMenuBarPanel()
         Task { await editMode.undo() }
       }

@@ -65,7 +65,7 @@ struct EditModeShortcutTests {
       editMode.apply(key, recordingShortcut: recording, heldByRecording: key)
         == .unavailable(key, .waitingForRecordingRelease))
     #expect(registrar.registered.isEmpty)
-    #expect(editMode.status.text == "Edit Mode: \(ShortcutNotation.display(key)) は録音の終了後に使えます")
+    #expect(editMode.status.text == "声で編集: \(ShortcutNotation.display(key)) は録音の終了後に使えます")
 
     // 保存された録音の割当と同じなら、録音がまだ持っていても「録音と同じキー」のまま
     #expect(

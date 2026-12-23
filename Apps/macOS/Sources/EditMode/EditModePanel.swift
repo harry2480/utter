@@ -32,7 +32,7 @@ final class EditModePanel: EditModePresenting {
   func showProposal(_ proposal: EditProposal) {
     let panel =
       proposalPanel
-      ?? Self.makePanel(title: "utter — Edit の差分", size: NSSize(width: 480, height: 320))
+      ?? Self.makePanel(title: "utter — 声で編集の差分", size: NSSize(width: 480, height: 320))
     panel.contentView = NSHostingView(
       rootView: EditProposalView(
         diff: proposal.diff,

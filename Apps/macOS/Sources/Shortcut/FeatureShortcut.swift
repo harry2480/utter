@@ -58,7 +58,7 @@ final class FeatureShortcut {
     systemShortcuts: @escaping () -> [ShortcutBinding],
     onPress: @escaping @MainActor () -> Void,
     bindingID: String = FeatureShortcut.editModeBindingID,
-    label: String = "Edit Mode",
+    label: String = "声で編集",
     chordRegistrar: (any FunctionChordRegistering)? = nil
   ) {
     self.bindingID = bindingID
@@ -288,7 +288,7 @@ enum FeatureShortcutUnavailableReason: Hashable, Sendable {
 extension FeatureShortcutStatus {
   /// Edit Mode のメニューに出す文言（`text(label:)`）
   var text: String? {
-    text(label: "Edit Mode")
+    text(label: "声で編集")
   }
 
   /// メニューに出す文言。キーの組み合わせは割当の表示（`ShortcutNotation`）だけを使う。
