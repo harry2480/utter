@@ -203,21 +203,21 @@ private struct GeneralSettingsTab: View {
           model: model, title: "声で編集（Edit Mode）", shortcut: \.editModeShortcut,
           issueKinds: [.editModeShortcut, .editModeShortcutSameAsRecording],
           acceptsModifierOnly: false,
-          caption: "選んだ文を、声の指示で直します。Claude への送信の同意・API キー・月次予算・単価表が要ります。")
+          caption: "選んだ文を、声の指示で Claude が直します。送信の同意と API キーが要ります。")
         UtterCardDivider()
         RecordingShortcutRow(
           model: model, title: "翻訳", shortcut: \.translationShortcut,
           issueKinds: [.translationShortcut, .translationShortcutConflict],
           acceptsModifierOnly: false,
           caption: model.form.translationEnabled
-            ? "選んだ文を訳します。開いている間にもう一度押すと閉じます。" : "「翻訳」で「翻訳を使う」をオンにすると使えます。")
+            ? "選んだ文を Claude が訳します。開いている間にもう一度押すと閉じます。" : "「翻訳」で「翻訳を使う」をオンにすると使えます。")
         UtterCardDivider()
         RecordingShortcutRow(
           model: model, title: "気軽に聞く", shortcut: \.askShortcut,
           issueKinds: [.askShortcut, .askShortcutConflict],
           acceptsModifierOnly: false,
           caption: model.form.askEnabled
-            ? "AI に質問する小さな画面を開きます。文を選んでいれば、その文を添えます。"
+            ? "Claude に質問する小さな画面を開きます。文を選んでいれば、その文を添えます。"
             : "「気軽に聞く」で「気軽に聞くを使う」をオンにすると使えます。")
       }
       SettingsCardSection(title: "録音表示") {
