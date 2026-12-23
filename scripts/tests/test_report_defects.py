@@ -16,6 +16,9 @@ spec.loader.exec_module(rd)
 APP = "/Users/someone" + rd.APP_EXECUTABLE
 NOW = rd.parse_time("2026-12-23 10:00:00.123456+0900")
 
+BUILD_A = "aaaaaaaa-0000-0000-0000-000000000000"
+BUILD_B = "bbbbbbbb-0000-0000-0000-000000000000"
+
 
 def log_line(message, category="pet", path=APP, kind="Error"):
     return json.dumps({
@@ -24,7 +27,7 @@ def log_line(message, category="pet", path=APP, kind="Error"):
 
 
 def crash(symbol="Foo.bar()", bundle="com.example.voice.mac", image="utter", bug_type="309",
-          uuid="AAAA", app="utter", time="2026-12-23 10:00:00.00 +0900", **report):
+          uuid="aaaaaaaa-0000-0000-0000-000000000000", app="utter", time="2026-12-23 10:00:00.00 +0900", **report):
     header = {
         "bug_type": bug_type, "bundleID": bundle, "app_name": app, "app_version": "0.1",
         "build_version": "1", "os_version": "macOS 27.2.1 (26C1)", "slice_uuid": uuid,
@@ -43,14 +46,15 @@ def crash(symbol="Foo.bar()", bundle="com.example.voice.mac", image="utter", bug
 class LogTests(unittest.TestCase):
     def test_counts_same_failure_once(self):
         lines = [log_line("ペットの位置を保存できませんでした")] * 2 + ["壊れた行"]
-        defects = rd.log_defects(lines, "0.1 (1)", "macOS 27")
+        defects = rd.log_defects(lines, "macOS 27")
         self.assertEqual([(d.title, d.count) for d in defects], [("macOS: ペットの位置を保存できない", 2)])
 
     def test_ignores_tests_and_notices(self):
         lines = [
             log_line("ペットの位置を保存できませんでした", path="/x/xctest"),
+            log_line("ペットの位置を保存できませんでした", path="/repo/build" + rd.APP_EXECUTABLE),
             log_line("ペットの位置を保存できませんでした", kind="Default")]
-        self.assertEqual(rd.log_defects(lines, "", ""), [])
+        self.assertEqual(rd.log_defects(lines, ""), [])
 
     def test_ignores_expected_shortcut_failures(self):
         self.assertIsNone(rd.classify_log("shortcut", "録音ショートカット: 登録できません: 入力監視の許可がない"))
@@ -62,13 +66,20 @@ class LogTests(unittest.TestCase):
         self.assertIsNotNone(rd.classify_log(
             "shortcut", "録音ショートカット: 登録できません: RegisterEventHotKey が失敗（OSStatus -1）"))
 
-    def test_does_not_blame_current_version_for_older_failure(self):
-        line = log_line("ペットの位置を保存できませんでした")
-        installed = NOW + timedelta(hours=1)
-        self.assertIn("不明", rd.log_defects([line], "0.2", "", installed)[0].version)
+    def test_uses_version_of_the_app_that_failed(self):
+        hour = timedelta(hours=1)
+        installed = {APP: ("0.2", NOW - hour), rd.APP_EXECUTABLE: ("0.1", NOW - hour)}
+        message = "ペットの位置を保存できませんでした"
+
+        def version(path, apps):
+            return rd.log_defects([log_line(message, path=path)], "", apps)[0].version
+
+        self.assertEqual(version(APP, installed), "0.2")
+        self.assertEqual(version(rd.APP_EXECUTABLE, installed), "0.1")
+        self.assertEqual(version(APP, {APP: ("0.2", NOW + hour)}), "不明")
 
     def test_unknown_message_is_not_published(self):
-        defect = rd.log_defects([log_line("本文が混ざった文", category="ask")], "0.1", "macOS")[0]
+        defect = rd.log_defects([log_line("本文が混ざった文", category="ask")], "macOS")[0]
         self.assertNotIn("本文が混ざった文", defect.title + rd.issue_body(defect))
 
 
@@ -91,6 +102,11 @@ class CrashTests(unittest.TestCase):
         simulator = "/Users/USER/Library/Developer/CoreSimulator/Devices/X/utter.app/utter"
         self.assertIsNone(rd.parse_crash(crash(bundle="com.example.ios", procPath=simulator)))
 
+    def test_redacted_home_path(self):
+        path = "/Users/USER/*/utter.app/Contents/MacOS/utter"
+        self.assertIsNotNone(rd.parse_crash(crash(procPath=path)))
+        self.assertIsNone(rd.parse_crash(crash(procPath=path, image="utter.debug.dylib")))
+
     def test_finds_place_of_uncaught_exception(self):
         defect = rd.parse_crash(crash(
             image="Other.dylib", lastExceptionBacktrace=[{"imageIndex": 1, "symbol": "secretVendor"}]))
@@ -102,8 +118,11 @@ class CrashTests(unittest.TestCase):
                               "path": "Retired/utter-2026-12-23-101010.ips"}, {"name": "x.ips"}]}
         self.assertEqual(rd.report_paths(listing), ["Retired/utter-2026-12-23-101010.ips"])
 
+    def test_publishes_only_uuid_as_build(self):
+        self.assertEqual(rd.parse_crash(crash(uuid="someone@example.com")).builds, {})
+
     def test_merges_by_place(self):
-        merged = rd.merge([rd.parse_crash(crash()), rd.parse_crash(crash(uuid="BBBB")),
+        merged = rd.merge([rd.parse_crash(crash()), rd.parse_crash(crash(uuid="bbbbbbbb-0000-0000-0000-000000000000")),
                            rd.parse_crash(crash(symbol="Other.run()"))])
         self.assertEqual(sorted(d.count for d in merged), [1, 2])
 
@@ -114,7 +133,7 @@ class CrashTests(unittest.TestCase):
 
 class IssueTests(unittest.TestCase):
     def setUp(self):
-        self.defect = rd.log_defects([log_line("ペットの位置を保存できませんでした")], "0.1", "macOS")[0]
+        self.defect = rd.log_defects([log_line("ペットの位置を保存できませんでした")], "macOS")[0]
 
     def issue(self, state="CLOSED", closed="2026-12-20T00:00:00Z", reason="COMPLETED"):
         return {"number": 7, "state": state, "closedAt": closed, "stateReason": reason,
@@ -140,24 +159,24 @@ class IssueTests(unittest.TestCase):
         return rd.parse_crash(crash(bundle="com.example.voice.ios.keyboard", uuid=uuid, time=time))
 
     def test_iphone_reopens_only_for_other_build(self):
-        old, new = self.iphone("AAAA"), self.iphone("BBBB")
+        old, new = self.iphone(BUILD_A), self.iphone(BUILD_B)
         issue = {**self.issue(), "body": rd.issue_body(old)}
         self.assertEqual(rd.decide(old, [issue], None)[0], "same-build")
         self.assertEqual(rd.decide(new, [issue], None)[0], "reopen")
         # 新しいビルドで起きたのが閉じる前だけなら、開き直さない
-        mixed = rd.merge([old, self.iphone("BBBB", "2026-12-19 10:00:00.00 +0900")])[0]
+        mixed = rd.merge([old, self.iphone(BUILD_B, "2026-12-19 10:00:00.00 +0900")])[0]
         self.assertEqual(rd.decide(mixed, [issue], None)[0], "same-build")
 
     def test_iphone_records_builds_in_body(self):
-        body = rd.issue_body(self.iphone("AAAA"))
-        new = self.iphone("BBBB")
+        body = rd.issue_body(self.iphone(BUILD_A))
+        new = self.iphone(BUILD_B)
         for issue in ({**self.issue(state="OPEN", closed=None), "body": body},
                       {**self.issue(), "body": body}):
             edits = [text for arguments, text in self.report([new], True, [issue])
                      if arguments[1] == "edit"]
             self.assertEqual(len(edits), 1)
-            self.assertIn("AAAA", edits[0])
-            self.assertIn("BBBB", edits[0])
+            self.assertIn(BUILD_A, edits[0])
+            self.assertIn(BUILD_B, edits[0])
             self.assertEqual(rd.decide(new, [{**self.issue(), "body": edits[0]}], None)[0], "same-build")
 
     def report(self, defects, create, issues=()):
