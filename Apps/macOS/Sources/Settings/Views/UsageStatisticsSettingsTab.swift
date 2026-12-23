@@ -10,7 +10,7 @@ import UtterPersistence
 /// 推定費用は記録した時点の単価表で計算した推定値で、請求額ではない。読むだけで、記録・送信はしない
 struct UsageStatisticsSettingsTab: View {
   @Bindable var statistics: UsageStatisticsModel
-  /// 今月の推定費用（予算・単価表から作ったもの。「整形の実行先と費用」タブと同じ）
+  /// 今月の推定費用（予算・単価表から作ったもの。「AIと料金」タブと同じ）
   let cost: SettingsModel.CostState
   /// 推定費用の表示（円の予算なら円を並べる）
   let display: (EstimatedCostSummary) -> CostDisplay
@@ -104,7 +104,7 @@ private struct BudgetProgressSection: View {
       "月次予算が未設定のため、上限なしで送っています。予算を入れると、今月の予算の進みを出します。"
     case .summary: "今月の統計を読めないため、予算の進みを出せません。"
     case .unavailable:
-      "月次予算と単価表を「整形の実行先と費用」で設定すると、今月の予算の進みを出します。"
+      "月次予算と単価表を「AIと料金」で設定すると、今月の予算の進みを出します。"
     }
   }
 }

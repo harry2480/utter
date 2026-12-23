@@ -10,11 +10,11 @@ import UtterSpeech
 @MainActor
 final class SettingsModels {
   let model: SettingsModel
-  /// 「整形の実行先と費用」タブの Claude API キーの状態（AC-12）
+  /// 「AIと料金」タブの Claude API キーの状態（AC-12）
   let apiKeyModel: APIKeySettingsModel
   /// OpenAI API キーの状態（クラウド STT, #188 と整形の OpenAI API キー方式, #58 で共用）
   let openAIAPIKeyModel: APIKeySettingsModel
-  /// 「整形の実行先と費用」タブの Sign in with ChatGPT の状態（#50）
+  /// 「AIと料金」タブの Sign in with ChatGPT の状態（#50）
   let chatGPTAccount: ChatGPTAccountSettingsModel
   /// 「一般」タブの「ログイン時に開く」の状態（WIN-06）
   let launchAtLogin: LaunchAtLoginSettingsModel

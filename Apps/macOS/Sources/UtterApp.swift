@@ -38,7 +38,7 @@ struct UtterApp: App {
     calendar.timeZone = .autoupdatingCurrent
     return calendar
   }()
-  /// 設定画面で選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別の設定」を開くときに使う（#316）
+  /// 設定画面で選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別」を開くときに使う（#316）
   private static let settingsNavigation = SettingsNavigation()
   /// 本体ウィンドウで選んでいる画面。メニューの「設定…」と ⌘, で「設定」を出すときにも使う（#325）
   private static let mainWindowNavigation = MainWindowNavigation()

@@ -8,20 +8,19 @@ struct SettingsNavigationTests {
     #expect(SettingsNavigation().selection == .general)
   }
 
-  @Test("ほかの画面からアプリ別の設定のタブを開ける")
+  @Test("ほかの画面から「アプリ別」を開ける")
   func showsAppsTab() {
     let navigation = SettingsNavigation()
     navigation.show(.apps)
     #expect(navigation.selection == .apps)
-    #expect(SettingsTab.apps.title == "アプリ別の設定")
+    #expect(SettingsTab.apps.title == "アプリ別")
   }
 
   @Test("タブの並び順が一覧の並び順")
   func tabs() {
     #expect(
       SettingsTab.allCases.map(\.title) == [
-        "一般", "音声入力", "文体と辞書", "整形の実行先と費用", "翻訳", "気軽に聞く", "アプリ別の設定", "プライバシー",
-        "使用量",
+        "一般", "音声入力", "文章", "アプリ別", "翻訳", "気軽に聞く", "AIと料金", "プライバシー", "使用量",
       ])
   }
 }

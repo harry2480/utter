@@ -16,7 +16,7 @@ struct AskSettingsTab: View {
   static let sendingCaption = [
     "パネルに打った質問と、添えると選んだ選択テキスト・クリップボード、同じ会話のこれまでのやり取り、スタイル区分を Claude へ送ります。",
     "前面のアプリの名前・ウインドウ名・入力欄のほかの文・URL は送りません。",
-    "送るには、同意の画面で「Claude への質問」への同意と、「整形の実行先と費用」タブで Claude API キーの保存が要ります（整形に ChatGPT を使っているときも、質問には Claude API キーが要ります）。",
+    "送るには、同意の画面で「Claude への質問」への同意と、「AIと料金」タブで Claude API キーの保存が要ります（整形に ChatGPT を使っているときも、質問には Claude API キーが要ります）。",
     "月次予算を設定しているときは、上限に収まるときだけ送ります。",
   ].joined()
 
@@ -45,7 +45,7 @@ struct AskSettingsTab: View {
           isOn: $model.form.askEnabled)
       }
       SettingsCardSection(title: "質問") {
-        UtterSettingRow(title: "質問に使うモデル", detail: "空欄なら、整形用モデル名（「整形の実行先と費用」タブ）を使います。") {
+        UtterSettingRow(title: "質問に使うモデル", detail: "空欄なら、整形用モデル名（「AIと料金」タブ）を使います。") {
           SettingsTextField(model: model, placeholder: "整形用モデル名を使う", text: $model.form.askModel)
             .settingsField(width: 240)
         }

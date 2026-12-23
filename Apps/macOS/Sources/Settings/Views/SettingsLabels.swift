@@ -6,10 +6,21 @@ import UtterPersistence
 extension RefinementProviderChoice {
   var label: String {
     switch self {
-    case .localBasic: "Local Basic（オフライン）"
-    case .claude: "Claude API"
-    case .chatGPTSignIn: "ChatGPT（Sign in with ChatGPT。ChatGPT プランを使う）"
-    case .openAIAPIKey: "ChatGPT（OpenAI API キー方式。API の利用料がかかる）"
+    case .localBasic: "この Mac の中（無料）"
+    case .claude: "Claude（使ったぶんの料金がかかる）"
+    case .chatGPTSignIn: "ChatGPT（いまの ChatGPT プランで使う）"
+    case .openAIAPIKey: "ChatGPT（API キー。使ったぶんの料金がかかる）"
+    }
+  }
+
+  /// 送るのに要るもの（AC-06, AI-04, AI-05）。どこにも送らない選択肢は `nil`
+  var needsCaption: String? {
+    let missing = "。そろうまでは、この Mac の中で整えます。"
+    return switch self {
+    case .localBasic: nil
+    case .claude: "Claude の API キーと、送信の同意" + missing
+    case .chatGPTSignIn: "ChatGPT へのサインイン・モデルの選択と、送信の同意" + missing
+    case .openAIAPIKey: "OpenAI の API キー・モデル名と、送信の同意" + missing
     }
   }
 }
