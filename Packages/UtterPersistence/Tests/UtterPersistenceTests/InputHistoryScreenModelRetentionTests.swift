@@ -20,7 +20,7 @@ private final class RetentionTestDefaults {
   }
 }
 
-/// 入力履歴の画面の検索と保存期間（iOS-HIST-03, iAC-19）。macOS（保存期間を扱わない）が今までどおりであることも確かめる
+/// 入力履歴の画面の検索と保存期間（iOS-HIST-03, iAC-19）。macOS は別の設定（既定は無期限）を使うことも確かめる
 @MainActor
 struct InputHistoryScreenModelRetentionTests {
   private let suite: RetentionTestDefaults
@@ -37,11 +37,13 @@ struct InputHistoryScreenModelRetentionTests {
     historyStore = InputHistoryStore(database: database)
   }
 
-  private func makeModel(managesRetention: Bool) -> InputHistoryScreenModel {
+  private func makeModel(
+    retentionKey: WritableKeyPath<AppSettings, InputHistoryRetention> = \.historyRetention
+  ) -> InputHistoryScreenModel {
     let now = now
     return InputHistoryScreenModel(
       settingsStore: settingsStore, historyStore: historyStore,
-      managesRetention: managesRetention, now: { now })
+      retentionKey: retentionKey, now: { now })
   }
 
   private func save(_ text: String, raw: String? = nil, daysAgo: Double = 0) throws {
@@ -64,7 +66,7 @@ struct InputHistoryScreenModelRetentionTests {
     try save("40日前", daysAgo: 40)
     try save("10日前", daysAgo: 10)
     try save("今日")
-    let model = makeModel(managesRetention: true)
+    let model = makeModel()
 
     await model.open()
 
@@ -78,7 +80,7 @@ struct InputHistoryScreenModelRetentionTests {
     try enableHistory(retention: .unlimited)
     try save("100日前", daysAgo: 100)
     try save("10日前", daysAgo: 10)
-    let model = makeModel(managesRetention: true)
+    let model = makeModel()
     await model.open()
     #expect(model.entries.count == 2)
 
@@ -96,7 +98,7 @@ struct InputHistoryScreenModelRetentionTests {
     try enableHistory()
     try save("明日の会議", raw: "あしたのかいぎ")
     try save("買い物", raw: "かいもの")
-    let model = makeModel(managesRetention: true)
+    let model = makeModel()
     await model.open()
 
     await model.search("かいぎ")
@@ -117,7 +119,7 @@ struct InputHistoryScreenModelRetentionTests {
   func disablingRemovesEverything() async throws {
     try enableHistory()
     try save("一件目")
-    let model = makeModel(managesRetention: true)
+    let model = makeModel()
     await model.open()
 
     await model.disable()
@@ -132,7 +134,7 @@ struct InputHistoryScreenModelRetentionTests {
   @Test("iOS-HIST-03: 全削除の後は、全削除より前に確保した結果を書き込まない")
   func removeAllBlocksEarlierResults() async throws {
     try enableHistory()
-    let model = makeModel(managesRetention: true)
+    let model = makeModel()
     await model.open()
     let securedBefore = historyStore.removalGate.current
 
@@ -159,7 +161,7 @@ struct InputHistoryScreenModelRetentionTests {
           BEGIN SELECT RAISE(ABORT, 'test'); END
           """)
     }
-    let model = makeModel(managesRetention: true)
+    let model = makeModel()
 
     await model.open()
 
@@ -182,7 +184,7 @@ struct InputHistoryScreenModelRetentionTests {
   func loadFailureClearsEntries() async throws {
     try enableHistory()
     try save("今日")
-    let model = makeModel(managesRetention: true)
+    let model = makeModel()
     await model.open()
     #expect(model.entries.count == 1)
 
@@ -199,7 +201,7 @@ struct InputHistoryScreenModelRetentionTests {
   func loadAfterCloseDoesNotReadEntries() async throws {
     try enableHistory()
     try save("本文")
-    let model = makeModel(managesRetention: true)
+    let model = makeModel()
     await model.open()
     #expect(model.entries.count == 1)
 
@@ -217,7 +219,7 @@ struct InputHistoryScreenModelRetentionTests {
   func loadBeforeOpenDoesNotReadEntries() async throws {
     try enableHistory()
     try save("本文")
-    let model = makeModel(managesRetention: true)
+    let model = makeModel()
 
     await model.load()
     #expect(model.phase == .closed)
@@ -227,17 +229,21 @@ struct InputHistoryScreenModelRetentionTests {
     #expect(model.entries.map(\.text) == ["本文"])
   }
 
-  @Test("7章: 保存期間を扱わない画面（macOS）は、期間を過ぎた履歴も消さず、期間の変更も受け付けない")
-  func macOSKeepsHistoryRegardlessOfRetention() async throws {
-    try enableHistory(retention: .sevenDays)
+  @Test("7章: macOS の保存期間は別の設定で、iOS 用の30日が保存されていても消さず、期間を選んだときだけ消す")
+  func macOSUsesOwnRetention() async throws {
+    try enableHistory(retention: .thirtyDays)
     try save("100日前", daysAgo: 100)
-    let model = makeModel(managesRetention: false)
+    try save("今日")
+    let model = makeModel(retentionKey: \.macHistoryRetention)
 
     await model.open()
-    await model.setRetention(.sevenDays)
+    #expect(model.retention == .unlimited)
+    #expect(model.entries.map(\.text) == ["今日", "100日前"])
 
-    #expect(model.retention == nil)
-    #expect(model.entries.map(\.text) == ["100日前"])
-    #expect(try historyStore.entries().count == 1)
+    await model.setRetention(.ninetyDays)
+    #expect(model.retention == .ninetyDays)
+    #expect(try historyStore.entries().map(\.text) == ["今日"])
+    #expect(settingsStore.load().macHistoryRetention == .ninetyDays)
+    #expect(settingsStore.load().historyRetention == .thirtyDays)
   }
 }

@@ -324,7 +324,7 @@ public final class MainAppInputHistory: InputHistoryRecording {
     let model = InputHistoryScreenModel(
       settingsStore: settingsStore,
       historyStore: InputHistoryStore(database: opened, removalGate: removalGate),
-      managesRetention: true, now: { now() },
+      managesKeyboardHistory: true, now: { now() },
       onHistoryChanged: { keyboardHistory?.refresh() })
     self.model = model
     return model

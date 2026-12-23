@@ -309,7 +309,7 @@ struct KeyboardHistorySettingTests {
     var changes = 0
     let model = InputHistoryScreenModel(
       settingsStore: store, historyStore: InputHistoryStore(database: try UtterDatabase.inMemory()),
-      managesRetention: true, onHistoryChanged: { changes += 1 })
+      managesKeyboardHistory: true, onHistoryChanged: { changes += 1 })
     await model.open()
     #expect(model.keyboardHistoryEnabled == false)
     await model.enable()
@@ -325,7 +325,7 @@ struct KeyboardHistorySettingTests {
     #expect(changes == beforeSearch + 1)
   }
 
-  @Test("保存期間を扱わない画面（macOS）では変えない")
+  @Test("「キーボードに履歴を出す」を扱わない画面（macOS）では変えない")
   func macOSIgnores() async throws {
     let suite = try Suite()
     let store = AppSettingsStore(defaults: suite.defaults)

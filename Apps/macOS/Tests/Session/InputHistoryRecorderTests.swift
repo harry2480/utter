@@ -109,6 +109,33 @@ struct InputHistoryRecorderTests {
     #expect(outcome == .failed)
   }
 
+  @Test("7章: 保存期間を選んだときだけ、起動時と保存の前に過ぎた履歴を消す。無期限（既定）なら消さない")
+  func removesExpiredEntries() async throws {
+    let day: TimeInterval = 24 * 60 * 60
+    let recorder = try recorder(enabled: true)
+    let settingsStore = AppSettingsStore(defaults: suite.defaults)
+    let decision = SensitiveInputPolicy().decide(Self.safeInput)
+    func saveOld() throws {
+      try InputHistoryStore(database: database).record(
+        "40日前", session: SessionID(), at: RefinementSettings.now.addingTimeInterval(-40 * day),
+        historyEnabled: { true }, sensitivity: { decision })
+    }
+    try saveOld()
+    await recorder.removeExpired()
+    #expect(try entries().map(\.text) == ["40日前"])
+
+    var settings = settingsStore.load()
+    settings.macHistoryRetention = .thirtyDays
+    try settingsStore.save(settings)
+    await recorder.removeExpired()
+    #expect(try entries().isEmpty)
+
+    try saveOld()
+    #expect(
+      await recorder.save("本文", session: SessionID(), sensitivity: { Self.safeInput }) == .saved)
+    #expect(try entries().map(\.text) == ["本文"])
+  }
+
   // MARK: 入力先の状態
 
   nonisolated private static let field = InsertionTargetID(rawValue: "field")

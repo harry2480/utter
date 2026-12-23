@@ -140,6 +140,9 @@ final class AppComposition {
       inputSensitivity: { AppSettingsStore(defaults: .standard).load().inputSensitivity })
     // 6章の区間を名前だけの Signpost で出す（#52）。記録していなければほぼ無コストのため、ビルド構成によらず常に出す
     let measurer = SignpostPerfIntervals()
+    let inputHistory = InputHistoryRecorder.standard(database: openDatabase)
+    // 保存期間を過ぎた入力履歴を起動時に消す（7章。既定は無期限で消さない）
+    Task { await inputHistory.removeExpired() }
     let session = SessionCoordinator(
       configuration: sessionSettings.configuration,
       recorder: recorder,
@@ -152,7 +155,7 @@ final class AppComposition {
       sounds: SystemSessionSoundPlayer(),
       playsSounds: sessionSettings.playsSounds,
       inserter: SystemSessionInserter(executor: insertion.executor, inspector: insertion.inspector),
-      history: InputHistoryRecorder.standard(database: openDatabase),
+      history: inputHistory,
       hud: hud,
       deadlineScheduler: TaskHUDRefreshScheduler(),
       audioRetention: audioQueue.map(TemporaryAudioRetention.init),

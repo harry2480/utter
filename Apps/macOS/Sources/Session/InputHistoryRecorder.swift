@@ -57,6 +57,17 @@ final class InputHistoryRecorder: SessionHistoryRecording {
     }
   }
 
+  /// 起動時に、保存期間を過ぎた履歴を消す（7章）。履歴が無効・期間が無期限（既定）なら、データベースを開かない。
+  /// 消せなくても起動は続ける（次の保存のとき・入力履歴のウインドウを開いたときにも消す）
+  func removeExpired() async {
+    let settings = settingsStore.load()
+    guard settings.historyEnabled, let cutoff = settings.macHistoryRetention.cutoff(at: now()),
+      let database = try? await database()
+    else { return }
+    let store = InputHistoryStore(database: database)
+    _ = try? await Task.detached { try store.removeEntries(createdBefore: cutoff) }.value
+  }
+
   /// 保存した結果。本文は含まない
   enum Outcome: Hashable, Sendable {
     case saved
@@ -80,7 +91,10 @@ final class InputHistoryRecorder: SessionHistoryRecording {
     let store = InputHistoryStore(database: database)
     let historyEnabled = historyEnabled
     let date = now()
+    let cutoff = settings.macHistoryRetention.cutoff(at: date)
     return await Task.detached { () -> Outcome in
+      // 保存の前に、保存期間を過ぎた履歴を消す。消せなくても保存は続ける（次の機会に消す）
+      if let cutoff { _ = try? store.removeEntries(createdBefore: cutoff) }
       do {
         let skipped = try store.record(
           text, session: session, at: date, historyEnabled: historyEnabled,

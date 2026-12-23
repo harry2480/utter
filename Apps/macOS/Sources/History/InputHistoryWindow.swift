@@ -47,6 +47,9 @@ private struct InputHistoryContent: View {
   let model: InputHistoryScreenModel
   @State private var confirmsDisable = false
   @State private var confirmsRemoveAll = false
+  @State private var query = ""
+  /// 短くしてよいか確かめている保存期間。短くすると、過ぎた履歴がすぐ消えるため
+  @State private var shorterRetention: InputHistoryRetention?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
@@ -54,10 +57,11 @@ private struct InputHistoryContent: View {
       case .closed:
         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
       case .disabled:
-        optIn
+        optIn.disabled(model.isBusy)
       case .enabled:
-        header
-        list
+        header.disabled(model.isBusy)
+        filters
+        list.disabled(model.isBusy)
       }
       if let failure = model.failure {
         Label(failure.message(phase: model.phase), systemImage: "exclamationmark.triangle")
@@ -65,7 +69,21 @@ private struct InputHistoryContent: View {
       }
     }
     .padding()
-    .disabled(model.isBusy)
+    .onChange(of: query) { _, newValue in
+      Task { await model.search(newValue) }
+    }
+    .confirmationDialog(
+      "保存期間を短くしますか？",
+      isPresented: Binding(
+        get: { shorterRetention != nil }, set: { if !$0 { shorterRetention = nil } }),
+      titleVisibility: .visible, presenting: shorterRetention
+    ) { retention in
+      Button("\(retention.label)にして古い履歴を削除", role: .destructive) {
+        Task { await model.setRetention(retention) }
+      }
+    } message: { retention in
+      Text("保存してから\(retention.label)を過ぎた履歴はすぐに削除され、元に戻せません。")
+    }
     .confirmationDialog(
       "履歴を無効にしますか？", isPresented: $confirmsDisable, titleVisibility: .visible
     ) {
@@ -82,7 +100,7 @@ private struct InputHistoryContent: View {
         Task { await model.removeAll() }
       }
     } message: {
-      Text("削除した履歴は元に戻せません。履歴の記録は有効のままです。")
+      Text("検索で出ていない履歴も含めて削除します。削除した履歴は元に戻せません。履歴の記録は有効のままです。")
     }
   }
 
@@ -114,14 +132,49 @@ private struct InputHistoryContent: View {
         Task { await model.load() }
       }
       Button("すべて削除…", role: .destructive) { confirmsRemoveAll = true }
-        .disabled(model.entries.isEmpty)
+        .disabled(model.entries.isEmpty && model.query.isEmpty)
       Button("履歴を無効にする…") { confirmsDisable = true }
+    }
+  }
+
+  /// 保存期間の選択。長くするときはすぐ変え、短くするときは確かめてから変える
+  private var retention: Binding<InputHistoryRetention> {
+    Binding(
+      get: { model.retention ?? .unlimited },
+      set: { new in
+        let current = model.retention ?? .unlimited
+        guard new != current else { return }
+        if (new.days ?? .max) < (current.days ?? .max) {
+          shorterRetention = new
+        } else {
+          Task { await model.setRetention(new) }
+        }
+      })
+  }
+
+  /// 検索欄と保存期間。検索も操作として数えるため、入力の途中でフォーカスを失わないよう、検索欄は操作中も無効にしない
+  private var filters: some View {
+    HStack {
+      TextField("履歴を検索", text: $query, prompt: Text("履歴を検索"))
+        .textFieldStyle(.roundedBorder)
+        .labelsHidden()
+      Picker("保存期間", selection: retention) {
+        ForEach(InputHistoryRetention.allCases, id: \.self) { retention in
+          Text(retention.label).tag(retention)
+        }
+      }
+      .fixedSize()
+      .disabled(model.isBusy)
     }
   }
 
   @ViewBuilder private var list: some View {
     if model.entries.isEmpty {
-      ContentUnavailableView("履歴はありません", systemImage: "clock")
+      if model.query.isEmpty {
+        ContentUnavailableView("履歴はありません", systemImage: "clock")
+      } else {
+        ContentUnavailableView("見つかりませんでした", systemImage: "magnifyingglass")
+      }
     } else {
       List(model.entries, id: \.sessionID) { entry in
         InputHistoryRow(entry: entry) {
@@ -151,6 +204,18 @@ private struct InputHistoryRow: View {
       Button("削除", role: .destructive, action: remove)
     }
     .padding(.vertical, 2)
+  }
+}
+
+extension InputHistoryRetention {
+  /// 画面に出す名前
+  fileprivate var label: String {
+    switch self {
+    case .sevenDays: "7日"
+    case .thirtyDays: "30日"
+    case .ninetyDays: "90日"
+    case .unlimited: "無期限"
+    }
   }
 }
 
