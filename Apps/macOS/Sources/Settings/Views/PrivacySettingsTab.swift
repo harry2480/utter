@@ -78,7 +78,7 @@ struct PrivacySettingsTab: View {
         Task { await model.removeAllUsageStatistics() }
       }
     } message: {
-      Text("記録した回数・時間・文字数・トークン数・推定費用をすべて消します。元に戻せません。予算の判定に使う今月の推定費用の合計は消えません。")
+      Text("記録した回数・時間・文字数・トークン数・推定費用をすべて消します。元に戻せません。月の上限の判定に使う今月の推定費用の合計は消えません。")
     }
   }
 

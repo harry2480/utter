@@ -549,15 +549,15 @@ private struct EstimatedCostView: View {
   private static func message(for reason: CloudCostBridge.Unavailable) -> String {
     switch reason {
     case .exchangeRateUnavailable:
-      "円の予算をドルに直す為替レートをまだ取れていません。取れるまで、クラウドへの送信は止めています。"
+      "円の上限をドルに直す為替レートをまだ取れていません。取れるまで、クラウドへの送信は止めています。"
     case .priceTableIncomplete:
       "モデルの単価の更新日を入れると、推定費用を表示します。"
     case .currencyMismatch:
-      "予算とモデルの単価の通貨が異なるため、推定費用を表示できません。"
+      "月の上限とモデルの単価の通貨が異なるため、推定費用を表示できません。"
     case .invalidMonth:
       "今月の年月を集計に使えないため、推定費用を表示できません。"
     case .usageInOtherCurrency:
-      "今月、別の通貨で推定費用が記録されています。換算はしないため、今月は推定費用を表示できず、予算の判定もできません。"
+      "今月、別の通貨で推定費用が記録されています。換算はしないため、今月は推定費用を表示できず、月の上限に収まるかも確かめられません。"
     }
   }
 }
