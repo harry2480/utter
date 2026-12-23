@@ -83,6 +83,9 @@ struct SettingsView: View {
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) {
       _ in model.saveImmediately()
     }
+    .onReceive(
+      NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
+    ) { _ in model.applicationResignedActive() }
   }
 
   private var detailArea: some View {

@@ -225,6 +225,14 @@ final class SettingsModel {
     save()
   }
 
+  /// ほかのアプリに移ったときの保存。値をコピーしに行く途中で上限や除外が外れないよう、欄を空にしている間は保存しない
+  func applicationResignedActive() {
+    let clearsBudget = form.budgetLimit.isEmpty && saved.monthlyBudget != nil
+    guard !hasUncommittedText || !(clearsBudget || form.excludedAppRows.contains(where: \.isBlank))
+    else { return }
+    saveImmediately()
+  }
+
   /// 保存先の値を画面に取り込む（自動の保存を始めない）
   private func adopt(_ change: () -> Void) {
     isAdoptingValues = true
