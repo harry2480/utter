@@ -35,12 +35,15 @@ struct HomeCostStateTests {
   @Test("AI-04: 上限があるときは残りを、使い切ったら止めていることを出す")
   func limited() throws {
     #expect(try state(spent: 2, limit: 10).detail == "上限 $10.00 まで、あと $8.00")
-    #expect(try state(spent: 10, limit: 10).detail.contains("送信を止めています"))
+    #expect(try state(spent: 10, limit: 10).detail.contains("料金がかかる送信を止めています"))
   }
 
   @Test("AI-05: 計算できない・読めないときは 0 と見せない")
   func unavailable() {
-    for cost in [SettingsModel.CostState.unavailable(.exchangeRateUnavailable), .unreadable] {
+    for cost in [
+      SettingsModel.CostState.unavailable(.exchangeRateUnavailable),
+      .unavailable(.priceTableIncomplete), .unavailable(.currencyMismatch), .unreadable,
+    ] {
       let state = HomeCostState(cost: cost) { CostDisplay(summary: $0, settings: AppSettings()) }
       #expect(state.value == "—")
       #expect(!state.detail.isEmpty)

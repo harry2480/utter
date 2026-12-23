@@ -311,7 +311,7 @@ private struct TextReplacementImportRow: View {
     VStack(alignment: .leading, spacing: UtterSpacing.small) {
       Button("macOS のユーザ辞書から読み込む…") { isPickingFile = true }
       Text(
-        "システム設定の「キーボード」→「テキスト置換…」で項目を選び（⌘A ですべて）、Finder へドラッグして書き出したファイルを選んでください。読みがひらがなの語を、読みつきの辞書語として取り込みます（定型文・略語の展開・メールアドレスや電話番号は取り込みません）。同じ語があれば macOS 側の読みを優先します。読みは、辞書の語を外へ送るときに一緒に送ります。"
+        "システム設定の「キーボード」→「テキスト置換…」で項目を選び（⌘A ですべて）、Finder へドラッグして書き出したファイルを選んでください。読みがひらがなの語を、読みつきの辞書語として取り込みます（定型文・略語の展開・メールアドレスや電話番号は取り込みません）。同じ語があれば macOS 側の読みを優先します。読みは、Claude か ChatGPT で文章を整えるときに、辞書の語と一緒に送ります。"
       )
       .font(UtterTypography.caption)
       .foregroundStyle(UtterTheme.windowText)

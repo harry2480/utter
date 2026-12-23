@@ -48,9 +48,10 @@ struct HomeScreen: View {
       settings.adoptExternalChanges()
       await settings.refreshCost()
     }
-    // 開いたまま日付が変わったら、今日と30日の並びを読み直す
+    // 開いたまま日付が変わったら、今日と30日の並びと、今月の料金（月が変わったとき）を読み直す
     .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
       Task { await models.usage.reload() }
+      Task { await settings.refreshCost() }
     }
     // 入力履歴のウインドウでの変更は `InputHistoryScene` の知らせで読み直す。念のため、ウインドウが前面に来るたびにも読み直す
     .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in

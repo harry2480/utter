@@ -19,10 +19,16 @@ struct HomeCostState: Equatable, Sendable {
       if let limit = display.limit, let remaining = display.remaining {
         detail =
           summary.estimatedRemaining > 0
-          ? "上限 \(limit) まで、あと \(remaining)" : "上限 \(limit) に達したため、クラウドへの送信を止めています"
+          ? "上限 \(limit) まで、あと \(remaining)" : "上限 \(limit) に達したため、料金がかかる送信を止めています"
       } else {
         detail = "月の上限は決めていません"
       }
+    case .unavailable(.priceTableIncomplete):
+      value = "—"
+      detail = "「AIと料金」でモデルの単価を入れると表示します。この Mac の中だけで使うなら要りません"
+    case .unavailable(.exchangeRateUnavailable):
+      value = "—"
+      detail = "為替レートを取れるまで、料金がかかる送信を止めています"
     case .unavailable:
       value = "—"
       detail = "まだ計算できません。足りないものは「AIと料金」で確かめられます"

@@ -83,7 +83,7 @@ targets:
       - path: Sources/MainWindow/MainWindowActivation.swift
       # ペット画面の状態と保存（#319）
       - path: Sources/MainWindow/Pet/PetScreenState.swift
-      # スタイル画面の状態と保存（#316）
+      # 文体の画面の状態と保存（#316）
       - path: Sources/MainWindow/Style/StyleScreenState.swift
       # 辞書画面の入力欄と編集中の行（#314）
       - path: Sources/MainWindow/Dictionary/DictionaryScreenState.swift

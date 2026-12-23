@@ -24,7 +24,7 @@ extension MenuBarModel {
         _ = self?.reload()
       }
     }
-    // 自動スタイルを出す前面のアプリ。utter 自身（設定画面など）が前面になったときは、直前のアプリのままにする
+    // 自動の文体を出す前面のアプリ。utter 自身（設定画面など）が前面になったときは、直前のアプリのままにする
     _ = NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
     ) { [weak self] _ in
