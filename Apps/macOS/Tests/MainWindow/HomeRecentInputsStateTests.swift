@@ -213,6 +213,35 @@ struct HomeRecentInputsStateTests {
     #expect(!model.removeFailed)
   }
 
+  @Test("削除を重ねたら、前の削除の失敗を後の削除の結果として出さない。閉じて開き直した後にも出さない")
+  func ignoresEarlierRemovalFailure() async throws {
+    let slow = try entry("一件目")
+    let gate = Gate()
+    let model = HomeRecentInputsModel(
+      calendar: calendar,
+      removeEntry: { id in
+        guard id == slow.sessionID else { return true }
+        await gate.wait()
+        return false
+      }, load: { .recent([slow]) })
+    model.open()
+
+    let first = Task { await model.remove(slow.sessionID) }
+    await gate.waitUntilWaiting()
+    await model.remove(SessionID())
+    gate.open()
+    await first.value
+    #expect(!model.removeFailed)
+
+    let second = Task { await model.remove(slow.sessionID) }
+    await gate.waitUntilWaiting()
+    model.close()
+    model.open()
+    gate.open()
+    await second.value
+    #expect(!model.removeFailed)
+  }
+
   @Test("履歴のコピーは全文を書き込み、クリップボード管理アプリ向けの機密の印を付ける")
   func copyMarksConcealed() {
     let pasteboard = NSPasteboard.withUniqueName()
