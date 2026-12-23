@@ -211,13 +211,14 @@ struct SettingsModelTests {
     model.form.recordingTrigger = .pushToTalk
     model.type { model.form.budgetLimit = "" }
     model.type { model.form.excludedAppRows[0].bundleID = "com.example.ban" }
+    model.applicationResignedActive()
     #expect(store.load().recordingTrigger == .pushToTalk)
     #expect(store.load().monthlyBudget == budget)
     #expect(store.load().excludedApps == ["com.example.bank"])
 
     model.type { model.form.budgetLimit = "8000" }
     model.type { model.form.excludedAppRows[0].bundleID = "com.example.vault" }
-    model.saveImmediately()
+    model.applicationResignedActive()
     #expect(store.load().monthlyBudget?.limitAmount == 8000)
     #expect(store.load().excludedApps == ["com.example.vault"])
   }
