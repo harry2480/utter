@@ -94,6 +94,8 @@ struct SettingsView: View {
     detail
       .scrollContentBackground(.hidden)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
+      // 案内の行は状態が分かるまで何も出さないため、行ではなくここで読む
+      .task(id: navigation.selection) { await models.refreshReadiness() }
   }
 
   /// 上部のタブ。名前を省略せずに出し、幅が足りなければ横にスクロールせず次の行へ折り返す
@@ -279,7 +281,7 @@ private struct AISettingsTab: View {
   static let openAIAPIKeyCaption = [
     "「ChatGPT（API キー）」は、あなたの OpenAI の API キーで文章を OpenAI へ送って整えます。使ったぶんの料金がかかります。",
     "送るのは、整える本文・文体の区分・辞書の語だけです。",
-    "送信の同意（Sign in with ChatGPT と同じ「ChatGPT」への同意）・OpenAI の API キー・モデル名がそろうまで送らず、この Mac の中で整えます。",
+    "送信の許可（Sign in with ChatGPT と共通）・OpenAI の API キー・モデル名がそろうまで送らず、この Mac の中で整えます。",
     "月の上限を入れたときは、そのモデルの単価もあり、上限に収まるときだけ送ります。",
     "失敗したときはこの Mac の中で整え、ほかのサービスへは切り替えません。",
   ].joined()

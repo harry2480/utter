@@ -99,7 +99,8 @@ final class SettingsModels {
   var readiness: CloudReadiness {
     CloudReadiness(
       claudeKey: apiKeyModel.status, openAIKey: openAIAPIKeyModel.status,
-      chatGPT: chatGPTAccount.status, consent: consent.screen.consent, form: model.form)
+      chatGPT: chatGPTAccount.status, consent: consent.screen.consent,
+      settings: model.effectiveSettings)
   }
 
   /// 案内に使う状態を読み直す（ネットワークを使わない）

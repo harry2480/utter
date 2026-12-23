@@ -146,6 +146,9 @@ final class SettingsModel {
     }
   }
 
+  /// 今の入力で実際に使われる設定。問題のある項目は前の値のまま（`SettingsForm.applying(to:)`）
+  var effectiveSettings: AppSettings { form.applying(to: saved).settings }
+
   /// 自動で取った為替レート（例：「1 ドル = 161.05 円（2026/12/4 公表）」）。円の予算を保存していなければ `nil`
   var exchangeRateNote: String? {
     guard saved.monthlyBudget?.currencyCode == CloudCostBridge.yenCode else { return nil }

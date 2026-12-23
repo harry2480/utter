@@ -21,7 +21,8 @@ struct CloudReadiness {
   var openAIKey: APIKeySettingsModel.Status?
   var chatGPT: ChatGPTAccountSession.Status?
   let consent: ConsentState
-  let form: SettingsForm
+  /// 実際に使われる設定（`SettingsModel.effectiveSettings`）。問題のある入力は反映されていない
+  let settings: AppSettings
 
   /// 足りないもの。空なら使える。キーやサインインの状態をまだ確かめていなければ `nil`
   func missing(for use: CloudUse) -> [String]? {
@@ -29,24 +30,21 @@ struct CloudReadiness {
     case .refinement(.localBasic):
       return []
     case .refinement(.claude):
-      return claude(.textRefinement(.claude), model: form.refinementModel)
+      return claude(.textRefinement(.claude), model: settings.refinementModel)
     case .editSelection:
-      return claude(.editSelection(.claude), model: form.refinementModel)
+      return claude(.editSelection(.claude), model: settings.refinementModel)
     case .translation:
-      let model =
-        form.translationModelTier == .accurate
-        ? TranslationPreferences.normalizedAccurateModel(form.translationAccurateModel)
-        : form.refinementModel
+      let model = settings.translationPreferences.resolvedModel(
+        refinementModel: settings.refinementModel)
       return claude(.translation(.claude), model: model)
     case .ask:
-      let model = AskPreferences(model: form.askModel, usesAppStyle: form.askUsesAppStyle)
-        .resolvedModel(refinementModel: form.refinementModel)
+      let model = settings.askPreferences.resolvedModel(refinementModel: settings.refinementModel)
       return claude(.ask(.claude), model: model)
     case .refinement(.chatGPTSignIn):
       return chatGPTSignIn
     case .refinement(.openAIAPIKey):
       guard let openAIKey else { return nil }
-      let model = form.openAIRefinementModel.trimmingCharacters(in: .whitespacesAndNewlines)
+      let model = settings.openAIRefinementModel
       return key("OpenAI の API キー", openAIKey) + (model.isEmpty ? ["モデル名"] : [])
         + permission(.textRefinement(.chatGPT)) + (model.isEmpty ? [] : price(of: model))
     case .speechRecognition:
@@ -66,33 +64,40 @@ struct CloudReadiness {
     var missing: [String] = []
     switch chatGPT {
     case .signedIn(_, .enabled): break
-    case .signedIn: missing.append("ChatGPT プランの利用の許可")
-    case .signedOut, .unavailable: missing.append("ChatGPT へのサインイン")
+    case .signedIn(_, .notGranted): missing.append("ChatGPT プランの利用の許可")
+    case .signedIn(_, .pausedForUsageLimit): missing.append("ChatGPT への送信の再開（利用上限で停止中）")
+    case .signedIn(_, .notEligible): missing.append("ChatGPT プランを使えるアカウント")
+    case .signedOut: missing.append("ChatGPT へのサインイン")
+    case .unavailable: missing.append("ChatGPT へのサインイン（Keychain を読めません）")
     }
-    if form.chatGPTRefinementModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      missing.append("モデル")
-    }
+    if settings.chatGPTRefinementModel.isEmpty { missing.append("モデル") }
     return missing + permission(.textRefinement(.chatGPT))
   }
 
   private func key(_ name: String, _ status: APIKeySettingsModel.Status) -> [String] {
-    status == .saved ? [] : [name]
+    switch status {
+    case .saved: []
+    case .notSaved: [name]
+    case .unavailable: ["\(name)（Keychain を読めません）"]
+    }
   }
 
   private func permission(_ transmission: CloudTransmission) -> [String] {
     consent.allows(transmission) ? [] : ["送信の許可"]
   }
 
-  /// 月の上限を決めているときだけ、そのモデルの単価が要る（AI-04, AI-05）
+  /// 月の上限を決めているときだけ、そのモデルの単価と、円の上限をドルに直すレートが要る（AI-04, AI-05）
   private func price(of model: String) -> [String] {
-    let hasLimit =
-      form.legacyBudget != nil
-      || !form.budgetLimit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    guard hasLimit else { return [] }
-    let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
-    let isListed = form.priceRows.contains {
-      $0.model.trimmingCharacters(in: .whitespacesAndNewlines) == name
+    guard settings.monthlyBudget != nil else { return [] }
+    let table = CloudCostBridge.priceTable(from: settings.priceTable)
+    var missing = table?.price(for: model) == nil ? ["\(model) の単価と更新日"] : []
+    guard let currency = table?.currency ?? (try? CostCurrency(code: CloudCostBridge.dollarCode))
+    else { return missing }
+    do throws(CloudCostBridge.Unavailable) {
+      _ = try CloudCostBridge.budget(from: settings, priceCurrency: currency)
+    } catch {
+      missing.append(error == .exchangeRateUnavailable ? "為替レートの取得" : "円での月の上限")
     }
-    return isListed && form.priceUpdatedOn != nil ? [] : ["\(name) の単価と更新日"]
+    return missing
   }
 }
