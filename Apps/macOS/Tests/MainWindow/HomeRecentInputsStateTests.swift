@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 import UtterCore
@@ -187,6 +188,41 @@ struct HomeRecentInputsStateTests {
     #expect(model.state == .loading)
   }
 
+  @Test("1件を削除したら読み直す。削除できなければ失敗を出し、画面を離れたら消す")
+  func removeReloads() async throws {
+    let first = try entry("一件目")
+    let second = try entry("二件目")
+    let history = History(entries: [first, second])
+    let model = HomeRecentInputsModel(
+      calendar: calendar, removeEntry: { history.remove($0) }, load: { .recent(history.entries) })
+    // 開いていなければ削除しない
+    await model.remove(first.sessionID)
+    #expect(history.entries.count == 2)
+
+    model.open()
+    await model.reload()
+    await model.remove(first.sessionID)
+    #expect(model.state == .recent([HomeRecentInput(entry: second, calendar: calendar)]))
+    #expect(!model.removeFailed)
+
+    history.failsToRemove = true
+    await model.remove(second.sessionID)
+    #expect(model.state == .recent([HomeRecentInput(entry: second, calendar: calendar)]))
+    #expect(model.removeFailed)
+    model.close()
+    #expect(!model.removeFailed)
+  }
+
+  @Test("履歴のコピーは全文を書き込み、クリップボード管理アプリ向けの機密の印を付ける")
+  func copyMarksConcealed() {
+    let pasteboard = NSPasteboard.withUniqueName()
+    defer { pasteboard.releaseGlobally() }
+    #expect(HistoryPasteboard.copy("一行目\n二行目\n三行目", to: pasteboard))
+    #expect(pasteboard.string(forType: .string) == "一行目\n二行目\n三行目")
+    #expect(
+      pasteboard.types?.contains(NSPasteboard.PasteboardType(ClipboardMarker.concealed)) == true)
+  }
+
   @Test("本番の読み方：入力履歴が無効ならデータベースを開かず、読むたびに有効かを確かめる")
   func standardChecksSettingEachTime() async throws {
     let suite = try TestDefaults()
@@ -246,6 +282,23 @@ private final class Results {
 
   func next() throws -> HomeRecentInputsStatus {
     try results.removeFirst().get()
+  }
+}
+
+/// 削除できる履歴
+@MainActor
+private final class History {
+  private(set) var entries: [InputHistoryEntry]
+  var failsToRemove = false
+
+  init(entries: [InputHistoryEntry]) {
+    self.entries = entries
+  }
+
+  func remove(_ id: SessionID) -> Bool {
+    if failsToRemove { return false }
+    entries.removeAll { $0.sessionID == id }
+    return true
   }
 }
 

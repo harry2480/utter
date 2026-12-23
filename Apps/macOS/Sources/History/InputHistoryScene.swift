@@ -5,16 +5,8 @@ import UtterPersistence
 struct InputHistoryScene: Scene {
   static let windowID = "inputHistory"
 
-  @State private var models: InputHistoryModelProvider
-
-  /// - Parameter onHistoryChanged: 履歴・履歴の設定を変えうる操作を終えるたびに呼ぶ（ホームの最近の入力の読み直し, #328）
-  init(database: AppDatabaseProvider, onHistoryChanged: @escaping @MainActor () -> Void = {}) {
-    // 設定の保存先。履歴への記録も同じ保存先を読む（無効化は設定を先に書いてから削除するため）
-    let settingsStore = AppSettingsStore(defaults: .standard)
-    _models = State(
-      initialValue: InputHistoryModelProvider(
-        database: database, settingsStore: settingsStore, onHistoryChanged: onHistoryChanged))
-  }
+  /// ホームの最近の入力の削除と同じものを渡す（`UtterApp`）
+  let models: InputHistoryModelProvider
 
   var body: some Scene {
     Window("入力履歴", id: Self.windowID) {

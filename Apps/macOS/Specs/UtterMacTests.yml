@@ -91,6 +91,8 @@ targets:
       - path: Sources/Settings/UsageStatisticsModel.swift
       # ホーム画面の状態と読み込み（#313）
       - path: Sources/MainWindow/Home/HomeScreenState.swift
+      # 履歴のコピー（機密の印を付ける。入力履歴のウインドウとホームで共通）
+      - path: Sources/History/HistoryCopyButton.swift
       # ホームの最近の入力と録音ショートカットの案内の状態（#328）
       - path: Sources/MainWindow/Home/HomeRecentInputsState.swift
       - path: Sources/MainWindow/Home/HomeShortcutGuide.swift

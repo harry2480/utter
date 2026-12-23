@@ -69,8 +69,14 @@ struct UtterApp: App {
   @State private var home = HomeScreenModel.standard(
     database: Self.database, calendar: Self.calendar)
   /// ホームの最近の入力の読み込み（#328）。入力履歴のウインドウと同じデータベースを読む
-  @State private var recentInputs = HomeRecentInputsModel.standard(
-    database: Self.database, calendar: Self.calendar)
+  private static let recentInputs: HomeRecentInputsModel = .standard(
+    database: database, calendar: calendar,
+    removeEntry: { await inputHistory.remove(session: $0) })
+  /// 入力履歴のウインドウの状態。ホームの最近の入力の削除もここを通す。
+  /// 有効化・無効化・削除したら、ホームの最近の入力を読み直す（開いていなければ何もしない, #328）
+  private static let inputHistory: InputHistoryModelProvider = InputHistoryModelProvider(
+    database: database, settingsStore: AppSettingsStore(defaults: .standard),
+    onHistoryChanged: { Task { await recentInputs.reload() } })
   /// 自動更新。appcast URL と公開鍵がビルド設定で与えられていなければ Sparkle を起動しない（既定無効）。
   @State private var updater = SoftwareUpdater(infoDictionary: Bundle.main.infoDictionary ?? [:])
 
@@ -102,12 +108,9 @@ struct UtterApp: App {
       dictionary: dictionary,
       translation: composition.translation,
       home: HomeScreenModels(
-        usage: home, recentInputs: recentInputs,
+        usage: home, recentInputs: Self.recentInputs,
         shortcutStatus: { [shortcuts = composition.shortcuts] in shortcuts.status }))
-    // 入力履歴のウインドウで有効化・無効化・削除したら、ホームの最近の入力を読み直す（開いていなければ何もしない, #328）
-    InputHistoryScene(
-      database: Self.database,
-      onHistoryChanged: { [recentInputs] in Task { await recentInputs.reload() } })
+    InputHistoryScene(models: Self.inputHistory)
     PermissionOnboardingScene(sttEngine: composition.sttEngine, shortcuts: composition.shortcuts)
     ConsentSettingsScene(store: Self.settingsStore)
   }

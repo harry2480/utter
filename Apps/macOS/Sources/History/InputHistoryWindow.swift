@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 import UtterCore
 import UtterPersistence
@@ -146,27 +145,12 @@ private struct InputHistoryRow: View {
           .foregroundStyle(.secondary)
         Text(entry.text)
           .lineLimit(4)
-        // 選択して ⌘C でコピーすると機密の印が付かないため、選択はさせず「コピー」ボタンだけにする
       }
       Spacer()
-      Button("コピー") { HistoryPasteboard.copy(entry.text) }
+      HistoryCopyButton(text: entry.text)
       Button("削除", role: .destructive, action: remove)
     }
     .padding(.vertical, 2)
-  }
-}
-
-/// 履歴の本文をクリップボードへコピーする
-private enum HistoryPasteboard {
-  /// クリップボード管理アプリに機密として扱わせる印（nspasteboard.org の慣例）。
-  /// 履歴の本文は利用者の入力そのものなので、管理アプリの履歴に残りにくくする
-  private static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
-
-  @MainActor static func copy(_ text: String) {
-    let pasteboard = NSPasteboard.general
-    pasteboard.clearContents()
-    pasteboard.setString(text, forType: .string)
-    pasteboard.setData(Data(), forType: concealedType)
   }
 }
 
