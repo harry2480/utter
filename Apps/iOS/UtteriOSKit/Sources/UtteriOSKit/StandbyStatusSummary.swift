@@ -94,7 +94,7 @@ public struct StandbyStatusSummary: Hashable, Sendable {
     case .refinementFailed: "Claude で整えられなかったため、入力していません。"
     case .revisionFailed: "Claude で直せなかったため、直す前の文章のままにしました。"
     case .revisionTargetMissing: "直す文章が見つかりませんでした。"
-    case .composeUnavailable: "Compose を使えない（同意・API キー）ため、録音しませんでした。"
+    case .composeUnavailable: "「話して文章を作る」を使えない（同意・API キー）ため、録音しませんでした。"
     }
   }
 }

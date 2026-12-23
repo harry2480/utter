@@ -226,7 +226,7 @@ struct SetupView: View {
 
   @ViewBuilder
   private func refinementContent(_ state: SetupStepState) -> some View {
-    Text("今の実行先: \(home.refinementDestination.name)")
+    Text("今の場所: \(home.refinementDestination.name)")
       .font(.system(size: 15))
       .foregroundStyle(Color.utterText)
     Text(
@@ -237,7 +237,7 @@ struct SetupView: View {
     }
     .font(.system(size: 15, weight: .bold))
     if !state.isSettled {
-      Button("この実行先で使う") { setup.markDone(.refinementDestination) }
+      Button("この場所で使う") { setup.markDone(.refinementDestination) }
         .buttonStyle(UtterOutlineButtonStyle())
       Button("飛ばす") { setup.skip(.refinementDestination) }
         .buttonStyle(UtterOutlineButtonStyle())

@@ -320,7 +320,7 @@ public enum RefinementSettingsNotice: Hashable, Sendable {
     case .priceUpdatedOnNotSet:
       "単価表の更新日が未設定のため、費用を推定できません。推定できない間は Claude へ送信しません。"
     case .refinementModelNotInPriceTable:
-      "単価表に文章を整えるモデルがないため、費用を推定できません。推定できない間は Claude へ送信しません。"
+      "文章を整えるモデルが単価表にないため、費用を推定できません。推定できない間は Claude へ送信しません。"
     }
   }
 }

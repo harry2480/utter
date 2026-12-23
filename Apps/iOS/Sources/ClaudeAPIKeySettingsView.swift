@@ -49,7 +49,7 @@ struct ClaudeAPIKeySettingsView: View {
     ) {
       Button("削除", role: .destructive) { model.delete() }
     } message: {
-      Text("削除すると Claude で文章を整えることと、翻訳は使えなくなります。")
+      Text("削除すると、文章を整える・声で直す・話して文章を作る・翻訳など、Claude を使う機能は使えなくなります。")
     }
   }
 

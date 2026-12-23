@@ -183,7 +183,7 @@ struct StandbySection: View {
         HStack {
           Text("止めたら").foregroundStyle(Color.utterText)
           Spacer()
-          Picker("停止後の挿入", selection: $insertionMode) {
+          Picker("止めた後の入れ方", selection: $insertionMode) {
             Text("自動で入れる").tag(StandbyInsertionMode.automatic)
             Text("確かめて入れる").tag(StandbyInsertionMode.preview)
           }

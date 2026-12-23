@@ -77,7 +77,7 @@ private struct InputHistoryContent: View {
       }
     }
     .utterListStyle()
-    .searchable(text: $query, prompt: "整えた後・話したままの文で探す")
+    .searchable(text: $query, prompt: "整えた文・話したままの文で探す")
     .onChange(of: query) { _, newValue in
       copied = false
       Task { await model.search(newValue) }
@@ -145,13 +145,13 @@ private struct InputHistoryContent: View {
     } footer: {
       Text(
         """
-        オンにすると、このアプリで録音した結果とキーボードから録音した結果を、整えた後の文・話したままの文・日時とともに\
+        オンにすると、このアプリで録音した結果とキーボードから録音した結果を、整えた文・話したままの文・日時とともに\
         この iPhone の中だけに残します。音声は残しません。端末のバックアップにも含めず、外部へ送信しません。
         「閉じても録音を続ける」で続けた録音は、キーボードから入れるか「入っていた」を選んだときだけ残します。
         保存期間を過ぎた履歴は自動で消します。オフにすると、残した履歴はすべて消します。
         """
           + (offersKeyboardHistory
-            ? "\n「キーボードに履歴を出す」をオンにすると、整えた後の文の最新20件だけを、キーボードと共有する場所に置きます"
+            ? "\n「キーボードに履歴を出す」をオンにすると、整えた文の最新20件だけを、キーボードと共有する場所に置きます"
               + "（話したままの文と、整えられなかった履歴は置きません）。キーボードの「履歴」から選んで入れられます。" : "")
       )
     }
@@ -226,7 +226,7 @@ private struct InputHistoryRow: View {
           .lineLimit(4)
       }
       HStack {
-        Button(entry.refinementOutcome == .refined ? "整えた後をコピー" : "文をコピー") {
+        Button(entry.refinementOutcome == .refined ? "整えた文をコピー" : "文をコピー") {
           copy(entry.text)
         }
         if let raw = entry.rawText {
