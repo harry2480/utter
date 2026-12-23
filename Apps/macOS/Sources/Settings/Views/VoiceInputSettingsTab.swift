@@ -74,9 +74,11 @@ struct VoiceInputSettingsTab: View {
           title: "最大録音時間", detail: "1〜60 分。上限に達したら録音を止め、それまでの音声を入力します。"
         ) {
           HStack {
-            TextField("分", text: $settings.form.maxRecordingMinutes)
-              .multilineTextAlignment(.trailing)
-              .settingsField(width: 80)
+            SettingsTextField(
+              model: settings, placeholder: "分", text: $settings.form.maxRecordingMinutes
+            )
+            .multilineTextAlignment(.trailing)
+            .settingsField(width: 80)
             Text("分")
           }
         }

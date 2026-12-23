@@ -77,7 +77,7 @@ struct SettingsView: View {
       Task { await model.refreshCost() }
     }
     .onDisappear { model.screenDisappeared() }
-    .onChange(of: model.saveCount) {
+    .onChange(of: model.costInputsVersion) {
       Task { await model.refreshCost() }
     }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) {
@@ -315,8 +315,10 @@ private struct RefinementSettingsTab: View {
       if model.form.provider == .openAIAPIKey {
         SettingsCardSection(title: "ChatGPT（OpenAI API キー方式）", footer: Self.openAIAPIKeyCaption) {
           UtterSettingRow(title: "OpenAI の整形用モデル名") {
-            TextField("OpenAI の整形用モデル名", text: $model.form.openAIRefinementModel)
-              .settingsField(width: 240)
+            SettingsTextField(
+              model: model, placeholder: "OpenAI の整形用モデル名", text: $model.form.openAIRefinementModel
+            )
+            .settingsField(width: 240)
           }
           if model.form.notices.contains(.openAIModelNotEntered) {
             NoticeText(notice: .openAIModelNotEntered)
@@ -328,8 +330,10 @@ private struct RefinementSettingsTab: View {
           title: "Claude の整形用モデル名",
           detail: "既定は \(AppSettings.defaultRefinementModel)。モデルの廃止・改名に合わせて変更できます。"
         ) {
-          TextField("Claude の整形用モデル名", text: $model.form.refinementModel)
-            .settingsField(width: 240)
+          SettingsTextField(
+            model: model, placeholder: "Claude の整形用モデル名", text: $model.form.refinementModel
+          )
+          .settingsField(width: 240)
         }
         IssueText(issues: model.issues(in: [.refinementModelEmpty]))
       }
@@ -369,7 +373,7 @@ private struct CostSections: View {
       footer: "円で入れた上限は、公開の為替レート（欧州中央銀行の公表値）を自動で取り、ドルに直して判定します。取りに行くのは円の上限を入れたときだけで、送るのは通貨の組だけです。"
     ) {
       UtterSettingRow(title: "上限（円）") {
-        TextField("空欄なら上限なし", text: $model.form.budgetLimit)
+        SettingsTextField(model: model, placeholder: "空欄なら上限なし", text: $model.form.budgetLimit)
           .settingsField(width: 160)
       }
       IssueText(issues: model.issues(in: [.budgetLimit]))
@@ -382,7 +386,7 @@ private struct CostSections: View {
       }
       if model.form.legacyBudget != nil {
         UtterSettingRow(title: "以前の月次予算") {
-          Button("消して円の欄を使う") { model.clearLegacyBudget() }
+          Button("消して円の欄を使う") { model.form.clearLegacyBudget() }
         }
       }
     }
@@ -397,11 +401,11 @@ private struct CostSections: View {
       ForEach($model.form.priceRows) { $row in
         VStack(alignment: .leading, spacing: 0) {
           SettingsPlainRow {
-            TextField("モデル名", text: $row.model)
+            SettingsTextField(model: model, placeholder: "モデル名", text: $row.model)
               .textFieldStyle(.roundedBorder)
-            TextField("入力", text: $row.inputPerMillionTokens)
+            SettingsTextField(model: model, placeholder: "入力", text: $row.inputPerMillionTokens)
               .settingsField(width: 90)
-            TextField("出力", text: $row.outputPerMillionTokens)
+            SettingsTextField(model: model, placeholder: "出力", text: $row.outputPerMillionTokens)
               .settingsField(width: 90)
             Button {
               model.form.removePriceRow(id: row.id)
@@ -416,7 +420,7 @@ private struct CostSections: View {
         UtterCardDivider()
       }
       SettingsPlainRow {
-        Button("単価を追加") { model.form.addPriceRow() }
+        Button("単価を追加") { model.type { model.form.addPriceRow() } }
       }
     }
   }
@@ -633,7 +637,7 @@ private struct StyleSections: View {
     ) {
       ForEach($model.form.appStyleRows) { $row in
         StyleOverrideRowView(
-          placeholder: "bundle ID（例: com.apple.mail）", row: $row,
+          model: model, placeholder: "bundle ID（例: com.apple.mail）", row: $row,
           issues: model.issues(forRow: row.id)
         ) {
           model.form.removeAppStyleRow(id: row.id)
@@ -641,7 +645,7 @@ private struct StyleSections: View {
         UtterCardDivider()
       }
       SettingsPlainRow {
-        Button("アプリを追加") { model.form.addAppStyleRow() }
+        Button("アプリを追加") { model.type { model.form.addAppStyleRow() } }
       }
     }
     SettingsCardSection(title: "サイト別の上書き") {
@@ -652,7 +656,7 @@ private struct StyleSections: View {
       UtterCardDivider()
       ForEach($model.form.siteStyleRows) { $row in
         StyleOverrideRowView(
-          placeholder: "サイト（例: mail.example.com）", row: $row,
+          model: model, placeholder: "サイト（例: mail.example.com）", row: $row,
           issues: model.issues(forRow: row.id)
         ) {
           model.form.removeSiteStyleRow(id: row.id)
@@ -660,7 +664,7 @@ private struct StyleSections: View {
         UtterCardDivider()
       }
       SettingsPlainRow {
-        Button("サイトを追加") { model.form.addSiteStyleRow() }
+        Button("サイトを追加") { model.type { model.form.addSiteStyleRow() } }
       }
     }
     SettingsCardSection(
@@ -679,6 +683,7 @@ private struct StyleSections: View {
 }
 
 private struct StyleOverrideRowView: View {
+  let model: SettingsModel
   let placeholder: String
   @Binding var row: SettingsForm.StyleOverrideRow
   let issues: [SettingsIssue]
@@ -687,7 +692,7 @@ private struct StyleOverrideRowView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       SettingsPlainRow {
-        TextField(placeholder, text: $row.key)
+        SettingsTextField(model: model, placeholder: placeholder, text: $row.key)
           .textFieldStyle(.roundedBorder)
         Picker("スタイル", selection: $row.style) {
           ForEach(RefinementStyle.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -719,7 +724,7 @@ private struct ExcludedAppsSection: View {
       footer: "ここに追加したアプリへの入力では、録音・クラウドへの送信・入力履歴への保存をしません。"
     ) {
       ForEach($model.form.excludedAppRows) { $row in
-        ExcludedAppRowView(row: $row, issues: model.issues(forRow: row.id)) {
+        ExcludedAppRowView(model: model, row: $row, issues: model.issues(forRow: row.id)) {
           model.form.removeExcludedAppRow(id: row.id)
         }
         UtterCardDivider()
@@ -731,7 +736,7 @@ private struct ExcludedAppsSection: View {
         UtterCardDivider()
       }
       SettingsPlainRow {
-        Button("bundle ID で追加") { model.form.addExcludedAppRow() }
+        Button("bundle ID で追加") { model.type { model.form.addExcludedAppRow() } }
         Menu("起動中のアプリから追加") {
           if candidates.isEmpty {
             Text("追加できるアプリがありません")
@@ -778,6 +783,7 @@ private struct ExcludedAppsSection: View {
 }
 
 private struct ExcludedAppRowView: View {
+  let model: SettingsModel
   @Binding var row: SettingsForm.ExcludedAppRow
   let issues: [SettingsIssue]
   let onRemove: () -> Void
@@ -787,8 +793,10 @@ private struct ExcludedAppRowView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       SettingsPlainRow {
-        TextField("bundle ID（例: com.example.app）", text: $row.bundleID)
-          .textFieldStyle(.roundedBorder)
+        SettingsTextField(
+          model: model, placeholder: "bundle ID（例: com.example.app）", text: $row.bundleID
+        )
+        .textFieldStyle(.roundedBorder)
         if let appName {
           Text(appName).foregroundStyle(UtterTheme.windowSecondaryText).lineLimit(1)
         }
