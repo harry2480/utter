@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections import namedtuple
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -217,7 +218,10 @@ def parse_crash(text):
     # utter のコードが積まれていなければ、落ちた場所のシステムの関数で見分ける
     places = (own[0] or own[1] or [place(f) for f in (stacks[0] or frames)])[:3]
     platform = bundle.group(1)
-    uuid = str(header.get("slice_uuid") or "")
+    # Debug のビルド（iPhone に入れる版）はコードが .debug.dylib にあり、本体の UUID は作り直しても変わらない
+    debug_name = f"{header.get('app_name')}.debug.dylib"
+    code = next((image for image in images if image.get("name") == debug_name), {})
+    uuid = str(code.get("uuid") or header.get("slice_uuid") or "")
     builds = {uuid: seen} if re.match(r"[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$", uuid) else {}
     process = safe(header.get("app_name"), 40)
     name = "macOS" if platform == "mac" else "iOS"
@@ -352,7 +356,8 @@ def decide(defect, issues, installed_at):
     for issue in same:
         if issue["state"] == "OPEN":
             return "skip", issue
-    issue = max(same, key=lambda item: item["number"])
+    # 「重複」で閉じたものより、元の Issue を優先する
+    issue = max(same, key=lambda item: (item.get("stateReason") != "DUPLICATE", item["number"]))
     closed = parse_time(issue.get("closedAt"))
     is_declined = issue.get("stateReason") in ("NOT_PLANNED", "DUPLICATE")
     if is_declined or closed is None or defect.last_seen <= closed:
@@ -381,40 +386,54 @@ def fetch_issues(repo):
 
 
 def report(defects, issues, installed_at, repo, create, run=gh):
+    """不具合ごとに Issue を作る・開き直す。すべて終えられたら True"""
     changed = 0
+    is_complete = True
     for defect in defects:
         action, issue = decide(defect, issues, installed_at)
-        number = issue and issue["number"]
-        # iPhone はどのビルドが新しいかを日時で決められないため、起きたビルドを本文に残しておく
-        body = add_builds(issue["body"], defect.builds) if issue and defect.platform == "ios" else None
-        has_new_builds = issue is not None and body is not None and body != issue["body"]
-        if action in ("skip", "same-build"):
-            note = "（閉じた後も同じ版で起きています）" if action == "same-build" else ""
-            print(f"そのまま: #{number} {defect.title}{note}")
-            if create and has_new_builds and issue["state"] == "OPEN":
-                run("issue", "edit", str(number), "-R", repo, "--body-file", "-", body=body)
-            continue
-        if changed >= MAX_NEW_ISSUES:
-            print(f"上限（{MAX_NEW_ISSUES}件）のため次回に回します: {defect.title}")
-            continue
-        changed += 1
-        text = issue_body(defect)
+        if action in ("create", "reopen"):
+            if changed >= MAX_NEW_ISSUES:
+                print(f"上限（{MAX_NEW_ISSUES}件）のため次回に回します: {defect.title}")
+                continue
+            changed += 1
+        try:
+            apply(defect, action, issue, repo, create, run)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            # 1件の失敗で残りを止めない
+            is_complete = False
+            print(f"{defect.title}: {error}", file=sys.stderr)
+    return is_complete
+
+
+def apply(defect, action, issue, repo, create, run):
+    text = issue_body(defect)
+    if action == "create":
         if not create:
-            what = "作る予定" if action == "create" else f"開き直す予定（#{number}）"
-            print(f"--- {what}: {defect.title}\n{text}\n")
-        elif action == "create":
-            labels = [part for label in LABELS for part in ("--label", label)]
-            url = run("issue", "create", "-R", repo, "--title", defect.title, *labels,
-                      "--body-file", "-", body=text)
-            print(f"作りました: {url.strip()}")
-        else:
-            run("issue", "reopen", str(number), "-R", repo)
-            run("issue", "comment", str(number), "-R", repo, "--body-file", "-",
-                body="新しい版でまた起きたため、開き直しました。\n\n" + text)
-            if has_new_builds:
-                run("issue", "edit", str(number), "-R", repo, "--body-file", "-", body=body)
-            print(f"開き直しました: #{number} {defect.title}")
-    return changed
+            print(f"--- 作る予定: {defect.title}\n{text}\n")
+            return
+        labels = [part for label in LABELS for part in ("--label", label)]
+        url = run("issue", "create", "-R", repo, "--title", defect.title, *labels,
+                  "--body-file", "-", body=text)
+        print(f"作りました: {url.strip()}")
+        return
+
+    number = str(issue["number"])
+    if action == "reopen" and not create:
+        print(f"--- 開き直す予定（#{number}）: {defect.title}\n{text}\n")
+        return
+    if action == "reopen":
+        # 途中で失敗しても説明が残るよう、コメントを先に付ける
+        run("issue", "comment", number, "-R", repo, "--body-file", "-",
+            body="新しい版でまた起きたため、開き直します。\n\n" + text)
+        run("issue", "reopen", number, "-R", repo)
+        print(f"開き直しました: #{number} {defect.title}")
+    else:
+        note = "（閉じた後も同じ版で起きています）" if action == "same-build" else ""
+        print(f"そのまま: #{number} {defect.title}{note}")
+    # iPhone はどのビルドが新しいかを日時で決められないため、起きたビルドを本文に残しておく
+    body = add_builds(issue["body"], defect.builds)
+    if create and defect.platform == "ios" and body != issue["body"]:
+        run("issue", "edit", number, "-R", repo, "--body-file", "-", body=body)
 
 
 # --- 毎日の実行
@@ -437,7 +456,7 @@ def install_schedule(repo):
     agent.parent.mkdir(parents=True, exist_ok=True)
     agent.write_bytes(plistlib.dumps({
         "Label": SCHEDULE_LABEL,
-        "ProgramArguments": ["/usr/bin/python3", str(script), "--create", "--repo", repo],
+        "ProgramArguments": ["/usr/bin/python3", "-u", str(script), "--create", "--repo", repo],
         "StartCalendarInterval": {"Hour": 12, "Minute": 30},
         "EnvironmentVariables": {"PATH": f"{Path(gh_path).parent}:/usr/bin:/bin"},
         "StandardOutPath": log,
@@ -445,7 +464,14 @@ def install_schedule(repo):
     }))
     domain = f"gui/{os.getuid()}"
     subprocess.run(["launchctl", "bootout", f"{domain}/{SCHEDULE_LABEL}"], capture_output=True)
-    subprocess.run(["launchctl", "bootstrap", domain, str(agent)], check=True)
+    for _ in range(5):
+        # 前の登録の解除が終わるまで、登録に失敗することがある
+        result = subprocess.run(["launchctl", "bootstrap", domain, str(agent)], capture_output=True)
+        if result.returncode == 0:
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError("毎日の実行を登録できませんでした。もう一度実行してください。")
     print(f"毎日 12:30 に実行します。結果: {log}")
 
 
@@ -514,7 +540,16 @@ def main():
     defects = merge(defects)
     if defects:
         installed_at = max((installed for _, installed in apps.values()), default=None)
-        report(defects, fetch_issues(options.repo), installed_at, options.repo, options.create)
+        try:
+            issues = fetch_issues(options.repo)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            # 既存の Issue が分からないまま作ると重複するため、見つけた内容だけを出す
+            print(f"Issue を調べられないため、作りません: {error}", file=sys.stderr)
+            for defect in defects:
+                print(f"--- {defect.title}\n{issue_body(defect)}\n")
+            return 1
+        is_reported = report(defects, issues, installed_at, options.repo, options.create)
+        is_complete = is_complete and is_reported
     else:
         print("不具合は見つかりませんでした。")
     return 0 if is_complete else 1
@@ -523,6 +558,6 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (RuntimeError, subprocess.SubprocessError) as error:
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         print(error, file=sys.stderr)
         sys.exit(1)

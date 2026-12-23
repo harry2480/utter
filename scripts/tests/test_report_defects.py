@@ -121,6 +121,11 @@ class CrashTests(unittest.TestCase):
     def test_publishes_only_uuid_as_build(self):
         self.assertEqual(rd.parse_crash(crash(uuid="someone@example.com")).builds, {})
 
+    def test_uses_uuid_of_debug_code(self):
+        images = [{"name": "libsystem_c.dylib"}, {"name": "utter.debug.dylib", "uuid": BUILD_B}]
+        defect = rd.parse_crash(crash(bundle="com.example.ios", uuid=BUILD_A, usedImages=images))
+        self.assertEqual(list(defect.builds), [BUILD_B])
+
     def test_merges_by_place(self):
         merged = rd.merge([rd.parse_crash(crash()), rd.parse_crash(crash(uuid="bbbbbbbb-0000-0000-0000-000000000000")),
                            rd.parse_crash(crash(symbol="Other.run()"))])
@@ -189,6 +194,30 @@ class IssueTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             rd.report(defects, list(issues), None, "o/r", create, run=run)
         return calls
+
+    def test_duplicate_does_not_hide_original(self):
+        duplicate = {**self.issue(reason="DUPLICATE"), "number": 9}
+        action, issue = rd.decide(self.defect, [self.issue(), duplicate], NOW - timedelta(hours=1))
+        self.assertEqual((action, issue["number"]), ("reopen", 7))
+
+    def test_reopen_explains_first(self):
+        calls = self.report([self.iphone(BUILD_B)], True,
+                            [{**self.issue(), "body": rd.issue_body(self.iphone(BUILD_A))}])
+        self.assertEqual([arguments[1] for arguments, _ in calls], ["comment", "reopen", "edit"])
+
+    def test_continues_after_failure(self):
+        titles = []
+
+        def run(*arguments, body=None):
+            titles.append(arguments)
+            if len(titles) == 1:
+                raise RuntimeError("失敗")
+            return ""
+
+        defects = [self.defect._replace(key=str(n)) for n in range(2)]
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertFalse(rd.report(defects, [], None, "o/r", True, run=run))
+        self.assertEqual(len(titles), 2)
 
     def test_preview_sends_nothing(self):
         self.assertEqual(self.report([self.defect], create=False), [])
