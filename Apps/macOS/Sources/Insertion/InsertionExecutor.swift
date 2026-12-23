@@ -301,6 +301,9 @@ final class InsertionExecutor {
   ///
   /// 時間切れは AX の問い合わせにかかった時間を含む実時間で判定する。取り消されたら、変化がないことを
   /// 確かめきれていないため読み戻せない扱いにする（成功不明として次の経路を試さない）。
+  ///
+  /// 待つ間に一度でも値が変わったら、その後で挿入前の値に戻っても「変化なし」にしない。入った直後に利用者が送信すると
+  /// 入力欄が空に戻るため、最後の値だけで決めると、入った文を次の経路でもう一度入れてしまう（INS-03）。
   private func readBack(target: InsertionTargetID, before: FieldSnapshot, text: String) async
     -> InsertionReadBack
   {
@@ -310,8 +313,10 @@ final class InsertionExecutor {
     while last != .matches, last != .unavailable, clock.elapsed() < deadline {
       if Task.isCancelled { return .unavailable }
       await clock.sleep(for: timing.readBackInterval)
+      let previous = last
       last = ReadBackEvaluator.evaluate(
         before: before, after: field.value(of: target), text: text)
+      if previous == .differs, last == .unchanged { return .differs }
     }
     return last != .matches && Task.isCancelled ? .unavailable : last
   }
