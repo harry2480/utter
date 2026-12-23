@@ -913,6 +913,13 @@ extension SettingsForm {
       }
     }
   }
+
+  /// 保存した値で作り直す。画面を開いている間だけ覚える選択は、保存では忘れない
+  mutating func reloadAfterSaving(_ settings: AppSettings) {
+    let remembered = spokenWordsBeforeDirect
+    self = SettingsForm(settings: settings)
+    spokenWordsBeforeDirect = remembered
+  }
 }
 
 /// 画面を開いている間だけ覚える選択。保存しない値なので、未保存の変更の判定（`SettingsForm` の比較）には含めない
