@@ -53,6 +53,9 @@ final class SettingsNavigation {
 
   var isSearching: Bool { searchText.contains { !$0.isWhitespace } }
 
+  /// 「AIと料金」の、Claude への送信を許可するスイッチの見出し。パネルの「送信の許可を開く…」もここを開く
+  nonisolated static let claudeConsentSection = "Claude へ送ってよいもの"
+
   init(selection: SettingsTab = .general) {
     self.selection = selection
   }
@@ -67,6 +70,16 @@ final class SettingsNavigation {
   func show(_ item: SettingsSearchItem) {
     show(item.tab)
     section = item.section
+  }
+
+  /// Claude への送信を許可するスイッチがある場所を開く（AC-06）。
+  /// 上にある使用量は読み終えると背が伸びるため、`prepare` で読み終えてから位置を送る
+  func showClaudeConsent(after prepare: () async -> Void) async {
+    show(.ai)
+    await prepare()
+    // 待つ間にほかのタブを選んだ・探し始めたなら、送らない
+    guard selection == .ai, !isSearching else { return }
+    section = Self.claudeConsentSection
   }
 
   /// 画面を離れたとき。次に開いたときに、前の検索と位置を持ち越さない

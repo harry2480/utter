@@ -6,7 +6,7 @@ enum AskMessage {
   static func text(for problem: AskProblem) -> String {
     switch problem {
     case .consentNotGranted:
-      "質問を Claude へ送る許可がないため、送りませんでした。設定の「AIと料金」で、質問の送信を許可すると送れます。"
+      "質問を Claude へ送る許可がないため、送りませんでした。設定の「AIと料金」の「Claude へ送ってよいもの」で、「質問」をオンにすると送れます。"
     case .apiKeyNotSet:
       "Claude API キーが保存されていないため、送りませんでした。文章を整えるのに ChatGPT を使っているときも、質問には Claude API キーが要ります。"
     case .apiKeyUnavailable:
@@ -14,7 +14,7 @@ enum AskMessage {
     case .apiKeyRejected:
       "Claude API キーが受け付けられませんでした。API キーを確かめてください。"
     case .budgetExceeded:
-      "月の上限に達するため、送りませんでした。"
+      "今月の料金が月の上限に達するため、送りませんでした。"
     case .budgetUnavailable:
       "月の上限に収まるかを確かめられないため、送りませんでした。設定の「AIと料金」で、月の上限・モデルの単価・為替レートを確かめてください。"
     case .cloudUnavailable:
@@ -64,7 +64,7 @@ enum AskMessage {
     case .available: nil
     case .disabled: "翻訳がオフのため、翻訳へ渡せません。設定の「翻訳」でオンにすると渡せます。"
     case .consentNotGranted:
-      "翻訳する文を Claude へ送る許可がないため、翻訳へ渡せません。設定の「AIと料金」で、翻訳の送信を許可すると渡せます。"
+      "翻訳する文を Claude へ送る許可がないため、翻訳へ渡せません。設定の「AIと料金」の「Claude へ送ってよいもの」で、「翻訳」をオンにすると渡せます。"
     }
   }
 

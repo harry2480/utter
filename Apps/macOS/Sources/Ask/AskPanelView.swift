@@ -299,7 +299,7 @@ private struct TurnView: View {
           Button("コピー") { actions.copy(index) }
           if canInsert {
             Button("入力欄に入れる") { actions.insert(index) }
-              .help("パネルを閉じて、開いたときの入力欄へ入れます")
+              .help("パネルを閉じて、開いたときの入力欄に入れます")
           }
         }
         .controlSize(.small)
