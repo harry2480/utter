@@ -3,7 +3,7 @@ import UtterPersistence
 
 /// 翻訳ウィンドウの調整パネル（TRN-16）。下の入力欄の左の調整アイコンで、入力欄の上に小さく開く。
 ///
-/// AI モデル（高速・高精度）・翻訳スタイル（直訳・自然）・ヨミガナ・Enter キーで送信を選び、「その他の設定」で設定画面の翻訳タブを開く。
+/// AI モデル（高速・高精度）・訳し方（直訳・自然）・ヨミガナ・Enter キーで送信を選び、「その他の設定」で設定画面の翻訳タブを開く。
 /// 値は設定画面の翻訳タブと同じものを保存し、次の翻訳から使う。いま出ている訳案は言い直さない。
 /// 「センシティブ用モデル」は何のモデルを呼ぶかが決まっていないため、説明だけを出し、選べない（押して変わるものを置かない）
 struct TranslationAdjustPanel: View {
@@ -26,9 +26,9 @@ struct TranslationAdjustPanel: View {
       .pickerStyle(.segmented)
       .labelsHidden()
       sensitiveModel
-      label("翻訳スタイル")
+      label("訳し方")
         .padding(.top, 4)
-      Picker("翻訳スタイル", selection: binding(\.style)) {
+      Picker("訳し方", selection: binding(\.style)) {
         // 画面の案の並び（直訳・自然）
         ForEach(TranslationStyleChoice.allCases, id: \.self) { style in
           Text(TranslationMessage.name(of: style)).tag(style)

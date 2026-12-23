@@ -950,7 +950,7 @@ struct TranslationWindowView: View {
             .font(.headline)
           Text(TranslationMessage.pageReadingConfirmation)
             .fixedSize(horizontal: false, vertical: true)
-          Text("確かめるのは初めての1回だけです。同意の画面の「翻訳」に、リンクを送ることも含まれます。")
+          Text("確かめるのは初めての1回だけです。設定の「AIと料金」での翻訳の送信の許可に、リンクを送ることも含まれます。")
             .font(.caption)
             .foregroundStyle(UtterTheme.translationSecondaryText)
             .fixedSize(horizontal: false, vertical: true)
@@ -1225,7 +1225,7 @@ struct TranslationWindowView: View {
     .padding(.bottom, bottomPadding)
     .accessibilityLabel("調整")
     .accessibilityValue(isOpen ? "開いています" : "閉じています")
-    .help("AI モデル・翻訳スタイルなどを調整")
+    .help("AI モデル・訳し方などを調整")
   }
 
   /// 質問を打つ欄にしている間の案内。× で別の文を訳す欄に戻す
@@ -1347,7 +1347,7 @@ private struct TranslationSidebar: View {
             .frame(height: 32)
             .background(UtterTheme.translationCard, in: Capsule())
             .overlay(Capsule().strokeBorder(UtterTheme.translationStroke))
-            .help("クラウドへの送信すべて（整形・翻訳など）の今月の推定費用です")
+            .help("クラウドへの送信すべて（文章を整える・翻訳など）の今月の推定費用です")
         }
       }
     }

@@ -6,23 +6,23 @@ enum AskMessage {
   static func text(for problem: AskProblem) -> String {
     switch problem {
     case .consentNotGranted:
-      "質問を Claude へ送る同意がないため、送りませんでした。同意の画面で「Claude への質問」に同意すると送れます。"
+      "質問を Claude へ送る許可がないため、送りませんでした。設定の「AIと料金」で、質問の送信を許可すると送れます。"
     case .apiKeyNotSet:
-      "Claude API キーが保存されていないため、送りませんでした。整形に ChatGPT を使っているときも、質問には Claude API キーが要ります。"
+      "Claude API キーが保存されていないため、送りませんでした。文章を整えるのに ChatGPT を使っているときも、質問には Claude API キーが要ります。"
     case .apiKeyUnavailable:
       "Claude API キーを読み出せないため、送りませんでした。Mac のロックを解除してから、もう一度送ってください。"
     case .apiKeyRejected:
       "Claude API キーが受け付けられませんでした。API キーを確かめてください。"
     case .budgetExceeded:
-      "今月の予算の上限に達するため、送りませんでした。"
+      "月の上限に達するため、送りませんでした。"
     case .budgetUnavailable:
-      "予算を確かめられないため、送りませんでした。予算・単価表・為替レートを確かめてください。"
+      "月の上限に収まるかを確かめられないため、送りませんでした。設定の「AIと料金」で、月の上限・モデルの単価・為替レートを確かめてください。"
     case .cloudUnavailable:
       "送信の設定（モデル名など）を使えないため、送りませんでした。"
     case .limit(let issue):
       text(for: issue)
     case .sensitiveInput:
-      "パスワード欄・機密アプリ・除外アプリが前面にあるため（判定できないときを含む）、送りませんでした。"
+      "パスワード欄・機密アプリ・「utter を使わないアプリ」が前面にあるため（判定できないときを含む）、送りませんでした。"
     case .failed:
       "回答を得られませんでした。通信を確かめて、もう一度送ってください。"
     }
@@ -47,7 +47,7 @@ enum AskMessage {
   static func text(for problem: AskAttachmentProblem) -> String {
     switch problem {
     case .sensitiveInput:
-      "パスワード欄・機密アプリ・除外アプリが前面にあるため（判定できないときを含む）、読みませんでした。"
+      "パスワード欄・機密アプリ・「utter を使わないアプリ」が前面にあるため（判定できないときを含む）、読みませんでした。"
     case .accessibilityNotTrusted:
       "選択テキストを読むには、アクセシビリティの許可が要ります。"
     case .noSelection: "選択しているテキストがありません。"
@@ -64,7 +64,7 @@ enum AskMessage {
     case .available: nil
     case .disabled: "翻訳がオフのため、翻訳へ渡せません。設定の「翻訳」でオンにすると渡せます。"
     case .consentNotGranted:
-      "翻訳の選択テキストを Claude へ送る同意がないため、翻訳へ渡せません。同意の画面で「Claude による翻訳」に同意すると渡せます。"
+      "翻訳する文を Claude へ送る許可がないため、翻訳へ渡せません。設定の「AIと料金」で、翻訳の送信を許可すると渡せます。"
     }
   }
 
@@ -72,12 +72,12 @@ enum AskMessage {
   static func text(for notice: AskNotice) -> String {
     switch notice {
     case .sensitiveInput:
-      "パスワード欄・機密アプリ・除外アプリが前面にあるため（判定できないときを含む）、聞くパネルを開きませんでした。"
+      "パスワード欄・機密アプリ・「utter を使わないアプリ」が前面にあるため（判定できないときを含む）、聞くパネルを開きませんでした。"
     case .sessionInProgress:
-      "音声入力・Edit Mode の処理中のため、聞くパネルを開きませんでした。終わってからもう一度押してください。"
+      "音声入力・声で編集の処理中のため、聞くパネルを開きませんでした。終わってからもう一度押してください。"
     case .otherPanelOpen: "翻訳のパネルを開いているため、聞くパネルを開きませんでした。"
-    case .inserted(verified: true): "回答を入力欄へ入れました。"
-    case .inserted(verified: false): "回答を入力欄へ入れましたが、反映を確認できませんでした。入力欄を確かめてください。"
+    case .inserted(verified: true): "回答を入力欄に入れました。"
+    case .inserted(verified: false): "回答を入力欄に入れましたが、反映を確認できませんでした。入力欄を確かめてください。"
     }
   }
 

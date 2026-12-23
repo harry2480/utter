@@ -14,7 +14,7 @@ final class PanelSettingsOpener {
 
 /// 翻訳・気軽に聞くのパネルから開く設定
 enum PanelSettingsDestination: Hashable, Sendable {
-  /// 送信の同意の画面
+  /// 送信の許可（「AIと料金」の「Claude へ送ってよいもの」）
   case consent
   /// Claude API キーの設定
   case apiKey

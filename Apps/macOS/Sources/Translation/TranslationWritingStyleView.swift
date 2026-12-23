@@ -85,7 +85,7 @@ struct TranslationWritingStyleBar: View {
     .accessibilityValue(isSelected ? "選んでいます" : "")
   }
 
-  /// 独自の指示の欄。保存すると、また使えるように独自のスタイルに足して選ぶ
+  /// 独自の指示の欄。保存すると、また使えるように独自の文体に足して選ぶ
   private var customInstruction: some View {
     let instruction = model.customInstruction.trimmingCharacters(in: .whitespacesAndNewlines)
     let isTooLong = instruction.count > TranslationWritingStyle.maxInstructionCharacters
@@ -124,14 +124,14 @@ struct TranslationWritingStyleBar: View {
         .disabled(instruction.isEmpty || isTooLong || isFull)
         .help(
           isFull
-            ? "独自のスタイルは\(TranslationWritingStyle.maxCustomStyles)件まで保存できます"
-            : "この指示を独自のスタイルとして保存し、次から一覧で選べるようにします")
+            ? "独自の文体は\(TranslationWritingStyle.maxCustomStyles)件まで保存できます"
+            : "この指示を独自の文体として保存し、次から一覧で選べるようにします")
       }
     }
   }
 }
 
-/// 「文体を管理」（TRN-14）。文体の一覧と、独自のスタイルの追加・複製して編集・非表示
+/// 「文体を管理」（TRN-14）。文体の一覧と、独自の文体の追加・複製して編集・非表示
 struct TranslationWritingStyleManagerView: View {
   let settings: TranslationWritingStyleSettings
   let update: (TranslationWritingStyleSettings) -> Void
@@ -139,12 +139,12 @@ struct TranslationWritingStyleManagerView: View {
   /// 直している文体（足す・複製して編集・編集）。`nil` なら一覧を出す
   @State private var editing: TranslationWritingStyle?
 
-  /// 独自のスタイルが上限の件数に達しているか（足す・複製して編集はできない）
+  /// 独自の文体が上限の件数に達しているか（足す・複製して編集はできない）
   private var isFull: Bool {
     settings.customStyles.count >= TranslationWritingStyle.maxCustomStyles
   }
   private var fullMessage: String {
-    "独自のスタイルは\(TranslationWritingStyle.maxCustomStyles)件まで保存できます"
+    "独自の文体は\(TranslationWritingStyle.maxCustomStyles)件まで保存できます"
   }
 
   var body: some View {
@@ -189,7 +189,7 @@ struct TranslationWritingStyleManagerView: View {
         editing = TranslationWritingStyle(name: "", instruction: "", color: .green)
       } label: {
         VStack(alignment: .leading, spacing: 4) {
-          Label("独自のスタイルを追加", systemImage: "plus")
+          Label("独自の文体を追加", systemImage: "plus")
             .font(.body.weight(.bold))
           Text("既存のアイテムを複製して編集することもできます")
             .font(.caption)
@@ -205,7 +205,7 @@ struct TranslationWritingStyleManagerView: View {
       }
       .buttonStyle(.plain)
       .disabled(isFull)
-      .help(isFull ? fullMessage : "独自のスタイルを足します")
+      .help(isFull ? fullMessage : "独自の文体を足します")
       ScrollView {
         VStack(alignment: .leading, spacing: 10) {
           ForEach(settings.allStyles) { style in
@@ -278,7 +278,7 @@ struct TranslationWritingStyleManagerView: View {
   }
 }
 
-/// 独自のスタイルの名前・指示を書く
+/// 独自の文体の名前・指示を書く
 private struct TranslationWritingStyleEditor: View {
   @State var style: TranslationWritingStyle
   let save: (TranslationWritingStyle) -> Void
@@ -288,7 +288,7 @@ private struct TranslationWritingStyleEditor: View {
     let name = style.name.trimmingCharacters(in: .whitespacesAndNewlines)
     let instruction = style.instruction.trimmingCharacters(in: .whitespacesAndNewlines)
     VStack(alignment: .leading, spacing: 14) {
-      Text("独自のスタイル").font(.title2.weight(.bold))
+      Text("独自の文体").font(.title2.weight(.bold))
       VStack(alignment: .leading, spacing: 6) {
         Text("名前").font(.callout.weight(.semibold))
         TextField("例: 社内チャット", text: $style.name)
