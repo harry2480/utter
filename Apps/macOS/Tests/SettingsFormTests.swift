@@ -112,8 +112,10 @@ struct SettingsFormTests {
     form.showsSpokenWords = true
     #expect(form.inputMode == .realtimeDirect)
 
+    // 戻したら、変える前の「話した言葉を表示する」（オン）に戻り、未保存の変更も残らない
     form.insertsWhileSpeaking = false
-    #expect(form.inputMode == .instant)
+    #expect(form.inputMode == .realtimePreview)
+    #expect(form == SettingsForm(settings: base))
   }
 
   @Test("REC-03: HUD の位置と大きさを読み込み、選んだ値を保存する")

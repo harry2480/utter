@@ -23,10 +23,10 @@ public protocol HUDRefreshScheduling: AnyObject {
 /// `SessionStateMachine.dismissError()` を呼んで `update(from:)` で反映する（反映するまで失敗を表示し続ける）。
 ///
 /// 入力モードが Realtime Preview なら、認識のイベントのたびに `updateTranscript(_:for:)` で認識テキストを渡す（2.2節, AC-03）。
-/// 認識テキストは渡したセッションの録音中・認識中だけ表示し、別のセッションになるか他の段階へ進んだら捨てる。
+/// 認識テキストは渡したセッションの録音中・認識中・整形中だけ表示し、別のセッションになるか他の段階へ進んだら捨てる。
 ///
 /// 状態と通知のほかに、次を表示に添える（REC-03, REC-05）。セッションごとの値は渡したセッションの間だけ使い、別のセッションでは捨てる。
-/// - 録音の経過時間と最大録音時間。録音中は1秒の区切りごとに `HUDRefreshScheduling` で更新を予約する
+/// - 録音の経過時間（最大録音時間で止める）。録音中は1秒の区切りごとに `HUDRefreshScheduling` で更新を予約する
 /// - 録音開始時のセッションの設定（`recordSessionDetails(_:for:)`。整形モード・アプリ別スタイル・音声認識の種別）
 /// - 録音中の入力音量（`updateInputLevel(_:for:)`。点灯する本数が変わったときだけ表示を更新する）
 /// - 録音中の音量の履歴（`updateInputLevel(samples:for:)`。チャンクごとに足し、表示の更新は `levelHistoryRefreshInterval` ごとに間引く）
@@ -51,7 +51,7 @@ public final class HUDController {
   private var expiredErrorDeadline: ContinuousClock.Instant?
   /// 表示中のセッション
   private var sessionID: SessionID?
-  /// 認識テキストを表示する段階（録音中・認識中）か
+  /// 認識テキストを表示する段階（録音中・認識中・整形中）か
   private var showsTranscript = false
   /// 表示中のセッションの Realtime Preview の認識テキスト
   private var transcript: HUDTranscript?

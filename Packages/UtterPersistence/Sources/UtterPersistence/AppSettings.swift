@@ -733,8 +733,7 @@ extension AppSettings: Codable {
     let groupNames =
       (try? container.decodeIfPresent([Lossy<String>].self, forKey: .disabledStyleGroups)) ?? nil
     disabledStyleGroups = Self.normalizedIdentifiers((groupNames ?? []).compactMap(\.value))
-    // 読めない・ない・知らない値はコンパクト（既定）で読む（#311）
-    // 読めない・ない・知らない値は既定（下・小さめ）で読む（REC-03）
+    // 読めない・ない・知らない値は既定（上・小さめ）で読む（REC-03）
     hudPlacement = value(HUDPlacement.self, .hudPlacement) ?? hudPlacement
     hudSize = value(HUDSize.self, .hudSize) ?? hudSize
     // 読めない・ない値はオン（既定）で読む（REC-03）
