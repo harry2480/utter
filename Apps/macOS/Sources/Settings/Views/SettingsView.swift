@@ -19,8 +19,8 @@ struct SettingsView: View {
   @Bindable var model: SettingsModel
   /// 「AIと料金」タブの Claude API キーの状態。キーは Keychain にすぐ保存する（AC-12）
   let apiKeyModel: APIKeySettingsModel
-  /// OpenAI API キーの状態。「音声入力」タブ（クラウド STT, #188）と、「AIと料金」タブで
-  /// OpenAI API キー方式（#58）を選んだときに出す。同じキーを使う
+  /// OpenAI API キーの状態。「AIと料金」タブに出す。クラウド STT（#188）と
+  /// OpenAI API キー方式（#58）で同じキーを使う
   let openAIAPIKeyModel: APIKeySettingsModel
   /// 「AIと料金」タブの Sign in with ChatGPT（#50）の状態。サインインは Keychain にすぐ保存する
   let chatGPTAccount: ChatGPTAccountSettingsModel
@@ -131,7 +131,7 @@ struct SettingsView: View {
   @ViewBuilder private var detail: some View {
     switch navigation.selection {
     case .general:
-      GeneralSettingsTab(model: model, launchAtLogin: launchAtLogin)
+      GeneralSettingsTab(model: model, models: models, launchAtLogin: launchAtLogin)
     case .voiceInput:
       VoiceInputSettingsTab(
         settings: model, models: models, engine: sttEngine, model: speechModel)
@@ -182,6 +182,7 @@ private struct SettingsFooter: View {
 /// ショートカット4つ・録音表示・起動（REC-01, REC-03, WIN-06）
 private struct GeneralSettingsTab: View {
   @Bindable var model: SettingsModel
+  let models: SettingsModels
   let launchAtLogin: LaunchAtLoginSettingsModel
 
   static let shortcutCaption =
@@ -206,7 +207,10 @@ private struct GeneralSettingsTab: View {
           model: model, title: "声で編集（Edit Mode）", shortcut: \.editModeShortcut,
           issueKinds: [.editModeShortcut, .editModeShortcutSameAsRecording],
           acceptsModifierOnly: false,
-          caption: "選んだ文を、声の指示で Claude が直します。送信の同意と API キーが要ります。")
+          caption: "選んだ文を、声の指示で Claude が直します。送信の許可と API キーが要ります。")
+        if model.form.editModeShortcut != nil {
+          CloudReadinessRow(models: models, use: .editSelection, showsReady: false)
+        }
         UtterCardDivider()
         RecordingShortcutRow(
           model: model, title: "翻訳", shortcut: \.translationShortcut,
@@ -351,7 +355,7 @@ private struct CostSections: View {
     SettingsCardSection(
       title: "月の上限",
       footer:
-        "この金額に達したら、外への送信を止めます。円で入れた上限は、公開の為替レート（欧州中央銀行の公表値）を自動で取り、ドルに直して判定します。取りに行くのは円の上限を入れたときだけで、送るのは通貨の組だけです。"
+        "使ったぶんの料金がかかる送信は、この金額に収まるときだけ行います。ChatGPT プランでの送信は対象外です。円で入れた上限は、公開の為替レート（欧州中央銀行の公表値）を自動で取り、ドルに直して判定します。取りに行くのは円の上限を入れたときだけで、送るのは通貨の組だけです。"
     ) {
       UtterSettingRow(title: "上限（円）") {
         SettingsTextField(model: model, placeholder: "空欄なら上限なし", text: $model.form.budgetLimit)
@@ -366,7 +370,7 @@ private struct CostSections: View {
         NoticeText(notice: $0)
       }
       if model.form.legacyBudget != nil {
-        UtterSettingRow(title: "以前の月次予算") {
+        UtterSettingRow(title: "以前の月の上限") {
           Button("消して円の欄を使う") { model.form.clearLegacyBudget() }
         }
       }
@@ -463,7 +467,7 @@ private struct EstimatedCostView: View {
         UtterValueRow(title: "送信中の見込み", value: display.amount(summary.reserved))
       }
       UtterCardDivider()
-      UtterValueRow(title: "月次予算", value: display.limit ?? "上限なし")
+      UtterValueRow(title: "月の上限", value: display.limit ?? "上限なし")
       if let remaining = display.remaining {
         UtterCardDivider()
         UtterValueRow(title: "予算の推定の残り", value: remaining)
@@ -474,11 +478,11 @@ private struct EstimatedCostView: View {
       }
       UtterCardDivider()
       UtterValueRow(
-        title: "計算に使った単価表の更新日",
+        title: "計算に使ったモデルの単価の更新日",
         value:
           "\(String(summary.priceTableUpdatedOn.year))/\(summary.priceTableUpdatedOn.month)/\(summary.priceTableUpdatedOn.day)"
       )
-      SettingsCaption("トークン使用量と単価表から計算した推定値です。プロバイダーの請求額や API クレジットの残高ではありません。")
+      SettingsCaption("トークン使用量とモデルの単価から計算した推定値です。プロバイダーの請求額や API クレジットの残高ではありません。")
     case .unavailable(let reason):
       SettingsPlainRow {
         Text(Self.message(for: reason))
@@ -497,9 +501,9 @@ private struct EstimatedCostView: View {
     case .exchangeRateUnavailable:
       "円の予算をドルに直す為替レートをまだ取れていません。取れるまで、クラウドへの送信は止めています。"
     case .priceTableIncomplete:
-      "単価表の更新日を入れると、推定費用を表示します。"
+      "モデルの単価の更新日を入れると、推定費用を表示します。"
     case .currencyMismatch:
-      "予算と単価表の通貨が異なるため、推定費用を表示できません。"
+      "予算とモデルの単価の通貨が異なるため、推定費用を表示できません。"
     case .invalidMonth:
       "今月の年月を集計に使えないため、推定費用を表示できません。"
     case .usageInOtherCurrency:
@@ -520,7 +524,7 @@ private struct TextSettingsTab: View {
   static let fallbackCaption = [
     "Claude か ChatGPT（ChatGPT プラン）で失敗したら、もう一方で1回だけ整え直します。",
     "切り替え先へは、その送信先への送信に同意していて、API キー（Claude）またはサインインとモデル（ChatGPT）が",
-    "そろっているときだけ送ります。そろわなければ、この Mac の中で整えます。",
+    "そろい、月の上限を入れたときは Claude の単価もあって上限に収まるときだけ送ります。そろわなければ、この Mac の中で整えます。",
     "「ChatGPT（API キー）」へは切り替えません。",
   ].joined()
 
@@ -545,7 +549,7 @@ private struct TextSettingsTab: View {
         .labelsHidden()
         .padding(.vertical, UtterSpacing.small)
         if model.form.refinementMode == .raw {
-          SettingsCaption("文体が「そのまま」の間は、どこにも送らず、整えません。")
+          SettingsCaption("文体が「そのまま」の間は、文章を整えず、そのための送信もしません。")
         } else if model.form.provider != .localBasic {
           UtterCardDivider()
           CloudReadinessRow(

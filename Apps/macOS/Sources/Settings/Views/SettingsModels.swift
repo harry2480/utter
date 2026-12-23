@@ -44,7 +44,8 @@ final class SettingsModels {
   ///   - askHistoryGate: 質問の履歴の全削除の世代。聞くの保存（`AskHistoryAccessor`）と同じものを渡す（ASK-08）
   ///   - translationHistoryGate: 翻訳の履歴の全削除の世代。翻訳の保存（`TranslationHistoryAccessor`）と同じものを渡す（TRN-12）
   init(
-    consentStore: AppSettingsStore, claudeAPIKeyStore: any APIKeyStore, openAIAPIKeyStore: any APIKeyStore,
+    consentStore: AppSettingsStore,
+    claudeAPIKeyStore: any APIKeyStore, openAIAPIKeyStore: any APIKeyStore,
     chatGPTAccount: ChatGPTAccountSession, database: AppDatabaseProvider,
     usage: UsageEventRecorder,
     sttEngine: STTEngineKind?, navigation: SettingsNavigation, calendar: Calendar,

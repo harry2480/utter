@@ -228,6 +228,7 @@ struct OpenSettingsButton: View {
     pet: PetScreenModel(store: AppSettingsStore(defaults: defaults)),
     style: StyleScreenModel(store: AppSettingsStore(defaults: defaults)),
     settings: SettingsModels(
+      consentStore: AppSettingsStore(defaults: defaults),
       claudeAPIKeyStore: StubAPIKeyStore(), openAIAPIKeyStore: StubAPIKeyStore(),
       chatGPTAccount: ChatGPTAccountSession(store: StubChatGPTAccountStore()),
       database: AppDatabaseProvider(),

@@ -25,7 +25,7 @@ struct APIKeyLabels {
     deletionMessage: "削除すると Claude による整形と Edit Mode は使えなくなります。")
   static let openAI = APIKeyLabels(
     title: "OpenAI API キー（クラウド音声認識と ChatGPT の API キー方式で共用）", placeholder: "sk-…",
-    deletionMessage: "削除するとクラウド音声認識と、ChatGPT（OpenAI API キー方式）による整形は使えなくなります。")
+    deletionMessage: "削除するとクラウド音声認識と、「ChatGPT（API キー）」で文章を整えることはできなくなります。")
 }
 
 /// 1つのキーの状態・入力・保存・削除。見出し・カード・設定の行は設定のタブと同じ共通部品で出す（#336）

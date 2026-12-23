@@ -17,7 +17,7 @@ struct TranslationSettingsTab: View {
   static let sendingCaption = [
     "選択したテキスト（翻訳ウィンドウの下の入力欄に打った文を含む）と、訳す先・トーン・翻訳スタイル・前面のアプリの文体・辞書の語を Claude へ送ります。",
     "ウインドウ名・入力欄のほかの文・URL は送りません。",
-    "送るには、「AIと料金」での送信の許可と Claude の API キーが要ります。月次予算を設定しているときは、上限に収まるときだけ送ります。",
+    "送るには、「AIと料金」での送信の許可と Claude の API キーが要ります。月の上限を入れているときは、上限に収まるときだけ送ります。",
   ].joined()
 
   /// 調整パネルと同じ値の説明（TRN-16）
@@ -27,8 +27,8 @@ struct TranslationSettingsTab: View {
   /// 高精度のモデル名の説明（TRN-16）
   static let accurateModelCaption = [
     "「高精度」で使う Claude のモデル名です。空にすると既定（\(TranslationPreferences.defaultAccurateModel)）に戻します。",
-    "「高速」は整形用モデル名（「AIと料金」タブ）と同じモデルです。",
-    "高精度は応答が遅く、費用が増える想定です。月次予算を設定しているときは、単価表にこのモデルの単価が要ります。",
+    "「高速」は「AIと料金」の「文章に使う Claude のモデル名」と同じモデルです。",
+    "高精度は応答が遅く、費用が増える想定です。月の上限を入れているときは、モデルの単価にこのモデルの単価が要ります。",
   ].joined()
 
   /// 履歴の説明（TRN-12）
@@ -68,7 +68,7 @@ struct TranslationSettingsTab: View {
       SettingsCardSection(title: "訳案") {
         UtterToggleRow(
           title: "前面のアプリの文体を使う",
-          detail: "アプリ別の設定のスタイル区分（ビジネスなど）を、訳案の言葉づかいの参考として送ります。",
+          detail: "「アプリ別」のスタイル区分（ビジネスなど）を、訳案の言葉づかいの参考として送ります。",
           isOn: $model.form.translationUsesAppStyle)
         UtterCardDivider()
         UtterToggleRow(

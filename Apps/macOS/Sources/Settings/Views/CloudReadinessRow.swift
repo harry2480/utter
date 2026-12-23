@@ -7,15 +7,19 @@ struct CloudReadinessRow: View {
   let use: CloudUse
   /// 足りない間にどうなるか
   var fallback = ""
+  /// そろっているときに、準備ができていると示すか
+  var showsReady = true
 
   var body: some View {
     Group {
       if let missing = models.readiness.missing(for: use) {
         if missing.isEmpty {
-          UtterSettingRow(title: "使う準備ができています") {
-            Image(systemName: "checkmark.circle")
-              .foregroundStyle(UtterTheme.windowSecondaryText)
-              .accessibilityHidden(true)
+          if showsReady {
+            UtterSettingRow(title: "使う準備ができています") {
+              Image(systemName: "checkmark.circle")
+                .foregroundStyle(UtterTheme.windowSecondaryText)
+                .accessibilityHidden(true)
+            }
           }
         } else {
           UtterSettingRow(
@@ -44,7 +48,8 @@ struct ConsentToggleSection: View {
         if index > 0 { UtterCardDivider() }
         UtterToggleRow(
           title: row.title,
-          detail: "送るもの：\(disclosure.content)。\n送らないもの：\(disclosure.notSent.joined(separator: "、"))。\n"
+          detail:
+            "送るもの：\(disclosure.content)。\n送らないもの：\(disclosure.notSent.joined(separator: "、"))。\n"
             + (disclosure.note ?? ""),
           isOn: Binding(
             get: { model.screen.consent.allows(row.transmission) },

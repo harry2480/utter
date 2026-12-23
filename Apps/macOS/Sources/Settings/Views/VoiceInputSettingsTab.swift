@@ -16,6 +16,7 @@ import UtterSpeech
 struct VoiceInputSettingsTab: View {
   /// 設定画面の入力。クラウド STT を使うかを持つ
   @Bindable var settings: SettingsModel
+  let models: SettingsModels
   /// 使っているエンジン。未選択なら `nil`（`AppComposition.selectedEngine()`）
   let engine: STTEngineKind?
   /// モデルの取得状態。OS が管理するモデルを使うエンジンを選んでいるときだけ（`STTEngineSetting.makeModelAssets`）
@@ -125,7 +126,7 @@ struct VoiceInputSettingsTab: View {
         footer: [
           "クラウド音声認識は、録音した音声を OpenAI へ送って認識します（MVP 外）。",
           "送るには、「AIと料金」での音声の送信の許可（文章とは別）と、OpenAI の API キーが要ります。",
-          "「AIと料金」タブで月次予算を入れたときは、単価表に \(CloudSpeechRecognitionPipeline.model) の単価があり、上限に収まるときだけ送ります。",
+          "「AIと料金」タブで月の上限を入れたときは、モデルの単価に \(CloudSpeechRecognitionPipeline.model) の単価があり、上限に収まるときだけ送ります。",
           "そろわなければ送らず、HUD に理由を出します。変更は次の録音から使います。",
         ].joined(separator: "\n")
       ) {
@@ -140,6 +141,10 @@ struct VoiceInputSettingsTab: View {
           }
           .labelsHidden()
           .fixedSize()
+        }
+        if settings.form.cloudSpeechRecognitionEnabled {
+          UtterCardDivider()
+          CloudReadinessRow(models: models, use: .speechRecognition)
         }
       }
       SettingsCardSection(title: "ローカルの音声認識") {

@@ -874,11 +874,11 @@ enum SettingsIssue: Hashable, Sendable {
     case .maxRecordingDuration:
       return "最大録音時間は 1〜60 分の数を半角で入力してください（例: 5、1.5）。"
     case .refinementModelEmpty:
-      return "整形用モデル名を入力してください。"
+      return "文章に使う Claude のモデル名を入力してください。"
     case .budgetLimit:
-      return "月次予算は 0 以上の円の金額を半角で入力してください（桁区切りなし）。上限を設けないときは空欄にします。"
+      return "月の上限は 0 以上の円の金額を半角で入力してください（桁区切りなし）。上限を設けないときは空欄にします。"
     case .priceUpdatedOnMissing:
-      return "単価表の更新日を入力してください。"
+      return "モデルの単価の更新日を入力してください。"
     case .priceModelEmpty:
       return "モデル名を入力してください。"
     case .priceModelDuplicate:
@@ -933,17 +933,17 @@ enum SettingsNotice: Hashable, Sendable {
     case .performanceRetentionNotAllowed:
       "メモリを多く使うことを許可するまで、「バランス」として扱います。"
     case .budgetNotSet:
-      "月次予算が空欄のため、クラウド AI へは上限なしで送ります。上限を設けるには、円で金額を入れてください。"
+      "月の上限が空欄のため、クラウド AI へは上限なしで送ります。上限を設けるには、円で金額を入れてください。"
     case .legacyBudget(let limit, let code):
-      "以前に \(limit.formatted(.currency(code: code))) で設定した月次予算が、今も上限の判定に使われています。円の欄に金額を入れると置き換わります。"
+      "以前に \(limit.formatted(.currency(code: code))) で設定した月の上限が、今も上限の判定に使われています。円の欄に金額を入れると置き換わります。"
     case .refinementModelNotInPriceTable:
-      "単価表に整形用モデルがないため、費用を推定できません。予算の判定では、推定できない送信は行いません。"
+      "「モデルの単価」に文章で使うモデルがないため、費用を推定できません。月の上限がある間は、推定できない送信はしません。"
     case .translationAccurateModelNotInPriceTable:
-      "単価表に翻訳の高精度のモデルがないため、費用を推定できません。予算を設定している間は、高精度では翻訳を送りません。"
+      "「モデルの単価」に翻訳の「高精度」のモデルがないため、費用を推定できません。月の上限がある間は、高精度では翻訳を送りません。"
     case .chatGPTModelNotSelected:
-      "ChatGPT の整形用モデルが選ばれていません。サインインしてからモデルを選ぶまで、ChatGPT へは送らず Local Basic で整形します。"
+      "ChatGPT の「使うモデル」が選ばれていません。サインインしてからモデルを選ぶまで、ChatGPT へは送らず、この Mac の中で整えます。"
     case .openAIModelNotEntered:
-      "OpenAI API キー方式の整形用モデル名が入力されていません。入力するまで、ChatGPT（OpenAI）へは送らず Local Basic で整形します。"
+      "「OpenAI の API キーで使うモデル名」が入力されていません。入力するまで、OpenAI へは送らず、この Mac の中で整えます。"
     }
   }
 }
