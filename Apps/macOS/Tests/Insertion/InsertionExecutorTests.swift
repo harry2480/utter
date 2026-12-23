@@ -121,6 +121,32 @@ struct InsertionExecutorTests {
     #expect(log.sentInsertions.count == 1)
   }
 
+  @Test("INS-03 / INS-05: 読み戻しの間に送信されて入力欄が挿入前の値に戻っても、別の経路で入れ直さない")
+  func sentDuringReadBackIsUnconfirmed() async {
+    // 値は変わるが期待どおりにならない入力欄で、確かめている間に利用者が送信する
+    field.pasteBehavior = .partial
+    clock.onSleep = { [field] in field.value = "abc" }
+
+    let report = await insert(executor: pasteboardFirst())
+
+    #expect(report.outcome == .finished(.unconfirmed(.pasteboard)))
+    #expect(log.sentInsertions == [.commandV])
+    #expect(field.value == "abc")
+    #expect(pasteboard.contents == Self.original)
+  }
+
+  @Test("INS-03 / INS-05: AX で入れた直後に送信されて入力欄が戻っても、別の経路で入れ直さない")
+  func sentDuringAccessibilityReadBackIsUnconfirmed() async {
+    field.axBehavior = .partial
+    clock.onSleep = { [field] in field.value = "abc" }
+
+    let report = await insert()
+
+    #expect(report.outcome == .finished(.unconfirmed(.accessibility)))
+    #expect(log.sentInsertions == [.axInsert("こんにちは")])
+    #expect(field.value == "abc")
+  }
+
   @Test("INS-05: 読み戻しは一致するまで間隔を空けて読み直し、時間切れで判定する")
   func readBackPollsUntilTimeout() async {
     field.axBehavior = .ignored
