@@ -340,7 +340,7 @@ final class SettingsModel {
     }
     removesAskHistoryOnDisable = true
     saved = settings
-    form = SettingsForm(settings: settings)
+    form.reloadAfterSaving(settings)
     recentTranslationSituationCount = settings.translationPreferences.recentSituations.count
     issues = []
     saveFailed = false
