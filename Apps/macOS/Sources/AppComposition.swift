@@ -60,7 +60,7 @@ final class AppComposition {
   let ask: AskController
   /// 気軽に聞くのショートカットの登録（ASK-01）。メニューの表示に使う
   let askShortcut: FeatureShortcut
-  /// 翻訳パネルから設定・同意の画面を開く口。ウィンドウを開ける画面（メニューバーのアイコン）がつなぐ
+  /// 翻訳パネルから設定を開く口。ウィンドウを開ける画面（メニューバーのアイコン）がつなぐ
   let settingsOpener = PanelSettingsOpener()
   /// 録音と Edit Mode のショートカットを二重に登録しない順序で登録し直す（REC-02, AC-14）
   private let shortcutAssignments: ShortcutAssignments

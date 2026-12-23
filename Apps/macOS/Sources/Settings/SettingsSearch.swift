@@ -122,7 +122,7 @@ struct SettingsSearchItem: Hashable, Sendable {
       tab: .ai, section: "Claude API キー", title: "Claude API キー",
       keywords: "APIキー Anthropic"),
     .init(
-      tab: .ai, section: "Claude へ送ってよいもの", title: "Claude へ送ってよいもの",
+      tab: .ai, section: SettingsNavigation.claudeConsentSection, title: "Claude へ送ってよいもの",
       keywords: "送信の許可 同意 文章 声で編集 翻訳 質問"),
     .init(
       tab: .ai, section: "ChatGPT（Sign in with ChatGPT）", title: "ChatGPT のアカウント",
