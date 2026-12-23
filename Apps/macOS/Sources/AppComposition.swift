@@ -201,6 +201,11 @@ final class AppComposition {
       session: { [weak session] in session?.activeSession?.id },
       cancel: { [weak session] in session?.cancel() })
     self.cancelConfirmation = cancelConfirmation
+    // 処理中の HUD の「キャンセル（入れません）」。押す間に入れ始めた・次の録音を始めたときは何もしない（REC-03）
+    hudPanel.onCancel = { [weak session] in
+      guard let session, session.phase == .recognizing || session.phase == .refining else { return }
+      session.cancel()
+    }
     let shortcuts = ShortcutCoordinator(
       setting: shortcutSetting,
       registrar: registrar,

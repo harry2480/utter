@@ -32,7 +32,7 @@ struct HUDLayoutTests {
     #expect(!layout.showsDestination)
   }
 
-  @Test("クラウドへ送る整形中だけ送信先のチップを出す")
+  @Test("クラウドへ送る整形中だけ送信先を出す")
   func destination() throws {
     let info = HUDSessionInfo(refinementDestination: .claude)
     #expect(try presentation(.refining, info: info).layout.showsDestination)
@@ -48,6 +48,18 @@ struct HUDLayoutTests {
       .layout
     #expect(card.shape == .card)
     #expect(card.showsDestination)
+  }
+
+  @Test("REC-03: キャンセルのボタンは認識中・整形中だけ出し、録音中・挿入中・失敗・通知だけの表示では出さない")
+  func canCancel() throws {
+    #expect(try presentation(.recognizing).canCancel)
+    #expect(try presentation(.refining).canCancel)
+    // 通知が重なったカードでも出す
+    #expect(try presentation(.refining, notices: [.maxRecordingDurationReached]).canCancel)
+    #expect(try !presentation(.recording).canCancel)
+    #expect(try !presentation(.inserting).canCancel)
+    #expect(try !presentation(.failed(.recognition)).canCancel)
+    #expect(try !presentation(nil, notices: [.maxRecordingDurationReached]).canCancel)
   }
 
   @Test("処理中に整形の退避などの通知が重なったら、理由を出すカードにする")

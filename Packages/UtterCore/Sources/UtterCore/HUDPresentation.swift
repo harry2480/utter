@@ -32,6 +32,8 @@ public struct HUDPresentation: Hashable, Sendable {
   public let stage: HUDProcessingStage?
   /// クラウドへ送る間の送信先（例: `Claude へ送信`）。ローカルで処理する間は `nil`
   public let destination: String?
+  /// 「キャンセル（入れません）」のボタンを出すか。音声を閉じた後で、まだ入れ始めていない間（認識中・整形中）だけ
+  public let canCancel: Bool
   /// 停止・キャンセルのキーの案内。キャンセルが効く間（録音中・認識中・整形中）だけ持つ
   public let keyHints: [HUDKeyHint]
 
@@ -79,6 +81,7 @@ public struct HUDPresentation: Hashable, Sendable {
     }
     stage = status.flatMap(Self.stage(for:))
     destination = status.flatMap { Self.destination(for: $0, info: info) }
+    canCancel = status == .recognizing || status == .refining
     keyHints = status.map { Self.keyHints(for: $0, hints: info.keyHints) } ?? []
   }
 
