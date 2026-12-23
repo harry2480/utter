@@ -15,9 +15,7 @@ enum UtterTheme {
   static let hudSecondary = Color(hex: 0xA9AEBA)
   /// HUD の本文（一段おだやか）
   static let hudBody = Color(hex: 0xD5D8DF)
-  /// HUD の罫線・キーの枠
-  static let hudStroke = Color(hex: 0x4A4F5A)
-  /// HUD の未到達の段階
+  /// レベルメーターの点灯していない部分
   static let hudTrack = Color(hex: 0x3A3E48)
   /// HUD の強調（淡青）
   static let hudAccent = Color(hex: 0x8FB4FF)

@@ -107,8 +107,8 @@ struct SettingsForm: Hashable, Sendable {
   /// 履歴の保持期間
   var askHistoryRetention: AskHistoryRetention
   var inputMode: InputMode
-  /// HUD の見た目（REC-03, #311）
-  var hudStyle: HUDStyle
+  /// 「話しながら入れる」に変える前の「話した言葉を表示する」。戻したときに元へ直すために、画面を開いている間だけ覚える
+  private var spokenWordsBeforeDirect = RememberedChoice()
   var hudPlacement: HUDPlacement
   var hudSize: HUDSize
   /// 録音の開始・停止・キャンセルで効果音を鳴らすか（REC-03）
@@ -204,7 +204,6 @@ struct SettingsForm: Hashable, Sendable {
     askHistoryEnabled = settings.askHistoryEnabled
     askHistoryRetention = settings.askHistoryRetention
     inputMode = settings.inputMode
-    hudStyle = settings.hudStyle
     hudPlacement = settings.hudPlacement
     hudSize = settings.hudSize
     sessionSoundsEnabled = settings.sessionSoundsEnabled
@@ -444,7 +443,6 @@ struct SettingsForm: Hashable, Sendable {
     applyTranslation(to: &settings, issues: &issues)
     applyAsk(to: &settings, issues: &issues)
     settings.inputMode = inputMode
-    settings.hudStyle = hudStyle
     settings.hudPlacement = hudPlacement
     settings.hudSize = hudSize
     settings.sessionSoundsEnabled = sessionSoundsEnabled
@@ -887,4 +885,47 @@ enum SettingsNotice: Hashable, Sendable {
       "OpenAI API キー方式の整形用モデル名が入力されていません。入力するまで、ChatGPT（OpenAI）へは送らず Local Basic で整形します。"
     }
   }
+}
+
+// MARK: - 文字を入れるタイミング（2.2節）
+
+extension SettingsForm {
+  /// 「話した言葉を表示する」（AC-03）。停止後にまとめて入れる2つの入力モード（Instant・Realtime Preview）を切り替える。
+  /// 話しながら入れる（Realtime Direct）の間は使わないため、変えても入力モードを変えない
+  var showsSpokenWords: Bool {
+    get { inputMode == .realtimePreview }
+    set {
+      guard !insertsWhileSpeaking else { return }
+      inputMode = newValue ? .realtimePreview : .instant
+    }
+  }
+
+  /// 「話しながら入れる」（AC-15。実験中）。オフに戻すと、変える前の「話した言葉を表示する」に戻す
+  var insertsWhileSpeaking: Bool {
+    get { inputMode == .realtimeDirect }
+    set {
+      guard newValue != insertsWhileSpeaking else { return }
+      if newValue {
+        spokenWordsBeforeDirect.isOn = showsSpokenWords
+        inputMode = .realtimeDirect
+      } else {
+        inputMode = spokenWordsBeforeDirect.isOn ? .realtimePreview : .instant
+      }
+    }
+  }
+
+  /// 保存した値で作り直す。画面を開いている間だけ覚える選択は、保存では忘れない
+  mutating func reloadAfterSaving(_ settings: AppSettings) {
+    let remembered = spokenWordsBeforeDirect
+    self = SettingsForm(settings: settings)
+    spokenWordsBeforeDirect = remembered
+  }
+}
+
+/// 画面を開いている間だけ覚える選択。保存しない値なので、未保存の変更の判定（`SettingsForm` の比較）には含めない
+private struct RememberedChoice: Hashable {
+  var isOn = false
+
+  static func == (lhs: Self, rhs: Self) -> Bool { true }
+  func hash(into hasher: inout Hasher) {}
 }

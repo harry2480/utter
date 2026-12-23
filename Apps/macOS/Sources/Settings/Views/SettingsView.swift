@@ -213,6 +213,16 @@ private struct RecordingSettingsTab: View {
     "送るには、クラウド送信の同意の画面で「選択テキストの編集」への同意と、Claude API キー・月次予算・単価表が要ります。",
   ].joined()
 
+  /// 「話した言葉を表示する」の説明（AC-03）
+  private var spokenWordsCaption: String {
+    if model.form.insertsWhileSpeaking {
+      return "「話しながら入れる」を選んでいる間は使えません。"
+    }
+    guard model.form.showsSpokenWords else { return "録音中は、波形と時間だけを出します。" }
+    return model.form.cloudSpeechRecognitionEnabled
+      ? "クラウド音声認識を使う間は、録音中に文字が届かないため出ません。" : "録音中の表示の下に、話した言葉を出します。"
+  }
+
   /// Realtime Direct の説明（2.2節, AC-15）。対応アプリは許可リスト（`RealtimeDirectAllowlist`）から出す
   static var realtimeDirectCaption: String {
     let apps = RealtimeDirectAllowlist.launchConfigured().apps.sorted()
@@ -304,47 +314,39 @@ private struct RecordingSettingsTab: View {
           issueKinds: [.editModeShortcut, .editModeShortcutSameAsRecording],
           acceptsModifierOnly: false, caption: Self.editModeCaption)
       }
-      SettingsCardSection(title: "入力") {
+      SettingsCardSection(title: "文字を入れるタイミング") {
         UtterSettingRow(
-          title: "入力モード",
-          detail: model.form.inputMode == .realtimeDirect ? Self.realtimeDirectCaption : nil
+          title: "入れ方",
+          detail: model.form.insertsWhileSpeaking ? Self.realtimeDirectCaption : nil
         ) {
-          Picker("入力モード", selection: $model.form.inputMode) {
-            ForEach(InputMode.allCases, id: \.self) { Text($0.label).tag($0) }
+          Picker("入れ方", selection: $model.form.insertsWhileSpeaking) {
+            Text("話し終えてから、まとめて入れる").tag(false)
+            Text("話しながら入れる（実験中）").tag(true)
           }
           .labelsHidden()
           .fixedSize()
         }
       }
-      SettingsCardSection(title: "HUD") {
-        UtterSettingRow(
-          title: "HUD の見た目",
-          detail: "途中の文字（Realtime Preview）は、入力モードが Realtime Preview のときだけ出ます。次に HUD を出すときから変わります。"
-        ) {
-          Picker("HUD の見た目", selection: $model.form.hudStyle) {
-            ForEach(HUDStyle.allCases, id: \.self) { Text($0.label).tag($0) }
-          }
-          .labelsHidden()
-          .fixedSize()
-        }
+      SettingsCardSection(title: "録音表示") {
+        UtterToggleRow(
+          title: "話した言葉を表示する", detail: spokenWordsCaption,
+          isOn: $model.form.showsSpokenWords
+        )
+        .disabled(model.form.insertsWhileSpeaking)
         UtterCardDivider()
         UtterSettingRow(
-          title: "録音中の HUD の位置",
-          detail:
-            "録音中・認識中・整形中に HUD を出す場所です。文字を入れるところから後の表示（挿入中・入力完了・失敗・お知らせ）は、入れる文字と重ならないよう、いつも上に出します。マウスポインターのある画面に出します。次に HUD を出すときから変わります。"
+          title: "録音中の位置",
+          detail: "文字を入れるときの表示は、文と重ならないよう、いつも上に出します。次の録音から変わります。"
         ) {
-          Picker("録音中の HUD の位置", selection: $model.form.hudPlacement) {
+          Picker("録音中の位置", selection: $model.form.hudPlacement) {
             ForEach(HUDPlacement.allCases, id: \.self) { Text($0.label).tag($0) }
           }
           .labelsHidden()
           .fixedSize()
         }
         UtterCardDivider()
-        UtterSettingRow(
-          title: "HUD の大きさ",
-          detail: "コンパクトの幅です。詳細の見た目は幅 320 のまま変わりません。次に HUD を出すときから変わります。"
-        ) {
-          Picker("HUD の大きさ", selection: $model.form.hudSize) {
+        UtterSettingRow(title: "大きさ", detail: "次の録音から変わります。") {
+          Picker("大きさ", selection: $model.form.hudSize) {
             ForEach(HUDSize.allCases, id: \.self) { Text($0.label).tag($0) }
           }
           .labelsHidden()

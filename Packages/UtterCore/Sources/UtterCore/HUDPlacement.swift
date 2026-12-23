@@ -23,7 +23,7 @@ public enum HUDPlacement: String, Codable, Hashable, Sendable, CaseIterable {
   }
 }
 
-/// HUD の大きさ（REC-03）。コンパクトの幅だけを変え、詳細のカードの幅は変えない
+/// HUD の大きさ（REC-03）。カプセルとカードの幅を変える
 public enum HUDSize: String, Codable, Hashable, Sendable, CaseIterable {
   /// 幅 240pt（既定）
   case small

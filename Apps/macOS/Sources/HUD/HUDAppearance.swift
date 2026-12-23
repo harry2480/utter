@@ -2,13 +2,11 @@ import CoreGraphics
 import UtterCore
 import UtterPersistence
 
-/// 表示を始めるときに設定から読む HUD の見た目・場所・大きさ（REC-03, #311, #320）。表示している間は変えない
+/// 表示を始めるときに設定から読む HUD の見た目・場所・大きさ（REC-03, #320）。表示している間は変えない
 struct HUDAppearance: Equatable {
-  /// コンパクト・詳細
-  var style: HUDStyle = .compact
   /// 録音中・認識中・整形中に画面のどこに出すか（挿入中から後の表示は `HUDPlacement.placement(for:)` で上）
   var placement: HUDPlacement = .top
-  /// コンパクトの幅
+  /// カプセル・カードの幅
   var size: HUDSize = .small
   /// HUD の左に出すペット。出さないときは `nil`
   var pet: HUDPet?
@@ -16,10 +14,9 @@ struct HUDAppearance: Equatable {
   var cornerPet: PetCornerSettings?
 
   init(
-    style: HUDStyle = .compact, placement: HUDPlacement = .top, size: HUDSize = .small,
+    placement: HUDPlacement = .top, size: HUDSize = .small,
     pet: HUDPet? = nil, cornerPet: PetCornerSettings? = nil
   ) {
-    self.style = style
     self.placement = placement
     self.size = size
     self.pet = pet
@@ -28,7 +25,6 @@ struct HUDAppearance: Equatable {
 
   /// 設定から決める。ペットは有効で、置く場所が「HUD の横」のときだけ出す（画面の隅は #321）
   init(settings: AppSettings) {
-    style = settings.hudStyle
     placement = settings.hudPlacement
     size = settings.hudSize
     if settings.petEnabled, settings.petPlacement == .besideHUD {

@@ -14,20 +14,11 @@ extension RefinementProviderChoice {
   }
 }
 
-extension HUDStyle {
-  var label: String {
-    switch self {
-    case .compact: "コンパクト（波形と経過時間・状態だけ）"
-    case .detailed: "詳細（途中の文字・処理の段階・チップも出す）"
-    }
-  }
-}
-
 extension HUDPlacement {
   var label: String {
     switch self {
-    case .top: "上（メニューバーの下）"
-    case .bottom: "下（Dock の上）"
+    case .top: "画面の上"
+    case .bottom: "画面の下"
     case .bottomTrailing: "右下の隅"
     }
   }
@@ -76,16 +67,6 @@ extension ShortcutPressWhileProcessing {
     switch self {
     case .ignore: "何もしない"
     case .confirmCancel: "キャンセルするか確認する"
-    }
-  }
-}
-
-extension InputMode {
-  var label: String {
-    switch self {
-    case .instant: "Instant（停止後にまとめて入力）"
-    case .realtimePreview: "Realtime Preview（HUD に途中経過を表示）"
-    case .realtimeDirect: "Realtime Direct（実験機能。確定した部分から入力欄へ入力）"
     }
   }
 }

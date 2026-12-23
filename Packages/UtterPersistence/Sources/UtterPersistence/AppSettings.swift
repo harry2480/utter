@@ -28,7 +28,7 @@ public struct AppSettings: Hashable, Sendable {
   ///   Claude で上書きされ、`openAIRefinementModel`（知らない項目）は消える（docs/既知の制限.md）。
   ///   記号の名前を記号にする変換のオン・オフとオフにした記号（TXT-05, #289）も同じ理由で版 2 に足した。
   ///   ない保存値は、全体はオン・オフにした記号はなしで読む。
-  ///   HUD の見た目（#311）も同じ理由で版 2 に足した。ない・知らない保存値はコンパクトで読む。
+  ///   HUD の見た目（`hudStyle`、コンパクト・詳細）はなくした。残っている保存値は読まず、次の保存で消える。
   ///   無効にしたアプリ別スタイルの区分（#315）も同じ理由で版 2 に足した。ない保存値は空（すべて有効）で読む。
   ///   使用量と費用の統計を記録するか（AI-08, #296）も同じ理由で版 2 に足した。ない保存値はオン（記録する）で読む。
   ///   入力履歴の保存期間（iOS-HIST-03, #293）も同じ理由で版 2 に足した。ない・知らない保存値は30日で読む。
@@ -246,9 +246,6 @@ public struct AppSettings: Hashable, Sendable {
     didSet { disabledStyleGroups = Self.normalizedIdentifiers(disabledStyleGroups) }
   }
 
-  /// HUD の見た目（REC-03, #311）。既定はコンパクト
-  public var hudStyle: HUDStyle
-
   /// 録音中・認識中・整形中の HUD を出す場所（REC-03）。既定は上（メニューバーの下）。挿入中から後の表示は、これによらず上に出す
   public var hudPlacement: HUDPlacement
 
@@ -342,7 +339,6 @@ public struct AppSettings: Hashable, Sendable {
     performanceRetentionAllowed: Bool = false,
     temporaryAudioRetentionHours: Int = AppSettings.defaultTemporaryAudioRetentionHours,
     disabledStyleGroups: [String] = [],
-    hudStyle: HUDStyle = .compact,
     hudPlacement: HUDPlacement = .top,
     hudSize: HUDSize = .small,
     sessionSoundsEnabled: Bool = true,
@@ -397,7 +393,6 @@ public struct AppSettings: Hashable, Sendable {
     self.performanceRetentionAllowed = performanceRetentionAllowed
     self.temporaryAudioRetentionHours = Self.normalizedRetentionHours(temporaryAudioRetentionHours)
     self.disabledStyleGroups = Self.normalizedIdentifiers(disabledStyleGroups)
-    self.hudStyle = hudStyle
     self.hudPlacement = hudPlacement
     self.hudSize = hudSize
     self.sessionSoundsEnabled = sessionSoundsEnabled
@@ -548,7 +543,6 @@ extension AppSettings: CustomStringConvertible, CustomReflectable {
       ("performanceRetentionAllowed", settings.performanceRetentionAllowed),
       ("temporaryAudioRetentionHours", settings.temporaryAudioRetentionHours),
       ("disabledStyleGroups", settings.disabledStyleGroups),
-      ("hudStyle", settings.hudStyle),
       ("hudPlacement", settings.hudPlacement),
       ("hudSize", settings.hudSize),
       ("sessionSoundsEnabled", settings.sessionSoundsEnabled),
@@ -613,7 +607,6 @@ extension AppSettings: Codable {
     case performanceRetentionAllowed
     case temporaryAudioRetentionHours
     case disabledStyleGroups
-    case hudStyle
     case hudPlacement
     case hudSize
     case sessionSoundsEnabled
@@ -740,8 +733,6 @@ extension AppSettings: Codable {
     let groupNames =
       (try? container.decodeIfPresent([Lossy<String>].self, forKey: .disabledStyleGroups)) ?? nil
     disabledStyleGroups = Self.normalizedIdentifiers((groupNames ?? []).compactMap(\.value))
-    // 読めない・ない・知らない値はコンパクト（既定）で読む（#311）
-    hudStyle = value(HUDStyle.self, .hudStyle) ?? hudStyle
     // 読めない・ない・知らない値は既定（上・小さめ）で読む（REC-03）
     hudPlacement = value(HUDPlacement.self, .hudPlacement) ?? hudPlacement
     hudSize = value(HUDSize.self, .hudSize) ?? hudSize
@@ -867,7 +858,6 @@ extension AppSettings: Codable {
     try container.encode(performanceRetentionAllowed, forKey: .performanceRetentionAllowed)
     try container.encode(temporaryAudioRetentionHours, forKey: .temporaryAudioRetentionHours)
     try container.encode(disabledStyleGroups, forKey: .disabledStyleGroups)
-    try container.encode(hudStyle, forKey: .hudStyle)
     try container.encode(hudPlacement, forKey: .hudPlacement)
     try container.encode(hudSize, forKey: .hudSize)
     try container.encode(sessionSoundsEnabled, forKey: .sessionSoundsEnabled)
