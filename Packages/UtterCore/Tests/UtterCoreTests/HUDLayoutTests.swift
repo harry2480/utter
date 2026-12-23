@@ -38,10 +38,7 @@ struct HUDLayoutTests {
     #expect(try presentation(.refining, info: info).layout.showsDestination)
     #expect(try !presentation(.inserting, info: info).layout.showsDestination)
     // クラウド STT の認識中も出す
-    let cloud = HUDSessionInfo(
-      details: HUDSessionDetails(
-        refinement: HUDRefinementSummary(mode: .raw, style: nil), appName: nil,
-        speechRecognition: .cloud))
+    let cloud = HUDSessionInfo(speechRecognition: .cloud)
     #expect(try presentation(.recognizing, info: cloud).layout.showsDestination)
     // 通知が重なったカードでも出す
     let card = try presentation(.refining, notices: [.maxRecordingDurationReached], info: info)

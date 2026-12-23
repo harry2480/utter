@@ -2,13 +2,8 @@ import Testing
 
 @testable import UtterCore
 
-/// HUD の経過時間・音量・チップ・キーの案内・処理の段階・送信先・挿入完了の組み立て（REC-03, REC-05）。
+/// HUD の経過時間・音量・処理の段階・送信先・挿入完了の組み立て（REC-03, REC-05）。
 struct HUDSessionInfoPresentationTests {
-  private static let details = HUDSessionDetails(
-    refinement: HUDRefinementSummary(mode: .natural, style: .concise), appName: "Slack",
-    speechRecognition: .local)
-  private static let hints = HUDKeyHints(stopKey: "⌥Space", cancelKey: "Esc")
-
   private func presentation(
     _ status: HUDStatus?, notices: [HUDNotice] = [], insertion: HUDInsertion? = nil,
     info: HUDSessionInfo = HUDSessionInfo()
@@ -52,21 +47,16 @@ struct HUDSessionInfoPresentationTests {
     #expect(HUDInputLevel(bars: HUDInputLevel.barCount + 1).bars == HUDInputLevel.barCount)
   }
 
-  @Test("REC-03, REC-05: 録音中は経過時間・レベルメーター・チップ・停止とキャンセルのキーを出す")
+  @Test("REC-03, REC-05: 録音中は経過時間・レベルメーターを出す")
   func recordingShowsSessionInfo() throws {
     let info = HUDSessionInfo(
-      details: Self.details,
       recordingTime: HUDRecordingTime(elapsed: .seconds(7), limit: .seconds(300)),
-      inputLevel: HUDInputLevel(bars: 3), keyHints: Self.hints)
+      inputLevel: HUDInputLevel(bars: 3))
     let recording = try presentation(.recording, info: info)
 
     #expect(recording.title == "録音中")
     #expect(recording.recordingTimeText == "0:07")
     #expect(recording.inputLevelBars == 3)
-    #expect(recording.chips == ["自然な文", "Slack：簡潔", "ローカルSTT"])
-    let stop = HUDKeyHint(key: "⌥Space", action: "停止")
-    let cancel = HUDKeyHint(key: "Esc", action: "キャンセル")
-    #expect(recording.keyHints == [stop, cancel])
     #expect(recording.stage == nil)
     #expect(recording.destination == nil)
     // 録音中は読み上げない（音声がマイクに入るため）
@@ -78,37 +68,8 @@ struct HUDSessionInfoPresentationTests {
     #expect(try presentation(.recording).inputLevelBars == 0)
   }
 
-  @Test("REC-03: Raw はスタイルを使わないため、アプリ別スタイルのチップを出さない")
-  func rawModeOmitsStyleChip() throws {
-    let details = HUDSessionDetails(
-      refinement: HUDRefinementSummary(mode: .raw, style: .concise), appName: "Slack",
-      speechRecognition: .cloud)
-    let recording = try presentation(.recording, info: HUDSessionInfo(details: details))
-    #expect(recording.chips == ["そのまま", "クラウドSTT"])
-  }
-
-  @Test("REC-03: 前面アプリの表示名が分からなければ、スタイルだけのチップにする")
-  func styleChipWithoutAppName() throws {
-    let details = HUDSessionDetails(
-      refinement: HUDRefinementSummary(mode: .structured, style: .document), appName: nil,
-      speechRecognition: .local)
-    let recording = try presentation(.recording, info: HUDSessionInfo(details: details))
-    #expect(recording.chips == ["箇条書き・段落", "文書", "ローカルSTT"])
-  }
-
-  @Test("REC-02: Push-to-talk は「離して停止」と出す。使えないキーは出さない")
-  func keyHintsFollowAvailableKeys() throws {
-    let pushToTalk = try presentation(
-      .recording,
-      info: HUDSessionInfo(keyHints: HUDKeyHints(stopKey: "Fn", stopsOnRelease: true)))
-    #expect(pushToTalk.keyHints == [HUDKeyHint(key: "Fn", action: "離して停止")])
-
-    let none = try presentation(.recording)
-    #expect(none.keyHints.isEmpty)
-  }
-
   @Test(
-    "REC-01, REC-03: 処理中は4段階のどこにいるかを出し、キャンセルが効く間だけキャンセルのキーを出す",
+    "REC-01, REC-03: 処理中は4段階のどこにいるかを出し、キャンセルが効く間だけキャンセルできる",
     arguments: [
       (HUDStatus.recognizing, HUDProcessingStage.recognition, true),
       (.refining, .refinement, true),
@@ -120,17 +81,14 @@ struct HUDSessionInfoPresentationTests {
     let processing = try presentation(
       status,
       info: HUDSessionInfo(
-        details: Self.details,
         recordingTime: HUDRecordingTime(elapsed: .seconds(7), limit: .seconds(300)),
-        inputLevel: HUDInputLevel(bars: 3), keyHints: Self.hints))
+        inputLevel: HUDInputLevel(bars: 3)))
 
     #expect(processing.stage == stage)
-    let cancel = HUDKeyHint(key: "Esc", action: "キャンセル（入れません）")
-    #expect(processing.keyHints == (cancellable ? [cancel] : []))
+    #expect(processing.canCancel == cancellable)
     // 録音中だけの情報は出さない
     #expect(processing.recordingTimeText == nil)
     #expect(processing.inputLevelBars == nil)
-    #expect(processing.chips.isEmpty)
   }
 
   @Test("REC-03: 4段階の名前")
@@ -138,26 +96,23 @@ struct HUDSessionInfoPresentationTests {
     #expect(HUDProcessingStage.allCases.map(\.label) == ["録音", "認識", "整形", "挿入"])
   }
 
-  @Test("REC-01: 失敗の表示中は段階もキーの案内も出さない")
+  @Test("REC-01: 失敗の表示中は段階もキャンセルも出さない")
   func failureShowsNoStageOrHints() throws {
-    let failed = try presentation(
-      .failed(.recognition), info: HUDSessionInfo(keyHints: Self.hints))
+    let failed = try presentation(.failed(.recognition))
     #expect(failed.stage == nil)
-    #expect(failed.keyHints.isEmpty)
+    #expect(!failed.canCancel)
   }
 
   @Test("REC-03, AC-06: クラウド STT の認識中は送信先を出し、ローカルでは出さない")
   func cloudSpeechRecognitionDestination() throws {
-    let cloud = HUDSessionDetails(
-      refinement: HUDRefinementSummary(mode: .natural, style: .standard), appName: nil,
-      speechRecognition: .cloud)
-    let recognizing = try presentation(.recognizing, info: HUDSessionInfo(details: cloud))
+    let cloud = HUDSessionInfo(speechRecognition: .cloud)
+    let recognizing = try presentation(.recognizing, info: cloud)
     #expect(recognizing.destination == "OpenAI へ送信")
     #expect(recognizing.accessibilityLabel == "文字にしています。OpenAI へ送信")
     // 録音中はまだ送らない
-    #expect(try presentation(.recording, info: HUDSessionInfo(details: cloud)).destination == nil)
+    #expect(try presentation(.recording, info: cloud).destination == nil)
 
-    let local = try presentation(.recognizing, info: HUDSessionInfo(details: Self.details))
+    let local = try presentation(.recognizing)
     #expect(local.destination == nil)
   }
 
@@ -183,7 +138,7 @@ struct HUDSessionInfoPresentationTests {
     #expect(confirmed.messages.isEmpty)
     #expect(confirmed.announcement == "Slack に入れました")
     #expect(confirmed.stage == nil)
-    #expect(confirmed.keyHints.isEmpty)
+    #expect(!confirmed.canCancel)
 
     let unconfirmed = try presentation(
       nil, insertion: HUDInsertion(appName: "Slack", isConfirmed: false))
@@ -209,15 +164,6 @@ struct HUDSessionInfoPresentationTests {
     #expect(completed.announcement(after: inserting) == completed.accessibilityLabel)
   }
 
-  @Test("REC-03: 文字列表現にチップ（アプリ名）とキーの案内の中身を出さない")
-  func descriptionOmitsChips() throws {
-    let recording = try presentation(
-      .recording, info: HUDSessionInfo(details: Self.details, keyHints: Self.hints))
-    for text in [String(describing: recording), String(reflecting: recording)] {
-      #expect(!text.contains("Slack"))
-      #expect(!text.contains("⌥Space"))
-    }
-  }
 }
 
 /// `HUDState` の録音の経過時間と挿入完了（REC-03, REC-05）。
@@ -362,10 +308,6 @@ struct HUDControllerSessionInfoTests {
   let presenter = RecordingPresenter()
   let scheduler = ManualScheduler()
 
-  private static let details = HUDSessionDetails(
-    refinement: HUDRefinementSummary(mode: .natural, style: .concise), appName: "Slack",
-    speechRecognition: .local)
-
   @Test("REC-05: 録音中は1秒ごとに更新を予約し、経過時間を進める")
   func recordingTimeTicks() throws {
     let controller = makeController()
@@ -387,29 +329,31 @@ struct HUDControllerSessionInfoTests {
     #expect(scheduler.deadline == nil)
   }
 
-  @Test("REC-03: 状態を反映する前に知らせたセッションの設定を、最初の表示から使う")
-  func detailsBeforeFirstUpdate() throws {
+  @Test("REC-03: 状態を反映する前に知らせた音声認識の種別を、そのセッションの認識中の送信先に使う")
+  func speechRecognitionBeforeFirstUpdate() throws {
     let controller = makeController()
     var machine = SessionStateMachine()
     machine.start(at: clock.now)
     let session = try #require(machine.activeSession).id
 
-    controller.recordSessionDetails(Self.details, for: session)
+    controller.recordSpeechRecognition(.cloud, for: session)
     #expect(presenter.calls.isEmpty)
     controller.update(from: machine)
 
     #expect(presenter.calls.count == 1)
-    #expect(controller.presentation?.chips == ["自然な文", "Slack：簡潔", "ローカルSTT"])
+    machine.stopRecording(at: clock.now)
+    controller.update(from: machine)
+    #expect(controller.presentation?.destination == "OpenAI へ送信")
   }
 
-  @Test("REC-03: 別のセッションの設定・音量は使わない")
+  @Test("REC-03: 別のセッションの音声認識の種別・音量は使わない")
   func dropsInfoOfOtherSession() throws {
     let controller = makeController()
     var machine = SessionStateMachine()
     machine.start(at: clock.now)
     controller.update(from: machine)
     let first = try #require(machine.activeSession).id
-    controller.recordSessionDetails(Self.details, for: first)
+    controller.recordSpeechRecognition(.cloud, for: first)
     controller.updateInputLevel(HUDInputLevel(bars: 4), for: first)
     #expect(controller.presentation?.inputLevelBars == 4)
 
@@ -419,8 +363,11 @@ struct HUDControllerSessionInfoTests {
     controller.update(from: machine)
     controller.updateInputLevel(HUDInputLevel(bars: 2), for: first)
 
-    #expect(controller.presentation?.chips.isEmpty == true)
     #expect(controller.presentation?.inputLevelBars == 0)
+    machine.stopRecording(at: clock.now)
+    controller.update(from: machine)
+    #expect(controller.presentation?.stage == .recognition)
+    #expect(controller.presentation?.destination == nil)
   }
 
   @Test("REC-03: 音量は点灯する本数が変わったときだけ表示を更新し、録音中でなければ無視する")
@@ -492,7 +439,7 @@ struct HUDControllerSessionInfoTests {
 
     // ほかの更新で、溜まっていた履歴を表示する
     clock.advance(by: .milliseconds(20))
-    controller.updateKeyHints(HUDKeyHints(stopKey: "⌥Space", stopsOnRelease: false, cancelKey: nil))
+    controller.recordSpeechRecognition(.local, for: session)
     #expect(controller.presentation?.levels?.count == 2)
     let calls = presenter.calls.count
 
@@ -508,8 +455,6 @@ struct HUDControllerSessionInfoTests {
     var machine = SessionStateMachine()
     machine.start(at: clock.now)
     controller.update(from: machine)
-    let hints = HUDKeyHints(stopKey: "⌥Space", stopsOnRelease: false, cancelKey: nil)
-    controller.updateKeyHints(hints)
     let session = try #require(machine.activeSession).id
     let quiet = [Float](repeating: 0.01, count: 160)
     controller.updateInputLevel(samples: quiet, for: session)
@@ -577,21 +522,6 @@ struct HUDControllerSessionInfoTests {
     controller.update(from: machine)
     #expect(controller.presentation?.stage == .insertion)
     #expect(controller.presentation?.destination == nil)
-  }
-
-  @Test("REC-01: 停止・キャンセルのキーはセッションによらず反映する")
-  func keyHintsApplyToSessions() throws {
-    let controller = makeController()
-    controller.updateKeyHints(HUDKeyHints(stopKey: "⌥Space", cancelKey: "Esc"))
-    #expect(presenter.calls.isEmpty)
-
-    var machine = SessionStateMachine()
-    machine.start(at: clock.now)
-    controller.update(from: machine)
-    #expect(controller.presentation?.keyHints.map(\.key) == ["⌥Space", "Esc"])
-
-    controller.updateKeyHints(HUDKeyHints(stopKey: "⌥Space"))
-    #expect(controller.presentation?.keyHints.map(\.key) == ["⌥Space"])
   }
 
   @Test("REC-03: 挿入を終えたら挿入先のアプリ名を出し、表示時間が過ぎたら隠す")

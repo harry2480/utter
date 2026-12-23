@@ -132,7 +132,7 @@ final class SessionCoordinator {
   ///   - realtimeDirect: Realtime Direct の書き込み（AC-15）。`nil` なら入力モードが Realtime Direct でも使えない扱いにする
   ///   - sensitivePolicy: 録音開始時の機密入力の判定（7章, AC-12）。保存済みの除外アプリを反映するため、開始のたびに呼ぶ
   ///   - measurer: 性能計測の区間の記録（6章, #52）。`nil` なら計測しない
-  ///   - appDisplayName: 前面アプリの bundle ID から表示名を引く（HUD のチップと挿入完了に出す）。分からなければ `nil`
+  ///   - appDisplayName: 前面アプリの bundle ID から表示名を引く（HUD の挿入完了に出す）。分からなければ `nil`
   ///   - now: 現在時刻。テストでは手動で進める時刻を渡す
   ///   - usage: 使用量と費用の統計の記録の口（AI-08）。`nil` なら記録しない
   ///   - date: 実時刻（統計の記録日時）
@@ -301,11 +301,8 @@ final class SessionCoordinator {
     // 前のセッションの書き込みは、次のセッションを始めたら取り消せない（入力欄の状態を確かめ直せないため）
     canUndoRealtimeDirect = false
     let appName = appDisplayName(target.app)
-    // 録音中の表示を1回で出すよう、状態を反映する前にチップの内容を渡す
-    let details = HUDSessionDetails(
-      refinement: refiner.refinementSummary(frontmostApp: target.app), appName: appName,
-      speechRecognition: usesCloud ? .cloud : .local)
-    hud.recordSessionDetails(details, for: session)
+    // 録音中の表示を1回で出すよう、状態を反映する前に渡す
+    hud.recordSpeechRecognition(usesCloud ? .cloud : .local, for: session)
     reflect()
     // 入力対象を記録した直後に、同じ入力欄で Realtime Direct を使えるか確かめる
     let writesDirectly = beginRealtimeDirect(session, target: target, usesCloud: usesCloud)

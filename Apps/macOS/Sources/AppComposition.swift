@@ -217,8 +217,7 @@ final class AppComposition {
         } else {
           session?.perform(command)
         }
-      },
-      onKeyHintsChange: { [weak hud] hints in hud?.updateKeyHints(hints) })
+      })
     self.shortcuts = shortcuts
     // 認識の完了・自動停止・メニューの操作など、ショートカット以外で状態が変わったときも
     // Esc の捕捉をセッション中だけ有効にする（REC-01）。処理が終わったらキャンセルの確認を閉じる
