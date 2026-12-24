@@ -55,7 +55,7 @@ enum KeyboardMessages {
     case .insertable:
       "本体アプリの結果です。入れる場所を確かめてから「カーソルの位置に入れる」を押してください。"
     case .needsConfirmation:
-      "前に入れた文章が入ったか確かめられませんでした。入力欄に入っていれば「入っていた」、入っていなければ「もう一度入れる」を押してください（自動ではやり直しません）。"
+      "前の文章が入力欄に入ったか、確かめられませんでした。入っていれば「入っていた」、入っていなければ「もう一度入れる」を押してください（自動ではやり直しません）。"
     case .notInsertable(let reason):
       notInsertable(reason)
     }
@@ -171,11 +171,11 @@ enum KeyboardMessages {
   ) -> String {
     switch outcome {
     case .dismissed:
-      action == .confirmInserted ? "入れた文章として片付けました。" : "消しました。本体アプリでも使えません。"
+      action == .confirmInserted ? "入っていたことにしました。入力欄の文章はそのままです。" : "消しました。本体アプリでも使えません。"
     case .notDismissed(.inProgress):
       "入れている途中のため、変更していません。"
     case .notDismissed(.insertable):
-      "入ったか分からない結果ではないため、変更していません。"
+      "まだ入れていない文章のため、変更していません。"
     case .notDismissed(let reason):
       notInsertable(reason)
     case .conflicted:

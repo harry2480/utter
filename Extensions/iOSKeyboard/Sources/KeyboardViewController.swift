@@ -148,6 +148,14 @@ final class KeyboardViewController: UIInputViewController {
   private let keysMicButton = KeyboardViewController.makeRoundButton(
     symbol: "mic.fill", accessibilityLabel: "話す")
   private let primaryButtons = UIStackView()
+  /// 「消す」と並ぶときの「カーソルの位置に入れる」の幅。長い名前を1行に収める
+  private lazy var insertWidthRatio: NSLayoutConstraint = {
+    let ratio = insertButton.widthAnchor.constraint(
+      equalTo: discardButton.widthAnchor, multiplier: 1.6 / 0.7)
+    // 出すボタンを切り替える途中で、隠れたボタンの幅 0 とぶつけない
+    ratio.priority = UILayoutPriority(999)
+    return ratio
+  }()
   private let sharedResultSection = UIStackView()
   private let fullAccessSection = UIStackView()
   private let hostAppSection = UIStackView()
@@ -1126,6 +1134,9 @@ final class KeyboardViewController: UIInputViewController {
     }
     let hasResultToHandle = actions.contains { $0 != .discard }
     primaryButtons.isHidden = !hasResultToHandle
+    let pairsInsertWithDiscard = actions.contains(.insert) && actions.contains(.discard)
+    primaryButtons.distribution = pairsInsertWithDiscard ? .fill : .fillEqually
+    insertWidthRatio.isActive = pairsInsertWithDiscard
     // 直せるのは、挿入を待っている結果を出していて、録音していないときだけ
     // （録音中に本体アプリを開いたり、キーボードを切り替えたりすると、録音を捨てうる）
     var showsFix = false
