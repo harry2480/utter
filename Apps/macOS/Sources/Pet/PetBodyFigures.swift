@@ -14,7 +14,7 @@ extension PetOutfitPainter {
     }
   }
 
-  /// 体の色を付けて描く。元の色を薄めてから染めるので、濃い線と目は濃いまま残る
+  /// 体の色を付けて描く。元の色を薄めて明るくしてから染める。線と目も少し薄くなるが、見分けられる濃さで残る
   static func drawTinted(
     _ tint: Color?, in context: GraphicsContext, _ draw: (inout GraphicsContext) -> Void
   ) {
@@ -36,10 +36,11 @@ extension PetOutfitPainter {
     var context = context
     context.clipToLayer { mask in
       // 体の縁の線が服に隠れないよう、少し縮めた形で切り抜く
-      mask.translateBy(x: scale.side * 0.035, y: scale.side * 0.056)
+      mask.translateBy(x: scale.side * 0.035, y: scale.side * 0.045)
       mask.scaleBy(x: 0.93, y: 0.93)
       drawBody(&mask)
     }
+    if let torso { context.clip(to: torso) }
     // ことだまは吹き出しの形で下が細いため、服を上げて着せる
     if kind == .kotodama { context.translateBy(x: 0, y: scale.side * -0.09) }
     switch item {
@@ -76,6 +77,18 @@ extension PetOutfitPainter {
       }
       line([(0, 0.9), (1, 0.9)], UtterTheme.itemWhite, width: 0.03, in: context)
     default: break
+    }
+  }
+
+  /// 足や腕のある種類の、胴の範囲。足や腕まで服の色にしないために使う。各種類の体の形と合わせる
+  private var torso: Path? {
+    switch kind {
+    case .chick: oval(0.5, 0.58, 0.69, 0.63)
+    case .penguin: oval(0.5, 0.54, 0.66, 0.77)
+    case .owl: oval(0.5, 0.6, 0.66, 0.63)
+    case .robot, .starRobot, .monitorRobot, .pinkRobot:
+      box(0.325, 0.68, 0.35, 0.255, radius: 0.065)
+    case .cat, .dog, .slime, .rabbit, .fox, .dragon, .kotodama, .jelly, .ghost: nil
     }
   }
 

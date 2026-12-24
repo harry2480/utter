@@ -93,9 +93,11 @@ extension PetKind {
       figure.draw(expression, in: &$0, side: side)
     }
     if let finalForm = look.finalForm {
-      // 頭に何か付けているときは、頭の飾りを出さない
-      let hasHeadItem = look.outfit.contains { $0.slot == .head }
-      ornament.drawFinalMarks(finalForm, showsHead: !hasHeadItem, in: context)
+      // 着せ替えと重なる飾りは出さない
+      let slots = Set(look.outfit.map(\.slot))
+      ornament.drawFinalMarks(
+        finalForm, showsScarf: !slots.contains(.clothes), showsHead: !slots.contains(.head),
+        in: context)
     }
     outfit.drawFront(look.outfit, in: context)
   }
@@ -228,8 +230,19 @@ private struct PetOrnament {
     fill(mark, UtterTheme.petMark, in: context)
   }
 
-  func drawFinalMarks(_ form: PetFinalForm, showsHead: Bool, in context: GraphicsContext) {
-    // 首巻きと留め具
+  func drawFinalMarks(
+    _ form: PetFinalForm, showsScarf: Bool, showsHead: Bool, in context: GraphicsContext
+  ) {
+    if showsScarf { drawScarf(form, in: context) }
+    guard showsHead else { return }
+    switch form {
+    case .longTalk: drawNote(in: context)
+    case .shortTalk: drawLeaves(in: context)
+    }
+  }
+
+  /// 首巻きと留め具
+  private func drawScarf(_ form: PetFinalForm, in context: GraphicsContext) {
     // ことだまは体の下が細いため、はみ出さないよう少し上げる
     let scarfY = kind == .kotodama ? 0.74 : 0.77
     var scarf = Path()
@@ -242,12 +255,6 @@ private struct PetOrnament {
     fill(
       scale.ellipse(center: 0.5, scarfY + 0.07, width: 0.1, height: 0.1), UtterTheme.petClasp,
       in: context)
-
-    guard showsHead else { return }
-    switch form {
-    case .longTalk: drawNote(in: context)
-    case .shortTalk: drawLeaves(in: context)
-    }
   }
 
   /// 長く話す姿の、頭の音符

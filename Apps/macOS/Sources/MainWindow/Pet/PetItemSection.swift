@@ -14,7 +14,9 @@ struct PetItemSection: View {
   var body: some View {
     VStack(alignment: .leading, spacing: UtterSpacing.medium) {
       UtterSectionHeader(
-        title: "着せ替え", subtitle: "ためたポイント \(snapshot.points.formatted())。交換したものは、どのペットでも使えます")
+        title: "着せ替え",
+        subtitle:
+          "ためたポイント \(snapshot.points.formatted())。交換したものは、どのペットでも使えます。回数や日数は、ペットを表示している間だけ数えます")
       if let kind = snapshot.kind {
         Picker("付ける場所", selection: $slot) {
           ForEach(PetItem.Slot.allCases, id: \.self) { Text($0.displayName).tag($0) }
@@ -142,7 +144,7 @@ extension PetItem.Slot {
     case .hand: "手"
     case .back: "背中"
     case .feet: "足元"
-    case .color: "色"
+    case .color: "体の色"
     case .clothes: "服"
     case .aura: "オーラ"
     }
@@ -196,7 +198,7 @@ extension PetItem {
     case .suit: "スーツ"
     case .sweater: "セーター"
     case .workVest: "作業ベスト"
-    case .lightAura: "光"
+    case .lightAura: "光のオーラ"
     case .starAura: "星のオーラ"
     case .fireAura: "炎のオーラ"
     case .noteAura: "音符のオーラ"
@@ -216,7 +218,8 @@ extension PetItem {
     case .points(let price): "\(price.formatted()) ポイント"
     case .inputs(let goal): text("音声入力", goal, "回", now: progress.inputCount)
     case .characters(let goal): text("入力", goal, "文字", now: progress.characterCount)
-    case .days(let goal): text("音声入力をした日が", goal, "日", now: progress.dayCount)
+    case .days(let goal):
+      "音声入力をした日が \(goal) 日になると使えます（今は \(progress.dayCount) 日）"
     // 判定に使うのは、今の値ではなく、これまでの最長と、全部のペットでの最大
     case .streak(let goal):
       text("続けて", goal, "日の音声入力", label: "これまでの最長は", now: progress.longestStreak)
