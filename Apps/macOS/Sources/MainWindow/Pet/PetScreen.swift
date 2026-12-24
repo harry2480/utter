@@ -42,6 +42,9 @@ struct PetScreen: View {
         PetRoomSection(
           model: growth, snapshot: snapshot, customPets: model.customPets,
           customName: { model.customPetName($0) })
+        if let activity = snapshot.activity {
+          PetActivitySection(activity: activity, totals: snapshot.items)
+        }
         PetDiarySection(
           days: snapshot.diary, pet: snapshot.cardPet, customPets: model.customPets,
           customName: { model.customPetName($0) })

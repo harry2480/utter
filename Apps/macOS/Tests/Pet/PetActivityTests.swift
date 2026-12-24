@@ -1,0 +1,44 @@
+import Testing
+import UtterCore
+import UtterPersistence
+
+@Suite("ペットの活動記録")
+struct PetActivityTests {
+  /// 2026-12-25 は金曜
+  private func activity(_ records: [(Int, Int)]) throws -> PetActivity {
+    PetActivity(
+      records: records.map { PetDay(dayIndex: $0.0, characterCount: $0.1, inputCount: 1) },
+      today: try #require(UsageDate(year: 2026, month: 12, day: 25)))
+  }
+
+  @Test("PET-11: 期間の合計と、前の同じ長さの期間との増減を出す")
+  func totals() throws {
+    let activity = try activity([
+      (2026_12_18, 200), (2026_12_19, 100), (2026_12_25, 200),
+    ])
+    let total = PetActivity.Total(activity.days(in: .week))
+    #expect(total.characterCount == 300)
+    #expect(total.inputCount == 2)
+    #expect(total.dayCount == 2)
+    #expect(activity.change(in: .week) == 50)
+    #expect(activity.change(in: .month) == nil)
+  }
+
+  @Test("PET-11: 続けた日は、今日まだ入れていなければ昨日までを数え、間が空くと切れる")
+  func streak() throws {
+    #expect(try activity([(2026_12_23, 1), (2026_12_24, 1)]).currentStreak == 2)
+    #expect(
+      try activity([(2026_12_23, 1), (2026_12_24, 1), (2026_12_25, 1)]).currentStreak == 3)
+    #expect(try activity([(2026_12_23, 1)]).currentStreak == 0)
+  }
+
+  @Test("PET-11: 日ごとの濃さは月曜から並べ、今週は今日までにする")
+  func weeks() throws {
+    let activity = try activity([])
+    #expect(activity.days.count == PetActivity.dayCount)
+    #expect(activity.weeks.count == PetActivity.weekCount)
+    #expect(activity.weeks.dropLast().allSatisfy { $0.count == 7 })
+    #expect(activity.weeks.last?.map(\.day.index) == Array(2026_12_21...2026_12_25))
+    #expect([0, 1, 599, 600, 1_800].map(PetActivity.level) == [0, 1, 1, 2, 4])
+  }
+}

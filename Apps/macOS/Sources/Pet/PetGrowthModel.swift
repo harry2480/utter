@@ -41,6 +41,8 @@ final class PetGrowthModel {
     var diary: [PetDiaryDay] = []
     /// 今日開いている季節のイベントの進み具合（PET-11）。開いていなければ `nil`
     var season: PetSeasonProgress?
+    /// 活動記録（PET-11）。日付を読めないときは `nil`
+    var activity: PetActivity?
 
     var look: PetLook { PetLook(record: record, outfit: outfit) }
 
@@ -432,7 +434,12 @@ final class PetGrowthModel {
       diary: try today.flatMap { today in
         try today.startOfPreviousMonth.map { try store.diary(from: $0, through: today) }
       } ?? [],
-      season: try today.flatMap(store.seasonProgress))
+      season: try today.flatMap(store.seasonProgress),
+      activity: try today.map { today in
+        let empty = PetActivity(records: [], today: today)
+        let records = try empty.days.first.map { try store.days(from: $0.day, through: today) }
+        return PetActivity(records: records ?? [], today: today)
+      })
   }
 }
 

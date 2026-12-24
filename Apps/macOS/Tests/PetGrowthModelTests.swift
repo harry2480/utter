@@ -23,6 +23,15 @@ struct PetGrowthModelTests {
       now: { Date(timeIntervalSince1970: 1_800_000_000) })
   }
 
+  /// 記録のないときの画面の値
+  private func emptySnapshot() throws -> PetGrowthModel.Snapshot {
+    let today = try #require(
+      UsageDate(
+        Date(timeIntervalSince1970: 1_800_000_000), in: Calendar(identifier: .gregorian)))
+    return PetGrowthModel.Snapshot(
+      petID: PetKind.dog.rawValue, activity: PetActivity(records: [], today: today))
+  }
+
   private var snapshot: PetGrowthModel.Snapshot? {
     if case .loaded(let snapshot) = model.state { snapshot } else { nil }
   }
@@ -49,7 +58,7 @@ struct PetGrowthModelTests {
     settings.value.petEnabled = false
     model.recordInput(characterCount: 600)
     await model.reload()
-    #expect(snapshot == PetGrowthModel.Snapshot(petID: PetKind.dog.rawValue))
+    #expect(snapshot == (try emptySnapshot()))
   }
 
   @Test("PET-05: 入れ終えた時点で選んでいたペットに足す")
@@ -65,7 +74,7 @@ struct PetGrowthModelTests {
   func removesAll() async throws {
     model.recordInput(characterCount: 600)
     await model.removeAll()
-    #expect(snapshot == PetGrowthModel.Snapshot(petID: PetKind.dog.rawValue))
+    #expect(snapshot == (try emptySnapshot()))
     #expect(model.failure == nil)
     #expect(try store.points() == 0)
   }

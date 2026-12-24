@@ -35,6 +35,12 @@ public struct PetDay: Hashable, Sendable {
   public let dayIndex: Int
   public let characterCount: Int
   public let inputCount: Int
+
+  public init(dayIndex: Int, characterCount: Int, inputCount: Int) {
+    self.dayIndex = dayIndex
+    self.characterCount = characterCount
+    self.inputCount = inputCount
+  }
 }
 
 /// ペットの育成の記録の保存層（PET-05, PET-06, AC-28）。
