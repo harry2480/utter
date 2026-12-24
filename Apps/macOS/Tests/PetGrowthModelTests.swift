@@ -74,21 +74,24 @@ struct PetGrowthModelTests {
   func hatchesEgg() async throws {
     #expect(!PetKind.selectable(metPetIDs: model.metPetIDs, selected: .dog).contains(.rabbit))
     model.recordInput(characterCount: 60 * 1_700)
-    // 続けて押しても1つだけ
-    async let first: Void = model.obtainEgg(.forest)
-    async let second: Void = model.obtainEgg(.forest)
-    _ = await (first, second)
+    await model.obtainEgg(.sky)
+    #expect(model.eggNotice == .obtained(.sky))
+    await model.obtainEgg(.forest)
+    #expect(model.eggNotice == nil)
+    await model.removeAll()
+    model.recordInput(characterCount: 60 * 1_700)
+    await model.obtainEgg(.forest)
     #expect(snapshot?.points == 900)
     let egg = try #require(snapshot?.eggs.eggs.first)
     await model.hatch(egg)
-    #expect(model.hatchedPetID == nil)
+    #expect(model.eggNotice == nil)
 
     for _ in 0..<20 { model.recordInput(characterCount: 1) }
     await model.hatch(egg)
-    #expect(model.hatchedPetID == PetKind.rabbit.rawValue)
+    #expect(model.eggNotice == .hatched(PetKind.rabbit.rawValue))
     #expect(PetKind.selectable(metPetIDs: model.metPetIDs, selected: .dog).contains(.rabbit))
     await model.reload()
-    #expect(model.hatchedPetID == nil)
+    #expect(model.eggNotice == nil)
   }
 
   @Test("PET-07: 最初から選べるペットと選んでいるペットは、出会っていなくても一覧に出る")
