@@ -39,11 +39,12 @@ struct SettingsModelTests {
 
   private var store: AppSettingsStore { AppSettingsStore(defaults: suite.defaults) }
 
-  private func makeModel() -> SettingsModel {
+  private func makeModel(autosaveDelay: Duration? = nil) -> SettingsModel {
     let usageStore = self.usageStore
     let now = self.now
     return SettingsModel(
-      store: store, openUsageStore: { usageStore }, now: { now }, calendar: calendar)
+      store: store, openUsageStore: { usageStore }, now: { now }, calendar: calendar,
+      autosaveDelay: autosaveDelay)
   }
 
   @Test("AC-15, AC-03: 「話しながら入れる」にして保存した後でも、戻せば「話した言葉を表示する」が元に戻る", arguments: [true, false])
@@ -140,44 +141,49 @@ struct SettingsModelTests {
     #expect(makeModel().form == model.form)
   }
 
-  @Test("2.3節: 問題があれば何も保存せず、問題を返す")
-  func invalidInputIsNotSaved() {
+  @Test("2.3節: 問題のある項目は前の値のままにし、ほかの項目だけを保存する。直したら保存する")
+  func invalidInputKeepsPreviousValue() {
     let model = makeModel()
     model.form.recordingTrigger = .pushToTalk
     model.form.maxRecordingMinutes = "0"
 
     #expect(!model.save())
     #expect(model.issues == [.maxRecordingDuration])
-    #expect(store.load() == AppSettings())
+    #expect(store.load().recordingTrigger == .pushToTalk)
+    #expect(store.load().maxRecordingDuration == AppSettings().maxRecordingDuration)
+    // 打っている途中の入力は書き換えない
+    #expect(model.form.maxRecordingMinutes == "0")
 
-    model.revert()
+    model.form.maxRecordingMinutes = "10"
+    #expect(model.save())
     #expect(model.issues.isEmpty)
-    #expect(model.form == SettingsForm(settings: AppSettings()))
+    #expect(store.load().maxRecordingDuration == 600)
   }
 
-  @Test("2.3節: 変更がなければ未保存の変更はなく、編集すると未保存になり、保存すると「保存しました」を出す")
-  func savedNoticeAndUnsavedChanges() {
-    let model = makeModel()
+  @Test("2.3節: 値を変えると自動で保存する")
+  func autosavesAfterEditing() async {
+    let model = makeModel(autosaveDelay: .zero)
+    model.form.recordingTrigger = .pushToTalk
+    for _ in 0..<1_000 where model.hasUnsavedChanges { await Task.yield() }
+    #expect(store.load().recordingTrigger == .pushToTalk)
     #expect(!model.hasUnsavedChanges)
-    #expect(!model.showsSavedNotice)
+  }
+
+  @Test("2.3節: 画面を閉じると、待っている保存をすぐに行う。ほかの画面の変更を取り込んだだけなら保存しない")
+  func savesPendingChangeWhenClosing() throws {
+    let model = makeModel(autosaveDelay: .seconds(3_600))
+    model.screenAppeared()
+    try store.save(AppSettings(refinementMode: .raw))
+    model.adoptExternalChanges()
+    model.saveImmediately()
 
     model.form.recordingTrigger = .pushToTalk
-    #expect(model.hasUnsavedChanges)
-
-    #expect(model.save())
-    #expect(!model.hasUnsavedChanges)
-    #expect(model.showsSavedNotice)
-    #expect(model.savedNoticeID == 1)
-
-    // 編集し直したら未保存の変更になり、元の値に戻すと知らせも消える
-    model.form.recordingTrigger = .toggle
-    #expect(model.hasUnsavedChanges)
-    model.revert()
-    #expect(!model.hasUnsavedChanges)
-    #expect(!model.showsSavedNotice)
+    model.screenDisappeared()
+    #expect(store.load().recordingTrigger == .pushToTalk)
+    #expect(store.load().refinementMode == .raw)
   }
 
-  @Test("AI-04: 以前のドルの月次予算は、ほかの項目を保存しても残し、ボタンで消して保存したときだけ上限なしにする")
+  @Test("AI-04: 以前のドルの月次予算は、ほかの項目を変えても残し、ボタンで消したときだけ上限なしにする")
   func legacyBudgetIsClearedOnlyByButton() throws {
     var settings = AppSettings()
     settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 100_000, currencyCode: "USD")
@@ -187,11 +193,12 @@ struct SettingsModelTests {
     model.form.recordingTrigger = .pushToTalk
     #expect(model.save())
     #expect(store.load().monthlyBudget?.currencyCode == "USD")
+    #expect(model.form.legacyBudget != nil)
 
     model.form.clearLegacyBudget()
-    #expect(model.hasUnsavedChanges)
     #expect(model.save())
     #expect(store.load().monthlyBudget == nil)
+    #expect(model.form.legacyBudget == nil)
   }
 
   @Test("REC-01, AI-05: 画面を開いている間に保存された録音ショートカットと為替レートを、古い値に戻さない")
@@ -225,32 +232,28 @@ struct SettingsModelTests {
     #expect(model.costInputsVersion == before + 1)
   }
 
-  @Test("2.3節: 前の保存の知らせを消す処理は、新しい保存の知らせを消さない")
-  func hidingOlderSavedNoticeKeepsNewerOne() {
-    let model = makeModel()
+  @Test("AI-04, AC-12: 予算や除外アプリを打ち直す途中の値は保存せず、打ち終えたときに保存する")
+  func savesTextWhenEditingEnds() throws {
+    let budget = MonthlyBudgetSetting(limitAmount: 5000, currencyCode: "JPY")
+    try store.save(AppSettings(monthlyBudget: budget, excludedApps: ["com.example.bank"]))
+    let model = makeModel(autosaveDelay: .seconds(3_600))
+
+    // 打ち始める前に変えた項目は、打ちかけの値を待たずに保存する
     model.form.recordingTrigger = .pushToTalk
-    #expect(model.save())
-    let first = model.savedNoticeID
+    model.type { model.form.excludedAppRows[0].bundleID = "com.example.ban" }
+    model.applicationResignedActive()
+    #expect(store.load().excludedApps == ["com.example.bank"])
+    model.type { model.form.budgetLimit = "" }
+    model.applicationResignedActive()
+    #expect(store.load().recordingTrigger == .pushToTalk)
+    #expect(store.load().monthlyBudget == budget)
+    #expect(store.load().excludedApps == ["com.example.bank"])
 
-    model.form.recordingTrigger = .toggle
-    #expect(model.save())
-    model.hideSavedNotice(id: first)
-    #expect(model.showsSavedNotice)
-
-    model.hideSavedNotice(id: model.savedNoticeID)
-    #expect(!model.showsSavedNotice)
-  }
-
-  @Test("2.3節: 保存できなかったときは「保存しました」を出さず、未保存の変更のまま")
-  func failedSaveShowsNoSavedNotice() {
-    let model = makeModel()
-    model.form.recordingTrigger = .pushToTalk
-    #expect(model.save())
-
-    model.form.maxRecordingMinutes = "0"
-    #expect(!model.save())
-    #expect(!model.showsSavedNotice)
-    #expect(model.hasUnsavedChanges)
+    model.type { model.form.budgetLimit = "8000" }
+    model.type { model.form.excludedAppRows[0].bundleID = "com.example.vault" }
+    model.saveImmediately()
+    #expect(store.load().monthlyBudget?.limitAmount == 8000)
+    #expect(store.load().excludedApps == ["com.example.vault"])
   }
 
   @Test("2.3節: 行を足して消しただけなら、未保存の変更にしない")
@@ -512,6 +515,19 @@ struct SettingsModelTests {
     #expect(summary.limitAmount == 20)
     #expect(summary.estimatedSpent == 0)
     #expect(model.exchangeRateNote?.hasPrefix("1 ドル = 150 円") == true)
+
+    // 上限を変えても、読み直すまでは前の上限と前の残りをそろえて出す
+    let limit = model.costDisplay(for: summary).limit
+    model.form.budgetLimit = "6000"
+    #expect(model.save())
+    #expect(model.costDisplay(for: summary).limit == limit)
+    await model.refreshCost()
+    guard case .summary(let updated) = model.cost else {
+      Issue.record("推定費用を表示していない")
+      return
+    }
+    #expect(updated.limitAmount == 40)
+    #expect(model.costDisplay(for: updated).limit != limit)
   }
 
   @Test("AI-05: 円の予算でレートをまだ取れていなければ、推定費用を出さない")
@@ -605,8 +621,7 @@ struct SettingsModelTests {
     let removals = AskHistoryRemovals()
     removals.holds = true
     let model = askModel(removals)
-    model.form.askHistoryEnabled = false
-    #expect(model.save())
+    model.disableAskHistory(removingHistory: true)
     while removals.count == 0 { await Task.yield() }
     #expect(model.askHistoryRemovalState == .removing)
 
@@ -628,8 +643,7 @@ struct SettingsModelTests {
     let removals = AskHistoryRemovals()
     removals.succeeds = false
     let model = askModel(removals)
-    model.form.askHistoryEnabled = false
-    #expect(model.save())
+    model.disableAskHistory(removingHistory: true)
     await model.askHistoryRemoval?.value
     #expect(model.askHistoryRemovalState == .failed)
     #expect(!store.load().askHistoryEnabled)
@@ -646,17 +660,24 @@ struct SettingsModelTests {
     #expect(model.askHistoryRemovalState == .idle)
   }
 
-  @Test("ASK-08: 履歴をオフにして保存したら、消すを選んだ（既定）ときだけ残っている履歴を消す")
+  @Test("ASK-08: 履歴をオフにして消すを選んだら、残っている履歴を消す")
   func disablingAskHistoryRemoves() async throws {
     try store.save(AppSettings(askHistoryEnabled: true))
     let removals = AskHistoryRemovals()
     let model = askModel(removals)
-    #expect(!model.isDisablingAskHistory)
+    model.disableAskHistory(removingHistory: true)
+    await model.askHistoryRemoval?.value
 
-    model.form.askHistoryEnabled = false
-    #expect(model.isDisablingAskHistory)
-    #expect(model.removesAskHistoryOnDisable)
-    #expect(model.save())
+    #expect(removals.count == 1)
+    #expect(!store.load().askHistoryEnabled)
+  }
+
+  @Test("ASK-08: 履歴をオンにした直後で保存する前でも、消すを選んだら残っている履歴を消す")
+  func disablingUnsavedAskHistoryRemoves() async {
+    let removals = AskHistoryRemovals()
+    let model = askModel(removals)
+    model.form.askHistoryEnabled = true
+    model.disableAskHistory(removingHistory: true)
     await model.askHistoryRemoval?.value
 
     #expect(removals.count == 1)
@@ -669,9 +690,7 @@ struct SettingsModelTests {
     let removals = AskHistoryRemovals()
     let model = askModel(removals)
 
-    model.form.askHistoryEnabled = false
-    model.removesAskHistoryOnDisable = false
-    #expect(model.save())
+    model.disableAskHistory(removingHistory: false)
     await model.askHistoryRemoval?.value
 
     #expect(removals.count == 0)
@@ -686,7 +705,6 @@ struct SettingsModelTests {
     model.form.askEnabled = true
     #expect(model.save())
     model.form.askHistoryEnabled = true
-    #expect(!model.isDisablingAskHistory)
     #expect(model.save())
     await model.askHistoryRemoval?.value
 

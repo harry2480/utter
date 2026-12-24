@@ -7,7 +7,7 @@ import UtterSpeech
 /// モデルの取得状態・取得と削除の操作、モデルの保持モード（6章）、OpenAI API キーを出す（4章, PERM-03, #188, #199）。
 ///
 /// ローカルのエンジンはビルド設定（Config/Local.xcconfig の `UTTER_MAC_STT_ENGINE`）で選び、この画面では変えない。
-/// クラウド STT（MVP 外）は既定で無効で、ここで選んで「保存」すると次のセッションから使う。選んでも、同意の画面での
+/// クラウド STT（MVP 外）は既定で無効で、ここで選ぶと次のセッションから使う。選んでも、同意の画面での
 /// 音声の送信への同意・OpenAI API キー・月次予算と単価表がそろわなければ送らない（AC-06, AI-04）。
 /// モデルは「モデルを取得」ボタンを押したときだけ取得する。タブを開いただけでは状態を確かめるだけで、ネットワークを使わない。
 /// 削除は公開 API ではアプリからすぐにはできないため、予約を解除して macOS の削除に任せ、そのことを画面に書く。
@@ -19,7 +19,7 @@ struct SpeechRecognitionSettingsTab: View {
   let engine: STTEngineKind?
   /// モデルの取得状態。OS が管理するモデルを使うエンジンを選んでいるときだけ（`STTEngineSetting.makeModelAssets`）
   let model: SpeechModelSettingsModel?
-  /// OpenAI API キー（クラウド STT）。この欄で Keychain にすぐ保存し、下の「保存」とは別に扱う（AC-12）
+  /// OpenAI API キー（クラウド STT）。この欄で Keychain にすぐ保存する（AC-12）
   let openAIAPIKey: APIKeySettingsModel
 
   var body: some View {

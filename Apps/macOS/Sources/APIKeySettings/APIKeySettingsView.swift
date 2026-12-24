@@ -12,7 +12,7 @@ import UtterAI
 //   （パスワード管理に保存されると iCloud で同期されうるため）
 // - 欄が消えたら（タブを移った・画面を閉じた）入力を消す。置く側で `fieldAppeared()` と `fieldDisappeared()` を呼ぶ
 //   （同じキーの欄が2つ表示中なら、最後の欄が消えるまで入力を残す。#324 で2つの画面に出していた名残）
-// - キーの保存・削除はこの欄のボタンですぐに行い、設定画面の下の「保存」とは別に扱う
+// - キーの保存・削除はこの欄のボタンですぐに行う
 
 /// キーごとの見出し・入力例・削除の説明
 struct APIKeyLabels {
@@ -39,7 +39,7 @@ struct APIKeySection: View {
       title: labels.title,
       footer: [
         "キーはこの Mac の Keychain にだけ保存し、iCloud で同期しません。保存したキーは表示しません。",
-        "キーはこの欄の「保存」ですぐに保存します（画面の下の「保存」とは別です）。",
+        "キーはこの欄の「保存」を押すと保存します。",
       ].joined(separator: "\n")
     ) {
       UtterSettingRow(title: "状態") {
