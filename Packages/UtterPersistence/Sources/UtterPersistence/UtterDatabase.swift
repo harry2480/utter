@@ -146,6 +146,31 @@ public struct UtterDatabase: Sendable {
         table.add(column: "followUps", .text)
       }
     }
+    // ペットの育成の記録（PET-05, PET-06）。数だけを残し、本文・入力先・時刻を持たない。使用量の統計（usageEvent）とは別に持つ
+    migrator.registerMigration("v10") { db in
+      try db.create(table: "petGrowth") { table in
+        table.column("petID", .text).primaryKey()
+        table.column("level", .integer).notNull()
+        table.column("experience", .integer).notNull()
+        table.column("bond", .integer).notNull()
+        table.column("stage", .integer).notNull()
+        table.column("finalForm", .text)
+        // 最終進化の姿を決める累計
+        table.column("characterCount", .integer).notNull()
+        table.column("inputCount", .integer).notNull()
+      }
+      // 利用者のポイント。1行だけ（id = 1）
+      try db.create(table: "petWallet") { table in
+        table.column("id", .integer).primaryKey().check { $0 == 1 }
+        table.column("points", .integer).notNull()
+      }
+      // 日ごとの量。日は記録した時点の端末の暦で区切る（YYYYMMDD）
+      try db.create(table: "petDay") { table in
+        table.column("dayIndex", .integer).primaryKey()
+        table.column("characterCount", .integer).notNull()
+        table.column("inputCount", .integer).notNull()
+      }
+    }
     return migrator
   }
 }
