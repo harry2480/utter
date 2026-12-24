@@ -1,0 +1,56 @@
+import AppKit
+import Foundation
+import Testing
+import UtterCore
+
+@Suite("ペットの記念カード")
+@MainActor
+struct PetMemoryCardTests {
+  private func card(
+    characters: Int = 1_200, eventTexts: [String] = ["一", "二", "三", "四", "五"],
+    custom: CustomPetID? = nil
+  ) throws -> PetMemoryCard {
+    let day = try #require(UsageDate(year: 2026, month: 12, day: 5))
+    return PetMemoryCard(
+      entry: PetDiaryDay(
+        day: day, characterCount: characters, inputCount: characters > 0 ? 9 : 0, events: []),
+      pet: .init(kind: .cat, custom: custom), eventTexts: eventTexts)
+  }
+
+  @Test("PET-11: 載せるものを選べ、多いできごとは件数にまとめる")
+  func details() throws {
+    var card = try card()
+    #expect(card.title == "2026年12月5日(土)")
+    #expect(card.fileName == "utter-2026-12-05.png")
+    #expect(card.details == ["1,200 文字・9 回", "一", "二", "三", "ほか 2 件"])
+    card.showsAmount = false
+    card.showsEvents = false
+    #expect(card.details.isEmpty)
+    #expect(try self.card(characters: 0, eventTexts: ["一"]).details == ["一"])
+  }
+
+  @Test("PET-11: 名前を外すと読み上げにも出さず、自作のペットには番号を載せない")
+  func names() throws {
+    var card = try card()
+    #expect(card.accessibilityText.contains("ねこ"))
+    card.showsName = false
+    #expect(!card.accessibilityText.contains("ねこ"))
+    #expect(try self.card(custom: CustomPetID()).pet.name == nil)
+  }
+
+  @Test("PET-11: どの背景と形でも、文字が読める色で画像を書き出せる")
+  func rendersEveryStyle() throws {
+    var card = try card()
+    for background in PetMemoryCard.Background.allCases {
+      #expect(SRGBColor.contrastRatio(background.fill, background.text) >= 4.5)
+      card.background = background
+      for layout in PetMemoryCard.Layout.allCases {
+        card.layout = layout
+        let data = try #require(card.pngData(customPetImages: .standard))
+        let image = try #require(NSBitmapImageRep(data: data))
+        #expect(image.pixelsWide == Int(layout.size.width) * 2)
+        #expect(image.pixelsHigh == Int(layout.size.height) * 2)
+      }
+    }
+  }
+}

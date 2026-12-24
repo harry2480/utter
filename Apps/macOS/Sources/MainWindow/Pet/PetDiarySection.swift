@@ -5,11 +5,15 @@ import UtterCore
 struct PetDiarySection: View {
   /// 新しい順
   let days: [PetDiaryDay]
+  /// 記念カードに描くペット
+  let pet: PetMemoryCard.Pet
   let customPets: [CustomPetID]
   let customName: (CustomPetID) -> String
 
   @State private var showsMemorableOnly = false
   @State private var showsAll = false
+  /// 記念カードにする日
+  @State private var cardDay: PetDiaryDay?
 
   /// はじめに出す日数
   private static let shortCount = 5
@@ -37,13 +41,26 @@ struct PetDiarySection: View {
           UtterCard {
             ForEach(shown, id: \.day) { entry in
               if entry != shown.first { UtterCardDivider() }
-              row(entry)
+              HStack(spacing: UtterSpacing.medium) {
+                row(entry)
+                Button("カードにする…") { cardDay = entry }
+                  .accessibilityLabel("\(entry.day.diaryTitle)を記念カードにする")
+              }
             }
           }
           if entries.count > Self.shortCount {
             Button(showsAll ? "少なく表示" : "\(entries.count) 日分をすべて表示") { showsAll.toggle() }
           }
         }
+      }
+    }
+    .sheet(
+      isPresented: Binding(get: { cardDay != nil }, set: { if !$0 { cardDay = nil } })
+    ) {
+      if let cardDay {
+        PetMemoryCardSheet(
+          card: PetMemoryCard(entry: cardDay, pet: pet, eventTexts: cardDay.events.map(text)),
+          close: { self.cardDay = nil })
       }
     }
   }
@@ -81,10 +98,7 @@ struct PetDiarySection: View {
       Text("「\(entry.message)」").foregroundStyle(UtterTheme.windowText)
       ForEach(Array(entry.events.enumerated()), id: \.offset) { _, event in
         Label {
-          Text(
-            event.text(
-              petName: { PetEvent.petName($0, customPets: customPets, customName: customName) },
-              itemName: \.displayName))
+          Text(text(event))
         } icon: {
           Image(systemName: event.symbol).accessibilityHidden(true)
         }
@@ -96,6 +110,12 @@ struct PetDiarySection: View {
     .padding(.vertical, UtterSpacing.small)
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .combine)
+  }
+
+  private func text(_ event: PetEvent) -> String {
+    event.text(
+      petName: { PetEvent.petName($0, customPets: customPets, customName: customName) },
+      itemName: \.displayName)
   }
 
   private func caption(_ text: String) -> some View {

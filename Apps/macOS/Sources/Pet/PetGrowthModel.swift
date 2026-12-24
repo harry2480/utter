@@ -46,6 +46,13 @@ final class PetGrowthModel {
     var kind: PetKind? {
       CustomPetID(rawValue: petID) == nil ? PetKind(id: petID) : nil
     }
+
+    /// 記念カードに描く、記録のペット（PET-11）
+    var cardPet: PetMemoryCard.Pet {
+      PetMemoryCard.Pet(
+        kind: PetKind(id: petID), custom: CustomPetID(rawValue: petID),
+        look: kind == nil ? nil : look)
+    }
   }
 
   /// どのペットの、どの姿か

@@ -42,7 +42,7 @@ struct PetScreen: View {
           model: growth, snapshot: snapshot, customPets: model.customPets,
           customName: { model.customPetName($0) })
         PetDiarySection(
-          days: snapshot.diary, customPets: model.customPets,
+          days: snapshot.diary, pet: snapshot.cardPet, customPets: model.customPets,
           customName: { model.customPetName($0) })
       }
 
