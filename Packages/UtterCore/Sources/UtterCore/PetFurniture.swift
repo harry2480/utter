@@ -2,7 +2,8 @@
 public enum PetFurniture: String, Codable, Hashable, Sendable, CaseIterable {
   case bed, sofa, desk, computer, plant, bookshelf, rug, trophy, lamp, chair, roundTable
   case starCushion, guitar, radio, fishTank
-  case window, clock, picture, starMobile
+  case kadomatsu, pumpkin, christmasTree
+  case window, clock, picture, starMobile, windChime
   case creamWallpaper, skyWallpaper, stripedWallpaper, nightWallpaper
   case woodFloor, tatamiFloor, tileFloor, grassFloor
 
@@ -18,9 +19,10 @@ public enum PetFurniture: String, Codable, Hashable, Sendable, CaseIterable {
   public var placement: Placement {
     switch self {
     case .bed, .sofa, .desk, .computer, .plant, .bookshelf, .rug, .trophy, .lamp, .chair,
-      .roundTable, .starCushion, .guitar, .radio, .fishTank:
+      .roundTable, .starCushion, .guitar, .radio, .fishTank, .kadomatsu, .pumpkin,
+      .christmasTree:
       .floor
-    case .window, .clock, .picture, .starMobile: .wall
+    case .window, .clock, .picture, .starMobile, .windChime: .wall
     case .creamWallpaper, .skyWallpaper, .stripedWallpaper, .nightWallpaper: .wallpaper
     case .woodFloor, .tatamiFloor, .tileFloor, .grassFloor: .flooring
     }
@@ -42,6 +44,10 @@ public enum PetFurniture: String, Codable, Hashable, Sendable, CaseIterable {
     case .radio: 62
     case .fishTank: 76
     case .clock: 56
+    case .kadomatsu: 84
+    case .pumpkin: 70
+    case .christmasTree: 130
+    case .windChime: 60
     case .creamWallpaper, .skyWallpaper, .stripedWallpaper, .nightWallpaper, .woodFloor,
       .tatamiFloor, .tileFloor, .grassFloor:
       0
@@ -66,6 +72,10 @@ public enum PetFurniture: String, Codable, Hashable, Sendable, CaseIterable {
     case .grassFloor: .points(450)
     case .radio: .inputs(400)
     case .trophy: .achievements(10)
+    case .kadomatsu: .season(.newYear)
+    case .windChime: .season(.summerFestival)
+    case .pumpkin: .season(.halloween)
+    case .christmasTree: .season(.christmas)
     }
   }
 }

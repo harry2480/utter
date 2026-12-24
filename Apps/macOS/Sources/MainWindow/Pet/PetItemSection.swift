@@ -171,19 +171,23 @@ extension PetItem {
     case .knitHat: "ニット帽"
     case .wizardHat: "魔法使いの帽子"
     case .crown: "王冠"
+    case .santaHat: "サンタ帽"
     case .roundGlasses: "丸メガネ"
     case .sunglasses: "サングラス"
     case .monocle: "片メガネ"
     case .goggles: "ゴーグル"
+    case .starGlasses: "星のメガネ"
     case .microphone: "マイク"
     case .coffee: "コーヒー"
     case .book: "本"
     case .laptop: "ノートPC"
     case .balloon: "風船"
+    case .umbrella: "傘"
     case .backpack: "リュック"
     case .cape: "マント"
     case .butterflyWings: "ちょうの羽"
     case .angelWings: "天使の羽"
+    case .batWings: "こうもりの羽"
     case .cushion: "座布団"
     case .flowerBed: "花だん"
     case .cloud: "雲"
@@ -198,11 +202,16 @@ extension PetItem {
     case .suit: "スーツ"
     case .sweater: "セーター"
     case .workVest: "作業ベスト"
+    case .kimono: "着物"
     case .lightAura: "光のオーラ"
     case .starAura: "星のオーラ"
     case .fireAura: "炎のオーラ"
     case .noteAura: "音符のオーラ"
     case .rainbowAura: "虹のオーラ"
+    case .heartAura: "ハートのオーラ"
+    case .petalAura: "桜のオーラ"
+    case .moonAura: "月のオーラ"
+    case .snowAura: "雪のオーラ"
     }
   }
 
@@ -230,6 +239,7 @@ extension PetItem.Source {
       text("どれかのペットの親密度", goal, "", label: "いちばん高いペットは", now: progress.maximumBond)
     case .raisedPets(let goal): text("育てたペット", goal, "匹", now: progress.raisedPetCount)
     case .achievements(let goal): text("受け取った実績", goal, "個", now: progress.achievementCount)
+    case .season(let season): "\(season.displayName)のイベント（\(season.periodText)）でもらえます"
     }
   }
 }

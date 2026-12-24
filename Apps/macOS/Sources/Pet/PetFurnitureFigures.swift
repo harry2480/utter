@@ -287,6 +287,41 @@ private struct PetFurniturePainter {
       fill(oval(0.47, 0.58, 0.3, 0.2), orange, 0.02)
       fill(oval(0.39, 0.56, 0.04, 0.04), ink, 0)
       for (x, y) in [(0.3, 0.46), (0.26, 0.36)] { fill(oval(x, y, 0.05, 0.05), .white, 0) }
+    case .kadomatsu:
+      for (x, top) in [(0.3, 0.26), (0.56, 0.32), (0.43, 0.08)] {
+        fill(
+          polygon((x, top + 0.12), (x + 0.14, top), (x + 0.14, 0.7), (x, 0.7)), rgb(0x8FC67A))
+        line([(x, 0.46), (x + 0.14, 0.46)], ink, 0.02)
+      }
+      for (x, y) in [(0.2, 0.6), (0.8, 0.6), (0.34, 0.66), (0.66, 0.66)] {
+        fill(oval(x, y, 0.24, 0.14), leaf, 0.02)
+      }
+      fill(box(0.24, 0.66, 0.52, 0.26, 0.03), gold)
+      line([(0.25, 0.79), (0.75, 0.79)], rgb(0xC8553D), 0.05)
+    case .pumpkin:
+      line([(0.5, 0.28), (0.56, 0.14)], ink, 0.11)
+      line([(0.5, 0.28), (0.56, 0.14)], leaf, 0.06)
+      let orange = rgb(0xEE8A35)
+      for x in [0.24, 0.76, 0.5] { fill(oval(x, 0.59, 0.42, 0.62), orange) }
+      let glow = time == .day ? ink : rgb(0xFCE38A)
+      for x in [0.34, 0.66] {
+        fill(polygon((x, 0.42), (x + 0.08, 0.55), (x - 0.08, 0.55)), glow, 0)
+      }
+      fill(
+        polygon(
+          (0.28, 0.65), (0.42, 0.69), (0.5, 0.64), (0.58, 0.69), (0.72, 0.65), (0.62, 0.79),
+          (0.5, 0.75), (0.38, 0.79)), glow, 0)
+    case .christmasTree:
+      fill(box(0.44, 0.78, 0.12, 0.14, 0.01), wood)
+      for (top, bottom, half) in [(0.5, 0.82, 0.36), (0.3, 0.6, 0.29), (0.15, 0.38, 0.21)] {
+        fill(polygon((0.5, top), (0.5 + half, bottom), (0.5 - half, bottom)), leaf)
+      }
+      let balls: [(Double, Double, UInt32)] = [
+        (0.42, 0.31, 0xF07A8C), (0.6, 0.5, 0x7DB8F0), (0.36, 0.53, 0xFCE38A),
+        (0.3, 0.75, 0x7DB8F0), (0.52, 0.71, 0xF07A8C), (0.72, 0.76, 0xFCE38A),
+      ]
+      for (x, y, color) in balls { fill(oval(x, y, 0.075, 0.075), rgb(color), 0.015) }
+      fill(star(0.5, 0.15, 0.09), rgb(0xFCE38A), 0.02)
     case .window:
       fill(box(0.1, 0.08, 0.8, 0.78, 0.03), .white)
       let glass = box(0.17, 0.15, 0.66, 0.64, 0.01)
@@ -326,6 +361,19 @@ private struct PetFurniturePainter {
       moon.addQuadCurve(to: scale.point(0.5, 0.5), control: scale.point(0.24, 0.78))
       moon.closeSubpath()
       fill(moon, rgb(0xB8A1F5), 0.02)
+    case .windChime:
+      line([(0.5, 0.06), (0.5, 0.66)], ink, 0.025)
+      var bell = Path()
+      bell.move(to: scale.point(0.27, 0.42))
+      bell.addCurve(
+        to: scale.point(0.73, 0.42), control1: scale.point(0.12, 0.02),
+        control2: scale.point(0.88, 0.02))
+      bell.closeSubpath()
+      fill(bell, rgb(0xBFE6FF))
+      fill(oval(0.42, 0.3, 0.12, 0.08), rgb(0xF07A8C), 0)
+      fill(oval(0.6, 0.27, 0.1, 0.07), rgb(0xF07A8C), 0)
+      fill(box(0.4, 0.62, 0.2, 0.32, 0.01), cream, 0.02)
+      line([(0.5, 0.7), (0.5, 0.86)], rgb(0x7DB8F0), 0.03)
     case .creamWallpaper, .skyWallpaper, .stripedWallpaper, .nightWallpaper, .woodFloor,
       .tatamiFloor, .tileFloor, .grassFloor:
       break

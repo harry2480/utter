@@ -1,0 +1,32 @@
+import Testing
+import UtterCore
+
+@Suite("ペットの季節のイベント")
+struct PetSeasonTests {
+  @Test("PET-11: 期間は重ならず、始めの日と終わりの日も含む")
+  func periods() throws {
+    let ranges = try PetSeason.allCases.map { try #require($0.days(in: 2027)) }
+    for (previous, next) in zip(ranges, ranges.dropFirst()) {
+      #expect(previous.upperBound < next.lowerBound)
+    }
+    for (season, range) in zip(PetSeason.allCases, ranges) {
+      #expect(PetSeason.current(on: range.lowerBound) == season)
+      #expect(PetSeason.current(on: range.upperBound) == season)
+    }
+    let after = try #require(UsageDate(year: 2026, month: 12, day: 26))
+    #expect(PetSeason.current(on: after) == nil)
+  }
+
+  @Test("PET-11: 季節のアイテムと家具は、受け取るまで使えず、ポイントでは交換できない")
+  func rewards() {
+    var progress = PetItemProgress(points: 1_000_000)
+    #expect(!progress.owns(PetItem.santaHat))
+    #expect(!progress.canPurchase(PetItem.santaHat))
+    #expect(!progress.owns(PetFurniture.christmasTree))
+    #expect(!progress.canPurchase(PetFurniture.christmasTree))
+    progress.purchased = [.santaHat]
+    progress.purchasedFurniture = [.christmasTree]
+    #expect(progress.owns(PetItem.santaHat))
+    #expect(progress.owns(PetFurniture.christmasTree))
+  }
+}
