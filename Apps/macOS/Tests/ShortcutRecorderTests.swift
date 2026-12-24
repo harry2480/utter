@@ -316,4 +316,18 @@ struct ShortcutRecorderTests {
     #expect(messages.allSatisfy { !$0.isEmpty })
     #expect(Set(messages).count == issues.count)
   }
+
+  @Test("REC-01: 別の行で記録を始めると、前の行の記録をやめる")
+  @MainActor
+  func onlyOneRowRecords() {
+    var stopped: [String] = []
+    ShortcutRecordingActivity.begin {
+      stopped.append("前の行")
+      ShortcutRecordingActivity.end()
+    }
+    ShortcutRecordingActivity.begin { stopped.append("後の行") }
+    #expect(stopped == ["前の行"])
+    ShortcutRecordingActivity.end()
+    #expect(!ShortcutRecordingActivity.isActive)
+  }
 }
