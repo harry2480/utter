@@ -193,6 +193,14 @@ public struct UtterDatabase: Sendable {
         table.primaryKey(["petID", "slot"])
       }
     }
+    // ミッションと実績の報酬を受け取った印（PET-09）。period は実績が 0、ミッションが日か週の月曜（YYYYMMDD）
+    migrator.registerMigration("v13") { db in
+      try db.create(table: "petClaim") { table in
+        table.column("goalID", .text).notNull()
+        table.column("period", .integer).notNull()
+        table.primaryKey(["goalID", "period"])
+      }
+    }
     return migrator
   }
 }
