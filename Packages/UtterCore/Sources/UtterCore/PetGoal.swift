@@ -94,7 +94,7 @@ public enum PetMission: String, Hashable, Sendable, CaseIterable {
   private var definition: (metric: Metric, goal: Int, points: Int, experience: Int) {
     switch self {
     case .dailyInputs5: (.inputs, 5, 40, 60)
-    case .dailyInputs15: (.inputs, 15, 40, 60)
+    case .dailyInputs15: (.inputs, 15, 80, 120)
     case .dailyCharacters: (.characters, 1_000, 50, 80)
     case .weeklyDays: (.days, 5, 200, 300)
     case .weeklyCharacters: (.characters, 20_000, 300, 300)

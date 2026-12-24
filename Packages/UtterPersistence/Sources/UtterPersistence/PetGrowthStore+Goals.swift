@@ -32,10 +32,7 @@ extension PetGrowthStore {
       var record = try Self.fetch(petID, in: db) ?? PetGrowthRecord()
       record.growth.addExperience(mission.experience)
       try Self.save(record, petID: petID, in: db)
-      // 過ぎた日と週の印は、もう使わないので残さない
-      try db.execute(
-        sql: "DELETE FROM petClaim WHERE period NOT IN (0, ?, ?)",
-        arguments: [today.index, monday.index])
+      // 過ぎた日と週の印も残す。時差や時計の変更で日付が戻ったときに、もう一度受け取れないように
       try Self.insertClaim(
         mission.rawValue, period: mission.isWeekly ? monday.index : today.index, in: db)
       return true
