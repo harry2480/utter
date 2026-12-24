@@ -16,7 +16,8 @@ extension UsageStatisticsModel {
 
   /// 「料金」に出す、選んだ期間の金額（AI-05, AI-08）。月の上限を決めていなくても出す。
   ///
-  /// 今月で、上限の通貨の推定費用を出せるときは、上限の判定と同じ今月の合計を使う（統計を消しても減らない）
+  /// 今月で、上限の通貨の推定費用を出せるときは、統計の合計と、上限の判定に使う今月の合計の大きいほうを出す。
+  /// 統計を消すと前者だけが減り、上限を決める前に使った分は後者に入らないため
   public func costOverview(
     _ report: UsageStatisticsReport, progress: MonthlyBudgetProgress?
   ) -> UsageCostOverview {
@@ -24,7 +25,10 @@ extension UsageStatisticsModel {
     guard report.period == .thisMonth else {
       return UsageCostOverview(spent: totals, projectedMonthEnd: nil)
     }
-    if let progress { totals[progress.currency.code] = progress.spent }
+    if let progress, progress.spent > 0 {
+      let code = progress.currency.code
+      totals[code] = max(totals[code] ?? 0, progress.spent)
+    }
     let projected = thisMonthDays.map { days in
       totals.compactMapValues {
         MonthlyBudgetProgress.projectedMonthEnd(

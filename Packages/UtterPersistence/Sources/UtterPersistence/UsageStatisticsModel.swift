@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import UtterCore
 
-/// 統計の画面（macOS の設定の「AIと料金」・iOS の「使用量と費用」）の状態（AI-08, AC-22, #297）。
+/// 統計の画面（macOS の設定の「AIと料金」・iOS の「使用量」）の状態（AI-08, AC-22, #297）。
 ///
 /// 選んだ期間の集計（`UsageStatisticsReport`）と、予算の進みに使う今月の集計を読む。読むだけで、記録・送信はしない
 @MainActor

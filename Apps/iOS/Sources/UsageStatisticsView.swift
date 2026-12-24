@@ -66,41 +66,64 @@ struct UsageStatisticsView: View {
 
   // MARK: - 料金
 
-  /// 選んだ期間に使った金額と、月の上限。月末の見込みと上限までの残りは今月だけに出す
+  /// 選んだ期間に使った金額。月末の見込みと月の上限は今月だけに出す
   @ViewBuilder private func costSection(_ report: UsageStatisticsReport) -> some View {
-    let progress = statistics.budgetProgress(cost: refinementSettings.cost)
-    let overview = statistics.costOverview(report, progress: progress)
     Section("料金") {
-      LabeledContent(
-        "使った金額（目安）",
-        value: amounts(overview.spent)
-          ?? (report.unpricedCount > 0 ? "単価表がなく出せません" : "ありません"))
-      if let projected = overview.projectedMonthEnd, !overview.spent.isEmpty {
-        LabeledContent("月末の見込み（目安）", value: amounts(projected) ?? "3日目から出します")
-      }
-      switch refinementSettings.cost {
-      case .summary(let summary):
-        LabeledContent("月の上限", value: amount(summary.currency.code, summary.limitAmount))
-      case .unavailable(.budgetNotSet):
-        LabeledContent("月の上限", value: "決めていません")
-      case .loading:
-        LabeledContent("月の上限", value: "読み込んでいます")
-      case .unavailable:
-        Text("単価表を「文章を整える設定と予算」で直すと、月の上限までの残りを出します。")
-          .foregroundStyle(.secondary)
-      case .unreadable:
-        Text("今月の料金の記録を読み込めませんでした。").foregroundStyle(.red)
-      }
-      if report.period == .thisMonth, let progress {
-        let code = progress.currency.code
-        LabeledContent("上限までの残り（目安）", value: amount(code, progress.remaining))
-        if let unattributed = progress.unattributed {
-          LabeledContent("内訳に含まれない分", value: amount(code, unattributed))
-          Text("今月の合計のうち、下の内訳に入っていない分です（統計を消した・記録しない間に送ったなど）。")
-            .font(.footnote).foregroundStyle(.secondary)
+      if report.period == .thisMonth, refinementSettings.cost == .loading {
+        // 上限の判定に使う合計を読み終えるまで、統計だけの金額を出さない（読み終えると変わりうるため）
+        LabeledContent("使った金額（目安）", value: "読み込んでいます")
+      } else {
+        let progress = statistics.budgetProgress(cost: refinementSettings.cost)
+        let overview = statistics.costOverview(report, progress: progress)
+        LabeledContent(
+          "使った金額（目安）",
+          value: amounts(overview.spent)
+            ?? (report.unpricedCount > 0 ? "単価表がなく出せません" : "ありません"))
+        if !overview.spent.isEmpty, report.unpricedCount > 0 {
+          note("単価表がない \(UsageStatisticsText.number(report.unpricedCount)) 回の分は含みません。")
+        }
+        if let projected = overview.projectedMonthEnd, !overview.spent.isEmpty {
+          LabeledContent("月末の見込み（目安）", value: amounts(projected) ?? "3日目から出します")
+        }
+        if report.period == .thisMonth {
+          limitRows(overview: overview, progress: progress)
         }
       }
     }
+  }
+
+  /// 月の上限と、上限までの残り
+  @ViewBuilder private func limitRows(
+    overview: UsageCostOverview, progress: MonthlyBudgetProgress?
+  ) -> some View {
+    switch refinementSettings.cost {
+    case .summary(let summary):
+      LabeledContent("月の上限", value: amount(summary.currency.code, summary.limitAmount))
+    case .unavailable(.budgetNotSet):
+      LabeledContent("月の上限", value: "決めていません")
+    case .loading:
+      LabeledContent("月の上限", value: "読み込んでいます")
+    case .unavailable:
+      Text("月の上限と単価表を「文章を整える設定と予算」で確かめると、上限までの残りを出します。")
+        .foregroundStyle(.secondary)
+    case .unreadable:
+      Text("月の上限までの残りを読み込めませんでした。").foregroundStyle(.red)
+    }
+    if let progress {
+      let code = progress.currency.code
+      LabeledContent("上限までの残り（目安）", value: amount(code, progress.remaining))
+      if let spent = overview.spent[code], spent > progress.spent {
+        note("残りは、上限を決めてから使った分で計算しています。")
+      }
+      if let unattributed = progress.unattributed {
+        LabeledContent("内訳に含まれない分", value: amount(code, unattributed))
+        note("今月の合計のうち、下の内訳に入っていない分です（統計を消した・記録しない間に送ったなど）。")
+      }
+    }
+  }
+
+  private func note(_ text: String) -> some View {
+    Text(text).font(.footnote).foregroundStyle(.secondary)
   }
 
   /// 通貨ごとの金額（通貨の順）。なければ `nil`
@@ -247,11 +270,20 @@ struct UsageStatisticsView: View {
     return "\(text)（\(yenText)）"
   }
 
+  /// ドルの金額を画面に出しているか（使った金額か、今月の月の上限）
+  private func showsDollars(_ report: UsageStatisticsReport) -> Bool {
+    if report.costTotals["USD"] != nil { return true }
+    guard report.period == .thisMonth, case .summary(let summary) = refinementSettings.cost else {
+      return false
+    }
+    return summary.currency.code == "USD"
+  }
+
   private func notesSection(_ report: UsageStatisticsReport) -> some View {
     Section {
       Text("推定費用は、記録した時点の単価表とトークン数から計算した推定値です。サービスの請求額ではありません。通貨が違う金額は足し合わせません。")
       // 円を実際に並べたとき（ドルの推定費用があるとき）だけ書く
-      if let yen, report.costTotals["USD"] != nil {
+      if let yen, showsDollars(report) {
         Text("円は表示のための換算です（\(yen.rateText)）。予算の判定と記録はドルで行います。")
       }
       if !report.priceTableDates.isEmpty {

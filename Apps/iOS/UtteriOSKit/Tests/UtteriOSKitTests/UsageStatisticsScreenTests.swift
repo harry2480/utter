@@ -106,7 +106,7 @@ struct UsageStatisticsScreenTests {
     #expect(lastMonth.projectedMonthEnd == nil)
   }
 
-  @Test("AI-04: 月の上限があるときは、上限の判定と同じ今月の合計を使った金額に出す")
+  @Test("AI-04: 統計を消した後も、上限の判定に使う今月の合計を使った金額に出す")
   func costOverviewWithBudget() async throws {
     let model = try model(costs: [(date(2026, 12, 1), 30, "JPY")], now: date(2026, 12, 4))
     await model.reload()
@@ -114,5 +114,15 @@ struct UsageStatisticsScreenTests {
     let overview = try overview(model, progress: progress)
     #expect(overview.spent == ["JPY": 40])
     #expect(overview.projectedMonthEnd == ["JPY": 310])
+  }
+
+  @Test("AI-04: 上限を月の途中で決めても、その前に使った分が使った金額から消えない")
+  func costOverviewKeepsCostBeforeBudget() async throws {
+    let model = try model(costs: [(date(2026, 12, 1), 30, "JPY")], now: date(2026, 12, 4))
+    await model.reload()
+    let progress = model.budgetProgress(cost: .summary(try summary(spent: 10)))
+    let overview = try overview(model, progress: progress)
+    #expect(overview.spent == ["JPY": 30])
+    #expect(overview.projectedMonthEnd == ["JPY": 232.5])
   }
 }
