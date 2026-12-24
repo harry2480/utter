@@ -21,3 +21,24 @@ extension PetSeason {
     return "\(start.month)月\(start.day)日〜\(end.month)月\(end.day)日"
   }
 }
+
+extension PetSeasonMission {
+  var displayName: String {
+    switch metric {
+    case .inputs: "期間中に音声入力を \(goal) 回する"
+    case .characters: "期間中に \(goal.formatted()) 文字を入れる"
+    case .days: "期間中に \(goal) 日、音声入力をする"
+    }
+  }
+}
+
+extension PetSeasonReward {
+  /// 画面に出す報酬の名前
+  func displayName(itemName: (PetItem) -> String) -> String {
+    switch self {
+    case .item(let item): itemName(item)
+    case .furniture(let furniture): furniture.displayName
+    case .points(let points): "\(points.formatted()) ポイント"
+    }
+  }
+}

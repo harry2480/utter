@@ -15,6 +15,9 @@ struct PetSeasonTests {
     }
     let after = try #require(UsageDate(year: 2026, month: 12, day: 26))
     #expect(PetSeason.current(on: after) == nil)
+    #expect(PetSeason.next(after: after) == .newYear)
+    let november = try #require(UsageDate(year: 2026, month: 11, day: 1))
+    #expect(PetSeason.next(after: november) == .christmas)
   }
 
   @Test("PET-11: 季節のアイテムと家具は、受け取るまで使えず、ポイントでは交換できない")
