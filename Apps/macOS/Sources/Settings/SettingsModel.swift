@@ -40,6 +40,8 @@ final class SettingsModel {
   /// 保存済みの予算・単価表・為替レートが変わるたびに増える番号。画面が推定費用を読み直す契機に使う
   private(set) var costInputsVersion = 0
   private(set) var cost: CostState = .loading
+  /// 保存済みの予算・単価表・為替レートが変わるたびに増える番号。画面が推定費用を読み直す契機に使う
+  private(set) var costInputsVersion = 0
 
   /// 「統計を消す」の状態（AI-08）
   enum UsageStatisticsRemoval: Equatable {
