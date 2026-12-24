@@ -41,6 +41,9 @@ struct PetRoomTests {
     #expect(moved4 == .outside)
     let moved5 = room.move(.clock, toX: 340, y: 10)
     #expect(moved5 == .outside)
+    // いちばん奥でも、足が床の線より上に浮かない
+    let floating = room.move(.bed, toX: 110, y: 145)
+    #expect(floating == .notOnFloor)
     #expect(room == before)
     let moved6 = room.move(.bed, toX: 400, y: 240)
     #expect(moved6 == nil)
@@ -74,6 +77,14 @@ struct PetRoomTests {
     let belowRug = room.sendBackward(.bed)
     let rugForward = room.bringForward(.rug)
     #expect(!belowRug && !rugForward)
+    // 壁に掛けたものは、床の家具より手前に出ない
+    room.add(.window)
+    let onWall = room.move(.window, toX: 300, y: 130)
+    #expect(onWall == nil)
+    let windowForward = room.bringForward(.window)
+    #expect(!windowForward)
+    #expect(room.itemsFromBack.first?.furniture == .window)
+    room.remove(.window)
     room.remove(.bed)
     #expect(room.items.count == 2)
   }
