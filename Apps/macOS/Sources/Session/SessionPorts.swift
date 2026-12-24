@@ -36,11 +36,6 @@ protocol SessionRefining: AnyObject {
   /// 同意・API キー・予算・入力先はここでは確かめないため、`true` でも整形がローカルへ退避することがある
   var selectsCloudRefinement: Bool { get }
 
-  /// 今の設定の整形モードと、`frontmostApp` のアプリ別スタイル（CTX-01, CTX-02）。録音開始時に HUD のチップに出す（REC-03）。
-  ///
-  /// 録音開始を遅らせないよう、前面のブラウザのホスト名は読まない（サイト別の上書きは反映しない）。送信しない
-  func refinementSummary(frontmostApp: String?) -> HUDRefinementSummary
-
   /// 整形する。発話を失わないよう失敗しない（クラウド整形できなければローカル整形の結果を返す）。
   ///
   /// - Parameters:
