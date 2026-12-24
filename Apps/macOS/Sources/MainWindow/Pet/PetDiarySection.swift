@@ -83,7 +83,7 @@ struct PetDiarySection: View {
       }
     }
     .font(UtterTypography.rowTitle)
-    .padding(UtterSpacing.medium)
+    .padding(.vertical, UtterSpacing.small)
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .combine)
   }
