@@ -92,7 +92,9 @@ private struct PetOrnament {
     case .kotodama: UtterTheme.kotodamaInk
     case .jelly: UtterTheme.jellyInk
     case .ghost: UtterTheme.ghostInk
-    default: UtterTheme.petInk
+    case .cat, .dog, .chick, .rabbit, .fox, .dragon, .owl, .robot, .starRobot, .monitorRobot,
+      .pinkRobot:
+      UtterTheme.petInk
     }
   }
 
@@ -100,7 +102,9 @@ private struct PetOrnament {
   private var isFurry: Bool {
     switch kind {
     case .cat, .dog, .rabbit, .fox, .dragon: true
-    default: false
+    case .chick, .slime, .penguin, .owl, .kotodama, .jelly, .ghost, .robot, .starRobot,
+      .monitorRobot, .pinkRobot:
+      false
     }
   }
 
