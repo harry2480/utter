@@ -62,11 +62,14 @@ public struct PetGrowthStore: Sendable {
     let reward = PetInputReward(characterCount: characterCount)
     return try database.writer.write { db in
       var record = try Self.fetch(petID, in: db) ?? PetGrowthRecord()
+      let level = record.growth.level
       record.growth.addExperience(reward.experience)
       record.growth.addBond(1)
       record.characterCount += characterCount
       record.inputCount += 1
       try Self.save(record, petID: petID, in: db)
+      try Self.insertLevel(
+        from: level, to: record.growth.level, petID: petID, on: day, in: db)
       try db.execute(
         sql: """
           INSERT INTO petWallet (id, points) VALUES (1, ?)
@@ -144,7 +147,7 @@ public struct PetGrowthStore: Sendable {
     try database.writer.write { db in
       for table in [
         "petGrowth", "petWallet", "petDay", "petEgg", "petItem", "petOutfit", "petClaim",
-        "petFurniture", "petRoomItem", "petRoomPet",
+        "petFurniture", "petRoomItem", "petRoomPet", "petEvent",
       ] {
         try db.execute(sql: "DELETE FROM \(table)")
       }

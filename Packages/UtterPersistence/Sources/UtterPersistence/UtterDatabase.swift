@@ -219,6 +219,16 @@ public struct UtterDatabase: Sendable {
         table.column("petID", .text).primaryKey()
       }
     }
+    // 日記に載せる育成のできごと（PET-11）。subject はペット・実績・アイテム・家具の識別子
+    migrator.registerMigration("v16") { db in
+      try db.create(table: "petEvent") { table in
+        table.autoIncrementedPrimaryKey("id")
+        table.column("dayIndex", .integer).notNull().indexed()
+        table.column("kind", .text).notNull()
+        table.column("subject", .text).notNull()
+        table.column("value", .integer)
+      }
+    }
     return migrator
   }
 }

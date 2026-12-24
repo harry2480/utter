@@ -171,7 +171,12 @@ final class PetGrowthModel {
   ///   - stage: 画面に出している今の段階
   func evolve(petID: String, from stage: PetStage) async {
     clearNotices()
-    enqueue({ _ = try $0.evolve(petID: petID, from: stage) }, onFailure: { $0.failure = .change })
+    let day = UsageDate(now(), in: calendar)
+    enqueue(
+      { store in
+        guard let record = try store.evolve(petID: petID, from: stage) else { return }
+        Self.addEvent(.evolved(petID: petID, stage: record.growth.stage), on: day, to: store)
+      }, onFailure: { $0.failure = .change })
     await lastJob?.value
     if case .loaded(let snapshot) = state, snapshot.petID == petID,
       snapshot.record.growth.stage > stage
@@ -194,6 +199,14 @@ final class PetGrowthModel {
     eggNotice = nil
     itemNotice = nil
     goalNotice = nil
+  }
+
+  /// できごとを日記に残す（PET-11）。残せなくても、済んだ操作は失敗にしない
+  private nonisolated static func addEvent(
+    _ event: PetEvent, on day: UsageDate?, to store: PetGrowthStore
+  ) {
+    guard let day else { return }
+    try? store.addEvent(event, on: day)
   }
 
   /// 実績の報酬を受け取る（PET-09）。届いていない・もう受け取ったときは何も変わらない
@@ -222,8 +235,13 @@ final class PetGrowthModel {
   /// アイテムをポイントと交換する（PET-08）。足りなければ何も変わらない
   func purchase(_ item: PetItem) async {
     clearNotices()
+    let day = UsageDate(now(), in: calendar)
     enqueue(
-      { try $0.purchase(item) },
+      { store in
+        let done = try store.purchase(item)
+        if done { Self.addEvent(.item(item), on: day, to: store) }
+        return done
+      },
       onSuccess: { model, done in model.itemNotice = done ? .purchased(item) : nil },
       onFailure: { $0.failure = .item })
     await lastJob?.value
@@ -258,8 +276,13 @@ final class PetGrowthModel {
   /// 模様替えの途中で、家具をポイントと交換する（PET-10）。足りなければ何も変わらない
   func purchase(_ furniture: PetFurniture) async {
     clearNotices()
+    let day = UsageDate(now(), in: calendar)
     enqueue(
-      { try $0.purchase(furniture) },
+      { store in
+        let done = try store.purchase(furniture)
+        if done { Self.addEvent(.furniture(furniture), on: day, to: store) }
+        return done
+      },
       onSuccess: { model, done in
         if done { model.roomEditor?.notify("\(furniture.displayName)と交換しました。押すと置けます") }
       },
@@ -313,8 +336,13 @@ final class PetGrowthModel {
   /// たまごをかえす（PET-07）。まだかえらなければ何も変わらない
   func hatch(_ egg: PetEgg) async {
     clearNotices()
+    let day = UsageDate(now(), in: calendar)
     enqueue(
-      { try $0.hatchEgg(id: egg.id) },
+      { store in
+        let petID = try store.hatchEgg(id: egg.id)
+        if let petID { Self.addEvent(.hatched(petID: petID), on: day, to: store) }
+        return petID
+      },
       onSuccess: { model, petID in model.eggNotice = petID.map(EggNotice.hatched) },
       onFailure: { $0.failure = .egg })
     await lastJob?.value
