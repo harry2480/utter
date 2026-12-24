@@ -39,16 +39,16 @@ public struct PetDay: Hashable, Sendable {
 
 /// ペットの育成の記録の保存層（PET-05, PET-06, AC-28）。
 ///
-/// ペットごとの育ち具合と累計・ポイント・日ごとの量だけを残す。本文・入力先のアプリやサイト・時刻は受け取らない。
+/// ペットごとの育ち具合と累計・ポイント・日ごとの量・温めているたまごだけを残す。本文・入力先のアプリやサイト・時刻は受け取らない。
 /// 使用量の統計（`UsageEventStore`）とは別の表で、どちらを消してももう一方は変わらない
 public struct PetGrowthStore: Sendable {
-  private let database: UtterDatabase
+  let database: UtterDatabase
 
   public init(database: UtterDatabase) {
     self.database = database
   }
 
-  /// 音声入力1回分を足す。ペット・ポイント・日ごとの量を1つのトランザクションで書く
+  /// 音声入力1回分を足す。ペット・ポイント・日ごとの量・温めているたまごを1つのトランザクションで書く
   /// - Parameters:
   ///   - characterCount: 入れた文字数。0 以下なら何も書かない
   ///   - petID: 選んでいるペット（組み込みの種類か自作のペットの識別子）
@@ -81,6 +81,7 @@ public struct PetGrowthStore: Sendable {
             inputCount = inputCount + 1
           """,
         arguments: [day.index, characterCount])
+      try db.execute(sql: "UPDATE petEgg SET inputCount = inputCount + 1")
       return record
     }
   }
@@ -141,7 +142,7 @@ public struct PetGrowthStore: Sendable {
   /// 育成の記録をすべて消す（「育成の記録を消す」）。使用量の統計・ペットの設定・自作の画像は消さない
   public func removeAll() throws {
     try database.writer.write { db in
-      for table in ["petGrowth", "petWallet", "petDay"] {
+      for table in ["petGrowth", "petWallet", "petDay", "petEgg"] {
         try db.execute(sql: "DELETE FROM \(table)")
       }
     }
@@ -149,7 +150,7 @@ public struct PetGrowthStore: Sendable {
 
   // MARK: - 変換
 
-  private static func fetch(_ petID: String, in db: Database) throws -> PetGrowthRecord? {
+  static func fetch(_ petID: String, in db: Database) throws -> PetGrowthRecord? {
     guard
       let row = try Row.fetchOne(
         db, sql: "SELECT * FROM petGrowth WHERE petID = ?", arguments: [petID])
@@ -170,7 +171,7 @@ public struct PetGrowthStore: Sendable {
       shownStage: (row["shownStage"] as Int?).flatMap(PetStage.init(rawValue:)))
   }
 
-  private static func save(_ record: PetGrowthRecord, petID: String, in db: Database) throws {
+  static func save(_ record: PetGrowthRecord, petID: String, in db: Database) throws {
     let growth = record.growth
     try db.execute(
       sql: """
