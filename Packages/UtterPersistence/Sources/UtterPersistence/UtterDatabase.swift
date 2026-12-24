@@ -201,6 +201,21 @@ public struct UtterDatabase: Sendable {
         table.primaryKey(["goalID", "period"])
       }
     }
+    // ペットの部屋（PET-10）。交換した家具、家具の置き方（壁紙と床も1行ずつ）、部屋に入れたペット
+    migrator.registerMigration("v14") { db in
+      try db.create(table: "petFurniture") { table in
+        table.column("furnitureID", .text).primaryKey()
+      }
+      try db.create(table: "petRoomItem") { table in
+        table.column("furnitureID", .text).primaryKey()
+        table.column("x", .integer).notNull()
+        table.column("y", .integer).notNull()
+        table.column("layer", .integer).notNull()
+      }
+      try db.create(table: "petRoomPet") { table in
+        table.column("petID", .text).primaryKey()
+      }
+    }
     return migrator
   }
 }
