@@ -122,6 +122,9 @@ final class ShortcutRecordingMonitor {
     onRecord: @escaping (KeyCombination) -> Void
   ) {
     stop()
+    // ほかの行が記録中なら、ここでやめさせる
+    ShortcutRecordingActivity.begin { [weak self] in self?.stop() }
+    countsAsActive = true
     // 記録を始めたときに押されている修飾キーは、すべて離すまで単独の記録に使わない
     recorder = ShortcutRecorder(
       systemShortcuts: systemShortcuts, modifierOnlyMode: modifierOnlyMode,
@@ -130,8 +133,6 @@ final class ShortcutRecordingMonitor {
     self.onRecord = onRecord
     windowNumber = window?.windowNumber
     isRecording = true
-    ShortcutRecordingActivity.begin()
-    countsAsActive = true
     if let window {
       resignKeyObserver = NotificationCenter.default.addObserver(
         forName: NSWindow.didResignKeyNotification, object: window, queue: .main
