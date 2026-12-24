@@ -116,6 +116,24 @@ enum UtterTheme {
   static let slimeShine = Color(hex: 0xE6F6FF)
   /// スライムの線と目（体が青いため、ほかのペットより青寄りの暗い色）
   static let slimeInk = Color(hex: 0x1E3A5F)
+  /// うさぎの毛（PET-07）
+  static let rabbitFur = Color(hex: 0xF3E9E2)
+  /// うさぎの耳の内側
+  static let rabbitInnerEar = Color(hex: 0xF5B5BE)
+  /// きつねの毛（PET-07）
+  static let foxFur = Color(hex: 0xE9813F)
+  /// きつねの頬・おなか・しっぽの先
+  static let foxWhite = Color(hex: 0xFFF6EA)
+  /// きつねの耳の内側
+  static let foxInnerEar = Color(hex: 0x5A3524)
+  /// ペンギンの体（PET-07）
+  static let penguinBody = Color(hex: 0x4B6A9B)
+  /// ペンギンの顔とおなか
+  static let penguinBelly = Color(hex: 0xFFFFFF)
+  /// ペンギンの線と目
+  static let penguinInk = Color(hex: 0x24324D)
+  /// ペンギンのくちばしと足
+  static let petBeak = Color(hex: 0xF0A030)
 
   // 段階ごとの飾り（PET-06）
   /// 成熟期からの額のしるしと、長く話す姿の音符

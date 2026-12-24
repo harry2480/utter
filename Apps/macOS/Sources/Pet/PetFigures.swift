@@ -168,50 +168,8 @@ struct ChickFigure: PetFigure {
 
     PetFace(eyeY: 0.48, eyeOffset: 0.12, mouthY: 0.6, ink: ink, drawsMouth: false)
       .draw(expression, in: &context, side: side)
-    drawBeak(expression.mouth, in: &context, scale: scale, shading: beakColor)
-  }
-
-  /// くちばし。口が開く顔つき（録音中・入力完了）では上下に大きく開け、もぐもぐ（整形中）では少し開けて
-  /// 下に波線を添える。への字（失敗）は下に短い線を添える
-  private func drawBeak(
-    _ mouth: PetExpression.Mouth, in context: inout GraphicsContext, scale: PetCanvasScale,
-    shading: GraphicsContext.Shading
-  ) {
-    let gap: Double
-    switch mouth {
-    case .open, .smile: gap = 0.035
-    case .wavy: gap = 0.015
-    case .small, .frown: gap = 0
-    }
-    var upper = Path()
-    upper.move(to: scale.point(0.45, 0.56))
-    upper.addLine(to: scale.point(0.55, 0.56))
-    upper.addLine(to: scale.point(0.5, 0.6))
-    upper.closeSubpath()
-    var lower = Path()
-    lower.move(to: scale.point(0.46, 0.6 + gap - 0.01))
-    lower.addLine(to: scale.point(0.54, 0.6 + gap - 0.01))
-    lower.addLine(to: scale.point(0.5, 0.63 + gap))
-    lower.closeSubpath()
-    for part in [upper, lower] {
-      context.fill(part, with: shading)
-      context.stroke(part, with: .color(ink), style: scale.lineWidth(0.015))
-    }
-    let y = 0.68 + gap
-    var line = Path()
-    switch mouth {
-    case .wavy:
-      line.move(to: scale.point(0.44, y))
-      for (index, x) in [0.47, 0.5, 0.53, 0.56].enumerated() {
-        line.addLine(to: scale.point(x, index.isMultiple(of: 2) ? y - 0.02 : y))
-      }
-    case .frown:
-      line.move(to: scale.point(0.46, y))
-      line.addLine(to: scale.point(0.54, y))
-    case .small, .open, .smile:
-      return
-    }
-    context.stroke(line, with: .color(ink), style: scale.lineWidth(0.025))
+    PetBeak(y: 0.56, color: UtterTheme.chickBeak, ink: ink)
+      .draw(expression.mouth, in: context, scale: scale)
   }
 }
 

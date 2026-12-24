@@ -13,6 +13,10 @@ enum PetKind: String, CaseIterable, Sendable {
   case chick
   /// #330
   case slime
+  // PET-07
+  case rabbit
+  case fox
+  case penguin
 
   /// 設定の識別子から決める。知らない識別子（自作のペットや、なくなった種類）は既定のねこ
   init(id: String) {
@@ -26,6 +30,9 @@ enum PetKind: String, CaseIterable, Sendable {
     case .dog: "いぬ"
     case .chick: "ひよこ"
     case .slime: "スライム"
+    case .rabbit: "うさぎ"
+    case .fox: "きつね"
+    case .penguin: "ペンギン"
     }
   }
 }

@@ -46,6 +46,9 @@ extension PetKind {
     case .dog: isLong ? "こえいぬ" : "こもれびいぬ"
     case .chick: isLong ? "さえずりどり" : "わかばどり"
     case .slime: isLong ? "しおさいスライム" : "つゆくさスライム"
+    case .rabbit: isLong ? "ひびきうさぎ" : "くさぶえうさぎ"
+    case .fox: isLong ? "ことばぎつね" : "もりのきつね"
+    case .penguin: isLong ? "こだまペンギン" : "みなもペンギン"
     }
   }
 
@@ -73,14 +76,19 @@ private struct PetOrnament {
   let kind: PetKind
   let scale: PetCanvasScale
 
-  private var ink: Color { kind == .slime ? UtterTheme.slimeInk : UtterTheme.petInk }
-
-  /// しっぽの色。しっぽのない種類は `nil`
-  private var tail: Color? {
+  private var ink: Color {
     switch kind {
-    case .cat: UtterTheme.catFur
-    case .dog: UtterTheme.dogFur
-    case .chick, .slime: nil
+    case .slime: UtterTheme.slimeInk
+    case .penguin: UtterTheme.penguinInk
+    case .cat, .dog, .chick, .rabbit, .fox: UtterTheme.petInk
+    }
+  }
+
+  /// 胸の毛としっぽがあるか
+  private var isFurry: Bool {
+    switch kind {
+    case .cat, .dog, .rabbit, .fox: true
+    case .chick, .slime, .penguin: false
     }
   }
 
@@ -91,29 +99,61 @@ private struct PetOrnament {
     case .dog: 0.29
     case .chick: 0.35
     case .slime: 0.47
+    case .rabbit: 0.4
+    case .fox: 0.31
+    case .penguin: 0.27
     }
   }
 
   /// 頭の飾りを置く高さ。枠の上に届かないところまで下げる
   private var headY: Double {
     switch kind {
-    case .cat, .dog: 0.22
+    case .cat, .dog, .fox, .penguin: 0.22
     case .chick: 0.27
     case .slime: 0.26
+    case .rabbit: 0.32
     }
   }
 
   func drawTail(in context: GraphicsContext) {
-    guard let tail else { return }
+    switch kind {
+    case .cat: drawCurledTail(UtterTheme.catFur, in: context)
+    case .dog: drawCurledTail(UtterTheme.dogFur, in: context)
+    case .rabbit:
+      scale.draw(
+        scale.ellipse(center: 0.79, 0.86, width: 0.14, height: 0.14), fill: UtterTheme.petChest,
+        ink: ink, width: 0.025, in: context)
+    case .fox: drawBushyTail(in: context)
+    case .chick, .slime, .penguin: break
+    }
+  }
+
+  private func drawCurledTail(_ color: Color, in context: GraphicsContext) {
     var path = Path()
     path.move(to: scale.point(0.74, 0.88))
     path.addQuadCurve(to: scale.point(0.91, 0.66), control: scale.point(0.97, 0.88))
     context.stroke(path, with: .color(ink), style: scale.lineWidth(0.11))
-    context.stroke(path, with: .color(tail), style: scale.lineWidth(0.06))
+    context.stroke(path, with: .color(color), style: scale.lineWidth(0.06))
+  }
+
+  /// きつねの、先の白い太いしっぽ
+  private func drawBushyTail(in context: GraphicsContext) {
+    var tail = Path()
+    tail.move(to: scale.point(0.74, 0.9))
+    tail.addQuadCurve(to: scale.point(0.93, 0.58), control: scale.point(1.0, 0.86))
+    tail.addQuadCurve(to: scale.point(0.76, 0.76), control: scale.point(0.8, 0.64))
+    tail.closeSubpath()
+    scale.draw(tail, fill: UtterTheme.foxFur, ink: ink, in: context)
+    var tip = Path()
+    tip.move(to: scale.point(0.945, 0.68))
+    tip.addQuadCurve(to: scale.point(0.925, 0.61), control: scale.point(0.945, 0.64))
+    tip.addQuadCurve(to: scale.point(0.845, 0.68), control: scale.point(0.87, 0.64))
+    tip.closeSubpath()
+    context.fill(tip, with: .color(UtterTheme.foxWhite))
   }
 
   func drawMatureMarks(in context: GraphicsContext) {
-    if tail != nil {
+    if isFurry {
       var chest = Path()
       chest.move(to: scale.point(0.36, 0.74))
       chest.addQuadCurve(to: scale.point(0.5, 0.82), control: scale.point(0.42, 0.88))
