@@ -179,7 +179,9 @@ private struct SettingsFooter: View {
       Button("元に戻す") { model.revert() }
         .disabled(!model.hasUnsavedChanges)
       Button("保存") {
-        model.save()
+        if model.save() {
+          Task { await model.refreshCost() }
+        }
       }
       .keyboardShortcut(.defaultAction)
       .disabled(!model.hasUnsavedChanges)
