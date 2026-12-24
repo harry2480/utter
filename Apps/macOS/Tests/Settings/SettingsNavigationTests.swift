@@ -20,7 +20,7 @@ struct SettingsNavigationTests {
   func tabs() {
     #expect(
       SettingsTab.allCases.map(\.title) == [
-        "一般", "音声入力", "文章", "アプリ別", "翻訳", "気軽に聞く", "AIと料金", "プライバシー", "使用量",
+        "一般", "音声入力", "文章", "アプリ別", "翻訳", "気軽に聞く", "AIと料金", "プライバシー",
       ])
   }
 }

@@ -22,7 +22,7 @@ struct AskSettingsTab: View {
 
   /// 履歴の説明（ASK-08）
   static let historyCaption =
-    "オンにしたときだけ、質問と回答をこの Mac の中に保存します（同期しません）。期間を過ぎたものは自動で消します。パスワード欄・機密アプリ・除外アプリで送れなかったやり取りは残しません。"
+    "オンにしたときだけ、質問と回答をこの Mac の中に保存します（同期しません）。期間を過ぎたものは自動で消します。パスワード欄・機密アプリ・「utter を使わないアプリ」で送れなかったやり取りは残しません。"
 
   /// オフにするときは、残っている履歴をどうするかを確かめてから変える
   private var keepsHistory: Binding<Bool> {
@@ -55,8 +55,8 @@ struct AskSettingsTab: View {
         }
         UtterCardDivider()
         UtterToggleRow(
-          title: "前面のアプリのスタイル区分を添える",
-          detail: "「アプリ別」のスタイル区分（ビジネスなど）を、回答の言葉づかいの参考として送ります。アプリの名前は送りません。",
+          title: "アプリに合わせた言葉づかいで答える",
+          detail: "アプリの種類に合う文体の区分を、参考として送ります。アプリの名前は送りません。",
           isOn: $model.form.askUsesAppStyle)
       }
       SettingsCardSection(title: "履歴", footer: Self.historyCaption) {

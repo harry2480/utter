@@ -15,7 +15,7 @@ struct TranslationSettingsTab: View {
 
   /// 送るものと必要なものの説明（AC-06, CTX-03）
   static let sendingCaption = [
-    "選択したテキスト（翻訳ウィンドウの下の入力欄に打った文を含む）と、訳す先・トーン・翻訳スタイル・前面のアプリの文体・辞書の語を Claude へ送ります。",
+    "選択したテキスト（翻訳ウィンドウの下の入力欄に打った文を含む）と、訳す先・トーン・訳し方・前面のアプリの文体・辞書の語を Claude へ送ります。",
     "ウインドウ名・入力欄のほかの文・URL は送りません。",
     "送るには、「AIと料金」での送信の許可と Claude の API キーが要ります。月の上限を入れているときは、上限に収まるときだけ送ります。",
   ].joined()
@@ -35,14 +35,14 @@ struct TranslationSettingsTab: View {
   static let historyCaption = [
     "訳した原文と訳案を、この Mac の中だけに保存し、翻訳ウィンドウの左の一覧から開き直したり消したりできます（開き直した訳はコピーだけ使えます）。",
     "同期・送信はしません。残す期間を過ぎた履歴は自動で消します。",
-    "パスワード欄・機密アプリ・除外アプリで始めた翻訳は残しません。オフにしても残っている履歴は消えないため、消すときは「履歴を消す」を押してください。",
+    "パスワード欄・機密アプリ・「utter を使わないアプリ」で始めた翻訳は残しません。オフにしても残っている履歴は消えないため、消すときは「履歴を消す」を押してください。",
   ].joined()
 
   /// 「@」の状況の説明（TRN-06, CTX-03）
   static let situationCaption = [
     "翻訳パネルで「@」を打つと、相手・場面などの状況を足して訳し直せます。打った状況は、あなた自身の指示として Claude へ送ります。",
     "直近に使った状況は\(TranslationPreferences.maxRecentSituations)件までこの Mac にだけ保存し、候補に出します。",
-    "パスワード欄・機密アプリ・除外アプリで始めた翻訳では保存しません。",
+    "パスワード欄・機密アプリ・「utter を使わないアプリ」で始めた翻訳では保存しません。",
   ].joined()
 
   var body: some View {
@@ -58,21 +58,21 @@ struct TranslationSettingsTab: View {
       }
       SettingsCardSection(title: "訳す先") {
         languageRow(
-          title: "訳す先の既定", detail: "原文が日本語以外のときに訳す言語です。パネルで別の言語を選ぶと、次からはその言語にします。",
+          title: "日本語以外の文", detail: "パネルで別の言語を選ぶと、次からはその言語にします。",
           selection: $model.form.translationDefaultTarget)
         UtterCardDivider()
         languageRow(
-          title: "日本語を選んだときの訳す先", detail: "原文が日本語のときに訳す言語です。",
+          title: "日本語の文", detail: nil,
           selection: $model.form.translationTargetForJapanese)
       }
       SettingsCardSection(title: "訳案") {
         UtterToggleRow(
-          title: "前面のアプリの文体を使う",
-          detail: "「アプリ別」のスタイル区分（ビジネスなど）を、訳案の言葉づかいの参考として送ります。",
+          title: "アプリに合わせた言葉づかいにする",
+          detail: "アプリの種類に合う文体の区分を、参考として送ります。アプリの名前は送りません。",
           isOn: $model.form.translationUsesAppStyle)
         UtterCardDivider()
         UtterToggleRow(
-          title: "置き換えた後にパネルを閉じる",
+          title: "置き換えたら閉じる",
           detail: "オフにすると、置き換えた後もパネルを開いたままにし、別の訳案で置き換え直したり元に戻したりできます。",
           isOn: $model.form.translationClosesAfterReplace)
         UtterCardDivider()
@@ -110,8 +110,8 @@ struct TranslationSettingsTab: View {
             .foregroundStyle(.secondary)
         }
         UtterCardDivider()
-        UtterSettingRow(title: "翻訳スタイル", detail: "直訳か自然か。どのトーンの訳案にも共通する訳し方です。") {
-          Picker("翻訳スタイル", selection: $model.form.translationStyle) {
+        UtterSettingRow(title: "訳し方", detail: "どのトーンの訳案にも共通する訳し方です。") {
+          Picker("訳し方", selection: $model.form.translationStyle) {
             ForEach(TranslationStyleChoice.allCases, id: \.self) { style in
               Text(TranslationMessage.name(of: style)).tag(style)
             }
@@ -169,7 +169,7 @@ struct TranslationSettingsTab: View {
       }
       SettingsCardSection(title: "状況（@）", footer: Self.situationCaption) {
         UtterSettingRow(
-          title: "直近に使った状況",
+          title: "最近使った状況",
           detail: model.recentTranslationSituationCount == 0
             ? "保存している状況はありません。"
             : "\(model.recentTranslationSituationCount)件をこの Mac に保存しています。"
@@ -184,7 +184,7 @@ struct TranslationSettingsTab: View {
     }
   }
 
-  private func languageRow(title: String, detail: String, selection: Binding<String>)
+  private func languageRow(title: String, detail: String?, selection: Binding<String>)
     -> some View
   {
     UtterSettingRow(title: title, detail: detail) {

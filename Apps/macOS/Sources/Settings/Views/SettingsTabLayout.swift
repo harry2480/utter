@@ -53,6 +53,23 @@ struct SettingsPlainRow<Content: View>: View {
   }
 }
 
+/// カードの中の小さな見出し
+struct SettingsSubheading: View {
+  let text: String
+
+  init(_ text: String) {
+    self.text = text
+  }
+
+  var body: some View {
+    Text(text)
+      .font(UtterTypography.rowTitle.bold())
+      .foregroundStyle(UtterTheme.windowText)
+      .padding(.top, UtterSpacing.small)
+      .accessibilityAddTraits(.isHeader)
+  }
+}
+
 /// 設定の説明の文。カードの中の行の下とカードの下に置く
 struct SettingsCaption: View {
   let text: String

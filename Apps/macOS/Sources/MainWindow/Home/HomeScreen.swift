@@ -18,11 +18,11 @@ struct HomeScreenModels {
 ///
 /// 上から、録音ショートカットの案内・今日の文字数と連続日数・過去30日の文字数の棒グラフ・最近の入力を出す。
 /// 挨拶（名前は出さない）は画面の見出しに出す（`MainWindowDetail`）。
-/// 「統計を記録しない」設定のときは、その旨と設定（プライバシー）への案内を出す。
+/// 「使用量を記録しない」設定のときは、その旨と設定（プライバシー）への案内を出す。
 /// 最近の入力は入力履歴が有効なときだけ出し、無効なときは入力履歴のウインドウへの案内を出す。最近の入力はコピー・削除できる。記録・送信はしない
 struct HomeScreen: View {
   let models: HomeScreenModels
-  /// 設定の「プライバシー」（「統計を記録する」がある）を出す
+  /// 設定の「プライバシー」（「使用量を記録する」がある）を出す
   let openPrivacySettings: () -> Void
   /// 設定の「一般」を出す
   let openRecordingSettings: () -> Void
@@ -64,8 +64,8 @@ struct HomeScreen: View {
     case .notRecording:
       UtterCard {
         UtterSettingRow(
-          title: "統計を記録していません",
-          detail: "今日の文字数や30日の推移を出すには、設定の「プライバシー」で「統計を記録する」をオンにします。オンにした後の音声入力から数えます"
+          title: "使用量を記録していません",
+          detail: "今日の文字数や30日の推移を出すには、設定の「プライバシー」で「使用量を記録する」をオンにします。オンにした後の音声入力から数えます"
         ) {
           Button("設定で開く", action: openPrivacySettings)
         }

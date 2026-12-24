@@ -1,6 +1,6 @@
 import Observation
 
-/// 設定画面の分類。新しい設計の8つ（一般・音声入力・文章・アプリ別・翻訳・気軽に聞く・AIと料金・プライバシー）に順に分け直している
+/// 設定画面の8つの分類
 enum SettingsTab: Hashable, CaseIterable, Sendable {
   case general
   case voiceInput
@@ -10,7 +10,6 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
   case ask
   case ai
   case privacy
-  case usage
 
   var title: String {
     switch self {
@@ -22,7 +21,6 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
     case .ask: "気軽に聞く"
     case .ai: "AIと料金"
     case .privacy: "プライバシー"
-    case .usage: "使用量"
     }
   }
 
@@ -36,7 +34,6 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
     case .ask: "bubble.left.and.text.bubble.right"
     case .ai: "sparkles"
     case .privacy: "hand.raised"
-    case .usage: "chart.bar"
     }
   }
 }

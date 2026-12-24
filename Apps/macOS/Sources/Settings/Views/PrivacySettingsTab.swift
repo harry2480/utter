@@ -9,26 +9,29 @@ import UtterPersistence
 /// 見出し・カード・設定の行・トグルの行は本体ウィンドウの共通部品で出す（#334）。
 struct PrivacySettingsTab: View {
   @Bindable var model: SettingsModel
-  /// 「AIと料金」を出す
-  let openAI: () -> Void
+  let navigation: SettingsNavigation
 
   /// 保存期限の選択肢（時間）。保存値が選択肢にないときは、その値も並べる
   private static let standardRetentionChoices = [1, 6, 12, 24, 48, 72, 168]
 
   var body: some View {
     SettingsTabPage {
-      SettingsCardSection(title: "送信") {
+      SettingsCardSection(title: "外へ送るもの") {
         UtterValueRow(
-          title: "利用状況の送信", detail: "利用状況・解析のための情報（テレメトリ）は送りません。", value: "行いません")
+          title: "アプリの利用状況", value: "送りません")
         UtterCardDivider()
-        UtterValueRow(title: "声の処理", detail: voiceProcessingCaption, value: voiceProcessingLabel)
-      }
-      SettingsCardSection(title: "クラウドで整形するときに送るもの", subtitle: Self.contextCaption) {
+        UtterValueRow(title: "音声", detail: voiceProcessingCaption, value: voiceProcessingLabel)
+        UtterCardDivider()
+        UtterValueRow(title: "話した文", detail: Self.contextCaption, value: "許可したときだけ")
+        UtterCardDivider()
+        UtterValueRow(
+          title: "翻訳・質問・声で編集", detail: Self.requestCaption, value: "許可したときだけ")
+        UtterCardDivider()
         UtterSettingRow(title: "送信の許可") {
-          Button("許可を見直す", action: openAI)
+          Button("許可を見直す", action: { navigation.show(.ai) })
         }
       }
-      SettingsCardSection(title: "異常終了で残った音声", footer: Self.retentionCaption) {
+      SettingsCardSection(title: "途中で止まったときの音声", footer: Self.retentionCaption) {
         UtterSettingRow(title: "保存期限") {
           Picker("保存期限", selection: $model.form.temporaryAudioRetentionHours) {
             ForEach(retentionChoices, id: \.self) { Text(Self.label(hours: $0)).tag($0) }
@@ -37,24 +40,41 @@ struct PrivacySettingsTab: View {
           .fixedSize()
         }
       }
-      SettingsCardSection(title: "使用量と費用の統計", footer: Self.statisticsCaption) {
-        UtterToggleRow(title: "統計を記録する", isOn: $model.form.usageStatisticsEnabled)
+      SettingsCardSection(title: "使用量", footer: Self.statisticsCaption) {
+        UtterToggleRow(title: "使用量を記録する", isOn: $model.form.usageStatisticsEnabled)
         UtterCardDivider()
-        UtterSettingRow(title: "記録した統計") {
-          Button("統計を消す…", role: .destructive) { confirmsStatisticsRemoval = true }
+        UtterSettingRow(title: "記録した使用量") {
+          Button("消す…", role: .destructive) { confirmsStatisticsRemoval = true }
             .disabled(model.usageStatisticsRemoval == .removing)
         }
         switch model.usageStatisticsRemoval {
-        case .removed: SettingsCaption("統計を消しました。")
-        case .failed: SettingsErrorText("統計を消せませんでした。")
+        case .removed: SettingsCaption("使用量の記録を消しました。")
+        case .failed: SettingsErrorText("使用量の記録を消せませんでした。")
         case .idle, .removing: EmptyView()
+        }
+      }
+      SettingsCardSection(title: "履歴") {
+        UtterSettingRow(
+          title: "翻訳の履歴",
+          detail: model.form.translationHistoryEnabled
+            ? "\(model.form.translationHistoryRetention.days) 日残します" : Self.historyOffCaption
+        ) {
+          Button("設定を開く") { navigation.show(.translation) }
+        }
+        UtterCardDivider()
+        UtterSettingRow(
+          title: "質問の履歴",
+          detail: model.form.askHistoryEnabled
+            ? "\(model.form.askHistoryRetention.days) 日残します" : Self.historyOffCaption
+        ) {
+          Button("設定を開く") { navigation.show(.ask) }
         }
       }
     }
     .confirmationDialog(
-      "使用量と費用の統計を消しますか？", isPresented: $confirmsStatisticsRemoval
+      "使用量の記録を消しますか？", isPresented: $confirmsStatisticsRemoval
     ) {
-      Button("統計を消す", role: .destructive) {
+      Button("消す", role: .destructive) {
         Task { await model.removeAllUsageStatistics() }
       }
     } message: {
@@ -62,7 +82,7 @@ struct PrivacySettingsTab: View {
     }
   }
 
-  /// 「統計を消す」の確認を出しているか
+  /// 「記録した使用量」の「消す…」の確認を出しているか
   @State private var confirmsStatisticsRemoval = false
 
   /// AI-08: 統計に残すもの・残さないもの
@@ -71,9 +91,16 @@ struct PrivacySettingsTab: View {
     "話した内容・音声・入力先は残さず、外部へも送りません。推定費用は実際の請求額ではありません。",
   ].joined()
 
-  /// CTX-03: 送るもの・送らないもの
+  /// 履歴をオフにしているときの説明。オフにしても前の履歴は自動では消えない（TRN-12, ASK-08）
+  static let historyOffCaption = "新しくは残しません。前の履歴は、消すまで残ります。期限を過ぎたものは、次の起動で消えます。"
+
+  /// AC-06, CTX-03: 翻訳・質問・声で編集で送るもの
+  static let requestCaption =
+    "使ったときに、訳す文・質問と添えた文・選んだ文と編集の指示などを Claude へ送ります。"
+
+  /// CTX-03: 整えるときに送るもの・送らないもの
   static let contextCaption = [
-    "送るのは、整形する文と、文体の区分・辞書の語だけです（送信に同意したときだけ）。",
+    "クラウドで整えるときに、整える文と、文体の区分・辞書の語だけを送ります。",
     "ウインドウ名・入力欄にすでにある文・URL（サイトのホスト名を含む）は送りません。",
   ].joined()
 

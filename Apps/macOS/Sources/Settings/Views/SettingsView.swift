@@ -9,7 +9,7 @@ import UtterText
 /// 設定画面（AC-05, AC-12, AI-04, AI-05, AI-07, CTX-01, CTX-02, CTX-03, PERM-03, REC-01, REC-02, REC-05,
 /// REC-06, 2.2節, 4章, 6章, 7章）。
 ///
-/// 一般・音声入力・文章・アプリ別・翻訳・気軽に聞く・AIと料金・プライバシー・使用量の9つのタブに分ける。
+/// 一般・音声入力・文章・アプリ別・翻訳・気軽に聞く・AIと料金・プライバシーの8つのタブに分ける。
 /// 検証・保存・表示値は `SettingsModel` / `SettingsForm` / `CloudCostBridge` が持ち、ここは並べるだけにする。
 /// 値を変えるとすぐに保存して反映する。問題のある項目は、直すまで前の値を使う（2.3節）。
 /// API キー（AC-12）とサインイン（#50）は、それぞれの欄で Keychain にすぐ保存する。
@@ -33,7 +33,7 @@ struct SettingsView: View {
   let speechModel: SpeechModelSettingsModel?
   /// 選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別」を開くときにも使う（#316）
   let navigation: SettingsNavigation
-  /// 「使用量」タブの統計（#297）
+  /// 「AIと料金」に出す使用量の統計（#297）
   let usageStatistics: UsageStatisticsModel
   /// 「文章」タブの「辞書を編集…」。本体ウィンドウの辞書画面に切り替える（#329）
   let openDictionary: () -> Void
@@ -80,7 +80,11 @@ struct SettingsView: View {
     }
     .onDisappear { model.screenDisappeared() }
     .onChange(of: model.costInputsVersion) {
-      Task { await model.refreshCost() }
+      Task {
+        // 内訳と今月の合計を同じ時点でそろえる（合計だけ新しいと「内訳に含まれない分」が多く出る）
+        if navigation.selection == .ai { await usageStatistics.reload() }
+        await model.refreshCost()
+      }
     }
     .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) {
       _ in model.saveImmediately()
@@ -149,14 +153,10 @@ struct SettingsView: View {
     case .ai:
       AISettingsTab(
         model: model, consent: models.consent, chatGPTAccount: chatGPTAccount,
-        apiKey: apiKeyModel, openAIAPIKey: openAIAPIKeyModel)
+        apiKey: apiKeyModel, openAIAPIKey: openAIAPIKeyModel, usageStatistics: usageStatistics,
+        openPrivacy: { navigation.show(.privacy) })
     case .privacy:
-      PrivacySettingsTab(model: model, openAI: { navigation.show(.ai) })
-    case .usage:
-      UsageStatisticsSettingsTab(
-        statistics: usageStatistics, cost: model.cost, display: model.costDisplay(for:),
-        openPrivacy: { navigation.show(.privacy) },
-        refreshCost: { await model.refreshCost() })
+      PrivacySettingsTab(model: model, navigation: navigation)
     }
   }
 }
@@ -276,6 +276,8 @@ private struct AISettingsTab: View {
   let apiKey: APIKeySettingsModel
   /// OpenAI API キー（クラウド STT と共用）。この欄で Keychain にすぐ保存する
   let openAIAPIKey: APIKeySettingsModel
+  let usageStatistics: UsageStatisticsModel
+  let openPrivacy: () -> Void
 
   /// OpenAI API キー方式の説明（AI-01, AI-04, AI-05, AC-06, CTX-03）
   static let openAIAPIKeyCaption = [
@@ -289,6 +291,9 @@ private struct AISettingsTab: View {
   var body: some View {
     SettingsTabPage {
       CostSections(model: model)
+      UsageStatisticsSections(
+        statistics: usageStatistics, cost: model.cost, display: model.costDisplay(for:),
+        openPrivacy: openPrivacy, refreshCost: { await model.refreshCost() })
       APIKeySection(model: apiKey, labels: .claude)
         .onAppear { apiKey.fieldAppeared() }
         .onDisappear { apiKey.fieldDisappeared() }
@@ -472,7 +477,7 @@ private struct EstimatedCostView: View {
       UtterValueRow(title: "月の上限", value: display.limit ?? "上限なし")
       if let remaining = display.remaining {
         UtterCardDivider()
-        UtterValueRow(title: "予算の推定の残り", value: remaining)
+        UtterValueRow(title: "残り（目安）", value: remaining)
       }
       if let rateNote = display.rateNote {
         UtterCardDivider()
@@ -669,8 +674,8 @@ private struct StyleSections: View {
 
   var body: some View {
     SettingsCardSection(
-      title: "アプリ別の上書き",
-      footer: "上書きがないアプリは、下の既定の対応表から自動で選び、どれにも当たらなければ標準にします。"
+      title: "アプリごとの文体",
+      footer: "ここにないアプリは、種類（チャット・メールなど）に合わせて自動で選びます。"
     ) {
       ForEach($model.form.appStyleRows) { $row in
         StyleOverrideRowView(
@@ -685,10 +690,10 @@ private struct StyleSections: View {
         Button("アプリを追加") { model.type { model.form.addAppStyleRow() } }
       }
     }
-    SettingsCardSection(title: "サイト別の上書き") {
+    SettingsCardSection(title: "サイトごとの文体") {
       UtterToggleRow(
-        title: "Web サイト単位でスタイルを選ぶことを許可する",
-        detail: "許可すると、前面のブラウザで表示中のサイトのホスト名を読みます。ホスト名・URL はクラウドへ送りません。許可を外しても一覧は残ります。",
+        title: "サイトごとに文体を変える",
+        detail: "ブラウザで開いているサイトの名前を読みます。外へは送りません。オフにしても一覧は残ります。",
         isOn: $model.form.siteIdentificationAllowed)
       UtterCardDivider()
       ForEach($model.form.siteStyleRows) { $row in
@@ -705,10 +710,10 @@ private struct StyleSections: View {
       }
     }
     SettingsCardSection(
-      title: "既定の対応表",
+      title: "種類ごとの文体",
       footer: "区分（チャット・メール・コード・ターミナル・文書）ごとのオン/オフは、本体ウィンドウの「スタイル」で切り替えます。"
     ) {
-      DisclosureGroup("アプリごとの既定のスタイル（\(AppStyleResolver.builtInStyles.count) 件）") {
+      DisclosureGroup("自動で選ぶ文体の一覧（\(AppStyleResolver.builtInStyles.count) 件）") {
         ForEach(AppStyleResolver.builtInStyles.sorted(by: { $0.key < $1.key }), id: \.key) {
           UtterValueRow(title: $0.key, value: $0.value.label)
         }
@@ -757,8 +762,8 @@ private struct ExcludedAppsSection: View {
 
   var body: some View {
     SettingsCardSection(
-      title: "除外アプリ",
-      footer: "ここに追加したアプリへの入力では、録音・クラウドへの送信・入力履歴への保存をしません。"
+      title: "utter を使わないアプリ",
+      footer: "ここに入れたアプリでは、録音も送信もしません。履歴も残しません。"
     ) {
       ForEach($model.form.excludedAppRows) { $row in
         ExcludedAppRowView(model: model, row: $row, issues: model.issues(forRow: row.id)) {
@@ -768,7 +773,7 @@ private struct ExcludedAppsSection: View {
       }
       if model.form.excludedAppRows.isEmpty {
         SettingsPlainRow {
-          Text("除外アプリはありません。").foregroundStyle(UtterTheme.windowSecondaryText)
+          Text("まだありません。").foregroundStyle(UtterTheme.windowSecondaryText)
         }
         UtterCardDivider()
       }
