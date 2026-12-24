@@ -78,7 +78,7 @@ final class PetGrowthModel {
     await lastJob?.value
   }
 
-  /// 記録する先のペット。知らない識別子は、描くときと同じく既定のねこにする
+  /// 記録する先のペット。自作のペットの形でも組み込みの種類でもない識別子は、既定のねこにする
   private static func petID(_ settings: AppSettings) -> String {
     CustomPetID(rawValue: settings.petID)?.rawValue ?? PetKind(id: settings.petID).rawValue
   }

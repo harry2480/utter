@@ -28,7 +28,7 @@ struct PetGrowthSection: View {
         warning("育成の記録を消せませんでした。もう一度試してください")
       }
       HStack(alignment: .firstTextBaseline) {
-        Text("使うのは文字数と回数だけです。話した内容や使ったアプリは記録しません。記録はこの Mac の中だけに残します")
+        Text("使うのは文字数・回数・日付だけです。話した内容や使ったアプリは記録しません。記録はこの Mac の中だけに残します")
           .font(UtterTypography.caption)
           .foregroundStyle(UtterTheme.windowSecondaryText)
           .fixedSize(horizontal: false, vertical: true)

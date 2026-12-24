@@ -140,6 +140,10 @@ struct PetScreen: View {
     .onAppear { model.reload() }
     // 開いたとき・ペットを選び直したときに、そのペットの育ち具合を読む
     .task(id: state.petID) { await growth.reload() }
+    // 開いたまま日付が変わったら、「今日の音声入力」を新しい日の量にする
+    .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+      Task { await growth.reload() }
+    }
     // 取り込みはパネルを閉じた後に終わるため、失敗を VoiceOver でも知らせる
     // 同じ文言の失敗が続いても読み上げ直すよう、失敗の回数の変化で知らせる
     .onChange(of: model.customPetErrorCount) {

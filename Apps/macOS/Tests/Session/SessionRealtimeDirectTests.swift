@@ -320,10 +320,12 @@ struct SessionRealtimeDirectTests {
 
   // MARK: - 統計（AI-08）
 
-  @Test("AI-08: 全体を書き込んで終えた音声入力を記録し、次のセッションを始めても取り消しの状態と cancel を損なわない")
+  @Test("AI-08, PET-05: 全体を書き込んで終えた音声入力を記録し、次のセッションを始めても取り消しの状態と cancel を損なわない")
   func recordsDictationAfterWritingDirectly() async {
     let usage = StubUsageEventRecorder()
     let session = coordinator(writer: writer(), usage: usage)
+    var growthInputs: [Int] = []
+    session.onDictationInserted = { growthInputs.append($0) }
     await start(session)
     recognizer.send(.confirmed("こんにちは。"), to: 0)
     clock.advance(by: .seconds(2))
@@ -337,6 +339,7 @@ struct SessionRealtimeDirectTests {
           occurredAt: Date(timeIntervalSince1970: 1_800_000_000), purpose: .dictation,
           outcome: .succeeded, recordingSeconds: 2, characterCount: 6)
       ])
+    #expect(growthInputs == [6])
     #expect(session.canUndoRealtimeDirect)
 
     // 記録の後に次のセッションを始めても、そのセッションのキャンセルが効く
@@ -347,10 +350,12 @@ struct SessionRealtimeDirectTests {
     #expect(usage.events.count == 1)
   }
 
-  @Test("AI-08: 書き込んだ後にやめてプレビューに出したときは、音声入力を記録しない")
+  @Test("AI-08, AC-28: 書き込んだ後にやめてプレビューに出したときは、音声入力を記録しない")
   func doesNotRecordStoppedDirectWriting() async {
     let usage = StubUsageEventRecorder()
     let session = coordinator(writer: writer(), usage: usage)
+    var growthInputs: [Int] = []
+    session.onDictationInserted = { growthInputs.append($0) }
     await start(session)
     recognizer.send(.confirmed("こんにちは。"), to: 0)
     #expect(await eventually { field.value == "メモ: こんにちは。" })
@@ -363,6 +368,7 @@ struct SessionRealtimeDirectTests {
 
     #expect(log.previews.count == 1)
     #expect(usage.events.isEmpty)
+    #expect(growthInputs.isEmpty)
   }
 
   @Test("AC-15, #188: クラウド STT では確定済みチャンクが届かないため使わず、停止後に一括挿入して HUD で知らせる")
