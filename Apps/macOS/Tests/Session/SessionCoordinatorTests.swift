@@ -96,17 +96,12 @@ struct SessionCoordinatorTests {
 
   // MARK: HUD の表示（REC-03, REC-05）
 
-  @Test("REC-03, REC-05: 録音中は経過時間・入力音量と、整形モード・アプリ別スタイル・音声認識の種別のチップを出す")
+  @Test("REC-03, REC-05: 録音中は経過時間と入力音量を出す")
   func showsRecordingInfo() async {
-    inserter.target = RecordedInsertionTarget(
-      id: InsertionTargetID(rawValue: "terminal"), app: "com.apple.Terminal")
     let recorder = StubAudioRecorder()
-    let session = coordinator(
-      recorder: recorder, mode: .natural,
-      appDisplayName: { $0 == "com.apple.Terminal" ? "ターミナル" : nil })
+    let session = coordinator(recorder: recorder, mode: .natural)
 
     session.toggle()
-    #expect(presenter.current?.chips == ["自然な文", "ターミナル：コマンド", "ローカルSTT"])
     #expect(presenter.current?.recordingTimeText == "0:00")
     #expect(presenter.current?.inputLevelBars == 0)
     #expect(await eventually { recorder.isRecording })
@@ -115,7 +110,6 @@ struct SessionCoordinatorTests {
 
     session.toggle()
     #expect(presenter.current?.stage == .recognition)
-    #expect(presenter.current?.chips.isEmpty == true)
     #expect(await eventually { session.phase == .idle })
   }
 

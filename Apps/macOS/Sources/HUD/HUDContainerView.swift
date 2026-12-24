@@ -15,6 +15,8 @@ struct HUDContainerView: View {
   let presentation: HUDPresentation
   let appearance: HUDAppearance
   var isShown = true
+  /// キャンセルのボタンの枠が決まった・変わったときに呼ぶ
+  var onCancelFrameChange: (CGRect) -> Void = { _ in }
 
   var body: some View {
     if !isShown {
@@ -28,8 +30,11 @@ struct HUDContainerView: View {
             width: pet.columnWidth - HUDPet.spacing, height: pet.columnHeight, alignment: .bottom
           )
           .padding(.trailing, HUDPet.spacing)
-        HUDView(presentation: presentation, size: appearance.size)
-          .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+        HUDView(
+          presentation: presentation, size: appearance.size,
+          onCancelFrameChange: onCancelFrameChange
+        )
+        .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
         let trailing = pet.trailingWidth(placement: appearance.placement)
         if trailing > 0 {
           Color.clear
@@ -39,7 +44,9 @@ struct HUDContainerView: View {
       }
       .padding(HUDPet.shadowInset)
     } else {
-      HUDView(presentation: presentation, size: appearance.size)
+      HUDView(
+        presentation: presentation, size: appearance.size,
+        onCancelFrameChange: onCancelFrameChange)
     }
   }
 }
