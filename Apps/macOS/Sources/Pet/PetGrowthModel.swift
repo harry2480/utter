@@ -31,6 +31,12 @@ final class PetGrowthModel {
     var outfit: Set<PetItem> = []
     /// ミッションと実績の進み具合（PET-09）
     var goals = PetGoalProgress()
+    /// 部屋の家具の置き方（PET-10）
+    var room = PetRoom.initial
+    /// 部屋に入れたペット（PET-10）
+    var roomPetIDs: Set<String> = []
+    /// 育成の記録があるペットの着せ替え
+    var outfits: [String: Set<PetItem>] = [:]
 
     var look: PetLook { PetLook(record: record, outfit: outfit) }
 
@@ -72,6 +78,8 @@ final class PetGrowthModel {
     case item
     /// ミッションと実績の報酬の受け取り（PET-09）
     case goal
+    /// 部屋（PET-10）
+    case room
   }
 
   /// 直前の操作に失敗したか。次の操作か読み直しで消える
@@ -245,6 +253,14 @@ final class PetGrowthModel {
     await lastJob?.value
   }
 
+  /// ペットを部屋に入れるか、部屋から出す（PET-10）
+  func setInRoom(_ isInRoom: Bool, petID: String) async {
+    clearNotices()
+    enqueue(
+      { try $0.setInRoom(isInRoom, petID: petID) }, onFailure: { $0.failure = .room })
+    await lastJob?.value
+  }
+
   /// 出会ったペット（PET-07）。まだ読んでいなければ空
   var metPetIDs: Set<String> {
     if case .loaded(let snapshot) = state { snapshot.eggs.metPetIDs } else { [] }
@@ -310,12 +326,15 @@ final class PetGrowthModel {
     _ store: PetGrowthStore, petID: String, today: UsageDate?
   ) throws -> Snapshot {
     let day = try today.flatMap { try store.days(from: $0, through: $0).first }
+    let records = try store.records()
     return Snapshot(
       petID: petID, record: try store.record(for: petID), eggs: try store.eggProgress(),
-      records: try store.records(),
+      records: records,
       todayCharacters: day?.characterCount ?? 0, todayInputs: day?.inputCount ?? 0,
       items: try store.itemProgress(), outfit: try store.outfit(for: petID),
-      goals: try today.map(store.goalProgress) ?? PetGoalProgress())
+      goals: try today.map(store.goalProgress) ?? PetGoalProgress(),
+      room: try store.room(), roomPetIDs: try store.roomPetIDs(),
+      outfits: try records.reduce(into: [:]) { $0[$1.key] = try store.outfit(for: $1.key) })
   }
 }
 

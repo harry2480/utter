@@ -1,0 +1,79 @@
+import Foundation
+import Testing
+import UtterCore
+import UtterPersistence
+
+@Suite("ペット画面の部屋")
+@MainActor
+struct PetRoomTests {
+  @Test("PET-10: 何匹いても部屋の中に収まり、1つの家具は1匹だけが使う", arguments: PetRoomTime.allCases)
+  func spotsStayInside(time: PetRoomTime) {
+    let half = PetRoomSpot.petSize / 2
+    for count in 0...20 {
+      for turn in 0..<8 {
+        let spots = PetRoomSpot.spots(count: count, in: .initial, time: time, turn: turn)
+        #expect(spots.count == count)
+        #expect(
+          spots.allSatisfy {
+            (half...PetRoom.width - half).contains($0.x) && $0.y >= half
+              && $0.y + half <= PetRoom.height
+          })
+        let used = spots.compactMap(\.activity.furniture)
+        #expect(Set(used).count == used.count)
+        // 散歩しているペットどうしも、同じ場所に重ならない
+        #expect(Set(spots.prefix(8).map { [$0.x, $0.y] }).count == min(count, 8))
+      }
+    }
+  }
+
+  @Test("PET-10: 夜はだれかがベッドで眠る。家具をしまうと、その過ごし方はしない")
+  func activitiesFollowFurniture() {
+    for turn in 0..<6 {
+      let night = PetRoomSpot.spots(count: 1, in: .initial, time: .night, turn: turn)
+      #expect(night.map(\.activity) == [.sleep])
+      let empty = PetRoomSpot.spots(count: 3, in: PetRoom(), time: .night, turn: turn)
+      #expect(empty.allSatisfy { $0.activity == .stroll })
+    }
+    let day = Set(
+      (0..<6).flatMap { PetRoomSpot.spots(count: 1, in: .initial, time: .day, turn: $0) }
+        .map(\.activity))
+    #expect(day.count == 6)
+  }
+
+  @Test("PET-10: 時刻から時間帯を決める")
+  func timeOfDay() {
+    #expect([5, 15].map(PetRoomTime.init(hour:)) == [.day, .day])
+    #expect([16, 18].map(PetRoomTime.init(hour:)) == [.evening, .evening])
+    #expect([19, 0, 4].map(PetRoomTime.init(hour:)) == [.night, .night, .night])
+  }
+
+  @Test("PET-10: 部屋には、育てたペットと選んでいるペットを入れられる。消した自作のペットは出さない")
+  func residents() async throws {
+    let store = PetGrowthStore(database: try UtterDatabase.inMemory())
+    let day = try #require(UsageDate(year: 2026, month: 12, day: 25))
+    let custom = CustomPetID()
+    try store.recordInput(characterCount: 60, petID: "cat", on: day)
+    try store.equip(.strawHat, petID: "cat")
+    try store.recordInput(characterCount: 60, petID: custom.rawValue, on: day)
+    let model = PetGrowthModel(
+      settings: { AppSettings(petEnabled: true, petID: "dog") }, openStore: { store },
+      calendar: Calendar(identifier: .gregorian))
+    await model.setInRoom(true, petID: "cat")
+    guard case .loaded(let snapshot) = model.state else {
+      Issue.record("記録を読めない")
+      return
+    }
+    #expect(snapshot.room == .initial)
+    #expect(snapshot.roomPetIDs == ["cat"])
+    let all = snapshot.roomCandidates(customPets: [custom]) { _ in "じぶん" }
+    #expect(all.map(\.name) == ["ねこ", "いぬ", "じぶん"])
+    // 部屋では、そのペットの着せ替えのまま過ごす
+    #expect(all.first?.look?.outfit == [.strawHat])
+    #expect(all.last?.look == nil)
+    #expect(snapshot.roomCandidates(customPets: []) { _ in "" }.map(\.id) == ["cat", "dog"])
+
+    await model.setInRoom(false, petID: "cat")
+    guard case .loaded(let emptied) = model.state else { return }
+    #expect(emptied.roomPetIDs.isEmpty)
+  }
+}

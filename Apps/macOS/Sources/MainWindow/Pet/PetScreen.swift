@@ -38,6 +38,9 @@ struct PetScreen: View {
         PetGoalSection(model: growth, snapshot: snapshot)
         PetItemSection(model: growth, snapshot: snapshot)
         PetEggSection(model: growth, progress: snapshot.eggs)
+        PetRoomSection(
+          model: growth, snapshot: snapshot, customPets: model.customPets,
+          customName: { model.customPetName($0) })
       }
 
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {
