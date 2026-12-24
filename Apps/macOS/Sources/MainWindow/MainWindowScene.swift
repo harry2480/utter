@@ -14,6 +14,7 @@ struct MainWindowScene: Scene {
   /// 開いている間だけ Dock と ⌘Tab に出す（#326）
   private let activation: MainWindowActivation
   @State private var pet: PetScreenModel
+  private let petGrowth: PetGrowthModel
   @State private var style: StyleScreenModel
   private let settings: SettingsModels
   private let dictionary: DictionaryEditorModel
@@ -22,6 +23,7 @@ struct MainWindowScene: Scene {
 
   /// - Parameters:
   ///   - petCorner: 画面の隅のペット。ペット画面で設定を変えたら読み直させる（#319）
+  ///   - petGrowth: ペットの育成の記録（PET-05）
   ///   - navigation: 選んでいる画面。メニューの「設定…」と ⌘, でも使う（#325）
   ///   - activation: 本体ウィンドウを開いている間だけ Dock と ⌘Tab に出す（#326）
   ///   - settings: 設定画面の状態一式。「設定」に出す（#324）。文体の画面から「アプリ別」を開くときにもタブを使う（#316）
@@ -30,10 +32,11 @@ struct MainWindowScene: Scene {
   ///   - home: ホームの文字数・最近の入力の読み込みと録音ショートカット（#313, #328）
   init(
     navigation: MainWindowNavigation, activation: MainWindowActivation,
-    petCorner: PetCornerPresenter, settings: SettingsModels, dictionary: DictionaryEditorModel,
-    translation: TranslationController, home: HomeScreenModels
+    petCorner: PetCornerPresenter, petGrowth: PetGrowthModel, settings: SettingsModels,
+    dictionary: DictionaryEditorModel, translation: TranslationController, home: HomeScreenModels
   ) {
     self.home = home
+    self.petGrowth = petGrowth
     self.translation = translation
     self.navigation = navigation
     self.activation = activation
@@ -50,8 +53,8 @@ struct MainWindowScene: Scene {
   var body: some Scene {
     Window("utter", id: Self.windowID) {
       MainWindowView(
-        navigation: navigation, pet: pet, style: style, settings: settings, dictionary: dictionary,
-        home: home, translation: translation
+        navigation: navigation, pet: pet, petGrowth: petGrowth, style: style, settings: settings,
+        dictionary: dictionary, home: home, translation: translation
       )
       // ウィンドウを閉じると中身が消えるので、開閉をここで知らせる（最小化では消えない）
       .onAppear { activation.windowOpened(Self.windowID) }
@@ -73,6 +76,7 @@ struct MainWindowScene: Scene {
 struct MainWindowView: View {
   let navigation: MainWindowNavigation
   let pet: PetScreenModel
+  let petGrowth: PetGrowthModel
   let style: StyleScreenModel
   let settings: SettingsModels
   let dictionary: DictionaryEditorModel
@@ -103,8 +107,8 @@ struct MainWindowView: View {
         .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
     } detail: {
       MainWindowDetail(
-        navigation: navigation, pet: pet, style: style, settings: settings, dictionary: dictionary,
-        home: home,
+        navigation: navigation, pet: pet, petGrowth: petGrowth, style: style, settings: settings,
+        dictionary: dictionary, home: home,
         openTranslation: { settingsReload += 1 })
     }
     .frame(minWidth: 720, minHeight: 420)
@@ -138,6 +142,7 @@ private struct MainWindowSidebar: View {
 private struct MainWindowDetail: View {
   let navigation: MainWindowNavigation
   let pet: PetScreenModel
+  let petGrowth: PetGrowthModel
   let style: StyleScreenModel
   let settings: SettingsModels
   let dictionary: DictionaryEditorModel
@@ -177,7 +182,7 @@ private struct MainWindowDetail: View {
   @ViewBuilder private var screen: some View {
     switch route {
     case .pet:
-      PetScreen(model: pet)
+      PetScreen(model: pet, growth: petGrowth)
     case .style:
       StyleScreen(
         model: style,
@@ -227,6 +232,9 @@ struct OpenSettingsButton: View {
   MainWindowView(
     navigation: MainWindowNavigation(selection: .pet),
     pet: PetScreenModel(store: AppSettingsStore(defaults: defaults)),
+    petGrowth: PetGrowthModel(
+      settings: { AppSettings() },
+      openStore: { PetGrowthStore(database: try UtterDatabase.inMemory()) }, calendar: .current),
     style: StyleScreenModel(store: AppSettingsStore(defaults: defaults)),
     settings: SettingsModels(
       consentStore: AppSettingsStore(defaults: defaults),

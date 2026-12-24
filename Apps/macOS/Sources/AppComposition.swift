@@ -80,12 +80,13 @@ final class AppComposition {
   ///     （`AppSettingsStore.consentMirror`）に届き、整形・Edit Mode の送る直前の確認に反映される（#347）
   ///   - askHistoryGate: 質問の履歴の全削除の世代（設定画面で履歴をオフにして消すときと同じもの, ASK-08）
   ///   - translationHistoryGate: 翻訳の履歴の全削除の世代（設定画面の「履歴を消す」と同じもの, TRN-12）
+  ///   - petGrowth: ペットの育成の記録（ペット画面と同じもの, PET-05）
   init(
     claudeAPIKeyStore: any APIKeyStore, openAIAPIKeyStore: any APIKeyStore,
     chatGPTAccount: ChatGPTAccountSession, database: AppDatabaseProvider,
     usage: UsageEventRecorder, settingsStore: AppSettingsStore,
     askHistoryGate: InputHistoryRemovalGate,
-    translationHistoryGate: InputHistoryRemovalGate
+    translationHistoryGate: InputHistoryRemovalGate, petGrowth: PetGrowthModel
   ) {
     // HUD と画面の隅のペット（#321）に同じ表示内容を伝える
     let petCorner = PetCornerPresenter(
@@ -172,6 +173,7 @@ final class AppComposition {
     self.hud = hud
     self.petCorner = petCorner
     self.session = session
+    session.onDictationInserted = { petGrowth.recordInput(characterCount: $0) }
     let retentionPolicy = ModelRetentionPolicy.fromSettings(initialSettings)
     let resourceMonitoring = workerRecognizer.flatMap { recognizer in
       retentionPolicy.map {
