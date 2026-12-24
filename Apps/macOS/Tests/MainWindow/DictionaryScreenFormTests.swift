@@ -21,9 +21,9 @@ struct DictionaryScreenFormTests {
 
   @Test("説明は、辞書語が整形に渡りクラウドへ送ること、置換が端末の中で行われ送らないことを伝える")
   func summaries() {
-    #expect(DictionaryScreenSection.terms.summary.contains("整形に渡り"))
-    #expect(DictionaryScreenSection.terms.summary.contains("スタイル区分"))
-    #expect(DictionaryScreenSection.terms.summary.contains("Edit Mode"))
+    #expect(DictionaryScreenSection.terms.summary.contains("整えるとき"))
+    #expect(DictionaryScreenSection.terms.summary.contains("文体の区分"))
+    #expect(DictionaryScreenSection.terms.summary.contains("声で編集"))
     #expect(DictionaryScreenSection.rules.summary.contains("この Mac の中"))
     #expect(DictionaryScreenSection.rules.summary.contains("送りません"))
   }

@@ -30,7 +30,7 @@ struct MenuBarSwitchItems: View {
       .pickerStyle(.segmented)
       .labelsHidden()
       if let app = model.frontmostApp {
-        Text("\(app.name) の自動スタイル: \(model.autoStyle(forBundleID: app.bundleID).label)")
+        Text("\(app.name) の文体（自動）: \(model.autoStyle(forBundleID: app.bundleID).label)")
           .font(.caption)
           .foregroundStyle(.primary)
       }

@@ -31,7 +31,7 @@ struct SettingsView: View {
   let sttEngine: STTEngineKind?
   /// 「音声入力」タブのモデルの取得状態。モデルの取得・削除はタブのボタンからだけ行う（PERM-03）
   let speechModel: SpeechModelSettingsModel?
-  /// 選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別」を開くときにも使う（#316）
+  /// 選んでいるタブ。本体ウィンドウの文体の画面から「アプリ別」を開くときにも使う（#316）
   let navigation: SettingsNavigation
   /// 「AIと料金」に出す使用量の統計（#297）
   let usageStatistics: UsageStatisticsModel
@@ -754,7 +754,7 @@ private struct StyleSections: View {
     }
     SettingsCardSection(
       title: "種類ごとの文体",
-      footer: "区分（チャット・メール・コード・ターミナル・文書）ごとのオン/オフは、本体ウィンドウの「スタイル」で切り替えます。"
+      footer: "区分（チャット・メール・コード・ターミナル・文書）ごとのオン/オフは、本体ウィンドウの「文体」で切り替えます。"
     ) {
       DisclosureGroup("自動で選ぶ文体の一覧（\(AppStyleResolver.builtInStyles.count) 件）") {
         ForEach(AppStyleResolver.builtInStyles.sorted(by: { $0.key < $1.key }), id: \.key) {
@@ -779,7 +779,7 @@ private struct StyleOverrideRowView: View {
       SettingsPlainRow {
         SettingsTextField(model: model, placeholder: placeholder, text: $row.key)
           .textFieldStyle(.roundedBorder)
-        Picker("スタイル", selection: $row.style) {
+        Picker("文体", selection: $row.style) {
           ForEach(RefinementStyle.allCases, id: \.self) { Text($0.label).tag($0) }
         }
         .labelsHidden()

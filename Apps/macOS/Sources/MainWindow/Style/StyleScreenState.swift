@@ -2,7 +2,7 @@ import Observation
 import UtterCore
 import UtterPersistence
 
-/// 本体ウィンドウの「スタイル」画面の状態（CTX-01, #316）。
+/// 本体ウィンドウの「文体」の画面の状態（CTX-01, #316）。
 ///
 /// 既定の対応表の5つの区分（`AppStyleGroup`）ごとに、前面のアプリに合わせて文体を変えるか（オン/オフ）を持つ。
 /// 保存は #315 の `AppSettings.disabledStyleGroups` に従い、オフの区分のアプリは文体を変えない（標準）
@@ -40,7 +40,7 @@ struct StyleScreenState: Equatable, Sendable {
 }
 
 extension AppStyleGroup {
-  /// スタイル画面に出す区分の名前
+  /// 文体の画面に出す区分の名前
   var displayName: String {
     switch self {
     case .chat: "チャット"
@@ -85,19 +85,19 @@ extension AppStyleGroup {
 }
 
 extension RefinementStyle {
-  /// スタイル画面に出す文体の名前
+  /// 文体の画面に出す文体の名前
   var styleName: String {
     switch self {
     case .standard: "標準"
     case .concise: "簡潔"
     case .polite: "丁寧"
-    case .technical: "技術語を保持"
-    case .command: "コマンドを保護"
-    case .document: "段落を整形"
+    case .technical: "技術語を保つ"
+    case .command: "コマンドを保つ"
+    case .document: "段落を整える"
     }
   }
 
-  /// スタイル画面に出す文体の説明
+  /// 文体の画面に出す文体の説明
   var styleSummary: String {
     switch self {
     case .standard: "話した文体のまま、自然な書き言葉にします"
@@ -110,7 +110,7 @@ extension RefinementStyle {
   }
 }
 
-/// 「スタイル」画面のモデル（#316）。スイッチを変えたらその場で保存する。
+/// 「文体」の画面のモデル（#316）。スイッチを変えたらその場で保存する。
 ///
 /// 保存は `AppSettingsStore` の既存の流れに従い、保存済みの最新の設定に、変えた1項目だけを足して保存する。
 /// 文体は録音を始めるたびに設定から読むため、知らせる先はない

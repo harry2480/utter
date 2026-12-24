@@ -1,7 +1,7 @@
 import Observation
 
 /// 本体ウィンドウ（WIN-01）で切り替える画面（#306）。並び順がサイドバーの並び順。
-/// 「翻訳」は翻訳ウィンドウ（別のウィンドウ）への入口（TRN-14）で、スタイルの後・ペットの前に置く
+/// 「翻訳」は翻訳ウィンドウ（別のウィンドウ）への入口（TRN-14）で、文体の後・ペットの前に置く
 enum MainWindowRoute: String, CaseIterable, Identifiable, Sendable {
   case home
   case dictionary
@@ -17,7 +17,7 @@ enum MainWindowRoute: String, CaseIterable, Identifiable, Sendable {
     switch self {
     case .home: "ホーム"
     case .dictionary: "辞書"
-    case .style: "スタイル"
+    case .style: "文体"
     case .translation: "翻訳"
     case .pet: "ペット"
     case .settings: "設定"
@@ -57,7 +57,7 @@ final class MainWindowNavigation {
     selection = route
   }
 
-  /// 「設定」を出す（⌘,・メニューの「設定…」・スタイル画面の「設定で開く」, #325）。
+  /// 「設定」を出す（⌘,・メニューの「設定…」・文体の画面の「設定で開く」, #325）。
   /// タブを指定したら、そのタブにしてから出す。指定しなければ、前に選んでいたタブのまま
   func showSettings(_ tab: SettingsTab? = nil, in settings: SettingsNavigation) {
     if let tab { settings.show(tab) }

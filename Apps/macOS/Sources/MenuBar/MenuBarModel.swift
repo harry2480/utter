@@ -26,7 +26,7 @@ final class MenuBarModel {
     case saveFailed
   }
 
-  /// 前面のアプリ（CTX-01）。メニューに自動スタイルを出すためだけに使い、保存・送信しない
+  /// 前面のアプリ（CTX-01）。メニューに自動の文体を出すためだけに使い、保存・送信しない
   struct FrontmostApp: Equatable, Sendable {
     let bundleID: String?
     let name: String
@@ -71,7 +71,7 @@ final class MenuBarModel {
     update { $0.refinementMode = refinementMode }
   }
 
-  /// 前面のアプリに使う自動スタイル（CTX-01）。サイト別の上書き（CTX-02）は録音のときに判定するため、ここでは使わない
+  /// 前面のアプリに使う自動の文体（CTX-01）。サイト別の上書き（CTX-02）は録音のときに判定するため、ここでは使わない
   func autoStyle(forBundleID bundleID: String?) -> RefinementStyle {
     settings.contextStyleResolver.style(forBundleID: bundleID)
   }

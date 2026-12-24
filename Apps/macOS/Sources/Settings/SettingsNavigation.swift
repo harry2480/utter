@@ -38,7 +38,7 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
   }
 }
 
-/// 設定画面で選んでいるタブ。ほかの画面から特定のタブを開くとき（本体ウィンドウのスタイル画面からアプリ別の設定, #316）も `show(_:)` を使う
+/// 設定画面で選んでいるタブ。ほかの画面から特定のタブを開くとき（本体ウィンドウの文体の画面からアプリ別の設定, #316）も `show(_:)` を使う
 @MainActor
 @Observable
 final class SettingsNavigation {

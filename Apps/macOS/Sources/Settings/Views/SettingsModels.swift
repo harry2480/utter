@@ -22,7 +22,7 @@ final class SettingsModels {
   /// 「音声入力」タブのモデルの取得状態。OS が管理するモデルを使うエンジンを選んだときだけ（PERM-03）
   let speechModel: SpeechModelSettingsModel?
   let sttEngine: STTEngineKind?
-  /// 選んでいるタブ。本体ウィンドウのスタイル画面と共有する（#316）
+  /// 選んでいるタブ。本体ウィンドウの文体の画面と共有する（#316）
   let navigation: SettingsNavigation
   /// 送信の許可（AC-06）。同意の画面と「AIと料金」のスイッチで共有する
   let consent: ConsentSettingsModel
