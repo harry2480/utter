@@ -4,8 +4,8 @@ import Foundation
 ///
 /// `HUDController` がセッションごとに集めて `HUDPresentation` に渡す。発話本文・音声・API キーは持たない。
 public struct HUDSessionInfo: Hashable, Sendable {
-  /// 録音開始時に決めたセッションの設定（チップに出す）
-  public var details: HUDSessionDetails?
+  /// 録音開始時に決めた音声認識の種別。クラウドへ音声を送る間の送信先の表示に使う
+  public var speechRecognition: HUDSpeechRecognitionKind
   /// 録音の経過時間と最大録音時間。録音中だけ持つ
   public var recordingTime: HUDRecordingTime?
   /// 入力音量。録音中に録音のチャンクから求めた値
@@ -14,64 +14,20 @@ public struct HUDSessionInfo: Hashable, Sendable {
   public var levelHistory: AudioLevelHistory?
   /// クラウド整形の送信先。整形中に送ると決めたときだけ持つ
   public var refinementDestination: CloudAIProviderKind?
-  /// 停止・キャンセルのキー
-  public var keyHints: HUDKeyHints
 
   public init(
-    details: HUDSessionDetails? = nil,
+    speechRecognition: HUDSpeechRecognitionKind = .local,
     recordingTime: HUDRecordingTime? = nil,
     inputLevel: HUDInputLevel? = nil,
     levelHistory: AudioLevelHistory? = nil,
-    refinementDestination: CloudAIProviderKind? = nil,
-    keyHints: HUDKeyHints = HUDKeyHints()
+    refinementDestination: CloudAIProviderKind? = nil
   ) {
-    self.details = details
+    self.speechRecognition = speechRecognition
     self.recordingTime = recordingTime
     self.inputLevel = inputLevel
     self.levelHistory = levelHistory
     self.refinementDestination = refinementDestination
-    self.keyHints = keyHints
   }
-}
-
-/// 録音開始時に決めたセッションの設定（REC-03）。HUD の録音中のチップに出す。
-///
-/// 設定の区分と前面アプリの表示名だけを持ち、bundle ID・ウィンドウタイトル・URL は持たない。
-public struct HUDSessionDetails: Hashable, Sendable {
-  /// 整形モードとアプリ別スタイル
-  public let refinement: HUDRefinementSummary
-  /// 録音開始時の前面アプリの表示名。分からなければ `nil`
-  public let appName: String?
-  /// 音声認識の種別
-  public let speechRecognition: HUDSpeechRecognitionKind
-
-  public init(
-    refinement: HUDRefinementSummary, appName: String?,
-    speechRecognition: HUDSpeechRecognitionKind
-  ) {
-    self.refinement = refinement
-    self.appName = appName
-    self.speechRecognition = speechRecognition
-  }
-}
-
-/// 録音開始時の整形の設定（TXT-01, CTX-01, CTX-02）。
-public struct HUDRefinementSummary: Hashable, Sendable {
-  public let mode: HUDRefinementMode
-  /// 前面アプリから選んだスタイル。Raw はスタイルを使わないため `nil`
-  public let style: RefinementStyle?
-
-  public init(mode: HUDRefinementMode, style: RefinementStyle?) {
-    self.mode = mode
-    self.style = mode == .raw ? nil : style
-  }
-}
-
-/// 整形モード（TXT-01）。UtterCore は UtterText に依存しないため、HUD の表示用に区分だけを持つ。
-public enum HUDRefinementMode: Hashable, Sendable, CaseIterable {
-  case raw
-  case natural
-  case structured
 }
 
 /// 音声認識の種別。
@@ -136,35 +92,6 @@ public struct HUDInputLevel: Hashable, Sendable {
       return
     }
     self.init(bars: Int((ratio * Double(Self.barCount)).rounded(.up)))
-  }
-}
-
-/// 停止とキャンセルに使えるキー（REC-01, REC-02）。使えないキーは `nil`。
-public struct HUDKeyHints: Hashable, Sendable {
-  /// 録音を止めるキーの表記（例: `⌥Space`）
-  public let stopKey: String?
-  /// 押している間だけ録音する（Push-to-talk）か。`true` ならキーを離すと止まる
-  public let stopsOnRelease: Bool
-  /// キャンセルするキーの表記（例: `Esc`）。Esc の捕捉を使える間だけ持つ
-  public let cancelKey: String?
-
-  public init(stopKey: String? = nil, stopsOnRelease: Bool = false, cancelKey: String? = nil) {
-    self.stopKey = stopKey
-    self.stopsOnRelease = stopsOnRelease
-    self.cancelKey = cancelKey
-  }
-}
-
-/// HUD に出すキーの案内の1件（例: `Esc` / `キャンセル`）。
-public struct HUDKeyHint: Hashable, Sendable {
-  /// キーの表記
-  public let key: String
-  /// キーで行う操作
-  public let action: String
-
-  public init(key: String, action: String) {
-    self.key = key
-    self.action = action
   }
 }
 
