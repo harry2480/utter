@@ -98,7 +98,8 @@ struct PetScreen: View {
       }
 
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {
-        UtterSectionHeader(title: "ようす", subtitle: "状態を切り替えて、表情と動きを確かめられます（設定には保存しません）")
+        UtterSectionHeader(
+          title: "ようす", subtitle: "押すと、なでられます。下の切り替えで、状態ごとの表情と動きも確かめられます（どちらも記録や設定には残しません）")
         PetMoodPreview(
           kind: state.kind, custom: state.selectedCustom(customPets: model.customPets),
           name: state.selectedCustom(customPets: model.customPets).map { model.customPetName($0) },
@@ -307,21 +308,49 @@ private struct PetMoodPreview: View {
   let look: PetLook?
   let preview: (PetMood) -> Void
 
+  /// なでた回数。動きをはじめから出すのに使い、保存しない
+  @State private var strokeCount = 0
+  /// なでられて喜んでいる間か
+  @State private var isStroked = false
+
   /// 組み込みのペットの、今の姿の名前
   private var figureName: String { look.map(kind.formName) ?? kind.displayName }
+
+  /// 自作のペットは自作のペットの名前で呼び、組み込みのペットの名前で呼ばない
+  private var petName: String { name ?? (custom == nil ? figureName : "自作のペット") }
+
+  private var strokedMessage: String { "\(petName)がよろこんでいます" }
 
   var body: some View {
     UtterCard {
       VStack(spacing: UtterSpacing.large) {
         // 大きさを変えても下の切り替えが動かないよう、大の大きさの場所を取る
-        PetView(kind: kind, mood: mood, size: size.points, custom: custom, look: look)
-          .frame(height: PetSize.large.points * 1.4)
-          // PetView は読み上げから外しているため、包んだ要素にラベルを付ける
-          .accessibilityElement(children: .ignore)
-          // 自作のペットは自作のペットの名前で読み、組み込みのペットの名前で読まない
-          .accessibilityLabel(
-            "\(name ?? (custom == nil ? figureName : "自作のペット"))、\(size.displayName)、\(mood.previewTitle)"
+        Button(action: stroke) {
+          PetView(
+            kind: kind, mood: isStroked ? .done : mood, size: size.points, custom: custom,
+            look: look
           )
+          // 続けて押したときも、動きをはじめから出す
+          .id(strokeCount)
+          .frame(height: PetSize.large.points * 1.4)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("なでる")
+        // PetView は読み上げから外しているため、ボタンにラベルを付ける
+        .accessibilityLabel("\(petName)、\(size.displayName)、\(mood.previewTitle)")
+        .accessibilityHint("なでる")
+        .task(id: strokeCount) {
+          guard isStroked else { return }
+          try? await Task.sleep(for: .seconds(2))
+          if !Task.isCancelled { isStroked = false }
+        }
+        // 出し入れで下の切り替えが動かないよう、いつも場所を取る
+        Label(strokedMessage, systemImage: "heart.fill")
+          .font(UtterTypography.caption)
+          .foregroundStyle(UtterTheme.windowText)
+          .opacity(isStroked ? 1 : 0)
+          .accessibilityHidden(true)
         Picker("状態", selection: Binding(get: { mood }, set: { preview($0) })) {
           ForEach(PetScreenState.previewMoods, id: \.self) { mood in
             Text(mood.previewTitle).tag(mood)
@@ -333,6 +362,13 @@ private struct PetMoodPreview: View {
       .padding(.vertical, UtterSpacing.medium)
       .frame(maxWidth: .infinity)
     }
+  }
+
+  /// なでる。喜ぶようすを少しの間だけ出し、育ち具合には影響しない（PET-05）
+  private func stroke() {
+    isStroked = true
+    strokeCount += 1
+    AccessibilityNotification.Announcement(strokedMessage).post()
   }
 }
 
