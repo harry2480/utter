@@ -16,10 +16,13 @@ final class PetGrowthModel {
     /// どのペットの記録か
     var petID: String
     var record = PetGrowthRecord()
-    var points = 0
+    /// ポイントと、温めているたまご・出会ったペット（PET-07）
+    var eggs = PetEggProgress()
     /// 今日入れた文字数と回数
     var todayCharacters = 0
     var todayInputs = 0
+
+    var points: Int { eggs.points }
 
     /// 記録の組み込みのペット。自作のペットなら `nil`（絵が1つなので進化しない）
     var kind: PetKind? {
@@ -53,12 +56,18 @@ final class PetGrowthModel {
     case removal
     /// 進化と、見た目の姿の変更
     case change
+    /// たまごを手に入れる・かえす（PET-07）
+    case egg
   }
 
   /// 直前の操作に失敗したか。次の操作か読み直しで消える
   private(set) var failure: Failure?
   /// 直前の進化。読み直し・見た目の変更で消える
   private(set) var evolution: PetAndLook?
+  /// 直前にたまごから生まれたペット（PET-07）。次の操作か読み直しで消える
+  private(set) var hatchedPetID: String?
+  /// たまごを手に入れている途中か。続けて押して2回交換しないため
+  @ObservationIgnored private var isObtainingEgg = false
 
   private let settings: @MainActor () -> AppSettings
   private let openStore: @Sendable () async throws -> PetGrowthStore
@@ -137,6 +146,32 @@ final class PetGrowthModel {
   private func clearNotices() {
     failure = nil
     evolution = nil
+    hatchedPetID = nil
+  }
+
+  /// 出会ったペット（PET-07）。まだ読んでいなければ空
+  var metPetIDs: Set<String> {
+    if case .loaded(let snapshot) = state { snapshot.eggs.metPetIDs } else { [] }
+  }
+
+  /// たまごを手に入れる（PET-07）。条件に届いていなければ何も変わらない
+  func obtainEgg(_ kind: PetEggKind) async {
+    guard !isObtainingEgg else { return }
+    isObtainingEgg = true
+    defer { isObtainingEgg = false }
+    clearNotices()
+    enqueue({ try $0.obtainEgg(kind) }, onFailure: { $0.failure = .egg })
+    await lastJob?.value
+  }
+
+  /// たまごをかえす（PET-07）。まだかえらなければ何も変わらない
+  func hatch(_ egg: PetEgg) async {
+    clearNotices()
+    let before = metPetIDs
+    enqueue({ _ = try $0.hatchEgg(id: egg.id) }, onFailure: { $0.failure = .egg })
+    await lastJob?.value
+    let after = metPetIDs
+    hatchedPetID = egg.kind.petIDs.first { after.contains($0) && !before.contains($0) }
   }
 
   /// 育成の記録をすべて消す（「育成の記録を消す」）。使用量の統計・ペットの設定・自作の画像は消さない
@@ -179,7 +214,7 @@ final class PetGrowthModel {
   ) throws -> Snapshot {
     let day = try today.flatMap { try store.days(from: $0, through: $0).first }
     return Snapshot(
-      petID: petID, record: try store.record(for: petID), points: try store.points(),
+      petID: petID, record: try store.record(for: petID), eggs: try store.eggProgress(),
       todayCharacters: day?.characterCount ?? 0, todayInputs: day?.inputCount ?? 0)
   }
 }

@@ -32,6 +32,14 @@ enum PetKind: String, CaseIterable, Sendable {
     self = PetKind(rawValue: id) ?? .cat
   }
 
+  /// 一覧から選べるペット（PET-07）。たまごから生まれるペットは、出会ってから出す。
+  /// すでに選んでいるペットは、記録がなくてもそのまま選べる
+  static func selectable(metPetIDs: Set<String>, selected: PetKind?) -> [PetKind] {
+    allCases.filter {
+      $0 == selected || PetEggKind(hatching: $0.rawValue) == nil || metPetIDs.contains($0.rawValue)
+    }
+  }
+
   /// 画面に出す名前
   var displayName: String {
     switch self {

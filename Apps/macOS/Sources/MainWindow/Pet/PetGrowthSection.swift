@@ -50,7 +50,7 @@ struct PetGrowthSection: View {
     .confirmationDialog("育成の記録を消しますか？", isPresented: $isConfirmingRemoval) {
       Button("消す", role: .destructive) { Task { await model.removeAll() } }
     } message: {
-      Text("すべてのペットのレベルと親密度、ポイント、日ごとの記録が消え、元に戻せません。使用量の統計と自作の画像は残ります")
+      Text("すべてのペットのレベルと親密度、ポイント、たまご、日ごとの記録が消え、たまごから生まれたペットも選べなくなります。元に戻せません。使用量の統計と自作の画像は残ります")
     }
   }
 
@@ -156,6 +156,7 @@ extension PetGrowthModel.Failure {
   fileprivate var message: String {
     switch self {
     case .removal: "育成の記録を消せませんでした。もう一度試してください"
+    case .egg: "たまごの操作ができませんでした。もう一度試してください"
     case .change: "ペットの姿を変えられませんでした。もう一度試してください"
     }
   }
