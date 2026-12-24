@@ -30,7 +30,7 @@ extension PetDiaryDay {
 }
 
 extension PetEvent {
-  fileprivate var isGrowth: Bool {
+  var isGrowth: Bool {
     switch self {
     case .reachedLevel, .evolved, .hatched: true
     case .achievement, .item, .furniture: false
@@ -47,12 +47,15 @@ extension PetEvent {
 
 extension PetEvent {
   /// 画面に出す文
-  func text(petName: (String) -> String, itemName: (PetItem) -> String) -> String {
-    switch self {
-    case .reachedLevel(let petID, let level): "\(petName(petID))がレベル \(level) になりました"
-    case .evolved(let petID, .final): "\(petName(petID))が最終進化しました"
-    case .evolved(let petID, let stage): "\(petName(petID))が\(stage.displayName)に進化しました"
-    case .hatched(let petID): "たまごから\(petName(petID))が生まれました"
+  /// - Parameter petName: 識別子からペットの名前を返す。`nil` なら名前を入れない文にする
+  func text(petName: (String) -> String?, itemName: (PetItem) -> String) -> String {
+    func subject(_ petID: String) -> String { petName(petID).map { "\($0)が" } ?? "" }
+    return switch self {
+    case .reachedLevel(let petID, let level): "\(subject(petID))レベル \(level) になりました"
+    case .evolved(let petID, .final): "\(subject(petID))最終進化しました"
+    case .evolved(let petID, let stage): "\(subject(petID))\(stage.displayName)に進化しました"
+    case .hatched(let petID):
+      petName(petID).map { "たまごから\($0)が生まれました" } ?? "たまごがかえりました"
     case .achievement(let achievement): "実績「\(achievement.displayName)」の報酬を受け取りました"
     case .item(let item): "\(itemName(item))と交換しました"
     case .furniture(let furniture): "\(furniture.displayName)と交換しました"

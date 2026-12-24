@@ -63,10 +63,32 @@ struct PetMemoryCard: Equatable {
     }
   }
 
+  /// できごとの文。名前を載せないときは、文の中にも名前を入れない
+  struct EventText: Equatable {
+    let named: String
+    let nameless: String
+
+    /// 大事なできごとが「ほか n 件」に隠れないよう、成長・実績・交換の順に並べる。自作のペットは番号しかないので、いつも名前を入れない
+    static func texts(of events: [PetEvent], itemName: (PetItem) -> String) -> [EventText] {
+      func rank(_ event: PetEvent) -> Int {
+        if event.isGrowth { return 0 }
+        if case .achievement = event { return 1 }
+        return 2
+      }
+      return (0...2).flatMap { order in events.filter { rank($0) == order } }.map { event in
+        EventText(
+          named: event.text(
+            petName: { CustomPetID(rawValue: $0) == nil ? PetKind(id: $0).displayName : nil },
+            itemName: itemName),
+          nameless: event.text(petName: { _ in nil }, itemName: itemName))
+      }
+    }
+  }
+
   let entry: PetDiaryDay
   let pet: Pet
   /// できごとの文
-  let eventTexts: [String]
+  let eventTexts: [EventText]
   var showsName = true
   var showsAmount = true
   var showsEvents = true
@@ -85,7 +107,7 @@ struct PetMemoryCard: Equatable {
       lines.append("\(entry.characterCount.formatted()) 文字・\(entry.inputCount.formatted()) 回")
     }
     if showsEvents {
-      lines += eventTexts.prefix(Self.maximumEvents)
+      lines += eventTexts.prefix(Self.maximumEvents).map { showsName ? $0.named : $0.nameless }
       if eventTexts.count > Self.maximumEvents {
         lines.append("ほか \(eventTexts.count - Self.maximumEvents) 件")
       }
@@ -120,6 +142,12 @@ struct PetMemoryCard: Equatable {
 struct PetMemoryCardView: View {
   let card: PetMemoryCard
 
+  /// 語の途中で折り返さないよう、文ごとに改行する。幅の狭い縦長では「、」でも改行する
+  private var message: String {
+    let sentences = card.entry.message.replacing(/。(?=.)/, with: "。\n")
+    return card.layout == .portrait ? sentences.replacing("、", with: "、\n") : sentences
+  }
+
   var body: some View {
     let isLandscape = card.layout == .landscape
     let layout =
@@ -136,8 +164,7 @@ struct PetMemoryCardView: View {
       }
       VStack(alignment: isLandscape ? .leading : .center, spacing: 8) {
         Text(card.title).font(.system(size: 15, weight: .medium))
-        // 語の途中で折り返さないよう、文ごとに改行する
-        Text(card.entry.message.replacing(/。(?=.)/, with: "。\n"))
+        Text(message)
           .font(.system(size: 21, weight: .bold))
           .fixedSize(horizontal: false, vertical: true)
         ForEach(Array(card.details.enumerated()), id: \.offset) { _, line in

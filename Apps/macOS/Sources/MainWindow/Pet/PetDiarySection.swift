@@ -59,7 +59,9 @@ struct PetDiarySection: View {
     ) {
       if let cardDay {
         PetMemoryCardSheet(
-          card: PetMemoryCard(entry: cardDay, pet: pet, eventTexts: cardDay.events.map(text)),
+          card: PetMemoryCard(
+            entry: cardDay, pet: pet,
+            eventTexts: PetMemoryCard.EventText.texts(of: cardDay.events, itemName: \.displayName)),
           close: { self.cardDay = nil })
       }
     }

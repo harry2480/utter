@@ -14,7 +14,8 @@ struct PetMemoryCardTests {
     return PetMemoryCard(
       entry: PetDiaryDay(
         day: day, characterCount: characters, inputCount: characters > 0 ? 9 : 0, events: []),
-      pet: .init(kind: .cat, custom: custom), eventTexts: eventTexts)
+      pet: .init(kind: .cat, custom: custom),
+      eventTexts: eventTexts.map { .init(named: $0, nameless: $0) })
   }
 
   @Test("PET-11: 載せるものを選べ、多いできごとは件数にまとめる")
@@ -36,6 +37,38 @@ struct PetMemoryCardTests {
     card.showsName = false
     #expect(!card.accessibilityText.contains("ねこ"))
     #expect(try self.card(custom: CustomPetID()).pet.name == nil)
+  }
+
+  @Test("PET-11: 名前を外すとできごとの文にも名前を入れず、成長のできごとから先に載せる")
+  func eventTexts() throws {
+    let custom = CustomPetID().rawValue
+    let texts = PetMemoryCard.EventText.texts(
+      of: [
+        .item(.beret), .achievement(.firstInput), .reachedLevel(petID: custom, level: 5),
+        .evolved(petID: "cat", stage: .growing), .hatched(petID: "owl"),
+      ], itemName: { _ in "ベレー帽" })
+    #expect(
+      texts.map(\.named) == [
+        "レベル 5 になりました", "ねこが成長期に進化しました", "たまごからふくろうが生まれました",
+        "実績「はじめの一言」の報酬を受け取りました", "ベレー帽と交換しました",
+      ])
+    #expect(
+      texts.prefix(3).map(\.nameless) == ["レベル 5 になりました", "成長期に進化しました", "たまごがかえりました"])
+    var card = PetMemoryCard(
+      entry: try self.card().entry, pet: .init(kind: .cat), eventTexts: texts)
+    #expect(card.accessibilityText.contains("ねこが成長期"))
+    card.showsName = false
+    #expect(!card.accessibilityText.contains("ねこ"))
+    #expect(!card.accessibilityText.contains("ふくろう"))
+  }
+
+  @Test("PET-11: カードのペットは、記録のペットの今の姿にする")
+  func snapshotPet() {
+    let cat = PetGrowthModel.Snapshot(petID: "cat", outfit: [.beret])
+    #expect(cat.cardPet == .init(kind: .cat, look: cat.look))
+    let custom = CustomPetID()
+    #expect(PetGrowthModel.Snapshot(petID: custom.rawValue).cardPet.custom == custom)
+    #expect(PetGrowthModel.Snapshot(petID: custom.rawValue).cardPet.look == nil)
   }
 
   @Test("PET-11: どの背景と形でも、文字が読める色で画像を書き出せる")

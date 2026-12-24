@@ -8,7 +8,8 @@ struct PetMemoryCardSheet: View {
   let close: () -> Void
 
   @Environment(\.customPetImages) private var customPetImages
-  @State private var saveFailed = false
+  /// 直前の保存に失敗したときの文
+  @State private var failure: String?
 
   /// 見本の一辺の上限（pt）
   private static let previewSide = 300.0
@@ -18,7 +19,7 @@ struct PetMemoryCardSheet: View {
     let scale = min(1, Self.previewSide / max(size.width, size.height))
     VStack(alignment: .leading, spacing: UtterSpacing.medium) {
       UtterSectionHeader(
-        title: "記念カード", subtitle: "選んだ場所に画像を保存します。送信はしません。話した内容や入力先は載りません")
+        title: "記念カード", subtitle: "ペットは今の姿で描きます。選んだ場所に画像を保存するだけで、送信はしません。話した内容や入力先は載りません")
       PetMemoryCardView(card: card)
         .scaleEffect(scale)
         .frame(width: size.width * scale, height: size.height * scale)
@@ -53,10 +54,14 @@ struct PetMemoryCardSheet: View {
           .fixedSize()
         }
       }
-      if saveFailed {
-        Text("画像を保存できませんでした。別の場所を選んで、もう一度保存してください")
+      if let failure {
+        Text(failure)
           .font(UtterTypography.caption)
           .foregroundStyle(UtterTheme.windowWarning)
+          .padding(UtterSpacing.small)
+          .background(
+            UtterTheme.windowWarningFill,
+            in: RoundedRectangle(cornerRadius: UtterCornerRadius.row, style: .continuous))
       }
       HStack {
         Spacer()
@@ -70,21 +75,26 @@ struct PetMemoryCardSheet: View {
   }
 
   private func save() {
-    saveFailed = false
+    failure = nil
+    guard let data = card.pngData(customPetImages: customPetImages) else {
+      fail("画像を作れませんでした。もう一度保存してください")
+      return
+    }
     let panel = NSSavePanel()
     panel.allowedContentTypes = [.png]
     panel.nameFieldStringValue = card.fileName
     panel.message = "記念カードの保存先を選んでください"
     guard panel.runModal() == .OK, let url = panel.url else { return }
     do {
-      guard let data = card.pngData(customPetImages: customPetImages) else {
-        saveFailed = true
-        return
-      }
       try data.write(to: url, options: .atomic)
       close()
     } catch {
-      saveFailed = true
+      fail("画像を保存できませんでした。別の場所を選んで、もう一度保存してください")
     }
+  }
+
+  private func fail(_ message: String) {
+    failure = message
+    AccessibilityNotification.Announcement(message).post()
   }
 }
