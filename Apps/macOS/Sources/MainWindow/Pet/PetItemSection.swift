@@ -30,6 +30,7 @@ struct PetItemSection: View {
       } else {
         caption("自分で作ったペットは画像が1つのため、着せ替えできません。組み込みのペットを選ぶと使えます")
       }
+      if case .purchased = model.itemNotice, let notice { caption(notice) }
       UtterSectionHeader(title: "おやつ", subtitle: "ポイントと交換してあげると、親密度が増えます")
       UtterCard {
         ForEach(PetSnack.allCases, id: \.self) { snack in
@@ -37,7 +38,7 @@ struct PetItemSection: View {
           snackRow(snack)
         }
       }
-      if let notice { caption(notice) }
+      if case .fed = model.itemNotice, let notice { caption(notice) }
     }
     // 離れた場所に文が増えるだけなので、VoiceOver では読み上げる
     .onChange(of: model.itemNotice) {
@@ -81,7 +82,7 @@ struct PetItemSection: View {
       VStack(spacing: UtterSpacing.extraSmall) {
         PetFigureView(
           kind: kind, expression: PetAppearance(mood: .idle, reduceMotion: true).expression,
-          look: PetLook(stage: snapshot.record.shownStage, outfit: [item])
+          look: PetLook(record: snapshot.record, outfit: [item])
         )
         .frame(width: PetSize.medium.points, height: PetSize.medium.points)
         .opacity(isOwned ? 1 : 0.5)
@@ -188,16 +189,21 @@ extension PetItem {
 
   /// まだ使えないアイテムの手に入れ方と、今の値
   fileprivate func condition(_ progress: PetItemProgress) -> String {
-    func text(_ title: String, _ goal: Int, _ unit: String, now: Int) -> String {
-      "\(title) \(goal.formatted()) \(unit)で使えます（今は \(now.formatted())）"
+    func text(
+      _ title: String, _ goal: Int, _ unit: String, label: String = "今は", now: Int
+    ) -> String {
+      "\(title) \(goal.formatted()) \(unit)で使えます（\(label) \(now.formatted())）"
     }
     return switch source {
     case .free: "使えます"
     case .points(let price): "\(price.formatted()) ポイント"
     case .inputs(let goal): text("音声入力", goal, "回", now: progress.inputCount)
     case .characters(let goal): text("入力", goal, "文字", now: progress.characterCount)
-    case .streak(let goal): text("続けて", goal, "日の音声入力", now: progress.longestStreak)
-    case .bond(let goal): text("親密度", goal, "", now: progress.maximumBond)
+    // 判定に使うのは、今の値ではなく、これまでの最長と、全部のペットでの最大
+    case .streak(let goal):
+      text("続けて", goal, "日の音声入力", label: "これまでの最長は", now: progress.longestStreak)
+    case .bond(let goal):
+      text("どれかのペットの親密度", goal, "", label: "いちばん高いペットは", now: progress.maximumBond)
     case .raisedPets(let goal): text("育てたペット", goal, "匹", now: progress.raisedPetCount)
     }
   }
