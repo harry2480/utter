@@ -808,6 +808,20 @@ struct SettingsFormTests {
     #expect(saved.siteStyleOverrides == ["example.com": .polite])
   }
 
+  @Test("CTX-02, 2.3節: サイトの行に問題があるときは、前のサイト別の文体をそのまま残す")
+  func invalidSiteRowKeepsBaseOverrides() {
+    // 正規化を重ねると変わるサイト名（www.example.com → example.com）でも変えない
+    let base = AppSettings(siteStyleOverrides: ["www.www.example.com": .polite])
+    var form = SettingsForm(settings: base)
+    form.addSiteStyleRow()
+    form.siteStyleRows[form.siteStyleRows.count - 1].key = "https://"
+
+    let (settings, issues) = form.applying(to: base)
+
+    #expect(issues.contains { $0.group == .siteStyles })
+    #expect(settings.siteStyleOverrides == base.siteStyleOverrides)
+  }
+
   @Test("CTX-02: サイト単位の識別は既定で許可せず、許可を外しても上書きの一覧は残す")
   func siteIdentificationIsOptIn() throws {
     let base = AppSettings(
