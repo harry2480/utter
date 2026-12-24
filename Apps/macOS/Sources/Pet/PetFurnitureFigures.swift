@@ -33,7 +33,7 @@ struct PetFurnitureView: View {
         let tile = Path(roundedRect: frame, cornerRadius: side * 0.06)
         var inside = context
         inside.clip(to: tile)
-        PetRoomSurface.draw(furniture, in: frame, unit: side * 0.5, context: inside)
+        PetRoomSurface.draw(furniture, in: frame, unit: frame.width * 0.625, context: inside)
         context.stroke(tile, with: .color(UtterTheme.petInk), lineWidth: side * 0.03)
       } else {
         PetFurniturePainter(context: context, scale: PetCanvasScale(side: side), time: time)
@@ -55,14 +55,14 @@ enum PetRoomSurface {
     let colors = colors(surface)
     context.fill(Path(frame), with: .color(colors.base))
     var pattern = Path()
-    /// 縦の線を `step` おきに引く
+    /// 縦の線を `step` おきに引く。端のすぐ近くには引かない
     func columns(_ step: Double, width: Double) {
-      for x in stride(from: frame.minX + step, to: frame.maxX, by: step) {
+      for x in stride(from: frame.minX + step, to: frame.maxX - step * 0.1, by: step) {
         pattern.addRect(CGRect(x: x - width / 2, y: frame.minY, width: width, height: frame.height))
       }
     }
     func rows(_ step: Double, width: Double) {
-      for y in stride(from: frame.minY + step, to: frame.maxY, by: step) {
+      for y in stride(from: frame.minY + step, to: frame.maxY - step * 0.1, by: step) {
         pattern.addRect(CGRect(x: frame.minX, y: y - width / 2, width: frame.width, height: width))
       }
     }
@@ -89,7 +89,7 @@ enum PetRoomSurface {
     case .nightWallpaper:
       scatter(unit * 0.6) { pattern.addPath(PetCanvasScale.star(center: $0, radius: unit * 0.09)) }
     case .woodFloor:
-      columns(unit * 0.5, width: unit * 0.025)
+      columns(unit * 0.4, width: unit * 0.025)
     case .tatamiFloor: columns(unit * 0.8, width: unit * 0.06)
     case .tileFloor:
       columns(unit * 0.4, width: unit * 0.025)
