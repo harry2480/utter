@@ -22,14 +22,23 @@ struct PetActivityTests {
     #expect(total.dayCount == 2)
     #expect(activity.change(in: .week) == 50)
     #expect(activity.change(in: .month) == nil)
+    #expect(try self.activity([(2026_12_18, 200), (2026_12_25, 50)]).change(in: .week) == -75)
   }
 
   @Test("PET-11: 続けた日は、今日まだ入れていなければ昨日までを数え、間が空くと切れる")
   func streak() throws {
-    #expect(try activity([(2026_12_23, 1), (2026_12_24, 1)]).currentStreak == 2)
+    #expect(try activity([(2026_12_23, 1), (2026_12_24, 1)]).currentStreak.count == 2)
     #expect(
-      try activity([(2026_12_23, 1), (2026_12_24, 1), (2026_12_25, 1)]).currentStreak == 3)
-    #expect(try activity([(2026_12_23, 1)]).currentStreak == 0)
+      try activity([(2026_12_23, 1), (2026_12_24, 1), (2026_12_25, 1)]).currentStreak.count == 3)
+    #expect(try activity([(2026_12_23, 1)]).currentStreak.count == 0)
+  }
+
+  @Test("PET-11: 読んだ日の先頭まで続いているときだけ、それ以上かもしれないとする")
+  func cappedStreak() throws {
+    let all = try activity([]).days.map { ($0.day.index, 1) }
+    #expect(try activity(all).currentStreak == (180, true))
+    #expect(try activity(all.dropLast()).currentStreak == (179, true))
+    #expect(try activity(Array(all.dropFirst())).currentStreak == (179, false))
   }
 
   @Test("PET-11: 日ごとの濃さは月曜から並べ、今週は今日までにする")

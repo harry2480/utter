@@ -61,6 +61,14 @@ struct PetGrowthModelTests {
     #expect(snapshot == (try emptySnapshot()))
   }
 
+  @Test("PET-11: 音声入力をすると、活動記録の今日の量に入る")
+  func addsToActivity() async {
+    model.recordInput(characterCount: 600)
+    await model.reload()
+    #expect(snapshot?.activity?.days.last?.characterCount == 600)
+    #expect(snapshot?.activity?.days.last?.inputCount == 1)
+  }
+
   @Test("PET-05: 入れ終えた時点で選んでいたペットに足す")
   func recordsForPetSelectedAtInput() async throws {
     model.recordInput(characterCount: 60)
