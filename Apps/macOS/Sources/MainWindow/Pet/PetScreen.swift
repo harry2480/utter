@@ -81,6 +81,10 @@ struct PetScreen: View {
         Text("取り込んだ画像はこの Mac から消え、元に戻せません。選んでいたときは、ねこに戻ります")
       }
 
+      if case .loaded(let snapshot) = growth.state {
+        PetDexSection(dex: PetDex(records: snapshot.records), initialKind: state.kind)
+      }
+
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {
         UtterSectionHeader(title: "ようす", subtitle: "状態を切り替えて、表情と動きを確かめられます（設定には保存しません）")
         PetMoodPreview(
