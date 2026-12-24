@@ -21,3 +21,14 @@ extension PetSeason {
     return "\(start.month)月\(start.day)日〜\(end.month)月\(end.day)日"
   }
 }
+
+extension PetSeasonReward {
+  /// 画面に出す報酬の名前
+  func displayName(itemName: (PetItem) -> String) -> String {
+    switch self {
+    case .item(let item): itemName(item)
+    case .furniture(let furniture): furniture.displayName
+    case .points(let points): "\(points.formatted()) ポイント"
+    }
+  }
+}

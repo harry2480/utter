@@ -33,7 +33,23 @@ struct PetSeasonStoreTests {
     #expect(progress.amount == PetPeriodAmount(characterCount: 50, inputCount: 5, dayCount: 2))
     #expect(progress.claimed == [.inputs5])
     #expect(try store.itemProgress().owns(PetItem.santaHat))
-    #expect(try store.diary(from: today, through: today).first?.events == [.season(.christmas)])
+    #expect(
+      try store.diary(from: today, through: today).first?.events == [.season(.item(.santaHat))])
+  }
+
+  @Test("PET-11: 日数のミッションとポイントの報酬も受け取れ、実績とほかのミッションの印と混ざらない")
+  func claimsDaysAndPoints() throws {
+    for index in [2027_02_07, 2027_02_08, 2027_02_09] { try record(5, on: index) }
+    let today = try day(2027_02_09)
+    let points = try store.itemProgress().points
+    #expect(try store.claim(.days3, in: .valentine, today: today) == .points(300))
+    #expect(try store.claim(.inputs15, in: .valentine, today: today) == .points(500))
+    #expect(try store.itemProgress().points == points + 800)
+    #expect(try store.itemProgress().achievementCount == 0)
+    #expect(try store.goalProgress(today: today).claimedMissions.isEmpty)
+    #expect(
+      try store.diary(from: today, through: today).first?.events
+        == [.season(.points(300)), .season(.points(500))])
   }
 
   @Test("PET-11: 期間が終わると受け取れない")

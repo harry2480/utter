@@ -17,6 +17,20 @@ struct PetSeasonTests {
     #expect(PetSeason.current(on: after) == nil)
   }
 
+  @Test("PET-11: 季節のものは、どれもその季節のイベントの報酬になっている")
+  func everySeasonalItemIsReward() {
+    for season in PetSeason.allCases {
+      let rewards = Set(PetSeasonMission.allCases.map(season.reward)).filter {
+        if case .points = $0 { false } else { true }
+      }
+      let items = PetItem.allCases.filter { $0.source == .season(season) }
+      let furniture = PetFurniture.allCases.filter { $0.source == .season(season) }
+      #expect(
+        rewards
+          == Set(items.map(PetSeasonReward.item) + furniture.map(PetSeasonReward.furniture)))
+    }
+  }
+
   @Test("PET-11: 季節のアイテムと家具は、受け取るまで使えず、ポイントでは交換できない")
   func rewards() {
     var progress = PetItemProgress(points: 1_000_000)
