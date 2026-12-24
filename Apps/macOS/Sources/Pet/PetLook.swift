@@ -173,11 +173,13 @@ private struct PetOrnament {
 
   func drawMatureMarks(in context: GraphicsContext) {
     if isFurry {
+      // うさぎは頭が低いため、あごに重ならないよう下げる
+      let top = kind == .rabbit ? 0.78 : 0.74
       var chest = Path()
-      chest.move(to: scale.point(0.36, 0.74))
-      chest.addQuadCurve(to: scale.point(0.5, 0.82), control: scale.point(0.42, 0.88))
-      chest.addQuadCurve(to: scale.point(0.64, 0.74), control: scale.point(0.58, 0.88))
-      chest.addQuadCurve(to: scale.point(0.36, 0.74), control: scale.point(0.5, 0.8))
+      chest.move(to: scale.point(0.36, top))
+      chest.addQuadCurve(to: scale.point(0.5, top + 0.08), control: scale.point(0.42, top + 0.14))
+      chest.addQuadCurve(to: scale.point(0.64, top), control: scale.point(0.58, top + 0.14))
+      chest.addQuadCurve(to: scale.point(0.36, top), control: scale.point(0.5, top + 0.06))
       fill(chest, UtterTheme.petChest, in: context)
     }
     var mark = Path()
