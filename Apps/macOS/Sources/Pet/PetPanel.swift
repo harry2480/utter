@@ -192,7 +192,7 @@ final class PetCornerPresenter: HUDPresenting {
       screens: NSScreen.screens.map(\.visibleFrame))
   }
 
-  /// 設定を読み直して反映する（設定の画面で変えたとき, #319・#332）。HUD を出している間は、隠すときに反映する
+  /// 設定を読み直して反映する（設定の画面で変えたとき, #319・#332。ペットの姿が変わったとき, PET-06）。HUD を出している間は、隠すときに反映する
   func reloadSettings() {
     enqueue(.reload)
   }

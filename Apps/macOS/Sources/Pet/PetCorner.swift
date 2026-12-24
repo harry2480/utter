@@ -75,7 +75,7 @@ struct PetCornerState {
     case show(PetMood)
     /// HUD を隠す。表情は待機に戻す
     case hide
-    /// 設定を読み直す（起動時、設定の画面で変えたとき）
+    /// 設定を読み直す（起動時、設定の画面で変えたとき、ペットの姿が変わったとき）
     case reload
   }
 

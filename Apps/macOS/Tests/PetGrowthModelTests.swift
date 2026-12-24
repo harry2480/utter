@@ -93,7 +93,7 @@ struct PetGrowthModelTests {
     #expect(snapshot?.record.growth.stage == .growing)
     #expect(
       model.evolution
-        == PetGrowthModel.Evolution(
+        == PetGrowthModel.PetAndLook(
           petID: PetKind.dog.rawValue, look: PetLook(stage: .growing)))
 
     // 続けて押しても、次の条件に届くまで進まない
@@ -149,5 +149,9 @@ struct PetGrowthModelTests {
     #expect(count == 2)
     await model.show(.baby, petID: PetKind.dog.rawValue)
     #expect(count == 3)
+    // 同じ段階の別のペットに選び直したときも知らせる
+    settings.value.petID = PetKind.cat.rawValue
+    await model.reload()
+    #expect(count == 4)
   }
 }

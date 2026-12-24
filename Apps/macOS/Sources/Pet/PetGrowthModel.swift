@@ -27,8 +27,8 @@ final class PetGrowthModel {
     }
   }
 
-  /// 進化したペットと、その新しい姿
-  struct Evolution: Equatable {
+  /// どのペットの、どの姿か
+  struct PetAndLook: Equatable {
     let petID: String
     let look: PetLook
   }
@@ -42,7 +42,7 @@ final class PetGrowthModel {
 
   private(set) var state: State = .loading {
     didSet {
-      if Self.look(oldValue) != Self.look(state) { onLookChange?() }
+      if Self.shown(oldValue) != Self.shown(state) { onLookChange?() }
     }
   }
   /// 画面に出すペットの姿が変わったとき（読み込み・選び直し・進化・見た目の変更）に呼ぶ。画面の隅のペットを描き直させる
@@ -58,7 +58,7 @@ final class PetGrowthModel {
   /// 直前の操作に失敗したか。次の操作か読み直しで消える
   private(set) var failure: Failure?
   /// 直前の進化。読み直し・見た目の変更で消える
-  private(set) var evolution: Evolution?
+  private(set) var evolution: PetAndLook?
 
   private let settings: @MainActor () -> AppSettings
   private let openStore: @Sendable () async throws -> PetGrowthStore
@@ -93,7 +93,7 @@ final class PetGrowthModel {
     }
   }
 
-  /// 選んでいるペットの育ち具合を読み直す。画面を開いたときと、ペットを選び直したときに呼ぶ
+  /// 選んでいるペットの育ち具合を読み直す。起動時・画面を開いたとき・ペットを選び直したときに呼ぶ
   func reload() async {
     clearNotices()
     enqueue { _ in }
@@ -102,15 +102,13 @@ final class PetGrowthModel {
 
   /// 選んでいるペット（`petID`）の姿。そのペットの記録をまだ読んでいなければ `nil`。自作のペットも `nil`
   func look(for petID: String) -> PetLook? {
-    guard case .loaded(let snapshot) = state, snapshot.petID == Self.recordID(petID) else {
-      return nil
-    }
-    return Self.look(state)
+    guard let shown = Self.shown(state), shown.petID == Self.recordID(petID) else { return nil }
+    return shown.look
   }
 
-  private static func look(_ state: State) -> PetLook? {
+  private static func shown(_ state: State) -> PetAndLook? {
     guard case .loaded(let snapshot) = state, snapshot.kind != nil else { return nil }
-    return PetLook(record: snapshot.record)
+    return PetAndLook(petID: snapshot.petID, look: PetLook(record: snapshot.record))
   }
 
   /// 次の段階へ進める（PET-06）。条件に届いていなければ何も変わらない
@@ -124,7 +122,7 @@ final class PetGrowthModel {
     if case .loaded(let snapshot) = state, snapshot.petID == petID,
       snapshot.record.growth.stage > stage
     {
-      evolution = Evolution(petID: petID, look: PetLook(record: snapshot.record))
+      evolution = PetAndLook(petID: petID, look: PetLook(record: snapshot.record))
     }
   }
 
