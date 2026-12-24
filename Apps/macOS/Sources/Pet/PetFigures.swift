@@ -2,7 +2,8 @@ import SwiftUI
 
 // 組み込みのペット（PET-02, #318, #330）。一辺 1 の正方形の内側に描き、顔の部品は `PetFace` で共通に描く。
 // 動きではみ出す量（`PetMotion.maximumOverflow`）は枠の内側に描く前提で決めている（テストで確かめる）。
-// 種類を足すときはここに描画を足し、`PetKind` と `PetKind.figure` にケースを足す。
+// 種類を足すときは、描画をここか仲間のファイル（`PetForestFigures.swift` など）に足し、`PetKind`・`PetKind.figure` と、
+// `PetLook.swift` の姿の名前・飾りの位置にケースを足す。ファイルを増やしたら `Specs/UtterMacTests.yml` にも足す。
 
 /// ねこ（#318）。茶トラの顔と体
 struct CatFigure: PetFigure {
