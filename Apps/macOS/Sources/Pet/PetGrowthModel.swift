@@ -35,7 +35,7 @@ final class PetGrowthModel {
     var room = PetRoom.initial
     /// 部屋に入れたペット（PET-10）
     var roomPetIDs: Set<String> = []
-    /// 育成の記録があるペットの着せ替え
+    /// ペットごとの着せ替え。何も付けていないペットは入らない
     var outfits: [String: Set<PetItem>] = [:]
 
     var look: PetLook { PetLook(record: record, outfit: outfit) }
@@ -326,15 +326,15 @@ final class PetGrowthModel {
     _ store: PetGrowthStore, petID: String, today: UsageDate?
   ) throws -> Snapshot {
     let day = try today.flatMap { try store.days(from: $0, through: $0).first }
-    let records = try store.records()
+    let outfits = try store.outfits()
     return Snapshot(
       petID: petID, record: try store.record(for: petID), eggs: try store.eggProgress(),
-      records: records,
+      records: try store.records(),
       todayCharacters: day?.characterCount ?? 0, todayInputs: day?.inputCount ?? 0,
-      items: try store.itemProgress(), outfit: try store.outfit(for: petID),
+      items: try store.itemProgress(), outfit: outfits[petID] ?? [],
       goals: try today.map(store.goalProgress) ?? PetGoalProgress(),
       room: try store.room(), roomPetIDs: try store.roomPetIDs(),
-      outfits: try records.reduce(into: [:]) { $0[$1.key] = try store.outfit(for: $1.key) })
+      outfits: outfits)
   }
 }
 

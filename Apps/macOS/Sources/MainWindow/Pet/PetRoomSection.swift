@@ -27,8 +27,12 @@ struct PetRoomSection: View {
         .labelsHidden()
         .fixedSize()
         Spacer()
-        Button("過ごし方を変える") { turn += 1 }
-          .disabled(residents.isEmpty)
+        Button("過ごし方を変える") {
+          turn += 1
+          // 様子は離れた一覧に出るので、変わったことを読み上げる
+          AccessibilityNotification.Announcement("過ごし方を変えました").post()
+        }
+        .disabled(residents.isEmpty)
       }
       PetRoomScene(room: snapshot.room, time: time, residents: residents, spots: spots)
       UtterCard {

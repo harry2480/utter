@@ -54,6 +54,16 @@ extension PetGrowthStore {
     }
   }
 
+  /// ペットごとに付けているアイテム。何も付けていないペットは入らない
+  public func outfits() throws -> [String: Set<PetItem>] {
+    try database.writer.read {
+      try Row.fetchAll($0, sql: "SELECT petID, itemID FROM petOutfit").reduce(into: [:]) {
+        guard let item = PetItem(rawValue: $1["itemID"]) else { return }
+        $0[$1["petID"], default: []].insert(item)
+      }
+    }
+  }
+
   /// ポイントを使っておやつをあげ、親密度を増やす。足りない・親密度が上限のときは何も書かない
   /// - Returns: あげたか
   @discardableResult

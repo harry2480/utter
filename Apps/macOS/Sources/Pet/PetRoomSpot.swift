@@ -29,7 +29,8 @@ enum PetRoomActivity: Hashable {
     }
   }
 
-  var mood: PetMood { self == .work ? .recognizing : .idle }
+  /// 眠っているときと作業しているときは、目を細めた顔にする
+  var mood: PetMood { self == .sleep || self == .work ? .recognizing : .idle }
 }
 
 /// 部屋のどこで何をしているか。`x`・`y` は `PetRoom` と同じ座標で、ペットの絵の中心
@@ -51,8 +52,8 @@ struct PetRoomSpot: Equatable {
     var activities = (0..<count).map { index in
       index < choices.count ? choices[(index + turn) % choices.count] : .stroll
     }
-    // 夜は、だれかが必ずベッドで眠る
-    if time == .night, places[.bed] != nil, !activities.isEmpty, !activities.contains(.sleep) {
+    // 夜は、だれかが必ずベッドで眠る。1匹だけのときは、過ごし方を変えられるようそのままにする
+    if time == .night, places[.bed] != nil, count > 1, !activities.contains(.sleep) {
       activities[0] = .sleep
     }
     var strollers = 0
@@ -113,18 +114,18 @@ struct PetRoomResident: Identifiable, Equatable {
 }
 
 extension PetGrowthModel.Snapshot {
-  /// 部屋に入れられるペット。育成の記録があるペットと、今選んでいるペット
+  /// 部屋に入れられるペット。育成の記録があるペットと、今選んでいるペットと、もう部屋にいるペット
   /// - Parameter customPets: 今ある自作のペット。消したものは記録が残っていても出さない
   func roomCandidates(
     customPets: [CustomPetID], customName: (CustomPetID) -> String
   ) -> [PetRoomResident] {
-    let ids = Set(records.keys).union([petID])
+    let ids = Set(records.keys).union(roomPetIDs).union([petID])
     let kinds = PetKind.allCases.filter { ids.contains($0.rawValue) }.map { kind in
       PetRoomResident(
         id: kind.rawValue, name: kind.displayName,
         look: PetLook(
           record: records[kind.rawValue] ?? PetGrowthRecord(),
-          outfit: kind.rawValue == petID ? outfit : outfits[kind.rawValue] ?? []))
+          outfit: outfits[kind.rawValue] ?? []))
     }
     return kinds
       + customPets.filter { ids.contains($0.rawValue) }.map {

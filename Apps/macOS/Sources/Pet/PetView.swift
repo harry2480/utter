@@ -18,6 +18,8 @@ struct PetView: View {
   var custom: CustomPetID?
   /// 段階ごとの見た目（PET-06）。`nil` ならふつうの姿。自作のペットの画像には効かない
   var look: PetLook?
+  /// 状態に合わせて動かすか。`false` なら顔つきだけを変える（部屋のように、ずっと出しておく場所で使う）
+  var isAnimated = true
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.customPetImages) private var customPetImages
@@ -25,7 +27,7 @@ struct PetView: View {
   @State private var motionStart: (mood: PetMood, date: Date)?
 
   var body: some View {
-    let appearance = PetAppearance(mood: mood, reduceMotion: reduceMotion)
+    let appearance = PetAppearance(mood: mood, reduceMotion: reduceMotion || !isAnimated)
     // 画像は状態が変わったときだけ選び直す（毎フレームは選ばない）
     let artwork = PetArtwork.resolve(
       kind: kind, custom: custom, mood: mood, cache: customPetImages)

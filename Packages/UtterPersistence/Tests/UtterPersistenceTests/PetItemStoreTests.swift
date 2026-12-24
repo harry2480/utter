@@ -39,6 +39,7 @@ struct PetItemStoreTests {
     #expect(try store.equip(.beret, petID: "cat"))
     #expect(try store.outfit(for: "cat") == [.beret, .roundGlasses])
     #expect(try store.outfit(for: "dog").isEmpty)
+    #expect(try store.outfits() == ["cat": [.beret, .roundGlasses]])
     try store.unequip(.head, petID: "cat")
     #expect(try store.outfit(for: "cat") == [.roundGlasses])
   }

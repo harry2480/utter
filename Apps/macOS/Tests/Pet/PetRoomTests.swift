@@ -26,18 +26,21 @@ struct PetRoomTests {
     }
   }
 
-  @Test("PET-10: 夜はだれかがベッドで眠る。家具をしまうと、その過ごし方はしない")
+  @Test("PET-10: 夜に2匹以上いれば、だれかがベッドで眠る。家具をしまうと、その過ごし方はしない")
   func activitiesFollowFurniture() {
     for turn in 0..<6 {
-      let night = PetRoomSpot.spots(count: 1, in: .initial, time: .night, turn: turn)
-      #expect(night.map(\.activity) == [.sleep])
+      let night = PetRoomSpot.spots(count: 2, in: .initial, time: .night, turn: turn)
+      #expect(night.contains { $0.activity == .sleep })
       let empty = PetRoomSpot.spots(count: 3, in: PetRoom(), time: .night, turn: turn)
       #expect(empty.allSatisfy { $0.activity == .stroll })
     }
-    let day = Set(
-      (0..<6).flatMap { PetRoomSpot.spots(count: 1, in: .initial, time: .day, turn: $0) }
-        .map(\.activity))
-    #expect(day.count == 6)
+    // 1匹だけでも、どの時間帯でも過ごし方を変えられる
+    for time in PetRoomTime.allCases {
+      let activities = (0..<6).flatMap {
+        PetRoomSpot.spots(count: 1, in: .initial, time: time, turn: $0).map(\.activity)
+      }
+      #expect(Set(activities).count == 6)
+    }
   }
 
   @Test("PET-10: 時刻から時間帯を決める")
@@ -75,5 +78,39 @@ struct PetRoomTests {
     await model.setInRoom(false, petID: "cat")
     guard case .loaded(let emptied) = model.state else { return }
     #expect(emptied.roomPetIDs.isEmpty)
+  }
+
+  @Test("PET-10: まだ育てていないペットも、部屋に入れたら選び直しても残る。記録を消すと部屋も最初に戻る")
+  func keepsResidentWithoutRecord() async throws {
+    let store = PetGrowthStore(database: try UtterDatabase.inMemory())
+    try store.equip(.strawHat, petID: "cat")
+    // 部屋に入れたあとで「いぬ」に選び直した状態
+    let model = PetGrowthModel(
+      settings: { AppSettings(petEnabled: true, petID: "dog") }, openStore: { store },
+      calendar: Calendar(identifier: .gregorian))
+    await model.setInRoom(true, petID: "cat")
+    guard case .loaded(let snapshot) = model.state else {
+      Issue.record("記録を読めない")
+      return
+    }
+    let candidates = snapshot.roomCandidates(customPets: []) { _ in "" }
+    #expect(candidates.map(\.id) == ["cat", "dog"])
+    #expect(candidates.first?.look?.outfit == [.strawHat])
+
+    try store.removeAll()
+    await model.reload()
+    guard case .loaded(let cleared) = model.state else { return }
+    #expect(cleared.roomPetIDs.isEmpty)
+    #expect(cleared.room == .initial)
+  }
+
+  @Test("PET-10: 保存を開けないときは、部屋を変えられなかったと知らせる")
+  func reportsFailure() async {
+    struct Unavailable: Error {}
+    let model = PetGrowthModel(
+      settings: { AppSettings(petEnabled: true) }, openStore: { throw Unavailable() },
+      calendar: Calendar(identifier: .gregorian))
+    await model.setInRoom(true, petID: "cat")
+    #expect(model.failure == .room)
   }
 }

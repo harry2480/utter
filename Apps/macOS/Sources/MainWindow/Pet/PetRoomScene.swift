@@ -21,6 +21,8 @@ struct PetRoomScene: View {
         }
       }
       .clipShape(RoundedRectangle(cornerRadius: UtterCornerRadius.card, style: .continuous))
+      // もとの大きさより拡大すると線がぼやける
+      .frame(maxWidth: Double(PetRoom.width))
       .accessibilityHidden(true)
   }
 
@@ -50,7 +52,7 @@ struct PetRoomScene: View {
       ForEach(Array(zip(residents, spots)), id: \.0.id) { resident, spot in
         PetView(
           kind: resident.kind, mood: spot.activity.mood, size: Double(PetRoomSpot.petSize),
-          custom: resident.custom, look: resident.look
+          custom: resident.custom, look: resident.look, isAnimated: false
         )
         .overlay(alignment: .topTrailing) {
           if spot.activity == .sleep {
@@ -62,6 +64,7 @@ struct PetRoomScene: View {
           }
         }
         .position(x: Double(spot.x), y: Double(spot.y))
+        .zIndex(Double(spot.y))
       }
       .animation(reduceMotion ? nil : .easeInOut(duration: 1.2), value: spots)
     }
