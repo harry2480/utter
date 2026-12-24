@@ -135,4 +135,19 @@ struct PetGrowthModelTests {
     #expect(PetLook(record: PetGrowthRecord(growth: growth)).finalForm == .longTalk)
     #expect(PetLook(record: PetGrowthRecord(growth: growth, shownStage: .mature)).finalForm == nil)
   }
+
+  @Test("PET-06: 姿が変わったときだけ知らせる（音声入力のたびには知らせない）")
+  func notifiesLookChange() async {
+    var count = 0
+    model.onLookChange = { count += 1 }
+    await model.reload()
+    #expect(count == 1)
+    for _ in 0..<5 { model.recordInput(characterCount: 1200) }
+    await model.reload()
+    #expect(count == 1)
+    await model.evolve(petID: PetKind.dog.rawValue, from: .baby)
+    #expect(count == 2)
+    await model.show(.baby, petID: PetKind.dog.rawValue)
+    #expect(count == 3)
+  }
 }

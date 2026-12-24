@@ -44,6 +44,19 @@ struct HUDAppearanceTests {
         .cornerPet == nil)
   }
 
+  @Test("PET-06: 選んでいるペットの姿を、HUD の横と画面の隅のどちらにも渡す")
+  func petLook() {
+    let look = PetLook(stage: .mature)
+    let beside = HUDAppearance(settings: AppSettings(petEnabled: true), look: look)
+    #expect(beside.pet?.look == look)
+    let settings = AppSettings(petEnabled: true, petPlacement: .screenCorner)
+    #expect(HUDAppearance(settings: settings, look: look).cornerPet?.look == look)
+
+    var corner = PetCornerState()
+    corner.apply(.reload) { PetCornerSettings(settings: settings, look: look) }
+    #expect(corner.display?.look == look)
+  }
+
   @Test("知らないペットの識別子はねこで出す")
   func unknownPetID() {
     let appearance = HUDAppearance(settings: AppSettings(petEnabled: true, petID: "custom-1"))

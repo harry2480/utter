@@ -13,25 +13,28 @@ struct PetCornerSettings: Equatable {
   let onlyWhileActive: Bool
   /// 利用者が動かした位置（#331）。`nil` なら主画面の右下
   var position: PetPosition?
+  /// 段階ごとの見た目（PET-06）。まだ読んでいない・自作のペットなら `nil`
+  let look: PetLook?
 
   /// 設定から決める。ペットが有効で、置く場所が「画面の隅」のときだけ値を持つ（HUD の横は #320）
-  init?(settings: AppSettings) {
+  init?(settings: AppSettings, look: PetLook? = nil) {
     guard settings.petEnabled, settings.petPlacement == .screenCorner else { return nil }
     self.init(
       kind: PetKind(id: settings.petID), size: settings.petSize,
       onlyWhileActive: settings.petOnlyWhileActive, position: settings.petPosition,
-      custom: CustomPetID(rawValue: settings.petID))
+      custom: CustomPetID(rawValue: settings.petID), look: look)
   }
 
   init(
     kind: PetKind, size: PetSize, onlyWhileActive: Bool, position: PetPosition? = nil,
-    custom: CustomPetID? = nil
+    custom: CustomPetID? = nil, look: PetLook? = nil
   ) {
     self.kind = kind
     self.size = size
     self.custom = custom
     self.onlyWhileActive = onlyWhileActive
     self.position = position
+    self.look = look
   }
 
   /// `mood` のときに出すか。録音中と処理中だけ出す設定なら、待機中は出さない
@@ -40,19 +43,24 @@ struct PetCornerSettings: Equatable {
   }
 }
 
-/// 画面の隅に出す内容。種類・大きさ・表情が同じなら描き直さない
+/// 画面の隅に出す内容。種類・大きさ・表情・姿が同じなら描き直さない
 struct PetCornerDisplay: Equatable {
   let kind: PetKind
   let size: PetSize
   let mood: PetMood
   /// 自作のペット（#333）
   let custom: CustomPetID?
+  /// 段階ごとの見た目（PET-06）
+  let look: PetLook?
 
-  init(kind: PetKind, size: PetSize, mood: PetMood, custom: CustomPetID? = nil) {
+  init(
+    kind: PetKind, size: PetSize, mood: PetMood, custom: CustomPetID? = nil, look: PetLook? = nil
+  ) {
     self.kind = kind
     self.size = size
     self.mood = mood
     self.custom = custom
+    self.look = look
   }
 }
 
@@ -108,7 +116,8 @@ struct PetCornerState {
   var display: PetCornerDisplay? {
     guard let settings, settings.isVisible(mood: mood) else { return nil }
     return PetCornerDisplay(
-      kind: settings.kind, size: settings.size, mood: mood, custom: settings.custom)
+      kind: settings.kind, size: settings.size, mood: mood, custom: settings.custom,
+      look: settings.look)
   }
 }
 

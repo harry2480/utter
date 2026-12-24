@@ -24,15 +24,16 @@ struct HUDAppearance: Equatable {
   }
 
   /// 設定から決める。ペットは有効で、置く場所が「HUD の横」のときだけ出す（画面の隅は #321）
-  init(settings: AppSettings) {
+  /// - Parameter look: 選んでいるペットの、段階ごとの見た目（PET-06）
+  init(settings: AppSettings, look: PetLook? = nil) {
     placement = settings.hudPlacement
     size = settings.hudSize
     if settings.petEnabled, settings.petPlacement == .besideHUD {
       pet = HUDPet(
         kind: PetKind(id: settings.petID), size: settings.petSize,
-        custom: CustomPetID(rawValue: settings.petID))
+        custom: CustomPetID(rawValue: settings.petID), look: look)
     }
-    cornerPet = PetCornerSettings(settings: settings)
+    cornerPet = PetCornerSettings(settings: settings, look: look)
   }
 }
 
@@ -43,11 +44,14 @@ struct HUDPet: Equatable {
   let size: PetSize
   /// 自作のペット（#333）。組み込みのペットなら nil
   let custom: CustomPetID?
+  /// 段階ごとの見た目（PET-06）
+  let look: PetLook?
 
-  init(kind: PetKind, size: PetSize, custom: CustomPetID? = nil) {
+  init(kind: PetKind, size: PetSize, custom: CustomPetID? = nil, look: PetLook? = nil) {
     self.kind = kind
     self.size = size
     self.custom = custom
+    self.look = look
   }
 
   /// HUD とペットの間（ペットの動きの余白とは別）

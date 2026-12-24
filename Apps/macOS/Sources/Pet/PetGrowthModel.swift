@@ -40,7 +40,13 @@ final class PetGrowthModel {
     case unavailable
   }
 
-  private(set) var state: State = .loading
+  private(set) var state: State = .loading {
+    didSet {
+      if Self.look(oldValue) != Self.look(state) { onLookChange?() }
+    }
+  }
+  /// 画面に出すペットの姿が変わったとき（読み込み・選び直し・進化・見た目の変更）に呼ぶ。画面の隅のペットを描き直させる
+  @ObservationIgnored var onLookChange: (@MainActor () -> Void)?
   /// 失敗した操作
   enum Failure: Equatable {
     /// 「育成の記録を消す」
@@ -96,9 +102,14 @@ final class PetGrowthModel {
 
   /// 選んでいるペット（`petID`）の姿。そのペットの記録をまだ読んでいなければ `nil`。自作のペットも `nil`
   func look(for petID: String) -> PetLook? {
-    guard case .loaded(let snapshot) = state, snapshot.petID == Self.recordID(petID),
-      snapshot.kind != nil
-    else { return nil }
+    guard case .loaded(let snapshot) = state, snapshot.petID == Self.recordID(petID) else {
+      return nil
+    }
+    return Self.look(state)
+  }
+
+  private static func look(_ state: State) -> PetLook? {
+    guard case .loaded(let snapshot) = state, snapshot.kind != nil else { return nil }
     return PetLook(record: snapshot.record)
   }
 
