@@ -9,6 +9,8 @@ public enum PetEvent: Hashable, Sendable {
   /// ポイントと交換した
   case item(PetItem)
   case furniture(PetFurniture)
+  /// 季節のイベントの報酬を受け取った
+  case season(PetSeason)
 
   /// 日記に載せるレベルの間隔
   public static let levelStep = 5

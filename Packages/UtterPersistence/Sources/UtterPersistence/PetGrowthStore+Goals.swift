@@ -43,7 +43,7 @@ extension PetGrowthStore {
     }
   }
 
-  private static func addPoints(_ points: Int, in db: Database) throws {
+  static func addPoints(_ points: Int, in db: Database) throws {
     try db.execute(
       sql: """
         INSERT INTO petWallet (id, points) VALUES (1, ?)
@@ -52,22 +52,25 @@ extension PetGrowthStore {
       arguments: [points])
   }
 
-  private static func insertClaim(_ goalID: String, period: Int, in db: Database) throws {
+  static func insertClaim(_ goalID: String, period: Int, in db: Database) throws {
     try db.execute(
       sql: "INSERT INTO petClaim (goalID, period) VALUES (?, ?)", arguments: [goalID, period])
   }
 
+  /// `start` から `end` まで（両端を含む）の音声入力の量
+  static func amount(
+    from start: UsageDate, through end: UsageDate, in db: Database
+  ) throws -> PetPeriodAmount {
+    let days = try Row.fetchAll(
+      db, sql: "SELECT * FROM petDay WHERE dayIndex BETWEEN ? AND ?",
+      arguments: [start.index, end.index])
+    return PetPeriodAmount(
+      characterCount: days.reduce(0) { $0 + $1["characterCount"] },
+      inputCount: days.reduce(0) { $0 + $1["inputCount"] }, dayCount: days.count)
+  }
+
   private static func goalProgress(today: UsageDate, in db: Database) throws -> PetGoalProgress {
     let monday = today.monday ?? today
-    /// `start` から今日までの量
-    func amount(from start: UsageDate) throws -> PetPeriodAmount {
-      let days = try Row.fetchAll(
-        db, sql: "SELECT * FROM petDay WHERE dayIndex BETWEEN ? AND ?",
-        arguments: [start.index, today.index])
-      return PetPeriodAmount(
-        characterCount: days.reduce(0) { $0 + $1["characterCount"] },
-        inputCount: days.reduce(0) { $0 + $1["inputCount"] }, dayCount: days.count)
-    }
     func claims(_ period: Int) throws -> [String] {
       try String.fetchAll(
         db, sql: "SELECT goalID FROM petClaim WHERE period = ?", arguments: [period])
@@ -81,7 +84,8 @@ extension PetGrowthStore {
       maximumStage: try Int.fetchOne(db, sql: "SELECT MAX(stage) FROM petGrowth")
         .flatMap(PetStage.init(rawValue:)) ?? .baby,
       eggPetCount: petIDs.filter { PetEggKind(hatching: $0) != nil }.count,
-      today: try amount(from: today), week: try amount(from: monday),
+      today: try amount(from: today, through: today, in: db),
+      week: try amount(from: monday, through: today, in: db),
       claimedAchievements: Set(try claims(0).compactMap(PetAchievement.init(rawValue:))),
       // 月曜は日と週の始まりが同じなので、日ごとか週ごとかでも分ける
       claimedMissions: Set(daily.filter { !$0.isWeekly } + weekly.filter(\.isWeekly)))

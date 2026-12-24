@@ -39,6 +39,7 @@ extension PetGrowthStore {
       case .achievement(let achievement): ("achievement", achievement.rawValue, nil)
       case .item(let item): ("item", item.rawValue, nil)
       case .furniture(let furniture): ("furniture", furniture.rawValue, nil)
+      case .season(let season): ("season", season.rawValue, nil)
       }
     try db.execute(
       sql: "INSERT INTO petEvent (dayIndex, kind, subject, value) VALUES (?, ?, ?, ?)",
@@ -65,6 +66,7 @@ extension PetGrowthStore {
     case "achievement": PetAchievement(rawValue: subject).map { .achievement($0) }
     case "item": PetItem(rawValue: subject).map { .item($0) }
     case "furniture": PetFurniture(rawValue: subject).map { .furniture($0) }
+    case "season": PetSeason(rawValue: subject).map { .season($0) }
     default: nil
     }
   }
