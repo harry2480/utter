@@ -29,6 +29,23 @@ struct PetDiaryEntryTests {
     #expect(try entry(12, 1, characters: 1, events: [.achievement(.firstInput)]).isMemorable)
   }
 
+  @Test("PET-11: 消した自作のペットには番号を付けず、最終進化の言葉を重ねない")
+  func eventTexts() {
+    let kept = CustomPetID()
+    let removed = CustomPetID()
+    func text(_ event: PetEvent) -> String {
+      event.text(
+        petName: { PetEvent.petName($0, customPets: [kept]) { _ in "自作 1" } },
+        itemName: { _ in "ベレー帽" })
+    }
+    #expect(text(.reachedLevel(petID: kept.rawValue, level: 5)) == "自作 1がレベル 5 になりました")
+    #expect(
+      text(.reachedLevel(petID: removed.rawValue, level: 5)) == "削除した自作のペットがレベル 5 になりました")
+    #expect(text(.evolved(petID: "cat", stage: .growing)) == "ねこが成長期に進化しました")
+    #expect(text(.evolved(petID: "cat", stage: .final)) == "ねこが最終進化しました")
+    #expect(text(.item(.beret)) == "ベレー帽と交換しました")
+  }
+
   @Test("PET-11: 月ごとに合計し、音声入力のなかった日と月は数えない")
   func summarizesMonths() throws {
     let days = try [
@@ -41,6 +58,7 @@ struct PetDiaryEntryTests {
     #expect(months.map(\.characterCount) == [400, 50])
     #expect(months.map(\.dayCount) == [2, 1])
     #expect(months.first?.bestDay == days.first)
+    #expect(PetMonthSummary.summaries(of: Array(days.suffix(1))).isEmpty)
   }
 
   @Test("PET-11: 日付は曜日と一緒に出し、日記は先月の1日から読む")

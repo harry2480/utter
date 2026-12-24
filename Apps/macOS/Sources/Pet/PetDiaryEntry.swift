@@ -16,6 +16,9 @@ extension PetDiaryDay {
   /// ペットの一言
   var message: String {
     if events.contains(where: \.isGrowth) { return "今日は特別な日。ずっとおぼえているよ。" }
+    if events.contains(where: { if case .achievement = $0 { true } else { false } }) {
+      return "目標に届いたね。おめでとう！"
+    }
     if events.contains(where: \.isGift) { return "新しいものをもらったよ。ありがとう！" }
     return switch characterCount {
     case ...0: "今日はゆっくり休もうね。"
@@ -39,6 +42,29 @@ extension PetEvent {
     case .item, .furniture: true
     case .reachedLevel, .evolved, .hatched, .achievement: false
     }
+  }
+}
+
+extension PetEvent {
+  /// 画面に出す文
+  func text(petName: (String) -> String, itemName: (PetItem) -> String) -> String {
+    switch self {
+    case .reachedLevel(let petID, let level): "\(petName(petID))がレベル \(level) になりました"
+    case .evolved(let petID, .final): "\(petName(petID))が最終進化しました"
+    case .evolved(let petID, let stage): "\(petName(petID))が\(stage.displayName)に進化しました"
+    case .hatched(let petID): "たまごから\(petName(petID))が生まれました"
+    case .achievement(let achievement): "実績「\(achievement.displayName)」の報酬を受け取りました"
+    case .item(let item): "\(itemName(item))と交換しました"
+    case .furniture(let furniture): "\(furniture.displayName)と交換しました"
+    }
+  }
+
+  /// できごとのペットの名前。自作のペットの番号は削除すると詰まるので、消したペットに番号を付けると別のペットに見える
+  static func petName(
+    _ petID: String, customPets: [CustomPetID], customName: (CustomPetID) -> String
+  ) -> String {
+    guard let custom = CustomPetID(rawValue: petID) else { return PetKind(id: petID).displayName }
+    return customPets.contains(custom) ? customName(custom) : "削除した自作のペット"
   }
 }
 

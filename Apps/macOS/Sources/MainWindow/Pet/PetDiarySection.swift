@@ -5,6 +5,7 @@ import UtterCore
 struct PetDiarySection: View {
   /// 新しい順
   let days: [PetDiaryDay]
+  let customPets: [CustomPetID]
   let customName: (CustomPetID) -> String
 
   @State private var showsMemorableOnly = false
@@ -18,9 +19,9 @@ struct PetDiarySection: View {
     let shown = showsAll ? entries : Array(entries.prefix(Self.shortCount))
     VStack(alignment: .leading, spacing: UtterSpacing.medium) {
       UtterSectionHeader(
-        title: "日記", subtitle: "先月からの、使った量と育成のできごとだけで作ります。話した内容は残しません")
+        title: "日記", subtitle: "先月から今日までの様子です。ペットを表示している間の、使った量と育成のできごとだけで作り、話した内容は残しません")
       if days.isEmpty {
-        caption("まだ日記がありません。ペットを表示して音声入力をすると、その日の様子が残ります")
+        caption("先月からの日記はまだありません。ペットを表示して音声入力をすると、その日の様子が残ります")
       } else {
         summaries
         Picker("日記の絞り込み", selection: $showsMemorableOnly) {
@@ -47,17 +48,19 @@ struct PetDiarySection: View {
     }
   }
 
-  private var summaries: some View {
+  @ViewBuilder private var summaries: some View {
     let months = PetMonthSummary.summaries(of: days)
-    return UtterCard {
-      ForEach(months) { month in
-        if month != months.first { UtterCardDivider() }
-        UtterValueRow(
-          title: "\(month.month)月の振り返り",
-          detail: "\(month.dayCount) 日・\(month.inputCount.formatted()) 回。"
-            + "いちばん話した日は \(month.bestDay.day.diaryTitle)"
-            + "（\(month.bestDay.characterCount.formatted()) 文字）",
-          value: "\(month.characterCount.formatted()) 文字")
+    if !months.isEmpty {
+      UtterCard {
+        ForEach(months) { month in
+          if month != months.first { UtterCardDivider() }
+          UtterValueRow(
+            title: "\(month.month)月の振り返り",
+            detail: "\(month.dayCount) 日・\(month.inputCount.formatted()) 回。"
+              + "いちばん話した日は \(month.bestDay.day.diaryTitle)"
+              + "（\(month.bestDay.characterCount.formatted()) 文字）",
+            value: "\(month.characterCount.formatted()) 文字")
+        }
       }
     }
   }
@@ -77,30 +80,22 @@ struct PetDiarySection: View {
       }
       Text("「\(entry.message)」").foregroundStyle(UtterTheme.windowText)
       ForEach(Array(entry.events.enumerated()), id: \.offset) { _, event in
-        Label(text(event), systemImage: event.symbol)
-          .font(UtterTypography.caption)
-          .foregroundStyle(UtterTheme.windowSecondaryText)
+        Label {
+          Text(
+            event.text(
+              petName: { PetEvent.petName($0, customPets: customPets, customName: customName) },
+              itemName: \.displayName))
+        } icon: {
+          Image(systemName: event.symbol).accessibilityHidden(true)
+        }
+        .font(UtterTypography.caption)
+        .foregroundStyle(UtterTheme.windowSecondaryText)
       }
     }
     .font(UtterTypography.rowTitle)
     .padding(.vertical, UtterSpacing.small)
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .combine)
-  }
-
-  private func text(_ event: PetEvent) -> String {
-    switch event {
-    case .reachedLevel(let petID, let level): "\(name(petID))がレベル \(level) になりました"
-    case .evolved(let petID, let stage): "\(name(petID))が\(stage.displayName)に進化しました"
-    case .hatched(let petID): "たまごから\(name(petID))が生まれました"
-    case .achievement(let achievement): "実績「\(achievement.displayName)」の報酬を受け取りました"
-    case .item(let item): "\(item.displayName)と交換しました"
-    case .furniture(let furniture): "\(furniture.displayName)と交換しました"
-    }
-  }
-
-  private func name(_ petID: String) -> String {
-    CustomPetID(rawValue: petID).map(customName) ?? PetKind(id: petID).displayName
   }
 
   private func caption(_ text: String) -> some View {
