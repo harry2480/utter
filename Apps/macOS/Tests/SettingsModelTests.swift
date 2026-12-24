@@ -240,8 +240,10 @@ struct SettingsModelTests {
 
     // 打ち始める前に変えた項目は、打ちかけの値を待たずに保存する
     model.form.recordingTrigger = .pushToTalk
-    model.type { model.form.budgetLimit = "" }
     model.type { model.form.excludedAppRows[0].bundleID = "com.example.ban" }
+    model.applicationResignedActive()
+    #expect(store.load().excludedApps == ["com.example.bank"])
+    model.type { model.form.budgetLimit = "" }
     model.applicationResignedActive()
     #expect(store.load().recordingTrigger == .pushToTalk)
     #expect(store.load().monthlyBudget == budget)
@@ -249,7 +251,7 @@ struct SettingsModelTests {
 
     model.type { model.form.budgetLimit = "8000" }
     model.type { model.form.excludedAppRows[0].bundleID = "com.example.vault" }
-    model.applicationResignedActive()
+    model.saveImmediately()
     #expect(store.load().monthlyBudget?.limitAmount == 8000)
     #expect(store.load().excludedApps == ["com.example.vault"])
   }
@@ -513,6 +515,19 @@ struct SettingsModelTests {
     #expect(summary.limitAmount == 20)
     #expect(summary.estimatedSpent == 0)
     #expect(model.exchangeRateNote?.hasPrefix("1 ドル = 150 円") == true)
+
+    // 上限を変えても、読み直すまでは前の上限と前の残りをそろえて出す
+    let limit = model.costDisplay(for: summary).limit
+    model.form.budgetLimit = "6000"
+    #expect(model.save())
+    #expect(model.costDisplay(for: summary).limit == limit)
+    await model.refreshCost()
+    guard case .summary(let updated) = model.cost else {
+      Issue.record("推定費用を表示していない")
+      return
+    }
+    #expect(updated.limitAmount == 40)
+    #expect(model.costDisplay(for: updated).limit != limit)
   }
 
   @Test("AI-05: 円の予算でレートをまだ取れていなければ、推定費用を出さない")
@@ -650,6 +665,18 @@ struct SettingsModelTests {
     try store.save(AppSettings(askHistoryEnabled: true))
     let removals = AskHistoryRemovals()
     let model = askModel(removals)
+    model.disableAskHistory(removingHistory: true)
+    await model.askHistoryRemoval?.value
+
+    #expect(removals.count == 1)
+    #expect(!store.load().askHistoryEnabled)
+  }
+
+  @Test("ASK-08: 履歴をオンにした直後で保存する前でも、消すを選んだら残っている履歴を消す")
+  func disablingUnsavedAskHistoryRemoves() async {
+    let removals = AskHistoryRemovals()
+    let model = askModel(removals)
+    model.form.askHistoryEnabled = true
     model.disableAskHistory(removingHistory: true)
     await model.askHistoryRemoval?.value
 
