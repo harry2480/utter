@@ -102,6 +102,7 @@ struct PetRoomScene: View {
           origin.furniture, origin.x + Int(value.translation.width.rounded()),
           origin.y + Int(value.translation.height.rounded()))
       }
+      .onEnded { _ in dragOrigin = nil }
   }
 
   private var shade: Color {

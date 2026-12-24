@@ -44,7 +44,9 @@ struct PetRoomEditorTests {
   func dragsAlongEdges() throws {
     var editor = PetRoomEditor(room: PetRoom(items: [PetRoom.Item(.sofa, x: 300, y: 240)]))
     editor.choose(.sofa)
+    editor.notify("失敗", isFailure: true)
     editor.drag(toX: 400, y: 20)
+    #expect(!editor.isFailure)
     #expect(item(.sofa, in: editor) == PetRoom.Item(.sofa, x: 400, y: 240))
     editor.drag(toX: 9_999, y: 250)
     #expect(item(.sofa, in: editor) == PetRoom.Item(.sofa, x: 400, y: 250))
