@@ -33,7 +33,7 @@ struct PetActivitySection: View {
           UtterValueRow(
             title: "この\(period.title)", detail: comparison,
             value: Self.text(total.characterCount, total.inputCount, total.dayCount))
-          chart(days, total: total)
+          chart(days)
             .padding(.vertical, UtterSpacing.small)
         }
         UtterCard {
@@ -53,17 +53,22 @@ struct PetActivitySection: View {
 
   private var comparison: String {
     guard let change = activity.change(in: period) else { return "前の\(period.title)の記録はありません" }
+    // 使い始めは前の期間が少なく、増えた割合が大きくなりすぎる
+    guard change < 900 else { return "文字数は、前の\(period.title)の 10 倍以上" }
     return "文字数は、前の\(period.title)より \(change > 0 ? "+" : "")\(change.formatted())%"
   }
 
   private var streak: String {
-    let count = activity.currentStreak
-    return "\(count.formatted()) 日\(count >= PetActivity.dayCount - 1 ? "以上" : "")"
+    let streak = activity.currentStreak
+    return "\(streak.count.formatted()) 日\(streak.isCapped ? "以上" : "")"
   }
 
-  /// VoiceOver では1つの要素として、期間と合計を読む
-  private func chart(_ days: [PetActivity.Day], total: PetActivity.Total) -> some View {
-    Chart(days) { day in
+  /// VoiceOver では1つの要素として、いちばん多い日を読む（合計は上の行で読む）
+  private func chart(_ days: [PetActivity.Day]) -> some View {
+    let best = days.max { $0.characterCount < $1.characterCount }.flatMap {
+      $0.inputCount > 0 ? $0 : nil
+    }
+    return Chart(days) { day in
       BarMark(x: .value("日", day.date, unit: .day), y: .value("文字数", day.characterCount))
         .foregroundStyle(UtterTheme.windowAccent)
     }
@@ -76,7 +81,10 @@ struct PetActivitySection: View {
     .frame(height: 140)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("\(period.title)の文字数のグラフ")
-    .accessibilityValue(Self.text(total.characterCount, total.inputCount, total.dayCount))
+    .accessibilityValue(
+      best.map {
+        "いちばん多い日は \($0.day.diaryTitle)、\($0.characterCount.formatted()) 文字。前の期間との比較は、\(comparison)"
+      } ?? "音声入力なし")
   }
 
   private var heatmap: some View {
@@ -94,7 +102,7 @@ struct PetActivitySection: View {
           }
         }
       }
-      Text("左が古い週、上が月曜です。文字数の多い日ほど濃くなります")
+      Text("左が古い週、上が月曜です。文字数の多い日ほど、色がはっきりします")
         .font(UtterTypography.caption)
         .foregroundStyle(UtterTheme.windowSecondaryText)
     }

@@ -83,10 +83,12 @@ struct PetActivity: Equatable, Sendable {
     return Int((Double(current) / Double(previous) * 100 - 100).rounded())
   }
 
-  /// 今日か昨日まで続いている、音声入力をした日の数。読んだ日数までしか数えない
-  var currentStreak: Int {
+  /// 今日か昨日まで続いている、音声入力をした日の数。
+  /// `isCapped` は、読んだ日の先頭まで続いていて、それより前にも続いているかもしれないこと
+  var currentStreak: (count: Int, isCapped: Bool) {
     let past = days.last?.inputCount == 0 ? days.dropLast() : days[...]
-    return past.reversed().prefix { $0.inputCount > 0 }.count
+    let count = past.reversed().prefix { $0.inputCount > 0 }.count
+    return (count, count > 0 && count == past.count)
   }
 
   /// 濃淡の段階。0 は音声入力なし、1〜4 は多いほど濃い
