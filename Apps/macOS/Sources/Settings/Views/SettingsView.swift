@@ -58,9 +58,15 @@ struct SettingsView: View {
   var body: some View {
     VStack(spacing: 0) {
       // 本体のサイドバーと二重にならないよう、タブは上部に横に並べる（#324）
+      searchField
       topTabs
       Divider()
-      detailArea
+      if navigation.isSearching {
+        SettingsSearchResults(items: foundItems, open: open)
+      } else {
+        detailArea
+          .environment(\.settingsSection, navigation.section)
+      }
       if model.saveFailed || !model.issues.isEmpty {
         Divider()
         SettingsFooter(model: model)
@@ -78,7 +84,10 @@ struct SettingsView: View {
       model.followStoreChanges()
       Task { await model.refreshCost() }
     }
-    .onDisappear { model.screenDisappeared() }
+    .onDisappear {
+      model.screenDisappeared()
+      navigation.screenDisappeared()
+    }
     .onChange(of: model.costInputsVersion) {
       Task {
         // 内訳と今月の合計を同じ時点でそろえる（合計だけ新しいと「内訳に含まれない分」が多く出る）
@@ -92,6 +101,35 @@ struct SettingsView: View {
     .onReceive(
       NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)
     ) { _ in model.applicationResignedActive() }
+  }
+
+  private var searchField: some View {
+    TextField(
+      "設定を探す", text: Binding(get: { navigation.searchText }, set: { navigation.searchText = $0 }),
+      prompt: Text("設定を探す（例：ショートカット、履歴）")
+    )
+    .labelsHidden()
+    .textFieldStyle(.roundedBorder)
+    .onSubmit { if let first = foundItems.first { open(first) } }
+    .onExitCommand { navigation.searchText = "" }
+    .padding(.horizontal, 12)
+    .padding(.top, 12)
+  }
+
+  private var foundItems: [SettingsSearchItem] {
+    SettingsSearchItem.matching(navigation.searchText, hasSpeechModel: speechModel != nil)
+  }
+
+  /// 見つけた項目がある場所を開く
+  private func open(_ item: SettingsSearchItem) {
+    Task {
+      await navigation.show(item) {
+        // 料金と使用量は読み終えると背が伸びるため、下のまとまりへ送った位置がずれないよう、先に読んでおく
+        guard item.tab == .ai else { return }
+        if model.cost == .loading { await model.refreshCost() }
+        if usageStatistics.state == .loading { await usageStatistics.reload() }
+      }
+    }
   }
 
   private var detailArea: some View {
@@ -124,14 +162,19 @@ struct SettingsView: View {
         .frame(minHeight: 32, alignment: .leading)
         .padding(.horizontal, 10)
         .background(
-          navigation.selection == tab ? Color.primary.opacity(0.1) : Color.clear,
+          isSelected(tab) ? Color.primary.opacity(0.1) : Color.clear,
           in: RoundedRectangle(cornerRadius: 8, style: .continuous)
         )
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
-    .fontWeight(navigation.selection == tab ? .bold : .regular)
-    .accessibilityAddTraits(navigation.selection == tab ? .isSelected : [])
+    .fontWeight(isSelected(tab) ? .bold : .regular)
+    .accessibilityAddTraits(isSelected(tab) ? .isSelected : [])
+  }
+
+  /// 探している間は、どのタブも選んでいない見た目にする
+  private func isSelected(_ tab: SettingsTab) -> Bool {
+    !navigation.isSearching && navigation.selection == tab
   }
 
   @ViewBuilder private var detail: some View {
