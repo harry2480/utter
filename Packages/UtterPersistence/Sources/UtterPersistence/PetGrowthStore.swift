@@ -142,7 +142,7 @@ public struct PetGrowthStore: Sendable {
   /// 育成の記録をすべて消す（「育成の記録を消す」）。使用量の統計・ペットの設定・自作の画像は消さない
   public func removeAll() throws {
     try database.writer.write { db in
-      for table in ["petGrowth", "petWallet", "petDay", "petEgg"] {
+      for table in ["petGrowth", "petWallet", "petDay", "petEgg", "petItem", "petOutfit"] {
         try db.execute(sql: "DELETE FROM \(table)")
       }
     }

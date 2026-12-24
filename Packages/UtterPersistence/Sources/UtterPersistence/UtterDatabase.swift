@@ -181,6 +181,18 @@ public struct UtterDatabase: Sendable {
         table.column("inputCount", .integer).notNull()
       }
     }
+    // ペットの着せ替え（PET-08）。ポイントと交換したアイテムと、ペットごとに付けているアイテムだけを持つ
+    migrator.registerMigration("v12") { db in
+      try db.create(table: "petItem") { table in
+        table.column("itemID", .text).primaryKey()
+      }
+      try db.create(table: "petOutfit") { table in
+        table.column("petID", .text).notNull()
+        table.column("slot", .text).notNull()
+        table.column("itemID", .text).notNull()
+        table.primaryKey(["petID", "slot"])
+      }
+    }
     return migrator
   }
 }
