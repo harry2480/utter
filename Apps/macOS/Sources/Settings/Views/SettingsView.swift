@@ -574,7 +574,8 @@ private struct TextSettingsTab: View {
   static let fallbackCaption = [
     "Claude か ChatGPT（ChatGPT プラン）で失敗したら、もう一方で1回だけ整え直します。",
     "切り替え先へは、その送信先への送信を許可していて、API キー（Claude）またはサインインとモデル（ChatGPT）が",
-    "そろい、月の上限を入れたときは Claude の単価もあって上限に収まるときだけ送ります。そろわなければ、この Mac の中で整えます。",
+    "そろったときだけ送ります。月の上限を入れたときは、Claude へは単価もあって上限に収まるときだけ送ります",
+    "（ChatGPT プランには月の上限を使いません）。送れなければ、この Mac の中で整えます。",
     "「ChatGPT（API キー）」へは切り替えません。",
   ].joined()
 
