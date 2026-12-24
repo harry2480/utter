@@ -27,11 +27,10 @@ public protocol HUDRefreshScheduling: AnyObject {
 ///
 /// 状態と通知のほかに、次を表示に添える（REC-03, REC-05）。セッションごとの値は渡したセッションの間だけ使い、別のセッションでは捨てる。
 /// - 録音の経過時間（最大録音時間で止める）。録音中は1秒の区切りごとに `HUDRefreshScheduling` で更新を予約する
-/// - 録音開始時のセッションの設定（`recordSessionDetails(_:for:)`。整形モード・アプリ別スタイル・音声認識の種別）
+/// - 録音開始時に決めた音声認識の種別（`recordSpeechRecognition(_:for:)`。クラウドへ音声を送る間の送信先に使う）
 /// - 録音中の入力音量（`updateInputLevel(_:for:)`。点灯する本数が変わったときだけ表示を更新する）
 /// - 録音中の音量の履歴（`updateInputLevel(samples:for:)`。チャンクごとに足し、表示の更新は `levelHistoryRefreshInterval` ごとに間引く）
 /// - クラウド整形の送信先（`recordRefinementDestination(_:for:)`。整形中だけ）
-/// - 停止・キャンセルのキー（`updateKeyHints(_:)`。セッションによらない）
 /// - 挿入先のアプリ名（`recordInsertion(_:for:)`。挿入を終えた後にしばらく残す）
 @MainActor
 public final class HUDController {
@@ -57,8 +56,8 @@ public final class HUDController {
   private var transcript: HUDTranscript?
   /// 反映済みの状態
   private var phase: SessionPhase = .idle
-  /// 録音開始時に知らされたセッションの設定。表示中のセッションと同じときだけ使う
-  private var details: (session: SessionID, details: HUDSessionDetails)?
+  /// 録音開始時に知らされた音声認識の種別。表示中のセッションと同じときだけ使う
+  private var speechRecognition: (session: SessionID, kind: HUDSpeechRecognitionKind)?
   /// 表示中のセッションの録音中の入力音量
   private var inputLevel: HUDInputLevel?
   /// 表示中のセッションの録音中の音量の履歴。録音中のチャンクを受け取ってから持つ
@@ -67,8 +66,6 @@ public final class HUDController {
   private var levelHistoryRefreshedAt: ContinuousClock.Instant?
   /// 表示中のセッションのクラウド整形の送信先
   private var refinementDestination: CloudAIProviderKind?
-  /// 停止・キャンセルのキー
-  private var keyHints = HUDKeyHints()
 
   /// - Parameters:
   ///   - now: 現在時刻。テストでは固定・手動で進める時刻を渡す
@@ -157,12 +154,14 @@ public final class HUDController {
     refresh()
   }
 
-  /// 録音開始時のセッションの設定を知らせる（REC-03）。録音中のチップに出す。
+  /// 録音開始時に決めた音声認識の種別を知らせる（REC-03, AC-06）。クラウドなら、認識中に送信先を出す。
   ///
   /// 状態機械でセッションを始めた直後に呼ぶ。`update(from:)` で反映する前に呼んでもよい（反映したときから使う）。
   /// 別のセッションを反映したら捨てる
-  public func recordSessionDetails(_ details: HUDSessionDetails, for session: SessionID) {
-    self.details = (session, details)
+  public func recordSpeechRecognition(
+    _ kind: HUDSpeechRecognitionKind, for session: SessionID
+  ) {
+    speechRecognition = (session, kind)
     refresh()
   }
 
@@ -210,13 +209,6 @@ public final class HUDController {
     refresh()
   }
 
-  /// 停止・キャンセルに使えるキーを反映する（REC-01, REC-02）。ショートカットの登録・Esc の捕捉の状態が変わるたびに呼ぶ
-  public func updateKeyHints(_ hints: HUDKeyHints) {
-    guard hints != keyHints else { return }
-    keyHints = hints
-    refresh()
-  }
-
   /// 挿入中のセッションの挿入先を知らせる（REC-03）。
   ///
   /// 条件は `HUDState.recordInsertion(_:for:)` を参照
@@ -227,14 +219,13 @@ public final class HUDController {
 
   /// 表示中のセッションについて、状態以外に表示に添える情報
   private func sessionInfo(at now: ContinuousClock.Instant) -> HUDSessionInfo {
-    let currentDetails = details.flatMap { $0.session == sessionID ? $0.details : nil }
+    let currentKind = speechRecognition.flatMap { $0.session == sessionID ? $0.kind : nil }
     return HUDSessionInfo(
-      details: currentDetails,
+      speechRecognition: currentKind ?? .local,
       recordingTime: state.recordingTime(at: now),
       inputLevel: inputLevel,
       levelHistory: levelHistory,
-      refinementDestination: refinementDestination,
-      keyHints: keyHints)
+      refinementDestination: refinementDestination)
   }
 
   private func refresh() {

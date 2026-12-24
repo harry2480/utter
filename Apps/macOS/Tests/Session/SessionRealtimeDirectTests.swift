@@ -42,7 +42,7 @@ private final class SelectedCloudRecognition: SessionCloudSpeechRecognizing {
 struct SessionRealtimeDirectTests {
   private static let fieldID = InsertionTargetID(rawValue: "field")
   private static let app = "com.example.editor"
-  private static let unsupportedNotice = "この入力先は Realtime Direct に対応していないため、停止後にまとめて入力します"
+  private static let unsupportedNotice = "この入力先は「話しながら入れる」に対応していないため、停止後にまとめて入力します"
 
   let clock = ManualClock()
   let presenter = StubHUDPresenter()
@@ -263,7 +263,7 @@ struct SessionRealtimeDirectTests {
     }
     let session = coordinator(writer: writer(excludedApps: secureField ? [] : [Self.app]))
     await start(session)
-    #expect(presenter.current?.messages == ["入力先が機密入力のため、Realtime Direct を使いません"])
+    #expect(presenter.current?.messages == ["入力先が機密入力のため、「話しながら入れる」を使いません"])
 
     recognizer.send(.confirmed("秘密"), to: 0)
     session.toggle()
@@ -289,7 +289,7 @@ struct SessionRealtimeDirectTests {
     #expect(field.value == "メモ: ")
     #expect(log.previews.isEmpty)
     #expect(inserter.inserted.map(\.text) == ["こんにちは。"])
-    #expect(showedNotice("入力欄の変更などを検知したため、Realtime Direct をやめて停止後にまとめて入力します"))
+    #expect(showedNotice("入力欄の変更などを検知したため、「話しながら入れる」をやめて停止後にまとめて入力します"))
   }
 
   @Test("AC-15, AC-09: 書き込んだ後に範囲外を編集されたら書き込みを残し、全体をプレビューに出して一括挿入しない")
@@ -313,7 +313,7 @@ struct SessionRealtimeDirectTests {
       log.previews == [
         .preview("こんにちは。今日は", .realtimeDirectStopped(.fieldChanged, wroteText: true))
       ])
-    #expect(showedNotice("入力欄の変更などを検知したため、Realtime Direct の入力を途中でやめました"))
+    #expect(showedNotice("入力欄の変更などを検知したため、話しながら入れるのを途中でやめました"))
     // 範囲を確かめられないため、取り消しは出さない
     #expect(!session.canUndoRealtimeDirect)
   }
@@ -372,7 +372,7 @@ struct SessionRealtimeDirectTests {
     await start(session)
     #expect(
       presenter.current?.messages == [
-        "クラウド音声認識では Realtime Direct を使えないため、停止後にまとめて入力します"
+        "クラウド音声認識では「話しながら入れる」を使えないため、停止後にまとめて入力します"
       ])
 
     session.toggle()

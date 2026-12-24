@@ -5,7 +5,8 @@ import UtterCore
 ///
 /// - 録音中: 動く波形と経過時間だけのカプセル（#310）。波形の本数は固定（`HUDWaveform`）で、波形の更新でパネルの大きさは変わらない。
 ///   「動きを減らす」の設定のときは波形を動かさず、同じ場所にレベルメーターを出す
-/// - 認識中・整形中・挿入中: スピナーと文言のカプセル。クラウドへ送る間だけ送信先のチップを出す（#327）。
+/// - 認識中・整形中・挿入中: スピナーと文言のカプセル。クラウドへ送る間だけ、文言の下に送信先を出す（#327）。
+///   認識中・整形中は右端に「キャンセル（入れません）」のボタンを出す
 ///   「動きを減らす」の設定のときはスピナーの代わりに動かない記号を出す
 /// - 入力完了: チェックと文言のカプセル（#327）
 /// - 失敗・通知だけを残している間、または処理中・入力完了に通知が重なったとき: 理由を出す広がったカード（#327）
@@ -15,7 +16,7 @@ import UtterCore
 /// Realtime Preview（2.2節, AC-03）の認識テキストは、確定済みは通常の色、暫定は淡い色と点線の下線
 /// （かな漢字変換の未確定文字と同じ見せ方）で区別する。長くなったら新しい側を残して先頭を省く。
 /// 要素のラベルは `accessibilityLabel` だけで、認識テキストを VoiceOver に読ませない（録音中の読み上げがマイクに入るため）。
-/// 操作部品は置かない（パネルはクリックを受けない）。
+/// パネルはクリックを受けない。キャンセルのボタンは絵だけを描き、クリックは `HUDCancelPanel` が受ける。
 struct HUDView: View {
   /// 認識テキストの最大行数（仮置き。幅 240〜300pt で、入力先の画面を大きく覆わない程度）
   private static let transcriptLineLimit = 3
@@ -31,9 +32,14 @@ struct HUDView: View {
   /// 小さめのときの波形の幅（バー 40 本 × 1.25pt と間隔 0.75pt が収まる幅。経過時間「00:00」を省かずに並べる）
   private static let smallWaveformWidth: CGFloat = 80
 
+  /// キャンセルのボタンの一辺
+  private static let cancelButtonSide: CGFloat = 22
+
   let presentation: HUDPresentation
   /// カプセル・枠・カードの幅
   var size: HUDSize = .small
+  /// キャンセルのボタンの枠（パネルの中身の座標）が決まった・変わったときに呼ぶ
+  var onCancelFrameChange: (CGRect) -> Void = { _ in }
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
@@ -94,12 +100,9 @@ struct HUDView: View {
             .fixedSize()
         }
       } else {
-        // 入力完了の「〇〇 に入れました（反映を確認できません）」の但し書きを省かないよう、折り返して全文を出す
-        Text(presentation.title)
-          .font(.headline)
-          .fixedSize(horizontal: false, vertical: true)
+        titleBlock(layout)
         Spacer(minLength: 0)
-        destinationChip(layout)
+        cancelButton
       }
     }
     .padding(.horizontal, 16)
@@ -115,11 +118,10 @@ struct HUDView: View {
       HStack(alignment: .firstTextBaseline, spacing: 10) {
         symbol(layout.symbol)
           .frame(width: 18)
-        Text(presentation.title)
-          .font(.headline)
-          .fixedSize(horizontal: false, vertical: true)
+        titleBlock(layout)
         Spacer(minLength: 0)
-        destinationChip(layout)
+        cancelButton
+          .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
       }
       // 録音停止（または失敗の理由）と整形の退避の通知が重なると複数行になる（REC-05, AC-16）。
       // 文言は HUDPresentation の決まった文で、通知の数も限られるため、行数で切らずに全文を出す
@@ -158,18 +160,36 @@ struct HUDView: View {
     }
   }
 
-  /// 送信先のチップ（クラウドへ送る間だけ）
+  /// 1行目の文言と、クラウドへ送る間だけその下に出す送信先。
+  /// 入力完了の「〇〇 に入れました（反映を確認できません）」の但し書きを省かないよう、折り返して全文を出す
+  private func titleBlock(_ layout: HUDLayout) -> some View {
+    VStack(alignment: .leading, spacing: 1) {
+      Text(presentation.title)
+        .font(.headline)
+        .fixedSize(horizontal: false, vertical: true)
+      if layout.showsDestination, let destination = presentation.destination {
+        Text(destination)
+          .font(.system(size: 11))
+          .lineLimit(1)
+          .foregroundStyle(UtterTheme.hudWarning)
+      }
+    }
+  }
+
+  /// 「キャンセル（入れません）」のボタンの絵（認識中・整形中だけ）。クリックは、同じ枠に重ねた `HUDCancelPanel` が受ける
   @ViewBuilder
-  private func destinationChip(_ layout: HUDLayout) -> some View {
-    if layout.showsDestination, let destination = presentation.destination {
-      Text(destination)
-        .font(.caption)
-        .lineLimit(1)
-        .fixedSize()
-        .foregroundStyle(UtterTheme.hudWarning)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 2)
-        .background(UtterTheme.hudWarningFill, in: Capsule())
+  private var cancelButton: some View {
+    if presentation.canCancel {
+      Image(systemName: "xmark")
+        .font(.system(size: 9, weight: .bold))
+        .foregroundStyle(UtterTheme.hudBody)
+        .frame(width: Self.cancelButtonSide, height: Self.cancelButtonSide)
+        .background(UtterTheme.hudRaised, in: Circle())
+        .onGeometryChange(for: CGRect.self) {
+          $0.frame(in: .global)
+        } action: {
+          onCancelFrameChange($0)
+        }
     }
   }
 

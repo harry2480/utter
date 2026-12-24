@@ -23,8 +23,6 @@ final class ShortcutCoordinator {
   @ObservationIgnored private var permissionTimer: Timer?
   /// 起動引数の割当（Debug ビルドだけ）を使い、設定の変更に従わないか
   @ObservationIgnored private let usesDebugSetting: Bool
-  /// HUD に出す停止・キャンセルのキーが変わりうるとき（状態を読み直すたび）に呼ぶ
-  @ObservationIgnored private let onKeyHintsChange: @MainActor (HUDKeyHints) -> Void
   /// 状態を読み直すたびに呼ぶ。セッション中に変わった割当を待機に戻ってから登録したときに、
   /// Edit Mode のショートカットを登録し直すために使う（`ShortcutAssignments.recordingRegistrationDidChange()`）
   @ObservationIgnored var onStatusChange: (@MainActor () -> Void)?
@@ -38,7 +36,6 @@ final class ShortcutCoordinator {
   ///   - registrar: ホットキーの登録。Edit Mode のショートカット（`EditModeShortcut`）と同じものを渡す
   ///   - currentPhase: セッションの現在の状態
   ///   - perform: 実行するセッション操作
-  ///   - onKeyHintsChange: HUD に出す停止・キャンセルのキー（REC-03）。状態を読み直すたびに呼ぶ
   ///   - tapFactory: イベントタップの作成。テストは Stub を渡す
   ///   - permissions: イベントタップの権限の確認。テストは Stub を渡す
   ///   - systemShortcuts: 競合を検出する相手（有効なシステムのショートカット）。テストは固定の一覧を渡す
@@ -48,13 +45,11 @@ final class ShortcutCoordinator {
     registrar: any HotKeyRegistering,
     currentPhase: @escaping @MainActor () -> SessionPhase,
     perform: @escaping @MainActor (ShortcutCommand) -> Void,
-    onKeyHintsChange: @escaping @MainActor (HUDKeyHints) -> Void = { _ in },
     tapFactory: any KeyEventTapFactory = CGKeyEventTapFactory(),
     permissions: any EventTapPermissionChecking = SystemEventTapPermissions(),
     systemShortcuts: @escaping () -> [ShortcutBinding] = SystemShortcuts.loadEnabledBindings,
     isRecordingShortcut: @escaping @MainActor () -> Bool = { ShortcutRecordingActivity.isActive }
   ) {
-    self.onKeyHintsChange = onKeyHintsChange
     let debugSetting = Self.debugSetting()
     usesDebugSetting = debugSetting != nil
     let controller = GlobalShortcutController(
@@ -149,7 +144,6 @@ final class ShortcutCoordinator {
     status = controller.status
     escapeStatus = controller.escapeStatus
     updatePermissionTimer(usesEventTaps: controller.usesEventTaps)
-    onKeyHintsChange(HUDKeyHints(status: status, escapeStatus: escapeStatus))
     onStatusChange?()
   }
 
