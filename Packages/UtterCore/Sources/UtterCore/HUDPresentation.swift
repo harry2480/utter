@@ -32,6 +32,8 @@ public struct HUDPresentation: Hashable, Sendable {
   public let stage: HUDProcessingStage?
   /// クラウドへ送る間の送信先（例: `Claude へ送信`）。ローカルで処理する間は `nil`
   public let destination: String?
+  /// 「キャンセル（入れません）」のボタンを出すか。音声を閉じた後で、まだ入れ始めていない間（認識中・整形中）だけ
+  public let canCancel: Bool
   /// 停止・キャンセルのキーの案内。キャンセルが効く間（録音中・認識中・整形中）だけ持つ
   public let keyHints: [HUDKeyHint]
 
@@ -79,6 +81,7 @@ public struct HUDPresentation: Hashable, Sendable {
     }
     stage = status.flatMap(Self.stage(for:))
     destination = status.flatMap { Self.destination(for: $0, info: info) }
+    canCancel = status == .recognizing || status == .refining
     keyHints = status.map { Self.keyHints(for: $0, hints: info.keyHints) } ?? []
   }
 
@@ -280,15 +283,15 @@ public struct HUDPresentation: Hashable, Sendable {
   private static func realtimeDirectText(for fallback: RealtimeDirectFallbackNotice) -> String {
     switch fallback {
     case .unsupportedTarget:
-      "この入力先は Realtime Direct に対応していないため、停止後にまとめて入力します"
+      "この入力先は「話しながら入れる」に対応していないため、停止後にまとめて入力します"
     case .sensitiveInput:
-      "入力先が機密入力のため、Realtime Direct を使いません"
+      "入力先が機密入力のため、「話しながら入れる」を使いません"
     case .cloudSpeechRecognition:
-      "クラウド音声認識では Realtime Direct を使えないため、停止後にまとめて入力します"
+      "クラウド音声認識では「話しながら入れる」を使えないため、停止後にまとめて入力します"
     case .stoppedBeforeWriting:
-      "入力欄の変更などを検知したため、Realtime Direct をやめて停止後にまとめて入力します"
+      "入力欄の変更などを検知したため、「話しながら入れる」をやめて停止後にまとめて入力します"
     case .stoppedAfterWriting:
-      "入力欄の変更などを検知したため、Realtime Direct の入力を途中でやめました"
+      "入力欄の変更などを検知したため、話しながら入れるのを途中でやめました"
     }
   }
 
