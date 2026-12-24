@@ -155,10 +155,13 @@ final class SettingsModel {
     return "\(text)（\(String(day.year))/\(day.month)/\(day.day) 公表）"
   }
 
-  /// 今月の推定費用の表示（円の予算なら円を並べる）。保存済みの設定のレートと上限を使う
+  /// 今月の推定費用の表示（円の予算なら円を並べる）。
+  /// 読み直している間に新しい上限と前の残りを並べないよう、その費用を読んだときの設定のレートと上限を使う
   func costDisplay(for summary: EstimatedCostSummary) -> CostDisplay {
-    CostDisplay(summary: summary, settings: saved)
+    CostDisplay(summary: summary, settings: costSettings ?? saved)
   }
+  /// `cost` を読んだときの設定
+  private var costSettings: AppSettings?
   /// 推定費用の読み込みの世代。古い読み込みの結果で新しい表示を上書きしない
   private var costGeneration = 0
   /// 保存先の変更を受けているか（`followStoreChanges()`）
@@ -225,11 +228,9 @@ final class SettingsModel {
     save()
   }
 
-  /// ほかのアプリに移ったときの保存。値をコピーしに行く途中で上限や除外が外れないよう、欄を空にしている間は保存しない
+  /// ほかのアプリに移ったときの保存。値をコピーしに行く途中で上限や除外が外れないよう、打ちかけの文字は打ち終えるまで保存しない
   func applicationResignedActive() {
-    let clearsBudget = form.budgetLimit.isEmpty && saved.monthlyBudget != nil
-    guard !hasUncommittedText || !(clearsBudget || form.excludedAppRows.contains(where: \.isBlank))
-    else { return }
+    guard !hasUncommittedText else { return }
     saveImmediately()
   }
 
@@ -381,9 +382,8 @@ final class SettingsModel {
       }
     }
     saveFailed = false
-    // 履歴をオフにして保存したら、選んだときだけ残っている履歴を消す（ASK-08）。
-    // 保存済みの値で判定し、ほかの画面で先にオフにしていたときは消さない
-    if latest.askHistoryEnabled, !settings.askHistoryEnabled, removingAskHistory {
+    // 消すと確かめたときだけ、残っている履歴を消す（ASK-08）。オンにした直後で保存先がまだオフのままでも消す
+    if removingAskHistory, !settings.askHistoryEnabled {
       startAskHistoryRemoval()
     } else if settings.askHistoryEnabled, askHistoryRemovalState == .failed {
       // 履歴を使い直すと決めたら、消せなかった知らせと再試行を下げる
@@ -449,9 +449,10 @@ final class SettingsModel {
   func refreshCost() async {
     costGeneration += 1
     let generation = costGeneration
+    let settings = saved
     let configuration: CloudCostBridge.Configuration
     do throws(CloudCostBridge.Unavailable) {
-      configuration = try CloudCostBridge.configuration(for: saved, at: now(), in: calendar)
+      configuration = try CloudCostBridge.configuration(for: settings, at: now(), in: calendar)
     } catch {
       cost = .unavailable(error)
       return
@@ -486,6 +487,7 @@ final class SettingsModel {
       self.usageStore = store
     }
     guard generation == costGeneration else { return }
+    costSettings = settings
     cost = result.state
   }
 }
