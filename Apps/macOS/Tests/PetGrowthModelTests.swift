@@ -79,7 +79,7 @@ struct PetGrowthModelTests {
     #expect(model.state == .unavailable)
     #expect(model.failure == .removal)
     await model.reload()
-    await model.evolve(from: .baby)
+    await model.evolve(petID: PetKind.dog.rawValue, from: .baby)
     #expect(model.failure == .change)
     await model.reload()
     #expect(model.failure == nil)
@@ -89,19 +89,50 @@ struct PetGrowthModelTests {
   func evolves() async {
     // 経験値 220+240+260+280 でレベル5、親密度は1回ごとに1
     for _ in 0..<5 { model.recordInput(characterCount: 1200) }
-    await model.evolve(from: .baby)
+    await model.evolve(petID: PetKind.dog.rawValue, from: .baby)
     #expect(snapshot?.record.growth.stage == .growing)
-    #expect(model.evolved == PetLook(stage: .growing))
+    #expect(
+      model.evolution
+        == PetGrowthModel.Evolution(
+          petID: PetKind.dog.rawValue, look: PetLook(stage: .growing)))
 
     // 続けて押しても、次の条件に届くまで進まない
-    await model.evolve(from: .growing)
+    await model.evolve(petID: PetKind.dog.rawValue, from: .growing)
     #expect(snapshot?.record.growth.stage == .growing)
-    #expect(model.evolved == nil)
+    #expect(model.evolution == nil)
 
     let level = snapshot?.record.growth.level
-    await model.show(.baby)
-    #expect(snapshot.map { PetLook(record: $0.record) } == PetLook(stage: .baby))
+    await model.show(.baby, petID: PetKind.dog.rawValue)
+    #expect(model.look(for: PetKind.dog.rawValue) == PetLook(stage: .baby))
     #expect(snapshot?.record.growth.stage == .growing)
     #expect(snapshot?.record.growth.level == level)
+  }
+
+  @Test("PET-06: ペットを選び直しても、前のペットの記録で新しいペットの姿を描かず、進化もさせない")
+  func keepsPetsApart() async throws {
+    for _ in 0..<5 { model.recordInput(characterCount: 1200) }
+    await model.evolve(petID: PetKind.dog.rawValue, from: .baby)
+    #expect(model.look(for: PetKind.dog.rawValue) == PetLook(stage: .growing))
+    // 読み直すまでは、選び直したペットの姿は分からない
+    settings.value.petID = PetKind.cat.rawValue
+    #expect(model.look(for: PetKind.cat.rawValue) == nil)
+    await model.reload()
+    #expect(model.look(for: PetKind.cat.rawValue) == PetLook(stage: .baby))
+    #expect(model.evolution == nil)
+    #expect(try store.record(for: PetKind.dog.rawValue).growth.stage == .growing)
+
+    // 自作のペットは進化しないので、段階の姿を持たない
+    let custom = CustomPetID().rawValue
+    settings.value.petID = custom
+    await model.reload()
+    #expect(snapshot?.petID == custom)
+    #expect(model.look(for: custom) == nil)
+  }
+
+  @Test("PET-06: 最終進化から前の段階に戻した姿は、最終進化の飾りを持たない")
+  func lookOfEarlierStage() {
+    let growth = PetGrowth(level: 30, experience: 0, bond: 80, stage: .final, finalForm: .longTalk)
+    #expect(PetLook(record: PetGrowthRecord(growth: growth)).finalForm == .longTalk)
+    #expect(PetLook(record: PetGrowthRecord(growth: growth, shownStage: .mature)).finalForm == nil)
   }
 }

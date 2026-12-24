@@ -12,12 +12,6 @@ struct PetScreen: View {
   /// 削除を確かめている自作のペット
   @State private var pendingDeletion: CustomPetID?
 
-  /// 選んでいるペットの、画面に出す姿。まだ読んでいなければ `nil`
-  private var look: PetLook? {
-    guard case .loaded(let snapshot) = growth.state else { return nil }
-    return PetLook(record: snapshot.record)
-  }
-
   var body: some View {
     let state = model.state
     VStack(alignment: .leading, spacing: UtterSpacing.extraLarge) {
@@ -38,9 +32,7 @@ struct PetScreen: View {
         }
       }
 
-      PetGrowthSection(
-        model: growth, isPetEnabled: state.isEnabled,
-        kind: state.custom == nil ? state.kind : nil)
+      PetGrowthSection(model: growth, isPetEnabled: state.isEnabled)
 
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {
         UtterSectionHeader(title: "ペット", subtitle: "表示するペットを選びます")
@@ -89,7 +81,7 @@ struct PetScreen: View {
         PetMoodPreview(
           kind: state.kind, custom: state.selectedCustom(customPets: model.customPets),
           name: state.selectedCustom(customPets: model.customPets).map { model.customPetName($0) },
-          size: state.size, mood: state.previewMood, look: look
+          size: state.size, mood: state.previewMood, look: growth.look(for: state.petID)
         ) {
           model.preview($0)
         }
@@ -294,6 +286,9 @@ private struct PetMoodPreview: View {
   let look: PetLook?
   let preview: (PetMood) -> Void
 
+  /// 組み込みのペットの、今の姿の名前
+  private var figureName: String { look.map(kind.formName) ?? kind.displayName }
+
   var body: some View {
     UtterCard {
       VStack(spacing: UtterSpacing.large) {
@@ -304,7 +299,7 @@ private struct PetMoodPreview: View {
           .accessibilityElement(children: .ignore)
           // 自作のペットは自作のペットの名前で読み、組み込みのペットの名前で読まない
           .accessibilityLabel(
-            "\(name ?? (custom == nil ? kind.displayName : "自作のペット"))、\(size.displayName)、\(mood.previewTitle)"
+            "\(name ?? (custom == nil ? figureName : "自作のペット"))、\(size.displayName)、\(mood.previewTitle)"
           )
         Picker("状態", selection: Binding(get: { mood }, set: { preview($0) })) {
           ForEach(PetScreenState.previewMoods, id: \.self) { mood in
