@@ -5,8 +5,7 @@ import UtterPersistence
 import UtterSpeech
 
 /// 設定画面の「音声入力」タブ。録音のしかた・入れるタイミング（REC-01, REC-05〜07, AC-15）、音声を文字にする場所、
-/// 使っているローカルのエンジン、モデルの取得状態・取得と削除の操作、モデルの保持モード（6章）、
-/// OpenAI API キーを出す（4章, PERM-03, #188, #199）。
+/// 使っているローカルのエンジン、モデルの取得状態・取得と削除の操作、モデルの保持モード（6章）を出す（4章, PERM-03, #188, #199）。
 ///
 /// ローカルのエンジンはビルド設定（Config/Local.xcconfig の `UTTER_MAC_STT_ENGINE`）で選び、この画面では変えない。
 /// クラウド STT（MVP 外）は既定で無効で、ここで選ぶと次のセッションから使う。選んでも、同意の画面での
@@ -21,8 +20,6 @@ struct VoiceInputSettingsTab: View {
   let engine: STTEngineKind?
   /// モデルの取得状態。OS が管理するモデルを使うエンジンを選んでいるときだけ（`STTEngineSetting.makeModelAssets`）
   let model: SpeechModelSettingsModel?
-  /// OpenAI API キー（クラウド STT）。この欄で Keychain にすぐ保存する（AC-12）
-  let openAIAPIKey: APIKeySettingsModel
 
   /// 有効なシステムのショートカット（修飾キー単独の Push-to-talk を使えない理由を出すため, #404）。画面を開いたときに読む
   @State private var systemShortcuts: [ShortcutBinding] = []
@@ -127,8 +124,8 @@ struct VoiceInputSettingsTab: View {
         title: "音声を文字にする場所",
         footer: [
           "クラウド音声認識は、録音した音声を OpenAI へ送って認識します（MVP 外）。",
-          "送るには、同意の画面の「クラウド音声認識」への同意（整形とは別）と、このタブの下の OpenAI API キーが要ります。",
-          "「整形の実行先と費用」タブで月次予算を入れたときは、単価表に \(CloudSpeechRecognitionPipeline.model) の単価があり、上限に収まるときだけ送ります。",
+          "送るには、同意の画面の「クラウド音声認識」への同意（整形とは別）と、「AIと料金」の OpenAI API キーが要ります。",
+          "「AIと料金」タブで月の上限を入れたときは、モデルの単価に \(CloudSpeechRecognitionPipeline.model) の単価があり、上限に収まるときだけ送ります。",
           "そろわなければ送らず、HUD に理由を出します。変更は次の録音から使います。",
         ].joined(separator: "\n")
       ) {
@@ -176,9 +173,6 @@ struct VoiceInputSettingsTab: View {
           NoticeText(notice: .performanceRetentionNotAllowed)
         }
       }
-      APIKeySection(model: openAIAPIKey, labels: .openAI)
-        .onAppear { openAIAPIKey.fieldAppeared() }
-        .onDisappear { openAIAPIKey.fieldDisappeared() }
     }
     .onAppear { systemShortcuts = SystemShortcuts.loadEnabledBindings() }
   }

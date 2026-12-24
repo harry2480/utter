@@ -50,7 +50,7 @@ struct MainWindowNavigationTests {
     #expect(settings.selection == .privacy)
   }
 
-  @Test("スタイル画面の「設定で開く」は「設定」の「アプリ別の設定」を出す（#316, #325）")
+  @Test("スタイル画面の「設定で開く」は「設定」の「アプリ別」を出す（#316, #325）")
   func showSettingsWithTab() {
     let navigation = MainWindowNavigation(selection: .style)
     let settings = SettingsNavigation()

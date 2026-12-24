@@ -74,7 +74,7 @@ final class TranslationHistoryAccessor: TranslationHistoryAccess {
   }
 }
 
-/// 翻訳ウィンドウに出す今月の推定費用（AI-05・AI-08）。設定画面の「整形の実行先と費用」と同じ値を、同じ形（円の予算なら円を並べる）で出す。
+/// 翻訳ウィンドウに出す今月の推定費用（AI-05・AI-08）。設定画面の「AIと料金」と同じ値を、同じ形（円の予算なら円を並べる）で出す。
 ///
 /// 月次予算・単価表がそろわない・累計を読めないときは出さない（`nil`）。送信の判定には使わない
 @MainActor
@@ -104,7 +104,7 @@ final class TranslationUsageReader: TranslationUsageReading {
       let opened = try? await database()
     else { return nil }
     let usageStore = MonthlyUsageStore(database: opened)
-    // 今月の分だけを読む小さな問い合わせのため、メインスレッドで読む（設定画面の「整形の実行先と費用」と同じ計算）
+    // 今月の分だけを読む小さな問い合わせのため、メインスレッドで読む（設定画面の「AIと料金」と同じ計算）
     guard
       let summary = try? CloudCostBridge.estimatedCostSummary(
         configuration: configuration, usageStore: usageStore)

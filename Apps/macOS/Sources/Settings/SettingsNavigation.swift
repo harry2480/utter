@@ -4,11 +4,11 @@ import Observation
 enum SettingsTab: Hashable, CaseIterable, Sendable {
   case general
   case voiceInput
-  case styleAndDictionary
-  case refinement
+  case text
+  case apps
   case translation
   case ask
-  case apps
+  case ai
   case privacy
   case usage
 
@@ -16,11 +16,11 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
     switch self {
     case .general: "一般"
     case .voiceInput: "音声入力"
-    case .styleAndDictionary: "文体と辞書"
-    case .refinement: "整形の実行先と費用"
+    case .text: "文章"
+    case .apps: "アプリ別"
     case .translation: "翻訳"
     case .ask: "気軽に聞く"
-    case .apps: "アプリ別の設定"
+    case .ai: "AIと料金"
     case .privacy: "プライバシー"
     case .usage: "使用量"
     }
@@ -30,11 +30,11 @@ enum SettingsTab: Hashable, CaseIterable, Sendable {
     switch self {
     case .general: "slider.horizontal.3"
     case .voiceInput: "mic"
-    case .styleAndDictionary: "character.book.closed"
-    case .refinement: "text.badge.checkmark"
+    case .text: "text.alignleft"
+    case .apps: "app.badge"
     case .translation: "character.bubble"
     case .ask: "bubble.left.and.text.bubble.right"
-    case .apps: "app.badge"
+    case .ai: "sparkles"
     case .privacy: "hand.raised"
     case .usage: "chart.bar"
     }

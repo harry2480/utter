@@ -2,9 +2,9 @@ import Security
 import SwiftUI
 import UtterAI
 
-// API キーの欄（AC-12）。Claude（整形・Edit Mode）は設定画面の「整形の実行先と費用」タブに、
-// OpenAI（クラウド STT, #188 と ChatGPT の OpenAI API キー方式の整形, #58 で共用）は「音声入力」タブと、
-// 「整形の実行先と費用」タブで OpenAI API キー方式を選んだときに置く。状態と操作はキーごとの `APIKeySettingsModel` が持つ。
+// API キーの欄（AC-12）。Claude（整形・Edit Mode）は設定画面の「AIと料金」タブに、
+// OpenAI（クラウド STT, #188 と ChatGPT の OpenAI API キー方式の整形, #58 で共用）も
+// 同じタブに置く。状態と操作はキーごとの `APIKeySettingsModel` が持つ。
 //
 // - 入力欄は `SecureField`（伏せ字。コピー・切り取り・ドラッグで取り出せない）
 // - 保存済みのキーは再表示しない。値に依存しない伏せ字で保存済みであることだけを示す
@@ -25,7 +25,7 @@ struct APIKeyLabels {
     deletionMessage: "削除すると Claude による整形と Edit Mode は使えなくなります。")
   static let openAI = APIKeyLabels(
     title: "OpenAI API キー（クラウド音声認識と ChatGPT の API キー方式で共用）", placeholder: "sk-…",
-    deletionMessage: "削除するとクラウド音声認識と、ChatGPT（OpenAI API キー方式）による整形は使えなくなります。")
+    deletionMessage: "削除するとクラウド音声認識と、「ChatGPT（API キー）」で文章を整えることはできなくなります。")
 }
 
 /// 1つのキーの状態・入力・保存・削除。見出し・カード・設定の行は設定のタブと同じ共通部品で出す（#336）

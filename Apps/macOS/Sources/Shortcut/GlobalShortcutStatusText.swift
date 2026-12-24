@@ -75,7 +75,7 @@ enum GlobalShortcutStatusText {
     case .eventTapUnavailable(.tapCreationFailed):
       return "キー入力の監視を開始できません。utter を再起動するか、通常のキー組み合わせを割り当ててください"
     case .functionPushToTalk:
-      return "Fn は Push-to-talk では使えません。録音の操作を Toggle にするか、別のキーを割り当ててください"
+      return "Fn は「押している間だけ録音」では使えません。「音声入力」の「録音のしかた」を「押して開始、もう一度押して停止」にするか、別のキーを割り当ててください"
     }
   }
 

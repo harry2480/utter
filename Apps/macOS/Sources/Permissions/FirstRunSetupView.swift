@@ -510,7 +510,7 @@ private struct ShortcutStepSection: View {
     } footer: {
       VStack(alignment: .leading, spacing: 4) {
         Text(
-          "Command・Option・Control のいずれかを含む組み合わせ、F1〜F20、または Fn や右 Option などの修飾キー1つ（押して離す）を割り当てられます。Fn は Toggle のときだけ使えます。"
+          "Command・Option・Control のいずれかを含む組み合わせ、F1〜F20、または Fn や右 Option などの修飾キー1つ（押して離す）を割り当てられます。Fn は「押して開始、もう一度押して停止」のときだけ使えます。"
         )
         Text("修飾キー1つのときは、入力監視の許可が要ります。許可を求めるボタンは、割り当てた後にここに出ます。")
         Text("有効なシステムのショートカットとの重なりと、登録の結果を確かめます。")
@@ -579,7 +579,7 @@ private struct RefinementStepSection: View {
           .font(.caption).foregroundStyle(.secondary)
       case .openAIAPIKey:
         Text(
-          "ChatGPT（OpenAI API キー方式）へは、同意の画面での送信の同意と、設定画面の OpenAI API キー・整形用モデル名・月次予算と単価表がそろうまで送信しません。"
+          "ChatGPT（API キー）へは、同意の画面での送信の同意と、設定画面の OpenAI API キー・モデル名がそろうまで送信しません。"
         )
         .font(.caption).foregroundStyle(.secondary)
       case .localBasic:
@@ -588,7 +588,9 @@ private struct RefinementStepSection: View {
     } header: {
       Text("整形の実行先")
     } footer: {
-      Text("既定は Local Basic で、Mac の中で整形し、どこへも送りません。「あとで」を選ぶと既定のままにします。設定画面の「整形の実行先と費用」タブで変えられます。")
+      Text(
+        "既定は「この Mac の中（無料）」で、どこへも送りません。「あとで」を選ぶと既定のままにします。設定の「文章」で変えられます。API キーとサインインは「AIと料金」にあります。"
+      )
     }
   }
 }

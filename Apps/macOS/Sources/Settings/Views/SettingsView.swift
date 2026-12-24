@@ -9,19 +9,19 @@ import UtterText
 /// 設定画面（AC-05, AC-12, AI-04, AI-05, AI-07, CTX-01, CTX-02, CTX-03, PERM-03, REC-01, REC-02, REC-05,
 /// REC-06, 2.2節, 4章, 6章, 7章）。
 ///
-/// 一般・音声入力・文体と辞書・整形の実行先と費用・翻訳・気軽に聞く・アプリ別の設定・プライバシー・使用量の9つのタブに分ける。
+/// 一般・音声入力・文章・アプリ別・翻訳・気軽に聞く・AIと料金・プライバシー・使用量の9つのタブに分ける。
 /// 検証・保存・表示値は `SettingsModel` / `SettingsForm` / `CloudCostBridge` が持ち、ここは並べるだけにする。
 /// 値を変えるとすぐに保存して反映する。問題のある項目は、直すまで前の値を使う（2.3節）。
 /// API キー（AC-12）とサインイン（#50）は、それぞれの欄で Keychain にすぐ保存する。
 /// 「ログイン時に開く」（WIN-06）も、押すとすぐにシステムへ登録・解除する。
 struct SettingsView: View {
   @Bindable var model: SettingsModel
-  /// 「整形の実行先と費用」タブの Claude API キーの状態。キーは Keychain にすぐ保存する（AC-12）
+  /// 「AIと料金」タブの Claude API キーの状態。キーは Keychain にすぐ保存する（AC-12）
   let apiKeyModel: APIKeySettingsModel
-  /// OpenAI API キーの状態。「音声入力」タブ（クラウド STT, #188）と、「整形の実行先と費用」タブで
-  /// OpenAI API キー方式（#58）を選んだときに出す。同じキーを使う
+  /// OpenAI API キーの状態。「AIと料金」タブに出す。クラウド STT（#188）と
+  /// OpenAI API キー方式（#58）で同じキーを使う
   let openAIAPIKeyModel: APIKeySettingsModel
-  /// 「整形の実行先と費用」タブの Sign in with ChatGPT（#50）の状態。サインインは Keychain にすぐ保存する
+  /// 「AIと料金」タブの Sign in with ChatGPT（#50）の状態。サインインは Keychain にすぐ保存する
   let chatGPTAccount: ChatGPTAccountSettingsModel
   /// 「一般」タブの「ログイン時に開く」の状態（WIN-06）
   let launchAtLogin: LaunchAtLoginSettingsModel
@@ -30,11 +30,11 @@ struct SettingsView: View {
   let sttEngine: STTEngineKind?
   /// 「音声入力」タブのモデルの取得状態。モデルの取得・削除はタブのボタンからだけ行う（PERM-03）
   let speechModel: SpeechModelSettingsModel?
-  /// 選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別の設定」を開くときにも使う（#316）
+  /// 選んでいるタブ。本体ウィンドウのスタイル画面から「アプリ別」を開くときにも使う（#316）
   let navigation: SettingsNavigation
   /// 「使用量」タブの統計（#297）
   let usageStatistics: UsageStatisticsModel
-  /// 「文体と辞書」タブの「辞書を編集…」。本体ウィンドウの辞書画面に切り替える（#329）
+  /// 「文章」タブの「辞書を編集…」。本体ウィンドウの辞書画面に切り替える（#329）
   let openDictionary: () -> Void
 
   /// - Parameters:
@@ -132,19 +132,20 @@ struct SettingsView: View {
       GeneralSettingsTab(model: model, launchAtLogin: launchAtLogin)
     case .voiceInput:
       VoiceInputSettingsTab(
-        settings: model, engine: sttEngine, model: speechModel, openAIAPIKey: openAIAPIKeyModel)
-    case .styleAndDictionary:
-      StyleAndDictionarySettingsTab(model: model, openDictionary: openDictionary)
-    case .refinement:
-      RefinementSettingsTab(
-        model: model, chatGPTAccount: chatGPTAccount, apiKey: apiKeyModel,
-        openAIAPIKey: openAIAPIKeyModel)
+        settings: model, engine: sttEngine, model: speechModel)
+    case .text:
+      TextSettingsTab(
+        model: model, openDictionary: openDictionary, openAI: { navigation.show(.ai) })
     case .translation:
       TranslationSettingsTab(model: model)
     case .ask:
       AskSettingsTab(model: model)
     case .apps:
       AppSpecificSettingsTab(model: model)
+    case .ai:
+      AISettingsTab(
+        model: model, chatGPTAccount: chatGPTAccount, apiKey: apiKeyModel,
+        openAIAPIKey: openAIAPIKeyModel)
     case .privacy:
       PrivacySettingsTab(model: model)
     case .usage:
@@ -256,124 +257,83 @@ private struct GeneralSettingsTab: View {
   }
 }
 
-// MARK: - 整形の実行先と費用
+// MARK: - AIと料金
 
-private struct RefinementSettingsTab: View {
+/// 料金・各サービスの API キーとサインイン・モデル名・単価（AI-01, AI-04, AI-05, AC-12）
+private struct AISettingsTab: View {
   @Bindable var model: SettingsModel
   let chatGPTAccount: ChatGPTAccountSettingsModel
   /// Claude API キー。この欄で Keychain にすぐ保存する（AC-12）
   let apiKey: APIKeySettingsModel
-  /// OpenAI API キー（クラウド STT と共用）。OpenAI API キー方式を選んだときだけ出す。この欄で Keychain にすぐ保存する
+  /// OpenAI API キー（クラウド STT と共用）。この欄で Keychain にすぐ保存する
   let openAIAPIKey: APIKeySettingsModel
-
-  /// 失敗時の切り替えの説明（AI-04, AC-06）
-  static let fallbackCaption = [
-    "Claude か ChatGPT（Sign in with ChatGPT）の整形が失敗したら、もう一方で1回だけ整形し直します。既定はオフです。",
-    "切り替え先へは、その送信先への送信に同意していて、API キーと予算（Claude）またはサインインとモデル（ChatGPT）が",
-    "そろっているときだけ送ります。そろわなければ送らず、この Mac で整形します。",
-    "OpenAI API キー方式へは切り替えず、OpenAI API キー方式を選んでいるときは切り替えません。",
-  ].joined()
 
   /// OpenAI API キー方式の説明（AI-01, AI-04, AI-05, AC-06, CTX-03）
   static let openAIAPIKeyCaption = [
-    "OpenAI API キー方式は、あなたの OpenAI API キーで ChatGPT（OpenAI）へ送って整形します。API の利用料がかかります。",
-    "送るのは整形する本文・スタイル区分・辞書語だけです。",
-    "送信の同意（Sign in with ChatGPT と同じ「ChatGPT」への同意）・下の OpenAI API キー・整形用モデル名・",
-    "月次予算と、単価表のそのモデルの単価がそろうまで送らず、この Mac で整形します。",
-    "失敗したときは Local Basic で整形し、Sign in with ChatGPT や Claude へは切り替えません。",
+    "「ChatGPT（API キー）」は、あなたの OpenAI の API キーで文章を OpenAI へ送って整えます。使ったぶんの料金がかかります。",
+    "送るのは、整える本文・文体の区分・辞書の語だけです。",
+    "送信の同意（Sign in with ChatGPT と同じ「ChatGPT」への同意）・OpenAI の API キー・モデル名がそろうまで送らず、この Mac の中で整えます。",
+    "月の上限を入れたときは、そのモデルの単価もあり、上限に収まるときだけ送ります。",
+    "失敗したときはこの Mac の中で整え、ほかのサービスへは切り替えません。",
   ].joined()
 
   var body: some View {
     SettingsTabPage {
-      SettingsCardSection(title: "処理系") {
-        Picker("処理系", selection: $model.form.provider) {
-          ForEach(RefinementProviderChoice.allCases) { choice in
-            Text(choice.label).tag(choice)
-          }
-        }
-        .pickerStyle(.radioGroup)
-        .labelsHidden()
-        .padding(.vertical, UtterSpacing.small)
-        SettingsCaption(
-          "ChatGPT は、ChatGPT プランを使う Sign in with ChatGPT と、OpenAI API キーを使う OpenAI API キー方式を別々に選びます。"
-        )
-        switch model.form.provider {
-        case .claude:
-          SettingsCaption("Claude へは、送信の同意がない間は送信しません。API キーはこのタブの下で、同意は別の画面で設定します。")
-        case .chatGPTSignIn:
-          SettingsCaption("ChatGPT へは、送信の同意とサインインがそろうまで送信しません。同意は別の画面で設定します。")
-        case .openAIAPIKey:
-          SettingsCaption("ChatGPT（OpenAI）へは、送信の同意・API キー・モデル名・予算がそろうまで送信しません。同意は別の画面で設定します。")
-        case .localBasic:
-          EmptyView()
-        }
-      }
-      if model.form.provider == .chatGPTSignIn {
-        ChatGPTAccountSection(
-          account: chatGPTAccount, modelName: $model.form.chatGPTRefinementModel)
-        if model.form.notices.contains(.chatGPTModelNotSelected) {
-          NoticeText(notice: .chatGPTModelNotSelected)
-        }
-      }
-      if model.form.provider == .openAIAPIKey {
-        SettingsCardSection(title: "ChatGPT（OpenAI API キー方式）", footer: Self.openAIAPIKeyCaption) {
-          UtterSettingRow(title: "OpenAI の整形用モデル名") {
-            SettingsTextField(
-              model: model, placeholder: "OpenAI の整形用モデル名", text: $model.form.openAIRefinementModel
-            )
-            .settingsField(width: 240)
-          }
-          if model.form.notices.contains(.openAIModelNotEntered) {
-            NoticeText(notice: .openAIModelNotEntered)
-          }
-        }
-      }
-      SettingsCardSection(title: "Claude") {
-        UtterSettingRow(
-          title: "Claude の整形用モデル名",
-          detail: "既定は \(AppSettings.defaultRefinementModel)。モデルの廃止・改名に合わせて変更できます。"
-        ) {
-          SettingsTextField(
-            model: model, placeholder: "Claude の整形用モデル名", text: $model.form.refinementModel
-          )
-          .settingsField(width: 240)
-        }
-        IssueText(issues: model.issues(in: [.refinementModelEmpty]))
-      }
-      SettingsCardSection(title: "失敗したとき") {
-        UtterToggleRow(
-          title: "別のクラウドへ自動で切り替える", detail: Self.fallbackCaption,
-          isOn: $model.form.cloudRefinementFallbackEnabled
-        )
-        // OpenAI API キー方式を選んでいる間は切り替えないため、操作できなくする（保存値は変えない）
-        .disabled(model.form.provider == .openAIAPIKey)
-      }
       CostSections(model: model)
       APIKeySection(model: apiKey, labels: .claude)
         .onAppear { apiKey.fieldAppeared() }
         .onDisappear { apiKey.fieldDisappeared() }
-      if model.form.provider == .openAIAPIKey {
-        APIKeySection(model: openAIAPIKey, labels: .openAI)
-          .onAppear { openAIAPIKey.fieldAppeared() }
-          .onDisappear { openAIAPIKey.fieldDisappeared() }
+      ChatGPTAccountSection(
+        account: chatGPTAccount, modelName: $model.form.chatGPTRefinementModel)
+      if model.form.notices.contains(.chatGPTModelNotSelected) {
+        NoticeText(notice: .chatGPTModelNotSelected)
       }
+      APIKeySection(model: openAIAPIKey, labels: .openAI)
+        .onAppear { openAIAPIKey.fieldAppeared() }
+        .onDisappear { openAIAPIKey.fieldDisappeared() }
+      SettingsCardSection(title: "モデル名", footer: Self.openAIAPIKeyCaption) {
+        UtterSettingRow(
+          title: "文章に使う Claude のモデル名",
+          detail: "標準は \(AppSettings.defaultRefinementModel)。モデルの廃止・改名に合わせて変えられます。"
+        ) {
+          SettingsTextField(
+            model: model, placeholder: "Claude のモデル名", text: $model.form.refinementModel
+          )
+          .settingsField(width: 240)
+        }
+        IssueText(issues: model.issues(in: [.refinementModelEmpty]))
+        UtterCardDivider()
+        UtterSettingRow(
+          title: "OpenAI の API キーで使うモデル名", detail: "「文章」で「ChatGPT（API キー）」を選んだときに使います。"
+        ) {
+          SettingsTextField(
+            model: model, placeholder: "OpenAI のモデル名", text: $model.form.openAIRefinementModel
+          )
+          .settingsField(width: 240)
+        }
+        if model.form.notices.contains(.openAIModelNotEntered) {
+          NoticeText(notice: .openAIModelNotEntered)
+        }
+      }
+      PriceTableSection(model: model)
     }
   }
 }
 
 // MARK: - 費用
 
-/// 今月の推定費用・月次予算・単価表（AI-04, AI-05）。「整形の実行先と費用」タブに並べる
+/// 今月の推定費用・月次予算・単価表（AI-04, AI-05）。「AIと料金」に並べる
 private struct CostSections: View {
   @Bindable var model: SettingsModel
 
   var body: some View {
-    SettingsCardSection(title: "今月の推定費用") {
+    SettingsCardSection(title: "今月の料金") {
       EstimatedCostView(state: model.cost, display: model.costDisplay(for:))
     }
     SettingsCardSection(
-      title: "月次予算",
-      footer: "円で入れた上限は、公開の為替レート（欧州中央銀行の公表値）を自動で取り、ドルに直して判定します。取りに行くのは円の上限を入れたときだけで、送るのは通貨の組だけです。"
+      title: "月の上限",
+      footer:
+        "使ったぶんの料金がかかる送信は、この金額に収まるときだけ行います。ChatGPT プランでの送信は対象外です。円で入れた上限は、公開の為替レート（欧州中央銀行の公表値）を自動で取り、ドルに直して判定します。取りに行くのは円の上限を入れたときだけで、送るのは通貨の組だけです。"
     ) {
       UtterSettingRow(title: "上限（円）") {
         SettingsTextField(model: model, placeholder: "空欄なら上限なし", text: $model.form.budgetLimit)
@@ -388,13 +348,21 @@ private struct CostSections: View {
         NoticeText(notice: $0)
       }
       if model.form.legacyBudget != nil {
-        UtterSettingRow(title: "以前の月次予算") {
+        UtterSettingRow(title: "以前の月の上限") {
           Button("消して円の欄を使う") { model.form.clearLegacyBudget() }
         }
       }
     }
+  }
+}
+
+/// モデルの単価（AI-05）。料金の目安と上限の判定に使う
+private struct PriceTableSection: View {
+  @Bindable var model: SettingsModel
+
+  var body: some View {
     SettingsCardSection(
-      title: "単価表（100万トークンあたり・ドル）",
+      title: "モデルの単価（100万トークンあたり・ドル）",
       footer: "単価はプロバイダーの公開価格を見て入力し、更新日を合わせて直してください。"
     ) {
       PriceUpdatedOnRow(model: model)
@@ -477,7 +445,7 @@ private struct EstimatedCostView: View {
         UtterValueRow(title: "送信中の見込み", value: display.amount(summary.reserved))
       }
       UtterCardDivider()
-      UtterValueRow(title: "月次予算", value: display.limit ?? "上限なし")
+      UtterValueRow(title: "月の上限", value: display.limit ?? "上限なし")
       if let remaining = display.remaining {
         UtterCardDivider()
         UtterValueRow(title: "予算の推定の残り", value: remaining)
@@ -488,11 +456,11 @@ private struct EstimatedCostView: View {
       }
       UtterCardDivider()
       UtterValueRow(
-        title: "計算に使った単価表の更新日",
+        title: "計算に使ったモデルの単価の更新日",
         value:
           "\(String(summary.priceTableUpdatedOn.year))/\(summary.priceTableUpdatedOn.month)/\(summary.priceTableUpdatedOn.day)"
       )
-      SettingsCaption("トークン使用量と単価表から計算した推定値です。プロバイダーの請求額や API クレジットの残高ではありません。")
+      SettingsCaption("トークン使用量とモデルの単価から計算した推定値です。プロバイダーの請求額や API クレジットの残高ではありません。")
     case .unavailable(let reason):
       SettingsPlainRow {
         Text(Self.message(for: reason))
@@ -511,9 +479,9 @@ private struct EstimatedCostView: View {
     case .exchangeRateUnavailable:
       "円の予算をドルに直す為替レートをまだ取れていません。取れるまで、クラウドへの送信は止めています。"
     case .priceTableIncomplete:
-      "単価表の更新日を入れると、推定費用を表示します。"
+      "モデルの単価の更新日を入れると、推定費用を表示します。"
     case .currencyMismatch:
-      "予算と単価表の通貨が異なるため、推定費用を表示できません。"
+      "予算とモデルの単価の通貨が異なるため、推定費用を表示できません。"
     case .invalidMonth:
       "今月の年月を集計に使えないため、推定費用を表示できません。"
     case .usageInOtherCurrency:
@@ -522,18 +490,30 @@ private struct EstimatedCostView: View {
   }
 }
 
-// MARK: - 文体と辞書
+// MARK: - 文章
 
-/// 文体（整形モード, TXT-01）と、辞書の編集画面への案内（TXT-03）
-private struct StyleAndDictionarySettingsTab: View {
+/// 文体（TXT-01）・文章を整える場所（AI-01, AI-04）・記号の名前（TXT-05）・辞書の編集画面への案内（TXT-03）
+private struct TextSettingsTab: View {
   @Bindable var model: SettingsModel
   let openDictionary: () -> Void
+  /// 「AIと料金」を出す
+  let openAI: () -> Void
+  @Environment(\.openWindow) private var openWindow
+
+  /// 失敗時の切り替えの説明（AI-04, AC-06）
+  static let fallbackCaption = [
+    "Claude か ChatGPT（ChatGPT プラン）で失敗したら、もう一方で1回だけ整え直します。",
+    "切り替え先へは、その送信先への送信に同意していて、API キー（Claude）またはサインインとモデル（ChatGPT）が",
+    "そろったときだけ送ります。月の上限を入れたときは、Claude へは単価もあって上限に収まるときだけ送ります",
+    "（ChatGPT プランには月の上限を使いません）。送れなければ、この Mac の中で整えます。",
+    "「ChatGPT（API キー）」へは切り替えません。",
+  ].joined()
 
   var body: some View {
     SettingsTabPage {
       SettingsCardSection(
         title: "文体",
-        footer: "アプリやサイトごとの書き分け（丁寧・簡潔など）は「アプリ別の設定」タブで選びます。メニューからも切り替えられます。"
+        footer: "アプリやサイトごとの書き分け（丁寧・簡潔など）は「アプリ別」タブで選びます。メニューからも切り替えられます。"
       ) {
         Picker("文体", selection: $model.form.refinementMode) {
           ForEach(RefinementModeSetting.allCases, id: \.self) { Text($0.label).tag($0) }
@@ -541,6 +521,31 @@ private struct StyleAndDictionarySettingsTab: View {
         .pickerStyle(.radioGroup)
         .labelsHidden()
         .padding(.vertical, UtterSpacing.small)
+      }
+      SettingsCardSection(title: "文章を整える場所") {
+        Picker("文章を整える場所", selection: $model.form.provider) {
+          ForEach(RefinementProviderChoice.allCases) { Text($0.label).tag($0) }
+        }
+        .pickerStyle(.radioGroup)
+        .labelsHidden()
+        .padding(.vertical, UtterSpacing.small)
+        if model.form.refinementMode == .raw {
+          SettingsCaption("文体が「そのまま」の間は、文章を整えず、そのための送信もしません。")
+        } else if let needs = model.form.provider.needsCaption {
+          UtterCardDivider()
+          UtterSettingRow(title: "使うのに要るもの", detail: needs) {
+            HStack {
+              Button("「AIと料金」を開く", action: openAI)
+              Button("同意の画面を開く…") { openWindow(id: ConsentSettingsScene.windowID) }
+            }
+          }
+        }
+        if model.form.provider == .claude || model.form.provider == .chatGPTSignIn {
+          UtterCardDivider()
+          UtterToggleRow(
+            title: "失敗したら、もう一方で整え直す", detail: Self.fallbackCaption,
+            isOn: $model.form.cloudRefinementFallbackEnabled)
+        }
       }
       SpokenSymbolSection(
         isEnabled: $model.form.spokenSymbolConversionEnabled,
@@ -612,7 +617,7 @@ private struct SpokenSymbolSection: View {
   }
 }
 
-// MARK: - アプリ別の設定
+// MARK: - アプリ別
 
 /// アプリ別・サイト別の文体（CTX-01, CTX-02）と除外アプリ（7章, AC-12）
 private struct AppSpecificSettingsTab: View {

@@ -18,7 +18,7 @@ enum PanelSettingsDestination: Hashable, Sendable {
   case consent
   /// Claude API キーの設定
   case apiKey
-  /// 整形の実行先と費用（予算・単価表・モデル名）
+  /// AIと料金（予算・単価表・モデル名）
   case cloudCost
   /// 設定画面の翻訳タブ（翻訳ウィンドウの調整パネルの「その他の設定」, TRN-16）
   case translation

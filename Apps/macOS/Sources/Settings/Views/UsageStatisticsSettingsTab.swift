@@ -10,7 +10,7 @@ import UtterPersistence
 /// 推定費用は記録した時点の単価表で計算した推定値で、請求額ではない。読むだけで、記録・送信はしない
 struct UsageStatisticsSettingsTab: View {
   @Bindable var statistics: UsageStatisticsModel
-  /// 今月の推定費用（予算・単価表から作ったもの。「整形の実行先と費用」タブと同じ）
+  /// 今月の推定費用（予算・単価表から作ったもの。「AIと料金」タブと同じ）
   let cost: SettingsModel.CostState
   /// 推定費用の表示（円の予算なら円を並べる）
   let display: (EstimatedCostSummary) -> CostDisplay
@@ -75,7 +75,7 @@ private struct BudgetProgressSection: View {
     Section("今月の予算") {
       if let progress, let display {
         LabeledContent("使用額（推定）", value: display.amount(progress.spent))
-        LabeledContent("月次予算", value: display.limit ?? "上限なし")
+        LabeledContent("月の上限", value: display.limit ?? "上限なし")
         LabeledContent("残り（推定）", value: display.amount(progress.remaining))
         if let rateNote = display.rateNote {
           LabeledContent("円への換算", value: rateNote)
@@ -101,10 +101,10 @@ private struct BudgetProgressSection: View {
     case .loading: "読み込んでいます。"
     case .unreadable: "推定費用の記録を読み込めませんでした。"
     case .summary(let summary) where summary.isUnlimited:
-      "月次予算が未設定のため、上限なしで送っています。予算を入れると、今月の予算の進みを出します。"
+      "月の上限が未設定のため、上限なしで送っています。予算を入れると、今月の予算の進みを出します。"
     case .summary: "今月の統計を読めないため、予算の進みを出せません。"
     case .unavailable:
-      "月次予算と単価表を「整形の実行先と費用」で設定すると、今月の予算の進みを出します。"
+      "月の上限とモデルの単価を「AIと料金」で設定すると、今月の予算の進みを出します。"
     }
   }
 }
@@ -116,7 +116,7 @@ private struct CostTrendSection: View {
   var body: some View {
     Section("推定費用の推移") {
       if report.currencies.isEmpty {
-        Text(report.unpricedCount > 0 ? "単価表がないため、この期間の推定費用を出せません。" : "この期間の推定費用はありません。")
+        Text(report.unpricedCount > 0 ? "モデルの単価がないため、この期間の推定費用を出せません。" : "この期間の推定費用はありません。")
           .foregroundStyle(.secondary)
       }
       ForEach(report.currencies, id: \.self) { code in
@@ -131,14 +131,14 @@ private struct CostTrendSection: View {
         // グラフがないとき（すべて未算定）は、区切りごとに×を付けて並べる
         Text(
           report.currencies.isEmpty
-            ? "単価表がなく費用を出せない\(unit)：\(unpriced.map { "× \($0)" }.joined(separator: "、"))"
-            : "単価表がなく費用を出せない\(unit)（×の印）：\(unpriced.joined(separator: "、"))"
+            ? "モデルの単価がなく費用を出せない\(unit)：\(unpriced.map { "× \($0)" }.joined(separator: "、"))"
+            : "モデルの単価がなく費用を出せない\(unit)（×の印）：\(unpriced.joined(separator: "、"))"
         )
         .font(.caption).foregroundStyle(.secondary)
       }
       let partial = report.buckets.filter(\.isPartiallyUnpriced).map(\.shortLabel)
       if !partial.isEmpty {
-        Text("単価表がなく費用に含まれない送信がある\(unit)：\(partial.joined(separator: "、"))")
+        Text("モデルの単価がなく費用に含まれない送信がある\(unit)：\(partial.joined(separator: "、"))")
           .font(.caption).foregroundStyle(.secondary)
       }
     }
@@ -226,7 +226,7 @@ private struct BreakdownGroup: View {
     if let costs = UsageStatisticsText.costs(line.costs) { parts.append(costs) }
     if line.notApplicableCount > 0 { parts.append("対象外") }
     if line.unpricedCount > 0 {
-      parts.append("単価表がない \(UsageStatisticsText.number(line.unpricedCount)) 回")
+      parts.append("モデルの単価がない \(UsageStatisticsText.number(line.unpricedCount)) 回")
     }
     return parts.isEmpty ? "—" : parts.joined(separator: "、")
   }
@@ -281,9 +281,9 @@ private struct NotesSection: View {
 
   var body: some View {
     Section {
-      Text("推定費用は、記録した時点の単価表とトークン数から計算した推定値です。プロバイダーの請求額ではありません。通貨が違う金額は足し合わせません。")
+      Text("推定費用は、記録した時点のモデルの単価とトークン数から計算した推定値です。プロバイダーの請求額ではありません。通貨が違う金額は足し合わせません。")
       if !report.priceTableDates.isEmpty {
-        Text("計算に使った単価表の更新日：\(report.priceTableDates.map(\.displayText).joined(separator: "、"))")
+        Text("計算に使ったモデルの単価の更新日：\(report.priceTableDates.map(\.displayText).joined(separator: "、"))")
       }
       Text("Sign in with ChatGPT はトークン課金ではないため、推定費用は対象外です。")
       Text("統計はこの Mac の中だけに記録し、外部へ送りません。")
