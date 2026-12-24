@@ -9,7 +9,7 @@ struct PetOutfitPainter {
   /// 頭に乗せる高さ
   let headY: Double
 
-  private let ink = UtterTheme.petInk
+  let ink = UtterTheme.petInk
 
   init(kind: PetKind, scale: PetCanvasScale, headY: Double) {
     self.kind = kind
@@ -36,8 +36,9 @@ struct PetOutfitPainter {
     }
   }
 
-  /// 体より後ろに描くもの（足元と背中）
+  /// 体より後ろに描くもの（オーラ・足元・背中）
   func drawBehind(_ outfit: Set<PetItem>, in context: GraphicsContext) {
+    drawAura(outfit, in: context)
     for item in PetItem.allCases where outfit.contains(item) {
       switch item {
       case .cushion:
@@ -88,6 +89,7 @@ struct PetOutfitPainter {
         case .hand: drawHand(item, in: context)
         case .face: drawFace(item, in: context)
         case .head: drawHead(item, in: context)
+        case .color, .clothes, .aura: break
         }
       }
     }
@@ -245,24 +247,24 @@ struct PetOutfitPainter {
 
   // MARK: - 図形
 
-  private func oval(_ x: Double, _ y: Double, _ width: Double, _ height: Double) -> Path {
+  func oval(_ x: Double, _ y: Double, _ width: Double, _ height: Double) -> Path {
     scale.ellipse(center: x, y, width: width, height: height)
   }
 
-  private func box(
+  func box(
     _ x: Double, _ y: Double, _ width: Double, _ height: Double, radius: Double
   ) -> Path {
     Path(roundedRect: scale.rect(x, y, width, height), cornerRadius: radius * scale.side)
   }
 
-  private func polygon(_ points: (Double, Double)...) -> Path {
+  func polygon(_ points: (Double, Double)...) -> Path {
     var path = Path()
     path.addLines(points.map { scale.point($0.0, $0.1) })
     path.closeSubpath()
     return path
   }
 
-  private func line(
+  func line(
     _ points: [(Double, Double)], _ color: Color, width: Double, in context: GraphicsContext
   ) {
     var path = Path()
@@ -270,7 +272,7 @@ struct PetOutfitPainter {
     context.stroke(path, with: .color(color), style: scale.lineWidth(width))
   }
 
-  private func fill(
+  func fill(
     _ path: Path, _ color: Color, width: Double = 0.025, in context: GraphicsContext
   ) {
     context.fill(path, with: .color(color))

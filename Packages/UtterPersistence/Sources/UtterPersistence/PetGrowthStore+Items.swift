@@ -79,6 +79,7 @@ extension PetGrowthStore {
       points: try Int.fetchOne(db, sql: "SELECT points FROM petWallet") ?? 0,
       inputCount: days.reduce(0) { $0 + $1["inputCount"] },
       characterCount: days.reduce(0) { $0 + $1["characterCount"] },
+      dayCount: days.count,
       longestStreak: PetStreak.longest(in: days.compactMap { UsageDate(index: $0["dayIndex"]) }),
       maximumBond: try Int.fetchOne(db, sql: "SELECT MAX(bond) FROM petGrowth") ?? 0,
       raisedPetCount: try Int.fetchOne(

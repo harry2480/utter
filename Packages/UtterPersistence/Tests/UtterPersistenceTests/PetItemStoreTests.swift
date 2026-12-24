@@ -67,6 +67,7 @@ struct PetItemStoreTests {
     let progress = try store.itemProgress()
     #expect(progress.inputCount == 2)
     #expect(progress.characterCount == 30)
+    #expect(progress.dayCount == 2)
     #expect(progress.longestStreak == 2)
     #expect(progress.maximumBond == 6)
     #expect(progress.raisedPetCount == 2)

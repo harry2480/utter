@@ -142,6 +142,9 @@ extension PetItem.Slot {
     case .hand: "手"
     case .back: "背中"
     case .feet: "足元"
+    case .color: "色"
+    case .clothes: "服"
+    case .aura: "オーラ"
     }
   }
 }
@@ -184,6 +187,20 @@ extension PetItem {
     case .cloud: "雲"
     case .skateboard: "スケートボード"
     case .magicCircle: "魔法陣"
+    case .pastelColor: "パステル"
+    case .mintColor: "ミント"
+    case .nightColor: "夜空"
+    case .goldColor: "ゴールド"
+    case .hoodie: "パーカー"
+    case .raincoat: "レインコート"
+    case .suit: "スーツ"
+    case .sweater: "セーター"
+    case .workVest: "作業ベスト"
+    case .lightAura: "光"
+    case .starAura: "星のオーラ"
+    case .fireAura: "炎のオーラ"
+    case .noteAura: "音符のオーラ"
+    case .rainbowAura: "虹のオーラ"
     }
   }
 
@@ -199,6 +216,7 @@ extension PetItem {
     case .points(let price): "\(price.formatted()) ポイント"
     case .inputs(let goal): text("音声入力", goal, "回", now: progress.inputCount)
     case .characters(let goal): text("入力", goal, "文字", now: progress.characterCount)
+    case .days(let goal): text("音声入力をした日が", goal, "日", now: progress.dayCount)
     // 判定に使うのは、今の値ではなく、これまでの最長と、全部のペットでの最大
     case .streak(let goal):
       text("続けて", goal, "日の音声入力", label: "これまでの最長は", now: progress.longestStreak)

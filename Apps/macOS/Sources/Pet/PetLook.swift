@@ -73,7 +73,8 @@ extension PetKind {
       return
     }
     var context = context
-    if !look.outfit.isEmpty {
+    // 体の色と服は、体の形からはみ出さない
+    if look.outfit.contains(where: { $0.slot != .color && $0.slot != .clothes }) {
       // 帽子や羽が枠からはみ出さないよう、上下左右に少しずつ余白を取る
       context.translateBy(x: side * 0.08, y: side * 0.1)
       context.scaleBy(x: 0.84, y: 0.84)
@@ -83,9 +84,14 @@ extension PetKind {
     let ornament = PetOrnament(kind: self, scale: PetCanvasScale(side: side))
     let outfit = PetOutfitPainter(kind: self, scale: ornament.scale, headY: ornament.headY)
     outfit.drawBehind(look.outfit, in: context)
-    if look.stage >= .growing { ornament.drawTail(in: context) }
-    figure.draw(expression, in: &context, side: side)
+    PetOutfitPainter.drawTinted(PetOutfitPainter.tint(look.outfit), in: context) { body in
+      if look.stage >= .growing { ornament.drawTail(in: body) }
+      figure.draw(expression, in: &body, side: side)
+    }
     if look.stage >= .mature { ornament.drawMatureMarks(in: context) }
+    outfit.drawClothes(look.outfit, in: context) {
+      figure.draw(expression, in: &$0, side: side)
+    }
     if let finalForm = look.finalForm {
       // 頭に何か付けているときは、頭の飾りを出さない
       let hasHeadItem = look.outfit.contains { $0.slot == .head }
