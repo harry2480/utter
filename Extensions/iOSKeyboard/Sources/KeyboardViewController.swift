@@ -221,7 +221,7 @@ final class KeyboardViewController: UIInputViewController {
     symbol: "globe", accessibilityLabel: "キーボードを切り替える", filled: false)
   /// Compose（iOS-11）。マイクのボタンの左に置く。押すと何を書くかを話す録音を始め、もう一度押すと止める
   private let voiceComposeButton = KeyboardViewController.makeRoundButton(
-    symbol: "pencil", accessibilityLabel: "話して文章を作る（Compose）")
+    symbol: "pencil", accessibilityLabel: "話して文章を作る")
   /// 1文字消す。マイクのボタンの右に置く
   private let voiceDeleteButton = KeyboardViewController.makeRoundButton(
     symbol: "delete.left", accessibilityLabel: "1文字消す")
@@ -1111,7 +1111,7 @@ final class KeyboardViewController: UIInputViewController {
     Self.applyStyle(
       insertButton,
       title: snapshot.kind == .instructionOnly
-        ? "指示をそのまま入れる" : snapshot.kind == .refined ? "カーソルの位置に入れる" : "挿入",
+        ? "指示をそのまま入れる" : "カーソルの位置に入れる",
       style: .accent, symbol: nil)
     let remaining = panel?.remainingMinutes.map(KeyboardMessages.remaining(minutes:))
     remainingLabel.text = remaining
