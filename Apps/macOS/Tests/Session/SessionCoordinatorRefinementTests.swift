@@ -74,7 +74,7 @@ struct SessionCoordinatorRefinementTests {
     #expect(await eventually { retention.events.contains(where: Self.isEnd) })
   }
 
-  /// 1行目・通知・段階が同じ表示か（チップ・送信先などを除いて比べる）
+  /// 1行目・通知・段階が同じ表示か（送信先などを除いて比べる）
   private static func sameText(_ lhs: HUDPresentation, _ rhs: HUDPresentation) -> Bool {
     lhs.title == rhs.title && lhs.messages == rhs.messages && lhs.stage == rhs.stage
   }

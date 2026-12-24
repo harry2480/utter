@@ -71,10 +71,6 @@ final class StubSessionRefiner: SessionRefining {
   /// 停止→挿入の計測区間の判定に返す値。整形の結果には影響しない
   var selectsCloudRefinement = false
 
-  func refinementSummary(frontmostApp: String?) -> HUDRefinementSummary {
-    HUDRefinementSummary(mode: .raw, style: nil)
-  }
-
   func refine(
     _ transcript: String,
     frontmostApp: String?,

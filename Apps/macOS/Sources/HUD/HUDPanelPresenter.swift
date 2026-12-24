@@ -23,6 +23,11 @@ final class HUDPanelPresenter: HUDPresenting {
   private let appearance: @MainActor () -> HUDAppearance
   private let cornerPetFrame: @MainActor (PetCornerSettings?) -> CGRect?
   private var currentAppearance = HUDAppearance()
+  /// 処理中の「キャンセル（入れません）」を押したときに呼ぶ
+  var onCancel: @MainActor () -> Void = {}
+  private lazy var cancelPanel = HUDCancelPanel { [weak self] in self?.onCancel() }
+  /// 表示中のキャンセルのボタンの枠（パネルの中身の座標）。ボタンを出していなければ `nil`
+  private var cancelButtonFrame: CGRect?
   /// 今置いている場所。隠している間は `nil`
   private var shownPlacement: HUDPlacement?
 
@@ -65,6 +70,8 @@ final class HUDPanelPresenter: HUDPresenting {
     for step in queue.flush() {
       switch step {
       case .hide:
+        cancelButtonFrame = nil
+        placeCancelPanel()
         panel.orderOut(nil)
         shownPlacement = nil
         // 隠している間はペットを置かない（動きを止め、次の表示で起点から始める, #320）
@@ -88,7 +95,10 @@ final class HUDPanelPresenter: HUDPresenting {
     // 挿入中・入力完了・失敗・通知は設定によらず上に出す（入れる文字と重ねない）。ペットのそろえ方も置く場所に合わせる
     var shown = currentAppearance
     shown.placement = currentAppearance.placement.placement(for: presentation)
-    let view = HUDContainerView(presentation: presentation, appearance: shown)
+    let view = HUDContainerView(
+      presentation: presentation, appearance: shown,
+      onCancelFrameChange: { [weak self] in self?.cancelButtonFrameDidChange($0) })
+    if !presentation.canCancel { cancelButtonFrame = nil }
     if let hostingView {
       hostingView.rootView = view
     } else {
@@ -123,5 +133,32 @@ final class HUDPanelPresenter: HUDPresenting {
       placement: placement,
       inset: currentAppearance.pet == nil ? 0 : HUDPet.shadowInset,
       cornerPet: cornerPetFrame(currentAppearance.cornerPet))
+    placeCancelPanel()
+  }
+
+  /// ボタンの枠はレイアウトの中で届くため、ウィンドウの操作は次の処理に回す。その間にボタンを消していたら使わない
+  private func cancelButtonFrameDidChange(_ frame: CGRect) {
+    Task { @MainActor [weak self] in
+      guard let self, panel.isVisible, hostingView?.rootView.presentation.canCancel == true else {
+        return
+      }
+      cancelButtonFrame = frame
+      placeCancelPanel()
+    }
+  }
+
+  /// クリックを受けるパネルを、HUD のキャンセルのボタンに重ねる。ボタンを出していなければ隠す
+  private func placeCancelPanel() {
+    guard let cancelButtonFrame else {
+      guard cancelPanel.parent != nil else { return }
+      panel.removeChildWindow(cancelPanel)
+      cancelPanel.orderOut(nil)
+      return
+    }
+    cancelPanel.setFrame(
+      HUDCancelButtonFrame.onScreen(cancelButtonFrame, panel: panel.frame), display: true)
+    if cancelPanel.parent == nil {
+      panel.addChildWindow(cancelPanel, ordered: .above)
+    }
   }
 }
