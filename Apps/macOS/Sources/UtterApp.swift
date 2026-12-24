@@ -58,6 +58,7 @@ struct UtterApp: App {
   /// 設定画面の状態一式。本体ウィンドウの「設定」（#324）に出す。
   /// STT エンジンは `composition.sttEngine` と同じ `AppComposition.selectedEngine()` で決める（ビルド設定から決まり、起動中は変わらない）
   @State private var settings = SettingsModels(
+    consentStore: Self.settingsStore,
     claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
     chatGPTAccount: Self.chatGPTAccount, database: Self.database, usage: Self.usage,
     sttEngine: AppComposition.selectedEngine(), navigation: Self.settingsNavigation,
@@ -112,6 +113,6 @@ struct UtterApp: App {
         shortcutStatus: { [shortcuts = composition.shortcuts] in shortcuts.status }))
     InputHistoryScene(models: Self.inputHistory)
     PermissionOnboardingScene(sttEngine: composition.sttEngine, shortcuts: composition.shortcuts)
-    ConsentSettingsScene(store: Self.settingsStore)
+    ConsentSettingsScene(model: settings.consent)
   }
 }

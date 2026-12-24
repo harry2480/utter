@@ -5,11 +5,12 @@ import UtterPersistence
 ///
 /// 送らないもの（利用状況・ウインドウ名・入力欄にすでにある文・URL）と、声を処理する場所を示し、
 /// 異常終了で残った音声の保存期限を選ぶ。ウインドウ名・入力欄の文・URL を送る選択肢は設けない（CTX-03）。
-/// 送信の同意は別の画面（メニューの「クラウド送信の同意…」）で変える。
+/// 送信の許可は「AIと料金」で変える。
 /// 見出し・カード・設定の行・トグルの行は本体ウィンドウの共通部品で出す（#334）。
 struct PrivacySettingsTab: View {
   @Bindable var model: SettingsModel
-  @Environment(\.openWindow) private var openWindow
+  /// 「AIと料金」を出す
+  let openAI: () -> Void
 
   /// 保存期限の選択肢（時間）。保存値が選択肢にないときは、その値も並べる
   private static let standardRetentionChoices = [1, 6, 12, 24, 48, 72, 168]
@@ -23,8 +24,8 @@ struct PrivacySettingsTab: View {
         UtterValueRow(title: "声の処理", detail: voiceProcessingCaption, value: voiceProcessingLabel)
       }
       SettingsCardSection(title: "クラウドで整形するときに送るもの", subtitle: Self.contextCaption) {
-        UtterSettingRow(title: "クラウドへの送信の同意") {
-          Button("同意の画面を開く…") { openWindow(id: ConsentSettingsScene.windowID) }
+        UtterSettingRow(title: "送信の許可") {
+          Button("許可を見直す", action: openAI)
         }
       }
       SettingsCardSection(title: "異常終了で残った音声", footer: Self.retentionCaption) {

@@ -7,17 +7,17 @@ import UtterText
 ///
 /// 使うか・ショートカット・訳す先・表示するトーン・前面のアプリの文体を使うか・置き換えた後に閉じるか・
 /// AI モデル・翻訳スタイル・ヨミガナ・Enter キーで送信（翻訳ウィンドウの調整パネルと同じ値, TRN-16）・履歴（TRN-12）を選ぶ。
-/// 送るには同意の画面での「翻訳」への同意と Claude API キーが要るため、同意の画面への導線と案内を出す。
+/// 送るには送信の許可と Claude API キーが要るため、足りないものを出す。
 /// 変更はすぐに反映する。
 struct TranslationSettingsTab: View {
   @Bindable var model: SettingsModel
-  @Environment(\.openWindow) private var openWindow
+  let models: SettingsModels
 
   /// 送るものと必要なものの説明（AC-06, CTX-03）
   static let sendingCaption = [
     "選択したテキスト（翻訳ウィンドウの下の入力欄に打った文を含む）と、訳す先・トーン・翻訳スタイル・前面のアプリの文体・辞書の語を Claude へ送ります。",
     "ウインドウ名・入力欄のほかの文・URL は送りません。",
-    "送るには、同意の画面で「翻訳」への同意と、「AIと料金」タブで Claude API キーの保存が要ります。月の上限を入れているときは、上限に収まるときだけ送ります。",
+    "送るには、「AIと料金」での送信の許可と Claude の API キーが要ります。月の上限を入れているときは、上限に収まるときだけ送ります。",
   ].joined()
 
   /// 調整パネルと同じ値の説明（TRN-16）
@@ -47,10 +47,14 @@ struct TranslationSettingsTab: View {
 
   var body: some View {
     SettingsTabPage {
-      SettingsCardSection(title: "翻訳") {
+      SettingsCardSection(title: "翻訳", footer: Self.sendingCaption) {
         UtterToggleRow(
           title: "翻訳を使う", detail: "ショートカットは「一般」で決めます。オフの間は登録せず、メニューにも出しません。",
           isOn: $model.form.translationEnabled)
+        if model.form.translationEnabled {
+          UtterCardDivider()
+          CloudReadinessRow(models: models, use: .translation)
+        }
       }
       SettingsCardSection(title: "訳す先") {
         languageRow(
@@ -175,11 +179,6 @@ struct TranslationSettingsTab: View {
         }
         if model.recentTranslationSituationsClearFailed {
           SettingsErrorText("直近の状況を消せませんでした。もう一度「消す」を押してください。")
-        }
-      }
-      SettingsCardSection(title: "送信", footer: Self.sendingCaption) {
-        UtterSettingRow(title: "クラウドへの送信の同意") {
-          Button("同意の画面を開く…") { openWindow(id: ConsentSettingsScene.windowID) }
         }
       }
     }

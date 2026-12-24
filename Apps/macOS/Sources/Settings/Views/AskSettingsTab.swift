@@ -5,18 +5,18 @@ import UtterPersistence
 ///
 /// 使うか・ショートカット・質問に使うモデル・スタイル区分を添えるか・履歴を残すかと期間を選ぶ。
 /// 履歴をオフにするときは、残っている履歴を消すかをその場で選ぶ（ASK-08）。
-/// 送るには同意の画面での「Claude への質問」への同意と Claude API キーが要るため、同意の画面への導線と案内を出す。
+/// 送るには送信の許可と Claude API キーが要るため、足りないものを出す。
 /// 変更はすぐに反映する。
 struct AskSettingsTab: View {
   @Bindable var model: SettingsModel
-  @Environment(\.openWindow) private var openWindow
+  let models: SettingsModels
   @State private var confirmsDisablingHistory = false
 
   /// 送るものと必要なものの説明（AC-06, CTX-03）
   static let sendingCaption = [
     "パネルに打った質問と、添えると選んだ選択テキスト・クリップボード、同じ会話のこれまでのやり取り、スタイル区分を Claude へ送ります。",
     "前面のアプリの名前・ウインドウ名・入力欄のほかの文・URL は送りません。",
-    "送るには、同意の画面で「Claude への質問」への同意と、「AIと料金」タブで Claude API キーの保存が要ります（整形に ChatGPT を使っているときも、質問には Claude API キーが要ります）。",
+    "送るには、「AIと料金」タブで、質問の送信の許可と Claude API キーの保存が要ります（整形に ChatGPT を使っているときも、質問には Claude API キーが要ります）。",
     "月の上限を入れているときは、上限に収まるときだけ送ります。",
   ].joined()
 
@@ -39,10 +39,14 @@ struct AskSettingsTab: View {
 
   var body: some View {
     SettingsTabPage {
-      SettingsCardSection(title: "気軽に聞く") {
+      SettingsCardSection(title: "気軽に聞く", footer: Self.sendingCaption) {
         UtterToggleRow(
           title: "気軽に聞くを使う", detail: "ショートカットは「一般」で決めます。オフの間は登録せず、メニューにも出しません。",
           isOn: $model.form.askEnabled)
+        if model.form.askEnabled {
+          UtterCardDivider()
+          CloudReadinessRow(models: models, use: .ask)
+        }
       }
       SettingsCardSection(title: "質問") {
         UtterSettingRow(title: "質問に使うモデル", detail: "空欄なら、「AIと料金」の「文章に使う Claude のモデル名」を使います。") {
@@ -91,11 +95,6 @@ struct AskSettingsTab: View {
             .labelsHidden()
             .fixedSize()
           }
-        }
-      }
-      SettingsCardSection(title: "送信", footer: Self.sendingCaption) {
-        UtterSettingRow(title: "クラウドへの送信の同意") {
-          Button("同意の画面を開く…") { openWindow(id: ConsentSettingsScene.windowID) }
         }
       }
     }

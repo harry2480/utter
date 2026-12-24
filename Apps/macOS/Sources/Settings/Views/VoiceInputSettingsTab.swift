@@ -8,14 +8,15 @@ import UtterSpeech
 /// 使っているローカルのエンジン、モデルの取得状態・取得と削除の操作、モデルの保持モード（6章）を出す（4章, PERM-03, #188, #199）。
 ///
 /// ローカルのエンジンはビルド設定（Config/Local.xcconfig の `UTTER_MAC_STT_ENGINE`）で選び、この画面では変えない。
-/// クラウド STT（MVP 外）は既定で無効で、ここで選ぶと次のセッションから使う。選んでも、同意の画面での
-/// 音声の送信への同意・OpenAI API キー・月次予算と単価表がそろわなければ送らない（AC-06, AI-04）。
+/// クラウド STT（MVP 外）は既定で無効で、ここで選ぶと次のセッションから使う。選んでも、「AIと料金」での
+/// 音声の送信の許可・OpenAI API キー・月次予算と単価表がそろわなければ送らない（AC-06, AI-04）。
 /// モデルは「モデルを取得」ボタンを押したときだけ取得する。タブを開いただけでは状態を確かめるだけで、ネットワークを使わない。
 /// 削除は公開 API ではアプリからすぐにはできないため、予約を解除して macOS の削除に任せ、そのことを画面に書く。
 /// 見出し・カード・設定の行・トグルの行は本体ウィンドウの共通部品で出す（#336）。
 struct VoiceInputSettingsTab: View {
   /// 設定画面の入力。クラウド STT を使うかを持つ
   @Bindable var settings: SettingsModel
+  let models: SettingsModels
   /// 使っているエンジン。未選択なら `nil`（`AppComposition.selectedEngine()`）
   let engine: STTEngineKind?
   /// モデルの取得状態。OS が管理するモデルを使うエンジンを選んでいるときだけ（`STTEngineSetting.makeModelAssets`）
@@ -124,7 +125,7 @@ struct VoiceInputSettingsTab: View {
         title: "音声を文字にする場所",
         footer: [
           "クラウド音声認識は、録音した音声を OpenAI へ送って認識します（MVP 外）。",
-          "送るには、同意の画面の「クラウド音声認識」への同意（整形とは別）と、「AIと料金」の OpenAI API キーが要ります。",
+          "送るには、「AIと料金」での音声の送信の許可（文章とは別）と、OpenAI の API キーが要ります。",
           "「AIと料金」タブで月の上限を入れたときは、モデルの単価に \(CloudSpeechRecognitionPipeline.model) の単価があり、上限に収まるときだけ送ります。",
           "そろわなければ送らず、HUD に理由を出します。変更は次の録音から使います。",
         ].joined(separator: "\n")
@@ -140,6 +141,10 @@ struct VoiceInputSettingsTab: View {
           }
           .labelsHidden()
           .fixedSize()
+        }
+        if settings.form.cloudSpeechRecognitionEnabled {
+          UtterCardDivider()
+          CloudReadinessRow(models: models, use: .speechRecognition)
         }
       }
       SettingsCardSection(title: "ローカルの音声認識") {

@@ -15,6 +15,7 @@ import UtterText
 /// API キー（AC-12）とサインイン（#50）は、それぞれの欄で Keychain にすぐ保存する。
 /// 「ログイン時に開く」（WIN-06）も、押すとすぐにシステムへ登録・解除する。
 struct SettingsView: View {
+  private let models: SettingsModels
   @Bindable var model: SettingsModel
   /// 「AIと料金」タブの Claude API キーの状態。キーは Keychain にすぐ保存する（AC-12）
   let apiKeyModel: APIKeySettingsModel
@@ -41,6 +42,7 @@ struct SettingsView: View {
   ///   - models: 設定の状態一式（`UtterApp` が1つ持つ）
   ///   - openDictionary: 本体ウィンドウの辞書画面に切り替える（#329）
   init(models: SettingsModels, openDictionary: @escaping () -> Void) {
+    self.models = models
     model = models.model
     apiKeyModel = models.apiKeyModel
     openAIAPIKeyModel = models.openAIAPIKeyModel
@@ -92,6 +94,8 @@ struct SettingsView: View {
     detail
       .scrollContentBackground(.hidden)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
+      // 案内の行は状態が分かるまで何も出さないため、行ではなくここで読む
+      .task(id: navigation.selection) { await models.refreshReadiness() }
   }
 
   /// 上部のタブ。名前を省略せずに出し、幅が足りなければ横にスクロールせず次の行へ折り返す
@@ -129,25 +133,25 @@ struct SettingsView: View {
   @ViewBuilder private var detail: some View {
     switch navigation.selection {
     case .general:
-      GeneralSettingsTab(model: model, launchAtLogin: launchAtLogin)
+      GeneralSettingsTab(model: model, models: models, launchAtLogin: launchAtLogin)
     case .voiceInput:
       VoiceInputSettingsTab(
-        settings: model, engine: sttEngine, model: speechModel)
+        settings: model, models: models, engine: sttEngine, model: speechModel)
     case .text:
       TextSettingsTab(
-        model: model, openDictionary: openDictionary, openAI: { navigation.show(.ai) })
+        model: model, models: models, openDictionary: openDictionary)
     case .translation:
-      TranslationSettingsTab(model: model)
+      TranslationSettingsTab(model: model, models: models)
     case .ask:
-      AskSettingsTab(model: model)
+      AskSettingsTab(model: model, models: models)
     case .apps:
       AppSpecificSettingsTab(model: model)
     case .ai:
       AISettingsTab(
-        model: model, chatGPTAccount: chatGPTAccount, apiKey: apiKeyModel,
-        openAIAPIKey: openAIAPIKeyModel)
+        model: model, consent: models.consent, chatGPTAccount: chatGPTAccount,
+        apiKey: apiKeyModel, openAIAPIKey: openAIAPIKeyModel)
     case .privacy:
-      PrivacySettingsTab(model: model)
+      PrivacySettingsTab(model: model, openAI: { navigation.show(.ai) })
     case .usage:
       UsageStatisticsSettingsTab(
         statistics: usageStatistics, cost: model.cost, display: model.costDisplay(for:),
@@ -180,6 +184,7 @@ private struct SettingsFooter: View {
 /// ショートカット4つ・録音表示・起動（REC-01, REC-03, WIN-06）
 private struct GeneralSettingsTab: View {
   @Bindable var model: SettingsModel
+  let models: SettingsModels
   let launchAtLogin: LaunchAtLoginSettingsModel
 
   static let shortcutCaption =
@@ -204,7 +209,10 @@ private struct GeneralSettingsTab: View {
           model: model, title: "声で編集（Edit Mode）", shortcut: \.editModeShortcut,
           issueKinds: [.editModeShortcut, .editModeShortcutSameAsRecording],
           acceptsModifierOnly: false,
-          caption: "選んだ文を、声の指示で Claude が直します。送信の同意と API キーが要ります。")
+          caption: "選んだ文を、声の指示で Claude が直します。送信の許可と API キーが要ります。")
+        if model.form.editModeShortcut != nil {
+          CloudReadinessRow(models: models, use: .editSelection, showsReady: false)
+        }
         UtterCardDivider()
         RecordingShortcutRow(
           model: model, title: "翻訳", shortcut: \.translationShortcut,
@@ -262,6 +270,7 @@ private struct GeneralSettingsTab: View {
 /// 料金・各サービスの API キーとサインイン・モデル名・単価（AI-01, AI-04, AI-05, AC-12）
 private struct AISettingsTab: View {
   @Bindable var model: SettingsModel
+  let consent: ConsentSettingsModel
   let chatGPTAccount: ChatGPTAccountSettingsModel
   /// Claude API キー。この欄で Keychain にすぐ保存する（AC-12）
   let apiKey: APIKeySettingsModel
@@ -272,7 +281,7 @@ private struct AISettingsTab: View {
   static let openAIAPIKeyCaption = [
     "「ChatGPT（API キー）」は、あなたの OpenAI の API キーで文章を OpenAI へ送って整えます。使ったぶんの料金がかかります。",
     "送るのは、整える本文・文体の区分・辞書の語だけです。",
-    "送信の同意（Sign in with ChatGPT と同じ「ChatGPT」への同意）・OpenAI の API キー・モデル名がそろうまで送らず、この Mac の中で整えます。",
+    "送信の許可（Sign in with ChatGPT と共通）・OpenAI の API キー・モデル名がそろうまで送らず、この Mac の中で整えます。",
     "月の上限を入れたときは、そのモデルの単価もあり、上限に収まるときだけ送ります。",
     "失敗したときはこの Mac の中で整え、ほかのサービスへは切り替えません。",
   ].joined()
@@ -283,6 +292,15 @@ private struct AISettingsTab: View {
       APIKeySection(model: apiKey, labels: .claude)
         .onAppear { apiKey.fieldAppeared() }
         .onDisappear { apiKey.fieldDisappeared() }
+        .onAppear { consent.reload() }
+      ConsentToggleSection(
+        title: "Claude へ送ってよいもの", model: consent,
+        rows: [
+          ("文章：話した言葉を送る", .textRefinement(.claude)),
+          ("声で編集：選んだ文と指示を送る", .editSelection(.claude)),
+          ("翻訳：訳す文を送る", .translation(.claude)),
+          ("質問：質問と添えた文を送る", .ask(.claude)),
+        ])
       ChatGPTAccountSection(
         account: chatGPTAccount, modelName: $model.form.chatGPTRefinementModel)
       if model.form.notices.contains(.chatGPTModelNotSelected) {
@@ -291,6 +309,12 @@ private struct AISettingsTab: View {
       APIKeySection(model: openAIAPIKey, labels: .openAI)
         .onAppear { openAIAPIKey.fieldAppeared() }
         .onDisappear { openAIAPIKey.fieldDisappeared() }
+      ConsentToggleSection(
+        title: "OpenAI へ送ってよいもの", model: consent,
+        rows: [
+          ("文章：話した言葉を送る（ChatGPT）", .textRefinement(.chatGPT)),
+          ("音声：録音した音声を送る", .speechRecognition),
+        ])
       SettingsCardSection(title: "モデル名", footer: Self.openAIAPIKeyCaption) {
         UtterSettingRow(
           title: "文章に使う Claude のモデル名",
@@ -495,10 +519,8 @@ private struct EstimatedCostView: View {
 /// 文体（TXT-01）・文章を整える場所（AI-01, AI-04）・記号の名前（TXT-05）・辞書の編集画面への案内（TXT-03）
 private struct TextSettingsTab: View {
   @Bindable var model: SettingsModel
+  let models: SettingsModels
   let openDictionary: () -> Void
-  /// 「AIと料金」を出す
-  let openAI: () -> Void
-  @Environment(\.openWindow) private var openWindow
 
   /// 失敗時の切り替えの説明（AI-04, AC-06）
   static let fallbackCaption = [
@@ -508,6 +530,16 @@ private struct TextSettingsTab: View {
     "（ChatGPT プランには月の上限を使いません）。送れなければ、この Mac の中で整えます。",
     "「ChatGPT（API キー）」へは切り替えません。",
   ].joined()
+
+  /// 足りない間にどうなるか。利用上限で停止中のときなどは、切り替えがオンならもう一方へ送る（AI-04, AC-06）
+  private var missingCaption: String {
+    let form = model.form
+    let switches =
+      form.cloudRefinementFallbackEnabled
+      && (form.provider == .claude || form.provider == .chatGPTSignIn)
+    return switches
+      ? "そろうまでは、この Mac の中で整えるか、もう一方へ送って整えます。" : "そろうまでは、この Mac の中で整えます。"
+  }
 
   var body: some View {
     SettingsTabPage {
@@ -531,14 +563,11 @@ private struct TextSettingsTab: View {
         .padding(.vertical, UtterSpacing.small)
         if model.form.refinementMode == .raw {
           SettingsCaption("文体が「そのまま」の間は、文章を整えず、そのための送信もしません。")
-        } else if let needs = model.form.provider.needsCaption {
+        } else if model.form.provider != .localBasic {
           UtterCardDivider()
-          UtterSettingRow(title: "使うのに要るもの", detail: needs) {
-            HStack {
-              Button("「AIと料金」を開く", action: openAI)
-              Button("同意の画面を開く…") { openWindow(id: ConsentSettingsScene.windowID) }
-            }
-          }
+          CloudReadinessRow(
+            models: models, use: .refinement(model.form.provider),
+            fallback: missingCaption)
         }
         if model.form.provider == .claude || model.form.provider == .chatGPTSignIn {
           UtterCardDivider()
