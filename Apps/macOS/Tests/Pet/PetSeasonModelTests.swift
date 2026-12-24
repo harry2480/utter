@@ -46,6 +46,19 @@ struct PetSeasonModelTests {
     #expect(model.nextSeason == .newYear)
   }
 
+  @Test("PET-11: 持っているものはポイントに替わる理由を添え、自作のペットには着せ替えの付け方を変えて知らせる")
+  func rewardTexts() {
+    let first = PetSeasonProgress(season: .christmas)
+    let second = PetSeasonProgress(
+      season: .christmas, items: PetItemProgress(purchased: [.santaHat]))
+    #expect(first.rewardText(for: .inputs5) { _ in "サンタ帽" } == "サンタ帽")
+    #expect(second.rewardText(for: .inputs5) { _ in "サンタ帽" } == "200 ポイント（サンタ帽はもう持っています）")
+    let reward = PetSeasonReward.item(.santaHat)
+    #expect(
+      reward.notice(canDress: true) { _ in "サンタ帽" } == "「サンタ帽」を受け取りました。「着せ替え」で付けられます")
+    #expect(reward.notice(canDress: false) { _ in "サンタ帽" }.contains("組み込みのペットを選ぶと"))
+  }
+
   @Test("PET-11: ミッションと報酬の名前を出す")
   func labels() {
     #expect(PetSeasonMission.days3.displayName == "期間中に 3 日、音声入力をする")

@@ -41,4 +41,26 @@ extension PetSeasonReward {
     case .points(let points): "\(points.formatted()) ポイント"
     }
   }
+
+  /// 受け取った知らせ
+  /// - Parameter canDress: 選んでいるペットに着せ替えを付けられるか。自作のペットには付けられない
+  func notice(canDress: Bool, itemName: (PetItem) -> String) -> String {
+    let name = displayName(itemName: itemName)
+    return switch self {
+    case .item:
+      "「\(name)」を受け取りました。" + (canDress ? "" : "組み込みのペットを選ぶと、") + "「着せ替え」で付けられます"
+    case .furniture: "「\(name)」を受け取りました。「部屋」の模様替えで置けます"
+    case .points: "\(name)を受け取りました"
+    }
+  }
+}
+
+extension PetSeasonProgress {
+  /// まだ受け取っていない報酬の文。前の年に受け取ったものは、ポイントに替わる理由を添える
+  func rewardText(for mission: PetSeasonMission, itemName: (PetItem) -> String) -> String {
+    let (first, now) = (season.reward(for: mission), reward(for: mission))
+    let text = now.displayName(itemName: itemName)
+    return first == now
+      ? text : "\(text)（\(first.displayName(itemName: itemName))はもう持っています）"
+  }
 }

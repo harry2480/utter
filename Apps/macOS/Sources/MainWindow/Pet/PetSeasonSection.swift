@@ -38,12 +38,7 @@ struct PetSeasonSection: View {
 
   private var notice: String? {
     guard case .season(let reward) = model.goalNotice else { return nil }
-    return switch reward {
-    case .item(let item): "「\(item.displayName)」を受け取りました。「着せ替え」で付けられます"
-    case .furniture(let furniture):
-      "「\(furniture.displayName)」を受け取りました。「部屋」の模様替えで置けます"
-    case .points(let points): "\(points.formatted()) ポイントを受け取りました"
-    }
+    return reward.notice(canDress: snapshot.kind != nil, itemName: \.displayName)
   }
 
   private func row(_ mission: PetSeasonMission, _ progress: PetSeasonProgress) -> some View {
@@ -54,7 +49,7 @@ struct PetSeasonSection: View {
       PetGoalRow(
         title: mission.displayName,
         // 受け取った後は、もらえるものが次の年の分（ポイント）に変わるため出さない
-        reward: isClaimed ? nil : progress.reward(for: mission).displayName { $0.displayName },
+        reward: isClaimed ? nil : progress.rewardText(for: mission, itemName: \.displayName),
         value: progress.value(for: mission), goal: mission.goal, isClaimed: isClaimed
       ) { await model.claim(mission, in: progress.season) }
     }
