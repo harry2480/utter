@@ -9,9 +9,12 @@ struct PetGoalSection: View {
   private var progress: PetGoalProgress { snapshot.goals }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: UtterSpacing.medium) {
+    let achievements = PetAchievement.series(progress)
+    return VStack(alignment: .leading, spacing: UtterSpacing.medium) {
       UtterSectionHeader(
-        title: "ミッション", subtitle: "経験値は、選んでいるペットに入ります。受け取らないまま日や週が変わると、やり直しになります")
+        title: "ミッション",
+        subtitle: "経験値は、選んでいるペットに入ります。受け取らないまま日や週が変わると、やり直しになります。"
+          + "ミッションも実績も、ペットを表示している間の音声入力だけを数えます")
       missionCard("今日", missions: PetMission.allCases.filter { !$0.isWeekly })
       missionCard("今週（月曜から）", missions: PetMission.allCases.filter(\.isWeekly))
       if case .mission = model.goalNotice, let notice { caption(notice) }
@@ -20,8 +23,8 @@ struct PetGoalSection: View {
         subtitle:
           "\(PetAchievement.allCases.count) 個のうち \(progress.claimedAchievements.count) 個を受け取りました")
       UtterCard {
-        ForEach(PetAchievement.series(progress), id: \.self) { achievement in
-          if achievement != PetAchievement.series(progress).first { UtterCardDivider() }
+        ForEach(achievements, id: \.self) { achievement in
+          if achievement != achievements.first { UtterCardDivider() }
           achievementRow(achievement)
         }
       }
@@ -66,6 +69,8 @@ struct PetGoalSection: View {
       title: "\(achievement.displayName)：\(achievement.condition)",
       reward: "\(achievement.points.formatted()) ポイント",
       value: progress.value(for: achievement), goal: achievement.goal,
+      // 判定に使うのは、今続いている日数ではなく、これまでの最長
+      countLabel: achievement.metric == .streak ? "これまでの最長 " : "",
       // 段階は数で見せても伝わらない
       showsCount: achievement.metric != .stage,
       isClaimed: progress.claimedAchievements.contains(achievement)
@@ -73,11 +78,12 @@ struct PetGoalSection: View {
   }
 
   private func row(
-    title: String, reward: String, value: Int, goal: Int, showsCount: Bool = true, isClaimed: Bool,
+    title: String, reward: String, value: Int, goal: Int, countLabel: String = "",
+    showsCount: Bool = true, isClaimed: Bool,
     claim: @escaping () async -> Void
   ) -> some View {
     let isAchieved = value >= goal
-    let count = "\(min(value, goal).formatted()) / \(goal.formatted())"
+    let count = "\(countLabel)\(min(value, goal).formatted()) / \(goal.formatted())"
     return VStack(alignment: .leading, spacing: 0) {
       UtterSettingRow(title: title, detail: showsCount ? "\(count)・\(reward)" : reward) {
         if isClaimed {

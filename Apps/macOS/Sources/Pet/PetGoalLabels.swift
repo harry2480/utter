@@ -67,7 +67,7 @@ extension PetAchievement {
     case .eggPets: "たまごから生まれるペット \(count) 種類と出会う"
     case .bond: "どれかのペットの親密度を \(count) にする"
     case .items: "使えるアイテムを \(count) 個にする"
-    case .raisedPets: "\(count) 匹のペットを育てる"
+    case .raisedPets: "\(count) 匹のペットと音声入力をする"
     }
   }
 }

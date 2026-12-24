@@ -36,6 +36,35 @@ struct PetGoalTests {
     #expect(snapshot?.points == 45)
   }
 
+  @Test("PET-09: ミッションの経験値は、画面に出していたペットに入る")
+  func addsExperienceToShownPet() async {
+    for _ in 0..<5 { model.recordInput(characterCount: 60) }
+    await model.claim(.dailyInputs5, petID: PetKind.cat.rawValue)
+    #expect(snapshot?.records[PetKind.cat.rawValue]?.growth.experience == 60)
+    #expect(snapshot?.record.growth.experience == 50)
+  }
+
+  @Test("PET-09: 続けて押しても、受け取った知らせは消えず、報酬は1回だけ入る")
+  func keepsNoticeWhenPressedTwice() async {
+    model.recordInput(characterCount: 60)
+    async let first: Void = model.claim(.firstInput)
+    async let second: Void = model.claim(.firstInput)
+    _ = await (first, second)
+    #expect(model.goalNotice == .achievement(.firstInput))
+    #expect(snapshot?.points == 51)
+  }
+
+  @Test("PET-09: 保存を開けないときは、受け取れなかったと知らせる")
+  func reportsFailure() async {
+    struct Unavailable: Error {}
+    let model = PetGrowthModel(
+      settings: { AppSettings(petEnabled: true) }, openStore: { throw Unavailable() },
+      calendar: Calendar(identifier: .gregorian))
+    await model.claim(.firstInput)
+    #expect(model.failure == .goal)
+    #expect(model.goalNotice == nil)
+  }
+
   @Test("PET-09: 届いた実績の報酬を1回だけ受け取れる")
   func claimsAchievement() async {
     model.recordInput(characterCount: 60)

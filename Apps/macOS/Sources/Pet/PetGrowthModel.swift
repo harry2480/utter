@@ -192,7 +192,7 @@ final class PetGrowthModel {
     clearNotices()
     enqueue(
       { try $0.claim(achievement, today: today) },
-      onSuccess: { model, done in model.goalNotice = done ? .achievement(achievement) : nil },
+      onSuccess: { model, done in if done { model.goalNotice = .achievement(achievement) } },
       onFailure: { $0.failure = .goal })
     await lastJob?.value
   }
@@ -204,7 +204,7 @@ final class PetGrowthModel {
     clearNotices()
     enqueue(
       { try $0.claim(mission, petID: petID, today: today) },
-      onSuccess: { model, done in model.goalNotice = done ? .mission(mission) : nil },
+      onSuccess: { model, done in if done { model.goalNotice = .mission(mission) } },
       onFailure: { $0.failure = .goal })
     await lastJob?.value
   }
