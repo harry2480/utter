@@ -13,6 +13,8 @@ struct PetRoomScene: View {
   var body: some View {
     Color.clear
       .aspectRatio(Double(PetRoom.width) / Double(PetRoom.height), contentMode: .fit)
+      // 高さはいつも幅から決める。まわりの部品と高さを分け合って縮まないように
+      .fixedSize(horizontal: false, vertical: true)
       .overlay {
         GeometryReader { proxy in
           content.scaleEffect(proxy.size.width / Double(PetRoom.width), anchor: .topLeading)
@@ -70,7 +72,7 @@ struct PetRoomScene: View {
     switch time {
     case .day: .clear
     case .evening: UtterTheme.itemOrange.opacity(0.18)
-    case .night: UtterTheme.itemDark.opacity(0.42)
+    case .night: time.sky.air.opacity(0.45)
     }
   }
 }
