@@ -216,6 +216,22 @@ struct SettingsModelTests {
     #expect(model.form.recordingShortcut == latest.recordingShortcut)
   }
 
+  @Test("AI-05: 画面を開いている間に為替レートが変わったら、費用を読み直す印を進める")
+  func rateChangeRequestsCostRefresh() throws {
+    let model = makeModel()
+    let before = model.costInputsVersion
+    var latest = store.load()
+    latest.yenPerDollar = 151
+    try store.save(latest)
+
+    model.adoptExternalChanges()
+    #expect(model.costInputsVersion == before + 1)
+
+    // 費用に関わらない値だけなら読み直さない
+    model.adoptExternalChanges()
+    #expect(model.costInputsVersion == before + 1)
+  }
+
   @Test("AI-04, AC-12: 予算や除外アプリを打ち直す途中の値は保存せず、打ち終えたときに保存する")
   func savesTextWhenEditingEnds() throws {
     let budget = MonthlyBudgetSetting(limitAmount: 5000, currencyCode: "JPY")
