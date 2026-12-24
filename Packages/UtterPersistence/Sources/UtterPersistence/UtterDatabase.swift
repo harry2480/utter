@@ -201,6 +201,12 @@ public struct UtterDatabase: Sendable {
         table.primaryKey(["goalID", "period"])
       }
     }
+    // ペットの部屋の、ポイントと交換した家具（PET-10）
+    migrator.registerMigration("v14") { db in
+      try db.create(table: "petFurniture") { table in
+        table.column("furnitureID", .text).primaryKey()
+      }
+    }
     return migrator
   }
 }

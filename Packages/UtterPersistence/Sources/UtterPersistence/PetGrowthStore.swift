@@ -144,6 +144,7 @@ public struct PetGrowthStore: Sendable {
     try database.writer.write { db in
       for table in [
         "petGrowth", "petWallet", "petDay", "petEgg", "petItem", "petOutfit", "petClaim",
+        "petFurniture",
       ] {
         try db.execute(sql: "DELETE FROM \(table)")
       }
