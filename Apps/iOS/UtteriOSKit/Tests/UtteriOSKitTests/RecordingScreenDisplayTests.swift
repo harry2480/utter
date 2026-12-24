@@ -131,9 +131,9 @@ struct RecordingScreenDisplayTests {
 
   // MARK: 文体
 
-  @Test("TXT-01, #344: 文体の名前は そのまま / 自然な文 / 箇条書き・段落")
+  @Test("TXT-01, #344: 文体の名前は そのまま / 自然に / 整理して")
   func styleNames() {
-    #expect(RefinementMode.allCases.map(\.styleName) == ["そのまま", "自然な文", "箇条書き・段落"])
+    #expect(RefinementMode.allCases.map(\.styleName) == ["そのまま", "自然に", "整理して"])
   }
 
   @Test("TXT-01: 保存する文体と整形モードを相互に変換する", arguments: RefinementMode.allCases)
