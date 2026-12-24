@@ -47,7 +47,7 @@ struct RefinementSettingsView: View {
     .utterListStyle()
     .navigationTitle("文章を整える設定と予算")
     .confirmationDialog(
-      "使用量と費用の統計を消しますか？", isPresented: $confirmsStatisticsRemoval,
+      "使用量の統計を消しますか？", isPresented: $confirmsStatisticsRemoval,
       titleVisibility: .visible
     ) {
       Button("統計を消す", role: .destructive) {
@@ -114,7 +114,7 @@ struct RefinementSettingsView: View {
       case .idle, .removing: EmptyView()
       }
     } header: {
-      Text("使用量と費用の統計")
+      Text("使用量の統計")
     } footer: {
       Text(
         "回数・録音の時間・文字数・トークン数・推定費用だけを、この端末にだけ残します（13か月より古いものは消します）。話した内容・音声・入力先は残さず、外部へも送りません。推定費用は実際の請求額ではありません。"

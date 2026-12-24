@@ -35,11 +35,16 @@ public struct MonthlyBudgetProgress: Hashable, Sendable {
     remaining = summary.estimatedRemaining
     let difference = summary.estimatedSpent - breakdownTotal
     unattributed = difference > 0 ? difference : nil
-    let days = max(daysInMonth, 1)
-    let elapsed = min(max(dayOfMonth, 1), days)
-    projectedMonthEnd =
-      elapsed >= Self.projectionStartDay
-      ? summary.estimatedSpent / Decimal(elapsed) * Decimal(days) : nil
+    projectedMonthEnd = Self.projectedMonthEnd(
+      spent: summary.estimatedSpent, dayOfMonth: dayOfMonth, daysInMonth: daysInMonth)
   }
 
+  /// 月末の見込みの目安（使用額 ÷ 経過日数 × 月の日数）。3日目より前は `nil`。月の上限を決めていないときの表示にも使う
+  public static func projectedMonthEnd(
+    spent: Decimal, dayOfMonth: Int, daysInMonth: Int
+  ) -> Decimal? {
+    let days = max(daysInMonth, 1)
+    let elapsed = min(max(dayOfMonth, 1), days)
+    return elapsed >= projectionStartDay ? spent / Decimal(elapsed) * Decimal(days) : nil
+  }
 }

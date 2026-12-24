@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import UtterCore
 
-/// 統計の画面（macOS の設定の「AIと料金」・iOS の「使用量と費用」）の状態（AI-08, AC-22, #297）。
+/// 統計の画面（macOS の設定の「AIと料金」・iOS の「使用量」）の状態（AI-08, AC-22, #297）。
 ///
 /// 選んだ期間の集計（`UsageStatisticsReport`）と、予算の進みに使う今月の集計を読む。読むだけで、記録・送信はしない
 @MainActor
@@ -70,6 +70,14 @@ public final class UsageStatisticsModel {
     self.thisMonth = thisMonth
   }
 
+  /// 今日の日と今月の日数（グレゴリオ暦）。今月の集計がなければ `nil`
+  public var thisMonthDays: (dayOfMonth: Int, daysInMonth: Int)? {
+    guard case .day(let today)? = thisMonth?.buckets.last?.key,
+      let usageMonth = try? UsageMonth(year: today.year, month: today.month)
+    else { return nil }
+    return (today.day, usageMonth.dayCount)
+  }
+
   /// 予算の進み（`MonthlyBudgetProgress`）に渡す、今月の内訳の合計・今日の日・今月の日数（グレゴリオ暦）。
   /// 今月の集計がない・今月が `month` 月でないときは `nil`
   ///
@@ -80,8 +88,8 @@ public final class UsageStatisticsModel {
     currencyCode: String, month: Int
   ) -> (total: Decimal, dayOfMonth: Int, daysInMonth: Int)? {
     guard let thisMonth, case .day(let today)? = thisMonth.buckets.last?.key,
-      today.month == month, let usageMonth = try? UsageMonth(year: today.year, month: today.month)
+      today.month == month, let days = thisMonthDays
     else { return nil }
-    return (thisMonth.costTotals[currencyCode] ?? 0, today.day, usageMonth.dayCount)
+    return (thisMonth.costTotals[currencyCode] ?? 0, days.dayOfMonth, days.daysInMonth)
   }
 }
