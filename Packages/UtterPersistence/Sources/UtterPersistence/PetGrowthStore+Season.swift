@@ -30,7 +30,7 @@ extension PetGrowthStore {
       case .points(let points): try Self.addPoints(points, in: db)
       }
       try Self.insertClaim(Self.claimID(mission, in: season), period: today.year, in: db)
-      try Self.insert(.season(season), on: today, in: db)
+      try Self.insert(.season(reward), on: today, in: db)
       return reward
     }
   }

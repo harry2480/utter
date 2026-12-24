@@ -39,8 +39,8 @@ extension PetEvent {
 
   fileprivate var isGift: Bool {
     switch self {
-    case .item, .furniture, .season: true
-    case .reachedLevel, .evolved, .hatched, .achievement: false
+    case .item, .furniture, .season(.item), .season(.furniture): true
+    case .reachedLevel, .evolved, .hatched, .achievement, .season(.points): false
     }
   }
 }
@@ -59,7 +59,7 @@ extension PetEvent {
     case .achievement(let achievement): "実績「\(achievement.displayName)」の報酬を受け取りました"
     case .item(let item): "\(itemName(item))と交換しました"
     case .furniture(let furniture): "\(furniture.displayName)と交換しました"
-    case .season(let season): "\(season.displayName)のイベントの報酬を受け取りました"
+    case .season(let reward): "季節のイベントで\(reward.displayName(itemName: itemName))をもらいました"
     }
   }
 
