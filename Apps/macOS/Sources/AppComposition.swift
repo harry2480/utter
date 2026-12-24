@@ -217,8 +217,7 @@ final class AppComposition {
         } else {
           session?.perform(command)
         }
-      },
-      onKeyHintsChange: { [weak hud] hints in hud?.updateKeyHints(hints) })
+      })
     self.shortcuts = shortcuts
     // 認識の完了・自動停止・メニューの操作など、ショートカット以外で状態が変わったときも
     // Esc の捕捉をセッション中だけ有効にする（REC-01）。処理が終わったらキャンセルの確認を閉じる
@@ -565,7 +564,7 @@ final class AppComposition {
     }
   }
 
-  /// 実行中のアプリの表示名（HUD のチップと挿入完了に出す, REC-03）。起動していない・名前がなければ `nil`
+  /// 実行中のアプリの表示名（HUD の挿入完了に出す, REC-03）。起動していない・名前がなければ `nil`
   private static func appDisplayName(_ bundleID: String?) -> String? {
     guard let bundleID else { return nil }
     let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
