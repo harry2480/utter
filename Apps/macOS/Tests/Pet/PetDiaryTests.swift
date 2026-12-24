@@ -36,5 +36,11 @@ struct PetDiaryTests {
     ]
     let others = events.filter { if case .reachedLevel = $0 { false } else { true } }
     #expect(others == expected)
+
+    // 記録を消すと日記も消え、模様替えの途中なら終える
+    model.roomEditor = PetRoomEditor(room: .initial)
+    await model.removeAll()
+    #expect(try store.diary(from: day, through: day).isEmpty)
+    #expect(model.roomEditor == nil)
   }
 }

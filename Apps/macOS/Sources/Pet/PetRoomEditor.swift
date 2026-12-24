@@ -58,7 +58,12 @@ struct PetRoomEditor: Equatable {
   mutating func drag(toX x: Int, y: Int) {
     guard let item = selectedItem else { return }
     for (x, y) in [(x, y), (x, item.y), (item.x, y)]
-    where room.move(item.furniture, toX: x, y: y) == nil { return }
+    where room.move(item.furniture, toX: x, y: y) == nil {
+      // 前の失敗の文を消す。続けて動くので、読み上げの回数には数えない
+      message = "\(item.furniture.displayName)を選んでいます"
+      isFailure = false
+      return
+    }
   }
 
   /// ボタンで少しずつ動かす。ほかの家具があれば、その向こうの空いている場所まで飛び越す
