@@ -95,8 +95,8 @@ struct ShortcutCoordinatorTests {
   @Test("REC-02, #390: 記録中のモニターの数を数え、すべて終われば記録中でなくなる")
   func activityCountsMonitors() {
     let before = ShortcutRecordingActivity.isActive
-    ShortcutRecordingActivity.begin()
-    ShortcutRecordingActivity.begin()
+    ShortcutRecordingActivity.begin {}
+    ShortcutRecordingActivity.begin {}
     ShortcutRecordingActivity.end()
     #expect(ShortcutRecordingActivity.isActive)
     ShortcutRecordingActivity.end()
