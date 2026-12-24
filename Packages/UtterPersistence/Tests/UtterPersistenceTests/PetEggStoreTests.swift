@@ -59,6 +59,27 @@ struct PetEggStoreTests {
     #expect(progress.metPetIDs == ["cat"])
   }
 
+  @Test("PET-07: 生まれるペットがいなければ、たまごを消さない")
+  func keepsEggWithoutPet() throws {
+    for petID in ["rabbit", "fox"] {
+      try store.recordInput(characterCount: 1, petID: petID, on: day)
+    }
+    try database.writer.write {
+      try $0.execute(sql: "INSERT INTO petEgg (id, kind, inputCount) VALUES (7, 'forest', 20)")
+    }
+    #expect(try store.hatchEgg(id: 7) == nil)
+    #expect(try store.eggProgress().eggs.map(\.id) == [7])
+  }
+
+  @Test("PET-07: 読めない記録のペットだけを図鑑から除く")
+  func skipsCorruptedRecord() throws {
+    for petID in ["cat", "dog"] { try store.recordInput(characterCount: 1, petID: petID, on: day) }
+    try database.writer.write {
+      try $0.execute(sql: "UPDATE petGrowth SET stage = 99 WHERE petID = 'dog'")
+    }
+    #expect(try Set(store.records().keys) == ["cat"])
+  }
+
   @Test("PET-07: 知らない種類のたまごは出さず、残しておく")
   func keepsUnknownEgg() throws {
     try database.writer.write {

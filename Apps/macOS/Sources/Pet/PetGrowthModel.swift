@@ -66,10 +66,15 @@ final class PetGrowthModel {
   private(set) var failure: Failure?
   /// 直前の進化。読み直し・見た目の変更で消える
   private(set) var evolution: PetAndLook?
-  /// 直前にたまごから生まれたペット（PET-07）。次の操作か読み直しで消える
-  private(set) var hatchedPetID: String?
-  /// たまごを手に入れている途中か。続けて押して2回交換しないため
-  @ObservationIgnored private var isObtainingEgg = false
+  /// たまごの操作の結果（PET-07）
+  enum EggNotice: Equatable {
+    case obtained(PetEggKind)
+    /// 生まれたペットの識別子
+    case hatched(String)
+  }
+
+  /// 直前のたまごの操作の結果。次の操作か読み直しで消える
+  private(set) var eggNotice: EggNotice?
 
   private let settings: @MainActor () -> AppSettings
   private let openStore: @Sendable () async throws -> PetGrowthStore
@@ -148,7 +153,7 @@ final class PetGrowthModel {
   private func clearNotices() {
     failure = nil
     evolution = nil
-    hatchedPetID = nil
+    eggNotice = nil
   }
 
   /// 出会ったペット（PET-07）。まだ読んでいなければ空
@@ -158,22 +163,22 @@ final class PetGrowthModel {
 
   /// たまごを手に入れる（PET-07）。条件に届いていなければ何も変わらない
   func obtainEgg(_ kind: PetEggKind) async {
-    guard !isObtainingEgg else { return }
-    isObtainingEgg = true
-    defer { isObtainingEgg = false }
     clearNotices()
-    enqueue({ try $0.obtainEgg(kind) }, onFailure: { $0.failure = .egg })
+    enqueue(
+      { try $0.obtainEgg(kind) },
+      onSuccess: { model, obtained in model.eggNotice = obtained ? .obtained(kind) : nil },
+      onFailure: { $0.failure = .egg })
     await lastJob?.value
   }
 
   /// たまごをかえす（PET-07）。まだかえらなければ何も変わらない
   func hatch(_ egg: PetEgg) async {
     clearNotices()
-    let before = metPetIDs
-    enqueue({ _ = try $0.hatchEgg(id: egg.id) }, onFailure: { $0.failure = .egg })
+    enqueue(
+      { try $0.hatchEgg(id: egg.id) },
+      onSuccess: { model, petID in model.eggNotice = petID.map(EggNotice.hatched) },
+      onFailure: { $0.failure = .egg })
     await lastJob?.value
-    let after = metPetIDs
-    hatchedPetID = egg.kind.petIDs.first { after.contains($0) && !before.contains($0) }
   }
 
   /// 育成の記録をすべて消す（「育成の記録を消す」）。使用量の統計・ペットの設定・自作の画像は消さない
@@ -189,8 +194,9 @@ final class PetGrowthModel {
   }
 
   /// 前の仕事の後に `job` を行い、終わったら画面の値を読み直す
-  private func enqueue(
-    _ job: @escaping @Sendable (PetGrowthStore) throws -> Void,
+  private func enqueue<Value: Sendable>(
+    _ job: @escaping @Sendable (PetGrowthStore) throws -> Value,
+    onSuccess: @escaping @MainActor (PetGrowthModel, Value) -> Void = { _, _ in },
     onFailure: @escaping @MainActor (PetGrowthModel) -> Void = { _ in }
   ) {
     let previous = lastJob
@@ -201,12 +207,12 @@ final class PetGrowthModel {
       let petID = Self.recordID(settings().petID)
       let today = UsageDate(now(), in: calendar)
       let result = await Task.detached(priority: .utility) {
-        () -> (failed: Bool, snapshot: Snapshot?) in
-        guard let store = try? await openStore() else { return (true, nil) }
-        let failed = (try? job(store)) == nil
-        return (failed, try? Self.snapshot(store, petID: petID, today: today))
+        () -> (value: Value?, snapshot: Snapshot?) in
+        guard let store = try? await openStore() else { return (nil, nil) }
+        let value = try? job(store)
+        return (value, try? Self.snapshot(store, petID: petID, today: today))
       }.value
-      if result.failed { onFailure(self) }
+      if let value = result.value { onSuccess(self, value) } else { onFailure(self) }
       state = result.snapshot.map(State.loaded) ?? .unavailable
     }
   }
