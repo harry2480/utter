@@ -28,19 +28,25 @@ extension PetGrowthStore {
   public func hatchEgg(id: PetEgg.ID) throws -> String? {
     try database.writer.write { db in
       let progress = try Self.eggProgress(in: db)
-      guard let egg = progress.eggs.first(where: { $0.id == id }), egg.canHatch else { return nil }
+      // 生まれるペットがいなければ、たまごを消さずに残す
+      guard let egg = progress.eggs.first(where: { $0.id == id }), egg.canHatch,
+        let petID = progress.nextPetID(from: egg.kind)
+      else { return nil }
       try db.execute(sql: "DELETE FROM petEgg WHERE id = ?", arguments: [id])
-      guard let petID = progress.nextPetID(from: egg.kind) else { return nil }
       try Self.save(PetGrowthRecord(), petID: petID, in: db)
       return petID
     }
   }
 
-  /// 育成の記録があるすべてのペット（図鑑）
+  /// 育成の記録があるすべてのペット（図鑑）。読めない記録のペットは飛ばす
   public func records() throws -> [String: PetGrowthRecord] {
     try database.writer.read { db in
       let petIDs = try String.fetchAll(db, sql: "SELECT petID FROM petGrowth")
-      return try petIDs.reduce(into: [:]) { $0[$1] = try Self.fetch($1, in: db) }
+      return try petIDs.reduce(into: [:]) { records, petID in
+        do {
+          records[petID] = try Self.fetch(petID, in: db)
+        } catch PetGrowthStoreError.corruptedRecord {}
+      }
     }
   }
 
