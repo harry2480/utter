@@ -136,7 +136,8 @@ struct PetMemoryCardView: View {
       }
       VStack(alignment: isLandscape ? .leading : .center, spacing: 8) {
         Text(card.title).font(.system(size: 15, weight: .medium))
-        Text(card.entry.message)
+        // 語の途中で折り返さないよう、文ごとに改行する
+        Text(card.entry.message.replacing(/。(?=.)/, with: "。\n"))
           .font(.system(size: 21, weight: .bold))
           .fixedSize(horizontal: false, vertical: true)
         ForEach(Array(card.details.enumerated()), id: \.offset) { _, line in

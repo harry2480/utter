@@ -11,7 +11,7 @@ struct PetMemoryCardSheet: View {
   @State private var saveFailed = false
 
   /// 見本の一辺の上限（pt）
-  private static let previewSide = 340.0
+  private static let previewSide = 300.0
 
   var body: some View {
     let size = card.layout.size
