@@ -108,10 +108,12 @@ struct PetAppearanceTests {
     // 設定に保存する識別子は変えない
     #expect(
       PetKind.allCases.map(\.rawValue)
-        == ["cat", "dog", "chick", "slime", "rabbit", "fox", "penguin"])
+        == [
+          "cat", "dog", "chick", "slime", "rabbit", "fox", "penguin", "dragon", "owl", "kotodama",
+        ])
     #expect(
       PetKind.allCases.map(\.displayName)
-        == ["ねこ", "いぬ", "ひよこ", "スライム", "うさぎ", "きつね", "ペンギン"])
+        == ["ねこ", "いぬ", "ひよこ", "スライム", "うさぎ", "きつね", "ペンギン", "ちびりゅう", "ふくろう", "ことだま"])
     #expect(PetKind(id: "cat") == .cat)
     #expect(PetKind(id: "custom-1") == .cat)
     #expect(PetKind(id: AppSettings.defaultPetID) == .cat)

@@ -99,6 +99,9 @@ extension PetKind {
     case .rabbit: RabbitFigure()
     case .fox: FoxFigure()
     case .penguin: PenguinFigure()
+    case .dragon: DragonFigure()
+    case .owl: OwlFigure()
+    case .kotodama: KotodamaFigure()
     }
   }
 }

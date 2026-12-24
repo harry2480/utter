@@ -49,6 +49,9 @@ extension PetKind {
     case .rabbit: isLong ? "ひびきうさぎ" : "くさぶえうさぎ"
     case .fox: isLong ? "ことばぎつね" : "もりのきつね"
     case .penguin: isLong ? "こだまペンギン" : "みなもペンギン"
+    case .dragon: isLong ? "とどろきりゅう" : "しんりょくりゅう"
+    case .owl: isLong ? "よるのかたりべ" : "もりのけんじゃ"
+    case .kotodama: isLong ? "ひびきのことだま" : "めばえのことだま"
     }
   }
 
@@ -80,15 +83,16 @@ private struct PetOrnament {
     switch kind {
     case .slime: UtterTheme.slimeInk
     case .penguin: UtterTheme.penguinInk
-    case .cat, .dog, .chick, .rabbit, .fox: UtterTheme.petInk
+    case .kotodama: UtterTheme.kotodamaInk
+    case .cat, .dog, .chick, .rabbit, .fox, .dragon, .owl: UtterTheme.petInk
     }
   }
 
   /// 胸の毛としっぽがあるか
   private var isFurry: Bool {
     switch kind {
-    case .cat, .dog, .rabbit, .fox: true
-    case .chick, .slime, .penguin: false
+    case .cat, .dog, .rabbit, .fox, .dragon: true
+    case .chick, .slime, .penguin, .owl, .kotodama: false
     }
   }
 
@@ -102,13 +106,16 @@ private struct PetOrnament {
     case .rabbit: 0.4
     case .fox: 0.31
     case .penguin: 0.27
+    case .dragon: 0.29
+    case .owl: 0.28
+    case .kotodama: 0.33
     }
   }
 
   /// 頭の飾りを置く高さ。枠の上に届かないところまで下げる
   private var headY: Double {
     switch kind {
-    case .cat, .dog, .fox, .penguin: 0.22
+    case .cat, .dog, .fox, .penguin, .dragon, .owl, .kotodama: 0.22
     case .chick: 0.27
     case .slime: 0.26
     case .rabbit: 0.32
@@ -124,7 +131,8 @@ private struct PetOrnament {
         scale.ellipse(center: 0.79, 0.86, width: 0.14, height: 0.14), fill: UtterTheme.petChest,
         ink: ink, width: 0.025, in: context)
     case .fox: drawBushyTail(in: context)
-    case .chick, .slime, .penguin: break
+    case .dragon: drawPointedTail(in: context)
+    case .chick, .slime, .penguin, .owl, .kotodama: break
     }
   }
 
@@ -152,6 +160,17 @@ private struct PetOrnament {
     context.fill(tip, with: .color(UtterTheme.foxWhite))
   }
 
+  /// ちびりゅうの、先のとがったしっぽ
+  private func drawPointedTail(in context: GraphicsContext) {
+    var tail = Path()
+    tail.move(to: scale.point(0.72, 0.92))
+    tail.addQuadCurve(to: scale.point(0.94, 0.68), control: scale.point(0.97, 0.94))
+    tail.addLine(to: scale.point(0.86, 0.75))
+    tail.addQuadCurve(to: scale.point(0.74, 0.8), control: scale.point(0.86, 0.82))
+    tail.closeSubpath()
+    scale.draw(tail, fill: UtterTheme.dragonSkin, ink: ink, in: context)
+  }
+
   func drawMatureMarks(in context: GraphicsContext) {
     if isFurry {
       var chest = Path()
@@ -172,15 +191,18 @@ private struct PetOrnament {
 
   func drawFinalMarks(_ form: PetFinalForm, in context: GraphicsContext) {
     // 首巻きと留め具
+    // ことだまは体の下が細いため、はみ出さないよう少し上げる
+    let scarfY = kind == .kotodama ? 0.74 : 0.77
     var scarf = Path()
-    scarf.move(to: scale.point(0.28, 0.77))
-    scarf.addQuadCurve(to: scale.point(0.72, 0.77), control: scale.point(0.5, 0.89))
+    scarf.move(to: scale.point(0.28, scarfY))
+    scarf.addQuadCurve(to: scale.point(0.72, scarfY), control: scale.point(0.5, scarfY + 0.12))
     context.stroke(
       scarf,
       with: .color(form == .longTalk ? UtterTheme.petScarfLong : UtterTheme.petScarfShort),
       style: scale.lineWidth(0.06))
     fill(
-      scale.ellipse(center: 0.5, 0.84, width: 0.1, height: 0.1), UtterTheme.petClasp, in: context)
+      scale.ellipse(center: 0.5, scarfY + 0.07, width: 0.1, height: 0.1), UtterTheme.petClasp,
+      in: context)
 
     switch form {
     case .longTalk: drawNote(in: context)
@@ -190,8 +212,13 @@ private struct PetOrnament {
 
   /// 長く話す姿の、頭の音符
   private func drawNote(in context: GraphicsContext) {
-    // ひよこは頭の毛と重ならないよう右に置く
-    let x = kind == .chick ? 0.68 : 0.49
+    // ひよこは頭の毛、ふくろうは額のしるしと重ならないよう右に置く
+    let x =
+      switch kind {
+      case .chick: 0.68
+      case .owl: 0.58
+      default: 0.49
+      }
     var stem = Path()
     stem.move(to: scale.point(x + 0.04, headY - 0.03))
     stem.addLine(to: scale.point(x + 0.04, headY - 0.17))
