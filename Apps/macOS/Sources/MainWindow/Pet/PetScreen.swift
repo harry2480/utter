@@ -99,7 +99,7 @@ struct PetScreen: View {
 
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {
         UtterSectionHeader(
-          title: "ようす", subtitle: "押すと、なでられます。下の切り替えで、状態ごとの表情と動きも確かめられます（どちらも記録や設定には残しません）")
+          title: "ようす", subtitle: "ペットを押すと、なでて喜ばせられます。下の切り替えで、状態ごとの表情と動きも確かめられます（どちらも記録や設定には残しません）")
         PetMoodPreview(
           kind: state.kind, custom: state.selectedCustom(customPets: model.customPets),
           name: state.selectedCustom(customPets: model.customPets).map { model.customPetName($0) },
@@ -339,12 +339,14 @@ private struct PetMoodPreview: View {
         .help("なでる")
         // PetView は読み上げから外しているため、ボタンにラベルを付ける
         .accessibilityLabel("\(petName)、\(size.displayName)、\(mood.previewTitle)")
-        .accessibilityHint("なでる")
         .task(id: strokeCount) {
           guard isStroked else { return }
           try? await Task.sleep(for: .seconds(2))
           if !Task.isCancelled { isStroked = false }
         }
+        // 状態やペットを切り替えたら、すぐに選んだほうを見せる
+        .onChange(of: mood) { isStroked = false }
+        .onChange(of: petName) { isStroked = false }
         // 出し入れで下の切り替えが動かないよう、いつも場所を取る
         Label(strokedMessage, systemImage: "heart.fill")
           .font(UtterTypography.caption)
