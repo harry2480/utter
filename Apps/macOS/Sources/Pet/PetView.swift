@@ -102,6 +102,12 @@ extension PetKind {
     case .dragon: DragonFigure()
     case .owl: OwlFigure()
     case .kotodama: KotodamaFigure()
+    case .jelly: JellyFigure()
+    case .ghost: GhostFigure()
+    case .robot: RobotFigure.standard
+    case .starRobot: RobotFigure.star
+    case .monitorRobot: RobotFigure.monitor
+    case .pinkRobot: RobotFigure.pink
     }
   }
 }

@@ -152,6 +152,38 @@ enum UtterTheme {
   static let kotodamaShine = Color(hex: 0xFFFFFF)
   /// ことだまの線と目
   static let kotodamaInk = Color(hex: 0x24324D)
+  /// ぷるスライムの体（PET-07）
+  static let jellyBody = Color(hex: 0x9BE0B4)
+  /// ぷるスライムの光と泡
+  static let jellyShine = Color(hex: 0xF0FFF6)
+  /// ぷるスライムの線と目
+  static let jellyInk = Color(hex: 0x1F4A38)
+  /// おばけの体（PET-07）
+  static let ghostBody = Color(hex: 0xF7F5FF)
+  /// おばけの線と目
+  static let ghostInk = Color(hex: 0x3D3560)
+  /// ロボの体（PET-07）
+  static let robotShell = Color(hex: 0xC3CED8)
+  /// ロボの顔の画面
+  static let robotScreen = Color(hex: 0xF3FAFF)
+  /// ロボのアンテナ・腕・ねじ
+  static let robotAccent = Color(hex: 0x6FB1E0)
+  /// ほしロボの体
+  static let starRobotShell = Color(hex: 0x6C78C9)
+  /// ほしロボの星・腕・ねじ
+  static let starRobotAccent = Color(hex: 0xFFD65C)
+  /// モニターロボの体
+  static let monitorRobotShell = Color(hex: 0x8C93A3)
+  /// モニターロボの暗い画面
+  static let monitorRobotScreen = Color(hex: 0x1C2738)
+  /// モニターロボの画面に映る目と口
+  static let monitorRobotFace = Color(hex: 0x7CF0D8)
+  /// モニターロボのアンテナ・腕・ねじ
+  static let monitorRobotAccent = Color(hex: 0xF08A5D)
+  /// ももいろロボの体
+  static let pinkRobotShell = Color(hex: 0xF7B6CB)
+  /// ももいろロボのハート・腕・ねじ
+  static let pinkRobotAccent = Color(hex: 0xE8658F)
 
   // 段階ごとの飾り（PET-06）
   /// 成熟期からの額のしるしと、長く話す姿の音符

@@ -69,6 +69,7 @@ targets:
       - path: Sources/Pet/PetFigures.swift
       - path: Sources/Pet/PetForestFigures.swift
       - path: Sources/Pet/PetLegendFigures.swift
+      - path: Sources/Pet/PetFriendFigures.swift
       # 段階ごとの姿（PET-06）
       - path: Sources/Pet/PetLook.swift
       # ペットの育成の記録と画面の値（PET-05。画面は含めない）

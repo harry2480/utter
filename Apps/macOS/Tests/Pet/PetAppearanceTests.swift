@@ -110,10 +110,14 @@ struct PetAppearanceTests {
       PetKind.allCases.map(\.rawValue)
         == [
           "cat", "dog", "chick", "slime", "rabbit", "fox", "penguin", "dragon", "owl", "kotodama",
+          "jelly", "ghost", "robot", "starRobot", "monitorRobot", "pinkRobot",
         ])
     #expect(
       PetKind.allCases.map(\.displayName)
-        == ["ねこ", "いぬ", "ひよこ", "スライム", "うさぎ", "きつね", "ペンギン", "ちびりゅう", "ふくろう", "ことだま"])
+        == [
+          "ねこ", "いぬ", "ひよこ", "スライム", "うさぎ", "きつね", "ペンギン", "ちびりゅう", "ふくろう", "ことだま",
+          "ぷるスライム", "おばけ", "ロボ", "ほしロボ", "モニターロボ", "ももいろロボ",
+        ])
     #expect(PetKind(id: "cat") == .cat)
     #expect(PetKind(id: "custom-1") == .cat)
     #expect(PetKind(id: AppSettings.defaultPetID) == .cat)
