@@ -64,6 +64,10 @@ struct HomeScreen: View {
     .onReceive(NotificationCenter.default.publisher(for: .utterInputHistorySaved)) { _ in
       Task { await models.recentInputs.reload() }
     }
+    // 開いたままクラウドへ送って費用が増えたら、料金と予算の残りを読み直す
+    .onReceive(NotificationCenter.default.publisher(for: .utterMonthlyCostRecorded)) { _ in
+      Task { await settings.refreshCost() }
+    }
     // 画面を離れたら最近の入力の本文を手放す
     .onDisappear { models.recentInputs.close() }
   }
