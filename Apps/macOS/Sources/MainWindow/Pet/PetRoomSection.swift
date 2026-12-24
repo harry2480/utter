@@ -11,8 +11,6 @@ struct PetRoomSection: View {
   @State private var time = PetRoomTime(hour: Calendar.current.component(.hour, from: Date()))
   /// 「過ごし方を変える」を押した回数
   @State private var turn = 0
-  /// 模様替えの途中の状態。していないときは nil
-  @State private var editor: PetRoomEditor?
 
   var body: some View {
     let candidates = snapshot.roomCandidates(customPets: customPets, customName: customName)
@@ -29,8 +27,8 @@ struct PetRoomSection: View {
         .labelsHidden()
         .fixedSize()
         Spacer()
-        if editor == nil {
-          Button("模様替え") { editor = PetRoomEditor(room: snapshot.room) }
+        if model.roomEditor == nil {
+          Button("模様替え") { model.roomEditor = PetRoomEditor(room: snapshot.room) }
           Button("過ごし方を変える") {
             turn += 1
             // 様子は離れた一覧に出るので、変わったことを読み上げる
@@ -39,8 +37,8 @@ struct PetRoomSection: View {
           .disabled(residents.isEmpty)
         }
       }
-      if editor != nil {
-        PetRoomDecorateView(model: model, snapshot: snapshot, time: time, editor: $editor)
+      if model.roomEditor != nil {
+        PetRoomDecorateView(model: model, snapshot: snapshot, time: time)
       } else {
         PetRoomScene(room: snapshot.room, time: time, residents: residents, spots: spots)
         UtterCard {

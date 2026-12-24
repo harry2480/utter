@@ -7,27 +7,28 @@ struct PetRoomDecorateView: View {
   let model: PetGrowthModel
   let snapshot: PetGrowthModel.Snapshot
   let time: PetRoomTime
-  /// 終わったら nil にする
-  @Binding var editor: PetRoomEditor?
 
   @State private var placement = PetFurniture.Placement.floor
   /// ポイントと交換してよいかを確かめている家具
   @State private var pendingPurchase: PetFurniture?
 
   var body: some View {
-    if let current = editor {
+    if let current = model.roomEditor {
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {
         PetRoomScene(
           room: current.room, time: time, residents: [], spots: [], selected: current.selected,
           onDrag: { furniture, x, y in
-            if editor?.selected != furniture { editor?.choose(furniture) }
-            editor?.drag(toX: x, y: y)
+            if model.roomEditor?.selected != furniture { model.roomEditor?.choose(furniture) }
+            model.roomEditor?.drag(toX: x, y: y)
           },
-          onSelect: { editor?.choose($0) })
+          onSelect: { model.roomEditor?.choose($0) })
         controls(current)
-        Text(notice(current))
+        Text(current.message)
           .font(UtterTypography.caption)
-          .foregroundStyle(UtterTheme.windowText)
+          .foregroundStyle(current.isFailure ? UtterTheme.windowWarning : UtterTheme.windowText)
+        Text("ためたポイント \(snapshot.points.formatted())")
+          .font(UtterTypography.caption)
+          .foregroundStyle(UtterTheme.windowSecondaryText)
         Picker("家具の種類", selection: $placement) {
           ForEach(PetFurniture.Placement.allCases, id: \.self) { Text($0.displayName).tag($0) }
         }
@@ -42,18 +43,16 @@ struct PetRoomDecorateView: View {
           }
         }
         HStack {
-          Button("最初の部屋に戻す") { editor?.reset() }
+          Button("最初の部屋に戻す") { model.roomEditor?.reset() }
           Spacer()
-          Button("やめる") { editor = nil }
-          Button("保存") {
-            Task { if await model.saveRoom(current.room) { editor = nil } }
-          }
-          .buttonStyle(.borderedProminent)
+          Button("やめる") { model.roomEditor = nil }
+          Button("保存") { Task { await model.saveRoom() } }
+            .buttonStyle(.borderedProminent)
         }
       }
       // 離れた場所に文が出るだけなので、VoiceOver では読み上げる
-      .onChange(of: notice(current)) { _, text in
-        AccessibilityNotification.Announcement(text).post()
+      .onChange(of: current.noticeCount) {
+        AccessibilityNotification.Announcement(current.message).post()
       }
       .confirmationDialog(
         pendingPurchase.map { "\($0.displayName)と交換しますか？" } ?? "",
@@ -70,26 +69,32 @@ struct PetRoomDecorateView: View {
     }
   }
 
-  private func notice(_ current: PetRoomEditor) -> String {
-    if model.failure == .room { return PetGrowthModel.Failure.room.message }
-    if let furniture = model.roomNotice, !current.room.furniture.contains(furniture) {
-      return "\(furniture.displayName)と交換しました。押すと置けます"
-    }
-    return current.message ?? "家具を押して選び、ドラッグかボタンで動かします"
-  }
-
+  /// 狭いウィンドウでは2段に分ける
   private func controls(_ current: PetRoomEditor) -> some View {
-    HStack {
-      ForEach(PetRoomEditor.Direction.allCases, id: \.self) { direction in
-        Button(direction.displayName) { editor?.nudge(direction) }
+    ViewThatFits(in: .horizontal) {
+      HStack {
+        moveButtons
+        Divider().frame(height: 16)
+        orderButtons
       }
-      Divider().frame(height: 16)
-      Button("手前に回す") { editor?.reorder(forward: true) }
-      Button("後ろに回す") { editor?.reorder(forward: false) }
-      Spacer()
-      Button("しまう") { editor?.putAway() }
+      VStack(alignment: .leading) {
+        HStack { moveButtons }
+        HStack { orderButtons }
+      }
     }
     .disabled(current.selected == nil)
+  }
+
+  private var moveButtons: some View {
+    ForEach(PetRoomEditor.Direction.allCases, id: \.self) { direction in
+      Button(direction.displayName) { model.roomEditor?.nudge(direction) }
+    }
+  }
+
+  @ViewBuilder private var orderButtons: some View {
+    Button("手前に回す") { model.roomEditor?.reorder(forward: true) }
+    Button("後ろに回す") { model.roomEditor?.reorder(forward: false) }
+    Button("しまう") { model.roomEditor?.putAway() }
   }
 
   private func card(_ furniture: PetFurniture, current: PetRoomEditor) -> some View {
@@ -100,7 +105,7 @@ struct PetRoomDecorateView: View {
     let detail =
       isPlaced ? "使っています" : isOwned ? "使えます" : furniture.source.condition(snapshot.items)
     return Button {
-      if isOwned { editor?.choose(furniture) } else { pendingPurchase = furniture }
+      if isOwned { model.roomEditor?.choose(furniture) } else { pendingPurchase = furniture }
     } label: {
       VStack(spacing: UtterSpacing.extraSmall) {
         PetFurnitureView(furniture: furniture, size: 56, time: .day)
@@ -138,8 +143,8 @@ struct PetRoomDecorateView: View {
 extension PetFurniture.Placement {
   fileprivate var displayName: String {
     switch self {
-    case .floor: "床に置くもの"
-    case .wall: "壁に掛けるもの"
+    case .floor: "床に置く"
+    case .wall: "壁に掛ける"
     case .wallpaper: "壁紙"
     case .flooring: "床"
     }

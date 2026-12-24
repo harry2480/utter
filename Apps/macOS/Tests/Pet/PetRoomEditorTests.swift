@@ -72,19 +72,42 @@ struct PetRoomEditorTests {
     let model = PetGrowthModel(
       settings: { AppSettings(petEnabled: true) }, openStore: { store },
       calendar: Calendar(identifier: .gregorian))
-    var editor = PetRoomEditor(room: .initial)
-    editor.choose(.chair)
-    #expect(await !model.saveRoom(editor.room))
-    #expect(model.failure == .room)
+    model.roomEditor = PetRoomEditor(room: .initial)
+    model.roomEditor?.choose(.chair)
+    let room = try #require(model.roomEditor?.room)
+    await model.saveRoom()
+    #expect(model.roomEditor?.room == room)
+    #expect(model.roomEditor?.isFailure == true)
     #expect(try store.room() == .initial)
+    // ポイントが足りなければ交換しない
+    await model.purchase(.chair)
+    #expect(model.roomEditor?.isFailure == true)
 
     // 60 文字で 1 ポイント。いすは 160 ポイント
     try store.recordInput(characterCount: 60 * 200, petID: "cat", on: day)
     await model.purchase(.chair)
-    #expect(model.roomNotice == .chair)
-    #expect(model.failure == nil)
-    #expect(await model.saveRoom(editor.room))
-    #expect(try store.room() == editor.room)
+    #expect(model.roomEditor?.message == "いすと交換しました。押すと置けます")
+    // 次の操作をしたら、その結果に変わる
+    model.roomEditor?.choose(.bed)
+    #expect(model.roomEditor?.message == "ベッドを選んでいます")
+    await model.saveRoom()
+    #expect(model.roomEditor == nil)
+    #expect(try store.room() == room)
     #expect(try store.points() == 40)
+  }
+
+  @Test("PET-10: 重なった家具の前後を入れ替え、同じ結果が続いても知らせる")
+  func reordersOverlapping() {
+    var editor = PetRoomEditor(
+      room: PetRoom(items: [
+        PetRoom.Item(.sofa, x: 300, y: 270), PetRoom.Item(.bed, x: 300, y: 232),
+      ]))
+    editor.choose(.bed)
+    editor.reorder(forward: true)
+    #expect(editor.room.itemsFromBack.map(\.furniture) == [.sofa, .bed])
+    let count = editor.noticeCount
+    editor.nudge(.right)
+    editor.nudge(.right)
+    #expect(editor.noticeCount == count + 2)
   }
 }

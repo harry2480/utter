@@ -27,30 +27,36 @@ struct PetRoomEditor: Equatable {
   private(set) var room: PetRoom
   /// 動かす家具。部屋に置いてあるものだけを選べる
   private(set) var selected: PetFurniture?
-  /// 操作の結果。何もなければ nil
-  private(set) var message: String?
+  /// 直前の操作の結果
+  private(set) var message = "家具を押して選び、ドラッグかボタンで動かします"
+  private(set) var isFailure = false
+  /// 知らせた回数。同じ文が続いても読み上げられるように数える
+  private(set) var noticeCount = 0
 
   init(room: PetRoom) { self.room = room }
 
   var selectedItem: PetRoom.Item? { room.items.first { $0.furniture == selected } }
 
+  /// 操作の結果を知らせる
+  mutating func notify(_ text: String, isFailure: Bool = false) {
+    message = text
+    self.isFailure = isFailure
+    noticeCount += 1
+  }
+
   /// 置いてあれば選び、なければ空いている場所に置いて選ぶ。壁紙と床は貼り替える
   mutating func choose(_ furniture: PetFurniture) {
-    message = nil
     guard room.furniture.contains(furniture) || room.add(furniture) else {
-      message = "\(furniture.displayName)を置ける場所がありません。ほかの家具を動かすか、しまってください"
+      notify("\(furniture.displayName)を置ける場所がありません。ほかの家具を動かすか、しまってください")
       return
     }
     selected = furniture.size > 0 ? furniture : nil
-    message =
-      furniture.size > 0
-      ? "\(furniture.displayName)を選んでいます" : "\(furniture.displayName)にしました"
+    notify("\(furniture.displayName)\(furniture.size > 0 ? "を選んでいます" : "にしました")")
   }
 
   /// ドラッグした先へ動かす。置けない場所では、縦か横だけでも動かせるだけ動かす
   mutating func drag(toX x: Int, y: Int) {
     guard let item = selectedItem else { return }
-    message = nil
     for (x, y) in [(x, y), (x, item.y), (item.x, y)]
     where room.move(item.furniture, toX: x, y: y) == nil { return }
   }
@@ -63,11 +69,11 @@ struct PetRoomEditor: Equatable {
     for distance in [20, 10, 5] + Array(stride(from: 30, through: PetRoom.width, by: 10)) {
       let (x, y) = (item.x + dx * distance, item.y + dy * distance)
       if room.move(item.furniture, toX: x, y: y) == nil {
-        message = "\(item.furniture.displayName)を\(direction.displayName)動かしました"
+        notify("\(item.furniture.displayName)を\(direction.displayName)動かしました")
         return
       }
     }
-    message = "\(item.furniture.displayName)は、これ以上\(direction.displayName)動かせません"
+    notify("\(item.furniture.displayName)は、これ以上\(direction.displayName)動かせません")
   }
 
   /// 重なっている家具の手前か後ろへ回す
@@ -75,22 +81,23 @@ struct PetRoomEditor: Equatable {
     guard let selected else { return }
     let side = forward ? "手前" : "後ろ"
     let isMoved = forward ? room.bringForward(selected) : room.sendBackward(selected)
-    message =
+    notify(
       isMoved
-      ? "\(selected.displayName)を\(side)に回しました" : "\(side)に回せる、重なっている家具がありません"
+        ? "\(selected.displayName)を\(side)に回しました" : "\(side)に回せる、重なっている家具がありません")
   }
 
   mutating func putAway() {
     guard let selected else { return }
     room.remove(selected)
     self.selected = nil
-    message = "\(selected.displayName)をしまいました"
+    notify("\(selected.displayName)をしまいました")
   }
 
   /// 模様替えをする前の部屋に戻す
   mutating func reset() {
-    self = PetRoomEditor(room: .initial)
-    message = "最初の部屋に戻しました"
+    room = .initial
+    selected = nil
+    notify("最初の部屋に戻しました")
   }
 }
 

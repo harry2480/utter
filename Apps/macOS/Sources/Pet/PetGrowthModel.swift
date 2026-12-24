@@ -109,8 +109,8 @@ final class PetGrowthModel {
   private(set) var goalNotice: GoalNotice?
   /// 直前のアイテムとおやつの操作の結果。次の操作か読み直しで消える
   private(set) var itemNotice: ItemNotice?
-  /// 直前に交換した家具（PET-10）
-  private(set) var roomNotice: PetFurniture?
+  /// 部屋の模様替えの途中の状態（PET-10）。ほかの画面へ移っても続けられるように、ここに持つ
+  var roomEditor: PetRoomEditor?
   /// 直前のたまごの操作の結果。次の操作か読み直しで消える
   private(set) var eggNotice: EggNotice?
 
@@ -193,7 +193,6 @@ final class PetGrowthModel {
     evolution = nil
     eggNotice = nil
     itemNotice = nil
-    roomNotice = nil
     goalNotice = nil
   }
 
@@ -256,26 +255,36 @@ final class PetGrowthModel {
     await lastJob?.value
   }
 
-  /// 家具をポイントと交換する（PET-10）。足りなければ何も変わらない
+  /// 模様替えの途中で、家具をポイントと交換する（PET-10）。足りなければ何も変わらない
   func purchase(_ furniture: PetFurniture) async {
     clearNotices()
     enqueue(
       { try $0.purchase(furniture) },
-      onSuccess: { model, done in model.roomNotice = done ? furniture : nil },
-      onFailure: { $0.failure = .room })
+      onSuccess: { model, done in
+        if done { model.roomEditor?.notify("\(furniture.displayName)と交換しました。押すと置けます") }
+      },
+      onFailure: {
+        $0.roomEditor?.notify("交換できませんでした。もう一度試してください", isFailure: true)
+      })
     await lastJob?.value
   }
 
-  /// 模様替えした部屋を残す（PET-10）
-  /// - Returns: 残したか
-  func saveRoom(_ room: PetRoom) async -> Bool {
+  /// 模様替えした部屋を残して終える（PET-10）。残せなければ、途中の状態のまま知らせる
+  func saveRoom() async {
+    guard let room = roomEditor?.room else { return }
     clearNotices()
+    let message = "部屋を保存できませんでした。もう一度試してください"
     enqueue(
       { try $0.save(room) },
-      onSuccess: { model, done in if !done { model.failure = .room } },
-      onFailure: { $0.failure = .room })
+      onSuccess: { model, done in
+        if done {
+          model.roomEditor = nil
+        } else {
+          model.roomEditor?.notify(message, isFailure: true)
+        }
+      },
+      onFailure: { $0.roomEditor?.notify(message, isFailure: true) })
     await lastJob?.value
-    return failure != .room
   }
 
   /// ペットを部屋に入れるか、部屋から出す（PET-10）
@@ -314,7 +323,10 @@ final class PetGrowthModel {
   /// 育成の記録をすべて消す（「育成の記録を消す」）。使用量の統計・ペットの設定・自作の画像は消さない
   func removeAll() async {
     clearNotices()
-    enqueue({ try $0.removeAll() }, onFailure: { $0.failure = .removal })
+    // 交換した家具も消えるので、模様替えの途中なら終える
+    enqueue(
+      { try $0.removeAll() }, onSuccess: { model, _ in model.roomEditor = nil },
+      onFailure: { $0.failure = .removal })
     await lastJob?.value
   }
 

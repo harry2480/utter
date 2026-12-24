@@ -13,8 +13,8 @@ struct PetRoomScene: View {
   var onDrag: ((PetFurniture, Int, Int) -> Void)?
   var onSelect: (PetFurniture) -> Void = { _ in }
 
-  /// ドラッグを始めたときの家具の場所
-  @State private var dragOrigin: PetRoom.Item?
+  /// ドラッグを始めた点と、そのときの家具の場所
+  @State private var dragOrigin: (start: CGPoint, item: PetRoom.Item)?
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -95,14 +95,13 @@ struct PetRoomScene: View {
   private func drag(_ item: PetRoom.Item) -> some Gesture {
     DragGesture(minimumDistance: 3, coordinateSpace: .named(Self.space))
       .onChanged { value in
-        // 前のドラッグが途中で取り消されて残っていれば、使わない
-        let origin = dragOrigin.flatMap { $0.furniture == item.furniture ? $0 : nil } ?? item
-        dragOrigin = origin
+        // 取り消されたドラッグでは onEnded が来ないので、始めた点が変わったら測り直す
+        let origin = dragOrigin.flatMap { $0.start == value.startLocation ? $0.item : nil } ?? item
+        dragOrigin = (value.startLocation, origin)
         onDrag?(
           origin.furniture, origin.x + Int(value.translation.width.rounded()),
           origin.y + Int(value.translation.height.rounded()))
       }
-      .onEnded { _ in dragOrigin = nil }
   }
 
   private var shade: Color {
