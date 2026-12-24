@@ -5,7 +5,10 @@ import UtterCore
 struct PetGrowthTests {
   @Test(
     "PET-05: 音声入力1回の経験値とポイントは、入れた文字数だけで決まる",
-    arguments: [(0, 0, 0), (1, 5, 1), (30, 5, 1), (33, 6, 1), (186, 31, 3), (600, 100, 10)])
+    arguments: [
+      (-1, 0, 0), (0, 0, 0), (1, 5, 1), (30, 5, 1), (33, 6, 1), (89, 15, 1), (90, 15, 2),
+      (186, 31, 3), (600, 100, 10),
+    ])
   func reward(characters: Int, experience: Int, points: Int) {
     let reward = PetInputReward(characterCount: characters)
     #expect(reward.experience == experience)
@@ -64,12 +67,37 @@ struct PetGrowthTests {
     #expect(!growth.canEvolve)
   }
 
-  @Test("PET-05: 壊れた保存値は範囲に収める")
+  @Test(
+    "PET-06: 段階ごとに、レベルか親密度が1つでも足りなければ進化できない",
+    arguments: [
+      (PetStage.growing, 12, 40), (PetStage.mature, 25, 70),
+    ])
+  func evolutionThresholds(stage: PetStage, level: Int, bond: Int) {
+    func growth(_ level: Int, _ bond: Int) -> PetGrowth {
+      PetGrowth(level: level, experience: 0, bond: bond, stage: stage, finalForm: nil)
+    }
+    #expect(growth(level, bond).canEvolve)
+    #expect(!growth(level - 1, bond).canEvolve)
+    #expect(!growth(level, bond - 1).canEvolve)
+  }
+
+  @Test("PET-05: 保存した値から作り直しても変わらない")
+  func roundTrip() {
+    let growth = PetGrowth(
+      level: 25, experience: 699, bond: 70, stage: .final, finalForm: .longTalk)
+    #expect(growth.level == 25)
+    #expect(growth.experience == 699)
+    #expect(growth.bond == 70)
+    #expect(growth.stage == .final)
+    #expect(growth.finalForm == .longTalk)
+  }
+
+  @Test("PET-05: 壊れた保存値は範囲に収め、レベルは上げない")
   func restoresOutOfRangeValues() {
     let growth = PetGrowth(
-      level: -2, experience: 225, bond: 900, stage: .baby, finalForm: .longTalk)
-    #expect(growth.level == 2)
-    #expect(growth.experience == 5)
+      level: -2, experience: .max, bond: 900, stage: .baby, finalForm: .longTalk)
+    #expect(growth.level == 1)
+    #expect(growth.experience == 219)
     #expect(growth.bond == 100)
     #expect(growth.finalForm == nil)
   }

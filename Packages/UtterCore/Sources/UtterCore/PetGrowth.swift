@@ -85,7 +85,8 @@ public struct PetGrowth: Hashable, Sendable {
     self.bond = min(max(0, bond), Self.maximumBond)
     self.stage = stage
     self.finalForm = stage == .final ? finalForm ?? .shortTalk : nil
-    addExperience(experience)
+    // 正しい保存値は必ず次のレベルに届いていない。壊れた値でレベルを上げない
+    self.experience = min(max(0, experience), experienceForNextLevel - 1)
   }
 
   /// 次のレベルまでに要る経験値
