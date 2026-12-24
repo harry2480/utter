@@ -44,6 +44,35 @@ struct HUDContainerLayoutTests {
     }
   }
 
+  @Test("REC-03: キャンセルのボタンの枠は、ペットや送信先の有無によらず、カプセルの右端の縦の中央になる")
+  func reportsCancelButtonFrame() throws {
+    for pet in [nil, HUDPet(kind: .cat, size: .medium)] {
+      for info in [HUDSessionInfo(), HUDSessionInfo(refinementDestination: .claude)] {
+        let presentation = try #require(
+          HUDPresentation(HUDContent(status: .refining, notices: []), info: info))
+        var reported: CGRect?
+        let view = HUDContainerView(
+          presentation: presentation, appearance: HUDAppearance(placement: .top, pet: pet),
+          onCancelFrameChange: { reported = $0 })
+        let hostingView = HUDContainerView.makeHostingView(rootView: view)
+        let window = NSWindow(
+          contentRect: CGRect(origin: .zero, size: hostingView.fittingSize), styleMask: .borderless,
+          backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = hostingView
+        hostingView.layoutSubtreeIfNeeded()
+
+        let hud = fittingSize(HUDView(presentation: presentation))
+        let inset = pet == nil ? 0 : HUDPet.shadowInset
+        let trailing = pet?.trailingWidth(placement: .top) ?? 0
+        let frame = try #require(reported)
+        #expect(frame.size == CGSize(width: 22, height: 22))
+        #expect(abs(frame.maxX - (hostingView.fittingSize.width - inset - trailing - 16)) < 1)
+        #expect(abs(frame.midY - (inset + hud.height / 2)) < 1)
+      }
+    }
+  }
+
   @Test("ペットがないときは HUD だけの大きさ（今の HUD と同じ）")
   func noPetMatchesHUD() throws {
     for presentation in try Self.presentations() {
