@@ -47,15 +47,60 @@ struct PetGrowthStoreTests {
 
   @Test("PET-06: 条件に届いたときだけ進化を保存し、最終進化の姿は累計で決める")
   func evolves() throws {
-    #expect(try store.evolve(petID: "cat") == nil)
+    #expect(try store.evolve(petID: "cat", from: .baby) == nil)
     try insert(level: 25, bond: 69, stage: 3, finalForm: nil, characters: 1_000, inputs: 5)
-    #expect(try store.evolve(petID: "cat") == nil)
+    #expect(try store.evolve(petID: "cat", from: .mature) == nil)
     try store.recordInput(characterCount: 6, petID: "cat", on: day)
 
-    let evolved = try #require(try store.evolve(petID: "cat"))
+    let evolved = try #require(try store.evolve(petID: "cat", from: .mature))
     #expect(evolved.growth.stage == .final)
     #expect(evolved.growth.finalForm == .longTalk)
     #expect(try store.record(for: "cat") == evolved)
+  }
+
+  @Test("PET-06: 続けて押しても2段階は進まない")
+  func evolvesOneStageAtATime() throws {
+    try insert(level: 30, bond: 80, stage: 1, finalForm: nil, characters: 1_000, inputs: 5)
+    #expect(try store.evolve(petID: "cat", from: .baby)?.growth.stage == .growing)
+    #expect(try store.evolve(petID: "cat", from: .baby) == nil)
+    #expect(try store.record(for: "cat").growth.stage == .growing)
+  }
+
+  @Test("PET-06: 見た目を前の段階に戻しても育ち具合は変わらず、進化すると新しい段階の見た目になる")
+  func showsEarlierStage() throws {
+    try insert(level: 30, bond: 80, stage: 2, finalForm: nil, characters: 1_000, inputs: 5)
+    let before = try store.record(for: "cat")
+    #expect(before.shownStage == .growing)
+    #expect(try store.show(.final, petID: "cat").shownStage == .growing)
+    try store.show(.baby, petID: "cat")
+    #expect(try store.record(for: "cat").shownStage == .baby)
+    #expect(try store.record(for: "cat").growth == before.growth)
+    // 話しても見た目の選択は変わらない
+    try store.recordInput(characterCount: 6, petID: "cat", on: day)
+    #expect(try store.record(for: "cat").shownStage == .baby)
+    #expect(try store.evolve(petID: "cat", from: .growing)?.shownStage == .mature)
+  }
+
+  @Test("PET-05: 途中で書けなければ、育ち具合もポイントも増やさない")
+  func rollsBackPartialWrites() throws {
+    try store.recordInput(characterCount: 60, petID: "cat", on: day)
+    let before = try store.record(for: "cat")
+    try database.writer.write { try $0.execute(sql: "DROP TABLE petDay") }
+    #expect(throws: (any Error).self) {
+      try store.recordInput(characterCount: 60, petID: "cat", on: day)
+    }
+    #expect(try store.record(for: "cat") == before)
+    #expect(try store.points() == 1)
+  }
+
+  @Test("PET-05: 日ごとの量は、両端の日を含めて古い順に返す")
+  func daysInRange() throws {
+    let days = try [22, 23, 24, 25].map { try #require(UsageDate(year: 2026, month: 12, day: $0)) }
+    for day in days.reversed() {
+      try store.recordInput(characterCount: day.day, petID: "cat", on: day)
+    }
+    #expect(
+      try store.days(from: days[1], through: days[2]).map(\.dayIndex) == [20_261_223, 20_261_224])
   }
 
   @Test("PET-06: 最終進化の姿が読めないときは累計から決め直す")
@@ -100,7 +145,7 @@ struct PetGrowthStoreTests {
   ) throws {
     try database.writer.write { db in
       try db.execute(
-        sql: "INSERT INTO petGrowth VALUES ('cat', ?, 0, ?, ?, ?, ?, ?)",
+        sql: "INSERT INTO petGrowth VALUES ('cat', ?, 0, ?, ?, ?, NULL, ?, ?)",
         arguments: [level, bond, stage, finalForm, characters, inputs])
     }
   }

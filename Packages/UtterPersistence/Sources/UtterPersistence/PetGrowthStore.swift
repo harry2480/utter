@@ -9,9 +9,16 @@ public struct PetGrowthRecord: Hashable, Sendable {
   public var characterCount: Int
   /// これまでに入れた回数
   public var inputCount: Int
+  /// 見た目に使う段階（PET-06）。今の段階より先にはならない
+  public private(set) var shownStage: PetStage
 
-  public init(growth: PetGrowth = PetGrowth(), characterCount: Int = 0, inputCount: Int = 0) {
+  /// - Parameter shownStage: 前の段階の見た目に戻しているときの段階。`nil` なら今の段階
+  public init(
+    growth: PetGrowth = PetGrowth(), characterCount: Int = 0, inputCount: Int = 0,
+    shownStage: PetStage? = nil
+  ) {
     self.growth = growth
+    self.shownStage = min(shownStage ?? growth.stage, growth.stage)
     self.characterCount = characterCount
     self.inputCount = inputCount
   }
@@ -83,14 +90,32 @@ public struct PetGrowthStore: Sendable {
     try database.writer.read { try Self.fetch(petID, in: $0) } ?? PetGrowthRecord()
   }
 
-  /// 次の段階へ進める（PET-06）。条件に届いていなければ何も書かず `nil`
-  public func evolve(petID: String) throws -> PetGrowthRecord? {
+  /// 次の段階へ進め、見た目も新しい段階にする（PET-06）。条件に届いていなければ何も書かず `nil`
+  /// - Parameter stage: 画面に出している今の段階。保存した段階と違えば進めない（続けて押しても2段階進まないように）
+  public func evolve(petID: String, from stage: PetStage) throws -> PetGrowthRecord? {
     try database.writer.write { db in
-      guard var record = try Self.fetch(petID, in: db),
-        record.growth.evolve(finalForm: record.finalForm)
-      else { return nil }
-      try Self.save(record, petID: petID, in: db)
-      return record
+      guard let record = try Self.fetch(petID, in: db), record.growth.stage == stage else {
+        return nil
+      }
+      var growth = record.growth
+      guard growth.evolve(finalForm: record.finalForm) else { return nil }
+      let evolved = PetGrowthRecord(
+        growth: growth, characterCount: record.characterCount, inputCount: record.inputCount)
+      try Self.save(evolved, petID: petID, in: db)
+      return evolved
+    }
+  }
+
+  /// 見た目を `stage` の段階のものにする（PET-06）。レベル・親密度・段階は変えない。まだ進んでいない段階なら今の段階にする
+  @discardableResult
+  public func show(_ stage: PetStage, petID: String) throws -> PetGrowthRecord {
+    try database.writer.write { db in
+      let current = try Self.fetch(petID, in: db) ?? PetGrowthRecord()
+      let shown = PetGrowthRecord(
+        growth: current.growth, characterCount: current.characterCount,
+        inputCount: current.inputCount, shownStage: stage)
+      try Self.save(shown, petID: petID, in: db)
+      return shown
     }
   }
 
@@ -132,14 +157,17 @@ public struct PetGrowthStore: Sendable {
     guard let stage = PetStage(rawValue: row["stage"]) else {
       throw PetGrowthStoreError.corruptedRecord
     }
-    var record = PetGrowthRecord(
-      characterCount: row["characterCount"], inputCount: row["inputCount"])
+    let characterCount: Int = row["characterCount"]
+    let inputCount: Int = row["inputCount"]
     // 最終進化の姿が読めないときは、累計から決め直す
     let finalForm = (row["finalForm"] as String?).flatMap(PetFinalForm.init(rawValue:))
-    record.growth = PetGrowth(
+    let growth = PetGrowth(
       level: row["level"], experience: row["experience"], bond: row["bond"], stage: stage,
-      finalForm: finalForm ?? record.finalForm)
-    return record
+      finalForm: finalForm
+        ?? PetFinalForm(totalCharacters: characterCount, inputCount: inputCount))
+    return PetGrowthRecord(
+      growth: growth, characterCount: characterCount, inputCount: inputCount,
+      shownStage: (row["shownStage"] as Int?).flatMap(PetStage.init(rawValue:)))
   }
 
   private static func save(_ record: PetGrowthRecord, petID: String, in db: Database) throws {
@@ -147,12 +175,14 @@ public struct PetGrowthStore: Sendable {
     try db.execute(
       sql: """
         INSERT OR REPLACE INTO petGrowth (
-          petID, level, experience, bond, stage, finalForm, characterCount, inputCount
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          petID, level, experience, bond, stage, finalForm, shownStage, characterCount, inputCount
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
       arguments: [
         petID, growth.level, growth.experience, growth.bond, growth.stage.rawValue,
-        growth.finalForm?.rawValue, record.characterCount, record.inputCount,
+        growth.finalForm?.rawValue,
+        record.shownStage == growth.stage ? nil : record.shownStage.rawValue,
+        record.characterCount, record.inputCount,
       ])
   }
 }
