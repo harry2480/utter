@@ -116,16 +116,33 @@ struct PetFigureRenderingTests {
 
   @Test("PET-10: 窓は時間帯で空が変わり、照明は夕方と夜に光る")
   func furnitureChangesWithTime() throws {
-    func images(_ furniture: PetFurniture) throws -> Set<[UInt8]> {
-      try Set(
-        PetRoomTime.allCases.map {
-          try #require(
-            pixels(PetFurnitureView(furniture: furniture, size: Double(side), time: $0)))
-        })
+    func images(_ furniture: PetFurniture) throws -> [[UInt8]] {
+      try [PetRoomTime.day, .evening, .night].map {
+        try #require(pixels(PetFurnitureView(furniture: furniture, size: Double(side), time: $0)))
+      }
     }
-    #expect(try images(.window).count == 3)
-    #expect(try images(.lamp).count == 2)
-    #expect(try images(.bed).count == 1)
+    #expect(try Set(images(.window)).count == 3)
+    #expect(try Set(images(.bed)).count == 1)
+    let lamp = try images(.lamp)
+    #expect(lamp[0] != lamp[1])
+    #expect(lamp[1] == lamp[2])
+  }
+
+  @Test("PET-10: 壁紙と床の模様は、渡した範囲の中だけに描く")
+  func surfaceStaysInsideFrame() throws {
+    for surface in PetFurniture.allCases where surface.size == 0 {
+      let half = Double(side) / 2
+      let drawn = try #require(
+        pixels(
+          Canvas { context, size in
+            PetRoomSurface.draw(
+              surface, in: CGRect(x: 0, y: half, width: size.width, height: half), unit: 24,
+              context: context)
+          }))
+      let alphas = stride(from: 3, to: drawn.count, by: 4).map { drawn[$0] }
+      #expect(alphas.prefix(side * side / 2).allSatisfy { $0 == 0 }, "\(surface)")
+      #expect(alphas.suffix(side * side / 2).allSatisfy { $0 == 255 }, "\(surface)")
+    }
   }
 
   private func expectInsideFrame(_ images: [[UInt8]], _ comment: Comment) {
