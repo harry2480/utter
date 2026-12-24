@@ -6,10 +6,9 @@
 /// 画面（Apps）はこの値をそのまま描画し、文言を独自に作らない。
 ///
 /// 状態と通知のほかに、`HUDSessionInfo` から次を組み立てる（REC-03, REC-05）。
-/// - 録音中: 経過時間、レベルメーター、音量の履歴（波形用）、チップ（整形モード・アプリ別スタイル・音声認識の種別）
+/// - 録音中: 経過時間、レベルメーター、音量の履歴（波形用）
 /// - 処理中: 4段階（録音 → 認識 → 整形 → 挿入）のどこにいるか（コンパクトな HUD では描画しない, #327）
 /// - クラウドへ送る間（クラウド STT の認識中、クラウド整形を送ると決めた整形中）: 送信先
-/// - キャンセルが効く間（録音中・認識中・整形中）: 停止とキャンセルのキー。使えるキーだけを出す
 /// - 挿入完了: 挿入先のアプリ名
 public struct HUDPresentation: Hashable, Sendable {
   /// 表示の種類。画面はアイコンと色を選ぶのに使う
@@ -26,14 +25,12 @@ public struct HUDPresentation: Hashable, Sendable {
   public let inputLevelBars: Int?
   /// 録音中の音量の履歴（0〜1、古い順。波形用, #309）。録音中だけ持ち、まだチャンクが届いていなければ空
   public let levels: [Float]?
-  /// 録音中に出すチップの文言（整形モード・アプリ別スタイル・音声認識の種別の順）
-  public let chips: [String]
   /// 処理中の段階。認識中・整形中・挿入中だけ持つ
   public let stage: HUDProcessingStage?
   /// クラウドへ送る間の送信先（例: `Claude へ送信`）。ローカルで処理する間は `nil`
   public let destination: String?
-  /// 停止・キャンセルのキーの案内。キャンセルが効く間（録音中・認識中・整形中）だけ持つ
-  public let keyHints: [HUDKeyHint]
+  /// 「キャンセル（入れません）」のボタンを出すか。音声を閉じた後で、まだ入れ始めていない間（認識中・整形中）だけ
+  public let canCancel: Bool
 
   /// 状態も通知も挿入完了もない内容では `nil`（何も表示しない）。
   /// - Parameters:
@@ -70,16 +67,14 @@ public struct HUDPresentation: Hashable, Sendable {
       recordingTimeText = info.recordingTime?.text
       inputLevelBars = info.inputLevel?.bars ?? 0
       levels = info.levelHistory?.levels ?? []
-      chips = info.details.map(Self.chips(for:)) ?? []
     } else {
       recordingTimeText = nil
       inputLevelBars = nil
       levels = nil
-      chips = []
     }
     stage = status.flatMap(Self.stage(for:))
     destination = status.flatMap { Self.destination(for: $0, info: info) }
-    keyHints = status.map { Self.keyHints(for: $0, hints: info.keyHints) } ?? []
+    canCancel = status == .recognizing || status == .refining
   }
 
   /// 2行目の文言（先頭の通知）。なければ `nil`。
@@ -175,7 +170,7 @@ public struct HUDPresentation: Hashable, Sendable {
   private static func destination(for status: HUDStatus, info: HUDSessionInfo) -> String? {
     switch status {
     case .recognizing:
-      info.details?.speechRecognition == .cloud ? "OpenAI へ送信" : nil
+      info.speechRecognition == .cloud ? "OpenAI へ送信" : nil
     case .refining:
       info.refinementDestination.map(destinationText(for:))
     case .recording, .inserting, .failed:
@@ -187,65 +182,6 @@ public struct HUDPresentation: Hashable, Sendable {
     switch destination {
     case .claude: "Claude へ送信"
     case .chatGPT: "ChatGPT へ送信"
-    }
-  }
-
-  /// キーの案内。キャンセルが効く間だけ出す（挿入中・失敗の表示中は出さない, REC-01）
-  private static func keyHints(for status: HUDStatus, hints: HUDKeyHints) -> [HUDKeyHint] {
-    var result: [HUDKeyHint] = []
-    switch status {
-    case .recording:
-      if let stopKey = hints.stopKey {
-        let action = hints.stopsOnRelease ? "離して停止" : "停止"
-        result.append(HUDKeyHint(key: stopKey, action: action))
-      }
-      if let cancelKey = hints.cancelKey {
-        result.append(HUDKeyHint(key: cancelKey, action: "キャンセル"))
-      }
-    case .recognizing, .refining:
-      if let cancelKey = hints.cancelKey {
-        result.append(HUDKeyHint(key: cancelKey, action: "キャンセル（入れません）"))
-      }
-    case .inserting, .failed:
-      break
-    }
-    return result
-  }
-
-  /// 録音中のチップ。Raw はスタイルを使わないため、アプリ別スタイルのチップを出さない
-  private static func chips(for details: HUDSessionDetails) -> [String] {
-    var chips = [modeText(for: details.refinement.mode)]
-    if let style = details.refinement.style {
-      let label = styleText(for: style)
-      chips.append(details.appName.map { "\($0)：\(label)" } ?? label)
-    }
-    chips.append(speechRecognitionText(for: details.speechRecognition))
-    return chips
-  }
-
-  private static func modeText(for mode: HUDRefinementMode) -> String {
-    switch mode {
-    case .raw: "そのまま"
-    case .natural: "自然な文"
-    case .structured: "箇条書き・段落"
-    }
-  }
-
-  private static func styleText(for style: RefinementStyle) -> String {
-    switch style {
-    case .standard: "標準"
-    case .concise: "簡潔"
-    case .polite: "丁寧"
-    case .technical: "技術語"
-    case .command: "コマンド"
-    case .document: "文書"
-    }
-  }
-
-  private static func speechRecognitionText(for kind: HUDSpeechRecognitionKind) -> String {
-    switch kind {
-    case .local: "ローカルSTT"
-    case .cloud: "クラウドSTT"
     }
   }
 
@@ -344,7 +280,6 @@ public struct HUDPresentation: Hashable, Sendable {
 }
 
 // Realtime Preview の認識テキストをログに出さないよう、文字列表現とリフレクションでは `transcript` の文字数だけを出す。
-// チップ（アプリ名を含む）とキーの案内は件数だけを出す。
 extension HUDPresentation: CustomStringConvertible, CustomReflectable {
   public var description: String {
     "HUDPresentation(indicator: \(indicator), title: \(title), messages: \(messages), "
@@ -352,8 +287,8 @@ extension HUDPresentation: CustomStringConvertible, CustomReflectable {
       + "recordingTime: \(recordingTimeText ?? "nil"), "
       + "inputLevelBars: \(inputLevelBars.map { "\($0)" } ?? "nil"), "
       + "levels: \(levels.map { "\($0.count)" } ?? "nil"), "
-      + "chips: \(chips.count), stage: \(stage.map(String.init(describing:)) ?? "nil"), "
-      + "destination: \(destination ?? "nil"), keyHints: \(keyHints.count))"
+      + "stage: \(stage.map(String.init(describing:)) ?? "nil"), "
+      + "destination: \(destination ?? "nil"))"
   }
 
   public var customMirror: Mirror {

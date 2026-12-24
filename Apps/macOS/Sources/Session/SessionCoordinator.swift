@@ -42,7 +42,7 @@ import os
 ///   失敗した場合も同じ。書き込んだ後に照合に失敗したら、書き込みを残して全体をプレビューに出す（書き込み側が出す）。
 ///   キャンセルでは書き込んだ範囲を照合のうえ取り除き、完了後は `undoRealtimeDirect()` で取り除ける。
 ///   Realtime Direct のセッションでは、STT Worker の異常終了で認識し直さない（書き込んだ範囲と食い違うため）
-/// - HUD には、録音開始時に整形モード・アプリ別スタイル・音声認識の種別（チップ）を、録音中に録音のチャンクから求めた
+/// - HUD には、録音開始時に音声認識の種別を、録音中に録音のチャンクから求めた
 ///   入力音量（音声は保持しない）を、クラウド整形を送ると決めたら送信先を渡す。入力先へ挿入したら、録音開始時の前面アプリの
 ///   表示名を挿入完了として渡す（表示名が分からない・プレビューへ退避したときは渡さない, REC-03）
 /// - 計測器（`PerfIntervalMeasuring`）を渡すと、6章の区間（録音開始遅延・停止→挿入とその内訳）を名前だけの Signpost で記録する（#52）。
@@ -132,7 +132,7 @@ final class SessionCoordinator {
   ///   - realtimeDirect: Realtime Direct の書き込み（AC-15）。`nil` なら入力モードが Realtime Direct でも使えない扱いにする
   ///   - sensitivePolicy: 録音開始時の機密入力の判定（7章, AC-12）。保存済みの除外アプリを反映するため、開始のたびに呼ぶ
   ///   - measurer: 性能計測の区間の記録（6章, #52）。`nil` なら計測しない
-  ///   - appDisplayName: 前面アプリの bundle ID から表示名を引く（HUD のチップと挿入完了に出す）。分からなければ `nil`
+  ///   - appDisplayName: 前面アプリの bundle ID から表示名を引く（HUD の挿入完了に出す）。分からなければ `nil`
   ///   - now: 現在時刻。テストでは手動で進める時刻を渡す
   ///   - usage: 使用量と費用の統計の記録の口（AI-08）。`nil` なら記録しない
   ///   - date: 実時刻（統計の記録日時）
@@ -301,11 +301,8 @@ final class SessionCoordinator {
     // 前のセッションの書き込みは、次のセッションを始めたら取り消せない（入力欄の状態を確かめ直せないため）
     canUndoRealtimeDirect = false
     let appName = appDisplayName(target.app)
-    // 録音中の表示を1回で出すよう、状態を反映する前にチップの内容を渡す
-    let details = HUDSessionDetails(
-      refinement: refiner.refinementSummary(frontmostApp: target.app), appName: appName,
-      speechRecognition: usesCloud ? .cloud : .local)
-    hud.recordSessionDetails(details, for: session)
+    // 録音中の表示を1回で出すよう、状態を反映する前に渡す
+    hud.recordSpeechRecognition(usesCloud ? .cloud : .local, for: session)
     reflect()
     // 入力対象を記録した直後に、同じ入力欄で Realtime Direct を使えるか確かめる
     let writesDirectly = beginRealtimeDirect(session, target: target, usesCloud: usesCloud)
