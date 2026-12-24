@@ -40,6 +40,8 @@ final class SettingsModel {
   /// 保存に成功するたびに増える番号。前の保存の知らせを消す処理が、新しい保存の知らせを消さないために使う
   private(set) var savedNoticeID = 0
   private(set) var cost: CostState = .loading
+  /// 保存済みの予算・単価表・為替レートが変わるたびに増える番号。画面が推定費用を読み直す契機に使う
+  private(set) var costInputsVersion = 0
 
   /// 「統計を消す」の状態（AI-08）
   enum UsageStatisticsRemoval: Equatable {
@@ -130,7 +132,16 @@ final class SettingsModel {
   private let now: @Sendable () -> Date
   private let calendar: Calendar
   /// 最後に読み込んだ・保存した設定。推定費用の表示はこの値（保存済みの値）で作る
-  private var saved: AppSettings
+  private var saved: AppSettings {
+    didSet {
+      if saved.monthlyBudget != oldValue.monthlyBudget || saved.priceTable != oldValue.priceTable
+        || saved.yenPerDollar != oldValue.yenPerDollar
+        || saved.yenPerDollarPublishedOn != oldValue.yenPerDollarPublishedOn
+      {
+        costInputsVersion += 1
+      }
+    }
+  }
 
   /// 自動で取った為替レート（例：「1 ドル = 161.05 円（2026/12/4 公表）」）。円の予算を保存していなければ `nil`
   var exchangeRateNote: String? {

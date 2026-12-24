@@ -75,6 +75,9 @@ struct SettingsView: View {
       Task { await model.refreshCost() }
     }
     .onDisappear { model.screenDisappeared() }
+    .onChange(of: model.costInputsVersion) {
+      Task { await model.refreshCost() }
+    }
   }
 
   private var detailArea: some View {
@@ -176,9 +179,7 @@ private struct SettingsFooter: View {
       Button("元に戻す") { model.revert() }
         .disabled(!model.hasUnsavedChanges)
       Button("保存") {
-        if model.save() {
-          Task { await model.refreshCost() }
-        }
+        model.save()
       }
       .keyboardShortcut(.defaultAction)
       .disabled(!model.hasUnsavedChanges)

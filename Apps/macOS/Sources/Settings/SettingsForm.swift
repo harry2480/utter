@@ -504,7 +504,7 @@ struct SettingsForm: Hashable, Sendable {
     return (settings, issues)
   }
 
-  /// 1つの問題がまとまりのほかの値にも関わる項目を、まとまりごと `base` の値に戻す
+  /// 1つの問題がまとまりのほかの値にも関わる項目を、まとまりごと `base` の値に戻す（サイト別の文体は `applyStyles` で扱う）
   private func keepBaseValues(
     of issues: [SettingsIssue], in settings: inout AppSettings, base: AppSettings
   ) {
@@ -523,9 +523,6 @@ struct SettingsForm: Hashable, Sendable {
     }
     if groups.contains(.appStyles) {
       settings.appStyleOverrides = base.appStyleOverrides
-    }
-    if groups.contains(.siteStyles) {
-      settings.siteStyleOverrides = base.siteStyleOverrides
     }
     if groups.contains(.excludedApps) {
       // 除外は外れるほうが困るため、前の一覧に、正しく入力できている行を足す（7章, AC-12）
@@ -700,7 +697,10 @@ struct SettingsForm: Hashable, Sendable {
       }
     }
     settings.siteIdentificationAllowed = siteIdentificationAllowed
-    settings.siteStyleOverrides = siteOverrides
+    // 問題があるときは代入しない。`base` の値を代入し直すと、正規化がもう一度かかって変わることがある
+    if !issues.contains(where: { $0.group == .siteStyles }) {
+      settings.siteStyleOverrides = siteOverrides
+    }
   }
 
   private func applyExcludedApps(to settings: inout AppSettings, issues: inout [SettingsIssue]) {
