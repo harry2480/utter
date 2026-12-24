@@ -68,6 +68,7 @@ struct SessionCloudSpeechRecognitionTests {
 
     #expect(inserter.inserted.map(\.text) == ["ローカルの結果"])
     #expect(transport.count == 0)
+    #expect(presenter.shown.allSatisfy { $0.destination == nil })
   }
 
   @Test("4章, AC-06: クラウド STT を選び条件がそろえば、STT Worker を通さずに OpenAI で認識して挿入する")
@@ -87,6 +88,11 @@ struct SessionCloudSpeechRecognitionTests {
     #expect(transport.count == 1)
     #expect(local.runCount == 0)
     #expect(recovery.questions.isEmpty)
+    // 音声を送る間は、送信先を録音表示に出す（REC-03）
+    #expect(
+      presenter.shown.contains {
+        $0.stage == .recognition && $0.destination == "OpenAI へ送信"
+      })
   }
 
   @Test("7章, AC-12: 録音中に入力先が機密入力になったら、録音した音声を OpenAI へ送らずに理由を表示する")

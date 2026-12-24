@@ -7,7 +7,7 @@ import SwiftUI
 enum UtterTheme {
   /// HUD の面（暗）
   static let hudSurface = Color(hex: 0x1B1D23)
-  /// HUD の中の一段明るい面（チップ・本文ブロック）
+  /// HUD の中の一段明るい面（キャンセルのボタン）
   static let hudRaised = Color(hex: 0x2C2F38)
   /// HUD の主文字
   static let hudText = Color(hex: 0xF2F3F5)
@@ -21,8 +21,6 @@ enum UtterTheme {
   static let hudAccent = Color(hex: 0x8FB4FF)
   /// 警告（クラウド送信・退避・エラー）の文字
   static let hudWarning = Color(hex: 0xFFB68A)
-  /// 警告の面
-  static let hudWarningFill = Color(hex: 0x4A2A14)
 
   /// 設定・初回設定の背景（明）。暗い外観ではシステムの背景に任せる
   static let pageBackground = Color(
