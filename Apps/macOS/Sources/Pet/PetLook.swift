@@ -1,0 +1,181 @@
+import SwiftUI
+import UtterCore
+import UtterPersistence
+
+/// ペットの段階ごとの見た目（PET-06）。`nil` で描くと、育ち具合によらないふつうの姿（ペットの一覧など）
+struct PetLook: Hashable, Sendable {
+  let stage: PetStage
+  /// 最終進化の姿。最終進化でなければ `nil`
+  let finalForm: PetFinalForm?
+
+  init(stage: PetStage, finalForm: PetFinalForm? = nil) {
+    self.stage = stage
+    self.finalForm = stage == .final ? finalForm ?? .shortTalk : nil
+  }
+
+  /// 画面に出す姿。前の段階に戻していれば、その段階の姿
+  init(record: PetGrowthRecord) {
+    self.init(stage: record.shownStage, finalForm: record.growth.finalForm)
+  }
+
+  /// 体の大きさ。足元をそろえて縮める。枠からはみ出さないよう、いちばん大きくて 1
+  fileprivate var scale: Double {
+    switch stage {
+    case .baby: 0.8
+    case .growing: 0.9
+    case .mature, .final: 1
+    }
+  }
+}
+
+extension PetKind {
+  /// その段階の姿の名前（PET-06）
+  func formName(_ look: PetLook) -> String {
+    switch look.stage {
+    case .baby: "こども" + displayName
+    case .growing: displayName
+    case .mature: "おとな" + displayName
+    case .final: finalFormName(look.finalForm ?? .shortTalk)
+    }
+  }
+
+  private func finalFormName(_ form: PetFinalForm) -> String {
+    let isLong = form == .longTalk
+    return switch self {
+    case .cat: isLong ? "うたねこ" : "はっぱねこ"
+    case .dog: isLong ? "こえいぬ" : "こもれびいぬ"
+    case .chick: isLong ? "さえずりどり" : "わかばどり"
+    case .slime: isLong ? "しおさいスライム" : "つゆくさスライム"
+    }
+  }
+
+  /// 段階の姿で描く。体と顔はふつうの姿と同じ絵を使い、しっぽと飾りを重ねる
+  func draw(
+    _ expression: PetExpression, look: PetLook?, in context: inout GraphicsContext, side: Double
+  ) {
+    guard let look else {
+      figure.draw(expression, in: &context, side: side)
+      return
+    }
+    var context = context
+    context.translateBy(x: side * (1 - look.scale) / 2, y: side * (1 - look.scale))
+    context.scaleBy(x: look.scale, y: look.scale)
+    let ornament = PetOrnament(kind: self, scale: PetCanvasScale(side: side))
+    if look.stage >= .growing { ornament.drawTail(in: context) }
+    figure.draw(expression, in: &context, side: side)
+    if look.stage >= .mature { ornament.drawMatureMarks(in: context) }
+    if let finalForm = look.finalForm { ornament.drawFinalMarks(finalForm, in: context) }
+  }
+}
+
+/// 段階ごとに重ねる飾り（PET-06）。成長期からしっぽ、成熟期から額のしるしと胸の毛、最終進化で首巻きと頭の飾り
+private struct PetOrnament {
+  let kind: PetKind
+  let scale: PetCanvasScale
+
+  private var ink: Color { kind == .slime ? UtterTheme.slimeInk : UtterTheme.petInk }
+
+  /// しっぽの色。しっぽのない種類は `nil`
+  private var tail: Color? {
+    switch kind {
+    case .cat: UtterTheme.catFur
+    case .dog: UtterTheme.dogFur
+    case .chick, .slime: nil
+    }
+  }
+
+  /// 額のしるしの中心の高さ。目より上に置く
+  private var markY: Double {
+    switch kind {
+    case .cat: 0.32
+    case .dog: 0.29
+    case .chick: 0.35
+    case .slime: 0.47
+    }
+  }
+
+  /// 頭の飾りを置く高さ。枠の上に届かないところまで下げる
+  private var headY: Double {
+    switch kind {
+    case .cat, .dog: 0.22
+    case .chick: 0.27
+    case .slime: 0.26
+    }
+  }
+
+  func drawTail(in context: GraphicsContext) {
+    guard let tail else { return }
+    var path = Path()
+    path.move(to: scale.point(0.74, 0.88))
+    path.addQuadCurve(to: scale.point(0.91, 0.66), control: scale.point(0.97, 0.88))
+    context.stroke(path, with: .color(ink), style: scale.lineWidth(0.11))
+    context.stroke(path, with: .color(tail), style: scale.lineWidth(0.06))
+  }
+
+  func drawMatureMarks(in context: GraphicsContext) {
+    if tail != nil {
+      var chest = Path()
+      chest.move(to: scale.point(0.36, 0.74))
+      chest.addQuadCurve(to: scale.point(0.5, 0.82), control: scale.point(0.42, 0.88))
+      chest.addQuadCurve(to: scale.point(0.64, 0.74), control: scale.point(0.58, 0.88))
+      chest.addQuadCurve(to: scale.point(0.36, 0.74), control: scale.point(0.5, 0.8))
+      fill(chest, UtterTheme.petChest, in: context)
+    }
+    var mark = Path()
+    mark.move(to: scale.point(0.5, markY - 0.05))
+    mark.addLine(to: scale.point(0.54, markY))
+    mark.addLine(to: scale.point(0.5, markY + 0.05))
+    mark.addLine(to: scale.point(0.46, markY))
+    mark.closeSubpath()
+    fill(mark, UtterTheme.petMark, in: context)
+  }
+
+  func drawFinalMarks(_ form: PetFinalForm, in context: GraphicsContext) {
+    // 首巻きと留め具
+    var scarf = Path()
+    scarf.move(to: scale.point(0.28, 0.77))
+    scarf.addQuadCurve(to: scale.point(0.72, 0.77), control: scale.point(0.5, 0.89))
+    context.stroke(
+      scarf,
+      with: .color(form == .longTalk ? UtterTheme.petScarfLong : UtterTheme.petScarfShort),
+      style: scale.lineWidth(0.06))
+    fill(
+      scale.ellipse(center: 0.5, 0.84, width: 0.1, height: 0.1), UtterTheme.petClasp, in: context)
+
+    switch form {
+    case .longTalk: drawNote(in: context)
+    case .shortTalk: drawLeaves(in: context)
+    }
+  }
+
+  /// 長く話す姿の、頭の音符
+  private func drawNote(in context: GraphicsContext) {
+    // ひよこは頭の毛と重ならないよう右に置く
+    let x = kind == .chick ? 0.68 : 0.49
+    var stem = Path()
+    stem.move(to: scale.point(x + 0.04, headY - 0.03))
+    stem.addLine(to: scale.point(x + 0.04, headY - 0.17))
+    stem.addQuadCurve(
+      to: scale.point(x + 0.11, headY - 0.09), control: scale.point(x + 0.11, headY - 0.15))
+    context.stroke(stem, with: .color(ink), style: scale.lineWidth(0.025))
+    fill(
+      scale.ellipse(center: x, headY - 0.03, width: 0.1, height: 0.075), UtterTheme.petMark,
+      in: context)
+  }
+
+  /// こまめに話す姿の、頭の双葉
+  private func drawLeaves(in context: GraphicsContext) {
+    for (tipX, tipY) in [(0.4, headY - 0.15), (0.62, headY - 0.13)] {
+      var leaf = Path()
+      leaf.move(to: scale.point(0.5, headY))
+      leaf.addQuadCurve(to: scale.point(tipX, tipY), control: scale.point(tipX, headY - 0.02))
+      leaf.addQuadCurve(to: scale.point(0.5, headY), control: scale.point(0.5, tipY))
+      fill(leaf, UtterTheme.petLeaf, in: context)
+    }
+  }
+
+  private func fill(_ path: Path, _ color: Color, in context: GraphicsContext) {
+    context.fill(path, with: .color(color))
+    context.stroke(path, with: .color(ink), style: scale.lineWidth(0.02))
+  }
+}

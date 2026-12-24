@@ -49,7 +49,7 @@ struct PetGrowthModelTests {
     settings.value.petEnabled = false
     model.recordInput(characterCount: 600)
     await model.reload()
-    #expect(snapshot == PetGrowthModel.Snapshot())
+    #expect(snapshot == PetGrowthModel.Snapshot(petID: PetKind.dog.rawValue))
   }
 
   @Test("PET-05: 入れ終えた時点で選んでいたペットに足す")
@@ -65,8 +65,8 @@ struct PetGrowthModelTests {
   func removesAll() async throws {
     model.recordInput(characterCount: 600)
     await model.removeAll()
-    #expect(snapshot == PetGrowthModel.Snapshot())
-    #expect(!model.removalFailed)
+    #expect(snapshot == PetGrowthModel.Snapshot(petID: PetKind.dog.rawValue))
+    #expect(model.failure == nil)
     #expect(try store.points() == 0)
   }
 
@@ -77,8 +77,31 @@ struct PetGrowthModelTests {
       calendar: Calendar(identifier: .gregorian))
     await model.removeAll()
     #expect(model.state == .unavailable)
-    #expect(model.removalFailed)
+    #expect(model.failure == .removal)
     await model.reload()
-    #expect(!model.removalFailed)
+    await model.evolve(from: .baby)
+    #expect(model.failure == .change)
+    await model.reload()
+    #expect(model.failure == nil)
+  }
+
+  @Test("PET-06: 条件に届いたら押したときに進化し、前の姿に戻してもレベルは変わらない")
+  func evolves() async {
+    // 経験値 220+240+260+280 でレベル5、親密度は1回ごとに1
+    for _ in 0..<5 { model.recordInput(characterCount: 1200) }
+    await model.evolve(from: .baby)
+    #expect(snapshot?.record.growth.stage == .growing)
+    #expect(model.evolved == PetLook(stage: .growing))
+
+    // 続けて押しても、次の条件に届くまで進まない
+    await model.evolve(from: .growing)
+    #expect(snapshot?.record.growth.stage == .growing)
+    #expect(model.evolved == nil)
+
+    let level = snapshot?.record.growth.level
+    await model.show(.baby)
+    #expect(snapshot.map { PetLook(record: $0.record) } == PetLook(stage: .baby))
+    #expect(snapshot?.record.growth.stage == .growing)
+    #expect(snapshot?.record.growth.level == level)
   }
 }

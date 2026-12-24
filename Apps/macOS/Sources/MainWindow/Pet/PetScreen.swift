@@ -12,6 +12,12 @@ struct PetScreen: View {
   /// 削除を確かめている自作のペット
   @State private var pendingDeletion: CustomPetID?
 
+  /// 選んでいるペットの、画面に出す姿。まだ読んでいなければ `nil`
+  private var look: PetLook? {
+    guard case .loaded(let snapshot) = growth.state else { return nil }
+    return PetLook(record: snapshot.record)
+  }
+
   var body: some View {
     let state = model.state
     VStack(alignment: .leading, spacing: UtterSpacing.extraLarge) {
@@ -32,7 +38,9 @@ struct PetScreen: View {
         }
       }
 
-      PetGrowthSection(model: growth, isPetEnabled: state.isEnabled)
+      PetGrowthSection(
+        model: growth, isPetEnabled: state.isEnabled,
+        kind: state.custom == nil ? state.kind : nil)
 
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {
         UtterSectionHeader(title: "ペット", subtitle: "表示するペットを選びます")
@@ -81,8 +89,7 @@ struct PetScreen: View {
         PetMoodPreview(
           kind: state.kind, custom: state.selectedCustom(customPets: model.customPets),
           name: state.selectedCustom(customPets: model.customPets).map { model.customPetName($0) },
-          size: state.size,
-          mood: state.previewMood
+          size: state.size, mood: state.previewMood, look: look
         ) {
           model.preview($0)
         }
@@ -283,13 +290,15 @@ private struct PetMoodPreview: View {
   let name: String?
   let size: PetSize
   let mood: PetMood
+  /// 段階ごとの見た目（PET-06）
+  let look: PetLook?
   let preview: (PetMood) -> Void
 
   var body: some View {
     UtterCard {
       VStack(spacing: UtterSpacing.large) {
         // 大きさを変えても下の切り替えが動かないよう、大の大きさの場所を取る
-        PetView(kind: kind, mood: mood, size: size.points, custom: custom)
+        PetView(kind: kind, mood: mood, size: size.points, custom: custom, look: look)
           .frame(height: PetSize.large.points * 1.4)
           // PetView は読み上げから外しているため、包んだ要素にラベルを付ける
           .accessibilityElement(children: .ignore)

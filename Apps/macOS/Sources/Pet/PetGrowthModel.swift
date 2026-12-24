@@ -13,6 +13,8 @@ import UtterPersistence
 final class PetGrowthModel {
   /// 画面に出す値
   struct Snapshot: Equatable, Sendable {
+    /// どのペットの記録か
+    var petID: String
     var record = PetGrowthRecord()
     var points = 0
     /// 今日入れた文字数と回数
@@ -28,8 +30,18 @@ final class PetGrowthModel {
   }
 
   private(set) var state: State = .loading
-  /// 直前の「育成の記録を消す」に失敗したか
-  private(set) var removalFailed = false
+  /// 失敗した操作
+  enum Failure: Equatable {
+    /// 「育成の記録を消す」
+    case removal
+    /// 進化と、見た目の姿の変更
+    case change
+  }
+
+  /// 直前の操作に失敗したか。次の操作か読み直しで消える
+  private(set) var failure: Failure?
+  /// 今の画面で進化したペットの新しい姿。読み直し・見た目の変更で消える
+  private(set) var evolved: PetLook?
 
   private let settings: @MainActor () -> AppSettings
   private let openStore: @Sendable () async throws -> PetGrowthStore
@@ -66,15 +78,42 @@ final class PetGrowthModel {
 
   /// 選んでいるペットの育ち具合を読み直す。画面を開いたときと、ペットを選び直したときに呼ぶ
   func reload() async {
-    removalFailed = false
+    clearNotices()
     enqueue { _ in }
     await lastJob?.value
   }
 
+  /// 選んでいるペットを次の段階へ進める（PET-06）。条件に届いていなければ何も変わらない
+  /// - Parameter stage: 画面に出している今の段階
+  func evolve(from stage: PetStage) async {
+    clearNotices()
+    let petID = Self.petID(settings())
+    enqueue({ _ = try $0.evolve(petID: petID, from: stage) }, onFailure: { $0.failure = .change })
+    await lastJob?.value
+    if case .loaded(let snapshot) = state, snapshot.petID == petID,
+      snapshot.record.growth.stage > stage
+    {
+      evolved = PetLook(record: snapshot.record)
+    }
+  }
+
+  /// 見た目を `stage` の段階の姿にする（PET-06）。レベル・親密度・段階は変わらない
+  func show(_ stage: PetStage) async {
+    clearNotices()
+    let petID = Self.petID(settings())
+    enqueue({ try $0.show(stage, petID: petID) }, onFailure: { $0.failure = .change })
+    await lastJob?.value
+  }
+
+  private func clearNotices() {
+    failure = nil
+    evolved = nil
+  }
+
   /// 育成の記録をすべて消す（「育成の記録を消す」）。使用量の統計・ペットの設定・自作の画像は消さない
   func removeAll() async {
-    removalFailed = false
-    enqueue({ try $0.removeAll() }, onFailure: { $0.removalFailed = true })
+    clearNotices()
+    enqueue({ try $0.removeAll() }, onFailure: { $0.failure = .removal })
     await lastJob?.value
   }
 
@@ -111,7 +150,7 @@ final class PetGrowthModel {
   ) throws -> Snapshot {
     let day = try today.flatMap { try store.days(from: $0, through: $0).first }
     return Snapshot(
-      record: try store.record(for: petID), points: try store.points(),
+      petID: petID, record: try store.record(for: petID), points: try store.points(),
       todayCharacters: day?.characterCount ?? 0, todayInputs: day?.inputCount ?? 0)
   }
 }
