@@ -17,8 +17,8 @@ struct PetLook: Hashable, Sendable {
   }
 
   /// 画面に出す姿。前の段階に戻していれば、その段階の姿
-  init(record: PetGrowthRecord) {
-    self.init(stage: record.shownStage, finalForm: record.growth.finalForm)
+  init(record: PetGrowthRecord, outfit: Set<PetItem> = []) {
+    self.init(stage: record.shownStage, finalForm: record.growth.finalForm, outfit: outfit)
   }
 
   /// 体の大きさ。足元をそろえて縮める。枠からはみ出さないよう、いちばん大きくて 1
