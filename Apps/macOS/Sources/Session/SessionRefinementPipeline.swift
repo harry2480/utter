@@ -138,13 +138,6 @@ final class SessionRefinementPipeline: SessionRefining {
     return settings.refinementEngine == .cloudAI && RefinementMode(settings.refinementMode) != .raw
   }
 
-  func refinementSummary(frontmostApp: String?) -> HUDRefinementSummary {
-    let settings = settingsStore.load()
-    let mode = HUDRefinementMode(settings.refinementMode)
-    let style = settings.contextStyleResolver.app.style(forBundleID: frontmostApp)
-    return HUDRefinementSummary(mode: mode, style: style)
-  }
-
   func refine(
     _ transcript: String,
     frontmostApp: String?,
@@ -626,17 +619,6 @@ extension CloudRefinementProvider {
     case .claude: .chatGPTSignIn
     case .chatGPTSignIn: .claude
     case .openAIAPIKey: nil
-    }
-  }
-}
-
-extension HUDRefinementMode {
-  /// 保存した整形モード（TXT-01）。HUD のチップに出す
-  init(_ setting: RefinementModeSetting) {
-    switch setting {
-    case .raw: self = .raw
-    case .natural: self = .natural
-    case .structured: self = .structured
     }
   }
 }
