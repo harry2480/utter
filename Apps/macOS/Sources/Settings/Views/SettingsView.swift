@@ -531,6 +531,16 @@ private struct TextSettingsTab: View {
     "「ChatGPT（API キー）」へは切り替えません。",
   ].joined()
 
+  /// 足りない間にどうなるか。利用上限で停止中のときなどは、切り替えがオンならもう一方へ送る（AI-04, AC-06）
+  private var missingCaption: String {
+    let form = model.form
+    let switches =
+      form.cloudRefinementFallbackEnabled
+      && (form.provider == .claude || form.provider == .chatGPTSignIn)
+    return switches
+      ? "そろうまでは、この Mac の中で整えるか、もう一方へ送って整えます。" : "そろうまでは、この Mac の中で整えます。"
+  }
+
   var body: some View {
     SettingsTabPage {
       SettingsCardSection(
@@ -557,7 +567,7 @@ private struct TextSettingsTab: View {
           UtterCardDivider()
           CloudReadinessRow(
             models: models, use: .refinement(model.form.provider),
-            fallback: "そろうまでは、この Mac の中で整えます。")
+            fallback: missingCaption)
         }
         if model.form.provider == .claude || model.form.provider == .chatGPTSignIn {
           UtterCardDivider()
