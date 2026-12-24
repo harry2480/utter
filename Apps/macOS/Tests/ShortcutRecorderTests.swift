@@ -327,7 +327,6 @@ struct ShortcutRecorderTests {
     }
     ShortcutRecordingActivity.begin { stopped.append("後の行") }
     #expect(stopped == ["前の行"])
-    // 数は後の行の1つだけ
     ShortcutRecordingActivity.end()
     #expect(!ShortcutRecordingActivity.isActive)
   }
