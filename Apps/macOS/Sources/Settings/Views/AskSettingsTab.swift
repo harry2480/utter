@@ -12,14 +12,6 @@ struct AskSettingsTab: View {
   @Environment(\.openWindow) private var openWindow
   @State private var confirmsDisablingHistory = false
 
-  /// 聞くのショートカットの説明
-  static let shortcutCaption = [
-    "録音・Edit Mode・翻訳とは別のキーを割り当てます。未割り当ての間は聞くパネルを開きません。",
-    "Fn（地球儀キー）＋英字・数字（Fn＋J など）も割り当てられます（アクセシビリティの許可が要ります）。",
-    "押すと画面の上の中央に聞くパネルを開き、すぐ質問を打てます。前面のアプリで文を選んでいれば、その文を添えて開きます（送るのは質問を送ったときだけで、添えた文は外せます）。",
-    "開いている間にもう一度押すと閉じます。",
-  ].joined()
-
   /// 送るものと必要なものの説明（AC-06, CTX-03）
   static let sendingCaption = [
     "パネルに打った質問と、添えると選んだ選択テキスト・クリップボード、同じ会話のこれまでのやり取り、スタイル区分を Claude へ送ります。",
@@ -49,13 +41,8 @@ struct AskSettingsTab: View {
     SettingsTabPage {
       SettingsCardSection(title: "気軽に聞く") {
         UtterToggleRow(
-          title: "気軽に聞くを使う", detail: "オフの間はショートカットを登録せず、メニューにも出しません。",
+          title: "気軽に聞くを使う", detail: "ショートカットは「一般」で決めます。オフの間は登録せず、メニューにも出しません。",
           isOn: $model.form.askEnabled)
-        UtterCardDivider()
-        RecordingShortcutRow(
-          model: model, title: "聞くパネルのショートカット", shortcut: \.askShortcut,
-          issueKinds: [.askShortcut, .askShortcutConflict],
-          acceptsModifierOnly: false, caption: Self.shortcutCaption)
       }
       SettingsCardSection(title: "質問") {
         UtterSettingRow(title: "質問に使うモデル", detail: "空欄なら、整形用モデル名（「整形の実行先と費用」タブ）を使います。") {

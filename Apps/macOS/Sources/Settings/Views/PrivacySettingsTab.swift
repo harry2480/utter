@@ -89,7 +89,7 @@ struct PrivacySettingsTab: View {
 
   private var voiceProcessingCaption: String {
     if model.form.cloudSpeechRecognitionEnabled {
-      return "同意・OpenAI API キー・予算がそろったときだけ、録音した音声を OpenAI へ送ります（「認識モデルと省電力」タブで変えられます）。"
+      return "同意・OpenAI API キー・予算がそろったときだけ、録音した音声を OpenAI へ送ります（「音声入力」タブで変えられます）。"
     }
     return "録音した音声はこの Mac の中で認識し、Mac の外に送りません。"
   }

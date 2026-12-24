@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// 「録音とショートカット」タブの「起動」カード（WIN-06）。
+/// 「一般」タブの「起動」カード（WIN-06）。
 /// トグルを押すとすぐに登録・解除する
 struct LaunchAtLoginSection: View {
   let model: LaunchAtLoginSettingsModel

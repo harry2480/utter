@@ -13,13 +13,6 @@ struct TranslationSettingsTab: View {
   @Bindable var model: SettingsModel
   @Environment(\.openWindow) private var openWindow
 
-  /// 翻訳のショートカットの説明
-  static let shortcutCaption = [
-    "録音・Edit Mode とは別のキーを割り当てます。未割り当ての間は翻訳を始めません。",
-    "Fn（地球儀キー）＋英字・数字（Fn＋J など）も割り当てられます（アクセシビリティの許可が要ります）。",
-    "テキストを選んで押すと、翻訳ウィンドウを開いて訳します。開いている間にもう一度押すと閉じます。本体ウィンドウの「翻訳」からも開けます。",
-  ].joined()
-
   /// 送るものと必要なものの説明（AC-06, CTX-03）
   static let sendingCaption = [
     "選択したテキスト（翻訳ウィンドウの下の入力欄に打った文を含む）と、訳す先・トーン・翻訳スタイル・前面のアプリの文体・辞書の語を Claude へ送ります。",
@@ -56,13 +49,8 @@ struct TranslationSettingsTab: View {
     SettingsTabPage {
       SettingsCardSection(title: "翻訳") {
         UtterToggleRow(
-          title: "翻訳を使う", detail: "オフの間はショートカットを登録せず、メニューにも出しません。",
+          title: "翻訳を使う", detail: "ショートカットは「一般」で決めます。オフの間は登録せず、メニューにも出しません。",
           isOn: $model.form.translationEnabled)
-        UtterCardDivider()
-        RecordingShortcutRow(
-          model: model, title: "翻訳のショートカット", shortcut: \.translationShortcut,
-          issueKinds: [.translationShortcut, .translationShortcutConflict],
-          acceptsModifierOnly: false, caption: Self.shortcutCaption)
       }
       SettingsCardSection(title: "訳す先") {
         languageRow(

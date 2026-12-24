@@ -46,7 +46,7 @@ final class AppComposition {
   /// 端末の状態の監視（6章, AC-11）。録音・認識の有無に関わらず動かす。
   /// STT Worker の認識器を作らないとき（エンジンが未選択、接続先の Bundle ID が取れない）は、送り先がないため監視もしない（`nil`）
   let resourceMonitoring: DeviceResourceMonitoring?
-  /// 使う STT エンジン。未選択なら `nil`（`selectedEngine()`）。設定画面の「認識モデルと省電力」タブに出す
+  /// 使う STT エンジン。未選択なら `nil`（`selectedEngine()`）。設定画面の「音声入力」タブに出す
   let sttEngine: STTEngineKind?
   /// Edit Mode の流れ（AC-14）。メニューのキャンセル・元に戻すに使う
   let editMode: EditModeController

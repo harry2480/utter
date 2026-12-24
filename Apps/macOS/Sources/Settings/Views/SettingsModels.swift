@@ -16,9 +16,9 @@ final class SettingsModels {
   let openAIAPIKeyModel: APIKeySettingsModel
   /// 「整形の実行先と費用」タブの Sign in with ChatGPT の状態（#50）
   let chatGPTAccount: ChatGPTAccountSettingsModel
-  /// 「録音とショートカット」タブの「ログイン時に開く」の状態（WIN-06）
+  /// 「一般」タブの「ログイン時に開く」の状態（WIN-06）
   let launchAtLogin: LaunchAtLoginSettingsModel
-  /// 「認識モデルと省電力」タブのモデルの取得状態。OS が管理するモデルを使うエンジンを選んだときだけ（PERM-03）
+  /// 「音声入力」タブのモデルの取得状態。OS が管理するモデルを使うエンジンを選んだときだけ（PERM-03）
   let speechModel: SpeechModelSettingsModel?
   let sttEngine: STTEngineKind?
   /// 選んでいるタブ。本体ウィンドウのスタイル画面と共有する（#316）

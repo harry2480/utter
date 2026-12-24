@@ -3,7 +3,7 @@ import UtterCore
 /// ホームの録音ショートカットの案内（WIN-04, REC-01, #328）。
 ///
 /// いま登録している録音ショートカット（メニューと同じ `GlobalShortcutStatus`）から、カードに出す文字を作る。
-/// 「変更する」は設定の「録音とショートカット」を開くだけで、ここでは割当を変えない
+/// 「変更する」は設定の「一般」を開くだけで、ここでは割当を変えない
 struct HomeShortcutGuide: Equatable, Sendable {
   /// ショートカットの表記（例：「⌃⌥K」）。割り当てていなければ「未設定」
   let shortcutText: String

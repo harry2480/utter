@@ -16,7 +16,7 @@ protocol SpeechModelAssets: Sendable {
 
 extension SpeechAnalyzerAssets: SpeechModelAssets {}
 
-/// 設定画面の「認識モデルと省電力」タブのモデルの表示と「取得」操作（PERM-03）。
+/// 設定画面の「音声入力」タブのモデルの表示と「取得」操作（PERM-03）。
 ///
 /// - 状態の確認（`refresh()`）はネットワークを使わず、取得はしない
 /// - 取得（`install()`）は画面のボタンからだけ呼び、未取得のときだけ `SpeechModelAssets.install()` を呼ぶ

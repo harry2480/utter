@@ -24,7 +24,7 @@ struct HomeScreen: View {
   let models: HomeScreenModels
   /// 設定の「プライバシー」（「統計を記録する」がある）を出す
   let openPrivacySettings: () -> Void
-  /// 設定の「録音とショートカット」を出す
+  /// 設定の「一般」を出す
   let openRecordingSettings: () -> Void
 
   var body: some View {
@@ -93,7 +93,7 @@ private struct HomeFailureText: View {
   }
 }
 
-/// 録音ショートカットの案内のカード。「変更する」で設定の「録音とショートカット」を開く
+/// 録音ショートカットの案内のカード。「変更する」で設定の「一般」を開く
 private struct HomeShortcutCard: View {
   let guide: HomeShortcutGuide
   let openRecordingSettings: () -> Void
