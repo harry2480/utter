@@ -63,11 +63,46 @@ struct PetRoomTests {
       .init(.sofa, x: 300, y: 270), .init(.rug, x: 300, y: 270), .init(.bed, x: 300, y: 232),
     ])
     #expect(room.itemsFromBack.map(\.furniture) == [.rug, .bed, .sofa])
-    room.changeLayer(of: .bed, by: 2)
+    // 1回で、重なっている家具を1つ追い越す
+    let forward = room.bringForward(.bed)
+    #expect(forward)
     #expect(room.itemsFromBack.map(\.furniture) == [.rug, .sofa, .bed])
-    room.changeLayer(of: .rug, by: 10)
-    #expect(room.itemsFromBack.first?.furniture == .rug)
+    let backward = room.sendBackward(.bed)
+    #expect(backward)
+    #expect(room.itemsFromBack.map(\.furniture) == [.rug, .bed, .sofa])
+    // ラグより奥へは下がらず、ラグも手前に出ない
+    let belowRug = room.sendBackward(.bed)
+    let rugForward = room.bringForward(.rug)
+    #expect(!belowRug && !rugForward)
     room.remove(.bed)
     #expect(room.items.count == 2)
+  }
+
+  @Test("PET-10: 壁に掛けるものどうしは重ならない")
+  func separatesWallItems() {
+    var room = PetRoom.initial
+    let onWindow = room.move(.clock, toX: 200, y: 78)
+    #expect(onWindow == .overlaps(.window))
+    room.add(.picture)
+    room.add(.starMobile)
+    let wall = room.items.filter { $0.furniture.placement == .wall }
+    #expect(wall.count == 4)
+    for item in wall {
+      for other in wall where other != item {
+        let distance = max(abs(item.x - other.x), abs(item.y - other.y))
+        // 枠の余白の分だけは近づいてよい
+        #expect(Double(distance) >= Double(item.furniture.size + other.furniture.size) * 0.45)
+      }
+    }
+  }
+
+  @Test("PET-10: 同じ家具を2つ渡しても1つだけ残し、壁紙と床は家具として置かない")
+  func dropsInvalidItems() {
+    let room = PetRoom(
+      items: [
+        .init(.bed, x: 300, y: 240), .init(.bed, x: 500, y: 240), .init(.woodFloor, x: 1, y: 1),
+      ],
+      wallpaper: .bed, flooring: .skyWallpaper)
+    #expect(room == PetRoom(items: [.init(.bed, x: 300, y: 240)]))
   }
 }

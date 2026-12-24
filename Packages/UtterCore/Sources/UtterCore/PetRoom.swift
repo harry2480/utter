@@ -5,7 +5,7 @@ public struct PetRoom: Hashable, Sendable {
     public let furniture: PetFurniture
     public var x: Int
     public var y: Int
-    /// 重なりの順の調整。大きいほど手前
+    /// 重なりの順を決める奥行きに足す量。大きいほど手前
     public var layer: Int
 
     public init(_ furniture: PetFurniture, x: Int, y: Int, layer: Int = 0) {
@@ -18,6 +18,15 @@ public struct PetRoom: Hashable, Sendable {
     /// 床か壁に付く下の端。ラグは平たいので、絵の枠より上になる
     var bottom: Int {
       y + (furniture == .rug ? furniture.size * 2 / 5 : furniture.size / 2)
+    }
+
+    /// 大きいほど手前に描く。ラグはいつもいちばん下に敷く
+    var depth: Int { furniture == .rug ? .min : bottom + layer }
+
+    /// 絵の枠が重なるか
+    func overlaps(_ other: Item) -> Bool {
+      let reach = (furniture.size + other.furniture.size) / 2
+      return abs(x - other.x) < reach && abs(y - other.y) < reach
     }
   }
 
@@ -41,12 +50,15 @@ public struct PetRoom: Hashable, Sendable {
   public private(set) var wallpaper: PetFurniture
   public private(set) var flooring: PetFurniture
 
-  /// 壁紙と床に、別のものを渡したときは最初のものにする
+  /// 同じ家具は最初の1つだけを使い、床と壁に置けないものは除く。壁紙と床に別のものを渡したときは最初のものにする
   public init(
     items: [Item] = [], wallpaper: PetFurniture = .creamWallpaper,
     flooring: PetFurniture = .woodFloor
   ) {
-    self.items = items
+    var seen: Set<PetFurniture> = []
+    self.items = items.filter {
+      [.floor, .wall].contains($0.furniture.placement) && seen.insert($0.furniture).inserted
+    }
     self.wallpaper = wallpaper.placement == .wallpaper ? wallpaper : .creamWallpaper
     self.flooring = flooring.placement == .flooring ? flooring : .woodFloor
   }
@@ -63,13 +75,10 @@ public struct PetRoom: Hashable, Sendable {
     Set(items.map(\.furniture)).union([wallpaper, flooring])
   }
 
-  /// 奥から手前へ並べた家具。ラグはいつもいちばん下に敷く
+  /// 奥から手前へ並べた家具
   public var itemsFromBack: [Item] {
     items.enumerated().sorted { first, second in
-      let depths = [first, second].map {
-        $0.element.furniture == .rug ? Int.min : $0.element.bottom + $0.element.layer * 30
-      }
-      return depths[0] == depths[1] ? first.offset < second.offset : depths[0] < depths[1]
+      (first.element.depth, first.offset) < (second.element.depth, second.offset)
     }.map(\.element)
   }
 
@@ -86,12 +95,17 @@ public struct PetRoom: Hashable, Sendable {
     case .wallpaper, .flooring: return nil
     }
     guard item.furniture != .rug else { return nil }
-    // 奥と手前に置いたものは重なってよい。同じ奥行きで近すぎるものだけを止める
     return items.first { other in
-      other.furniture != item.furniture && other.furniture != .rug
-        && other.furniture.placement == item.furniture.placement
-        && abs(other.x - item.x) * 100 < (size + other.furniture.size) * 27
-        && abs(other.bottom - item.bottom) < 22
+      guard other.furniture != item.furniture, other.furniture != .rug,
+        other.furniture.placement == item.furniture.placement
+      else { return false }
+      let sizes = size + other.furniture.size
+      if item.furniture.placement == .wall {
+        // 壁には奥行きがないので、縦にも横にも離す
+        return max(abs(other.x - item.x), abs(other.y - item.y)) * 100 < sizes * 45
+      }
+      // 奥と手前に置いたものは重なってよい。同じ奥行きで近すぎるものだけを止める
+      return abs(other.x - item.x) * 100 < sizes * 27 && abs(other.bottom - item.bottom) < 22
     }.map { .overlaps($0.furniture) }
   }
 
@@ -144,9 +158,28 @@ public struct PetRoom: Hashable, Sendable {
     return nil
   }
 
-  /// 重なりの順を、手前（正の数）か奥（負の数）へ変える
-  public mutating func changeLayer(of furniture: PetFurniture, by amount: Int) {
-    guard let index = items.firstIndex(where: { $0.furniture == furniture }) else { return }
-    items[index].layer = min(max(items[index].layer + amount, -10), 10)
+  /// 重なっている家具を1つ追い越して、手前に出す
+  /// - Returns: 順が変わったか。手前に重なる家具がなければ false
+  @discardableResult
+  public mutating func bringForward(_ furniture: PetFurniture) -> Bool {
+    pass(furniture, among: itemsFromBack, by: 1)
+  }
+
+  /// 重なっている家具を1つ追い越して、奥へ下げる
+  /// - Returns: 順が変わったか。奥に重なる家具がなければ false
+  @discardableResult
+  public mutating func sendBackward(_ furniture: PetFurniture) -> Bool {
+    pass(furniture, among: itemsFromBack.reversed(), by: -1)
+  }
+
+  private mutating func pass(
+    _ furniture: PetFurniture, among order: [Item], by step: Int
+  ) -> Bool {
+    guard furniture != .rug, let index = items.firstIndex(where: { $0.furniture == furniture }),
+      let next = order.drop(while: { $0.furniture != furniture }).dropFirst()
+        .first(where: { $0.furniture != .rug && $0.overlaps(items[index]) })
+    else { return false }
+    items[index].layer = next.depth + step - items[index].bottom
+    return true
   }
 }

@@ -20,7 +20,10 @@ extension PetGrowthStore {
 
   /// 今の部屋。模様替えをしていなければ最初の部屋。知らない家具（新しい版で足したもの）は出さない
   public func room() throws -> PetRoom {
-    let rows = try database.writer.read { try Row.fetchAll($0, sql: "SELECT * FROM petRoomItem") }
+    let rows = try database.writer.read {
+      // 奥行きが同じ家具は、置いた順に描く
+      try Row.fetchAll($0, sql: "SELECT * FROM petRoomItem ORDER BY rowid")
+    }
     guard !rows.isEmpty else { return .initial }
     let items = rows.compactMap { row in
       PetFurniture(rawValue: row["furnitureID"]).map {

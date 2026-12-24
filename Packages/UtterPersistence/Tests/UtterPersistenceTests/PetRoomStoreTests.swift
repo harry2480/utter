@@ -20,13 +20,10 @@ struct PetRoomStoreTests {
     room.remove(.sofa)
     let moved1 = room.move(.bed, toX: 300, y: 240)
     #expect(moved1 == nil)
-    room.changeLayer(of: .bed, by: 1)
     room.add(.skyWallpaper)
     #expect(try store.save(room))
-    let saved = try store.room()
-    #expect(Set(saved.items) == Set(room.items))
-    #expect(saved.wallpaper == .skyWallpaper)
-    #expect(saved.flooring == .woodFloor)
+    #expect(try store.room() == room)
+    #expect(room.wallpaper == .skyWallpaper)
     #expect(try store.save(PetRoom()))
     #expect(try store.room() == PetRoom())
   }
@@ -41,12 +38,12 @@ struct PetRoomStoreTests {
 
   @Test("PET-10: 知らない家具が残っていても、ほかの家具は読める")
   func ignoresUnknownFurniture() throws {
-    #expect(try store.save(PetRoom(items: [.init(.bed, x: 300, y: 240)])))
+    #expect(try store.save(PetRoom(items: [.init(.bed, x: 300, y: 240, layer: 3)])))
     try database.writer.write {
       try $0.execute(
         sql: "INSERT INTO petRoomItem (furnitureID, x, y, layer) VALUES ('unknown', 1, 1, 0)")
     }
-    #expect(try store.room() == PetRoom(items: [.init(.bed, x: 300, y: 240)]))
+    #expect(try store.room() == PetRoom(items: [.init(.bed, x: 300, y: 240, layer: 3)]))
   }
 
   @Test("AC-28: 育成の記録を消すと、部屋と部屋のペットも消える")
