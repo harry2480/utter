@@ -7,9 +7,12 @@ struct PetLook: Hashable, Sendable {
   let stage: PetStage
   /// 最終進化の姿。最終進化でなければ `nil`
   let finalForm: PetFinalForm?
+  /// 付けている着せ替え（PET-08）
+  let outfit: Set<PetItem>
 
-  init(stage: PetStage, finalForm: PetFinalForm? = nil) {
+  init(stage: PetStage, finalForm: PetFinalForm? = nil, outfit: Set<PetItem> = []) {
     self.stage = stage
+    self.outfit = outfit
     self.finalForm = stage == .final ? finalForm ?? .shortTalk : nil
   }
 
@@ -70,13 +73,25 @@ extension PetKind {
       return
     }
     var context = context
+    if !look.outfit.isEmpty {
+      // 帽子や羽が枠からはみ出さないよう、上下左右に少しずつ余白を取る
+      context.translateBy(x: side * 0.08, y: side * 0.1)
+      context.scaleBy(x: 0.84, y: 0.84)
+    }
     context.translateBy(x: side * (1 - look.scale) / 2, y: side * (1 - look.scale))
     context.scaleBy(x: look.scale, y: look.scale)
     let ornament = PetOrnament(kind: self, scale: PetCanvasScale(side: side))
+    let outfit = PetOutfitPainter(kind: self, scale: ornament.scale, headY: ornament.headY)
+    outfit.drawBehind(look.outfit, in: context)
     if look.stage >= .growing { ornament.drawTail(in: context) }
     figure.draw(expression, in: &context, side: side)
     if look.stage >= .mature { ornament.drawMatureMarks(in: context) }
-    if let finalForm = look.finalForm { ornament.drawFinalMarks(finalForm, in: context) }
+    if let finalForm = look.finalForm {
+      // 頭に何か付けているときは、頭の飾りを出さない
+      let hasHeadItem = look.outfit.contains { $0.slot == .head }
+      ornament.drawFinalMarks(finalForm, showsHead: !hasHeadItem, in: context)
+    }
+    outfit.drawFront(look.outfit, in: context)
   }
 }
 
@@ -128,7 +143,7 @@ private struct PetOrnament {
   }
 
   /// 頭の飾りを置く高さ。枠の上に届かないところまで下げる
-  private var headY: Double {
+  var headY: Double {
     switch kind {
     case .cat, .dog, .fox, .penguin, .dragon, .owl, .kotodama: 0.22
     case .chick: 0.27
@@ -207,7 +222,7 @@ private struct PetOrnament {
     fill(mark, UtterTheme.petMark, in: context)
   }
 
-  func drawFinalMarks(_ form: PetFinalForm, in context: GraphicsContext) {
+  func drawFinalMarks(_ form: PetFinalForm, showsHead: Bool, in context: GraphicsContext) {
     // 首巻きと留め具
     // ことだまは体の下が細いため、はみ出さないよう少し上げる
     let scarfY = kind == .kotodama ? 0.74 : 0.77
@@ -222,6 +237,7 @@ private struct PetOrnament {
       scale.ellipse(center: 0.5, scarfY + 0.07, width: 0.1, height: 0.1), UtterTheme.petClasp,
       in: context)
 
+    guard showsHead else { return }
     switch form {
     case .longTalk: drawNote(in: context)
     case .shortTalk: drawLeaves(in: context)
