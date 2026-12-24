@@ -344,7 +344,7 @@ struct HUDPresentationTests {
     #expect(presentation.indicator == .recording)
     #expect(presentation.title == "録音中")
     #expect(
-      presentation.messages == ["この入力先は Realtime Direct に対応していないため、停止後にまとめて入力します"])
+      presentation.messages == ["この入力先は「話しながら入れる」に対応していないため、停止後にまとめて入力します"])
 
     let texts = Set(
       RealtimeDirectFallbackNotice.allCases.map {
