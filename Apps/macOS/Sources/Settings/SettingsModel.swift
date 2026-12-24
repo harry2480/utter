@@ -22,7 +22,7 @@ final class SettingsModel {
   }
 
   /// 編集中の値。保存済みの値に戻ったら、前の保存で出た問題の表示を消す
-  /// （「元に戻す」は変更がない間は押せず、「保存」も以前の円以外の予算が残っていなければ押せないため、ほかに消す手段がない）
+  /// （「元に戻す」も「保存」も、変更がない間は押せないため、ほかに消す手段がない）
   var form: SettingsForm {
     didSet {
       if !hasUnsavedChanges {
@@ -40,6 +40,8 @@ final class SettingsModel {
   /// 保存に成功するたびに増える番号。前の保存の知らせを消す処理が、新しい保存の知らせを消さないために使う
   private(set) var savedNoticeID = 0
   private(set) var cost: CostState = .loading
+  /// 保存済みの予算・単価表・為替レートが変わるたびに増える番号。画面が推定費用を読み直す契機に使う
+  private(set) var costInputsVersion = 0
 
   /// 「統計を消す」の状態（AI-08）
   enum UsageStatisticsRemoval: Equatable {
@@ -130,7 +132,16 @@ final class SettingsModel {
   private let now: @Sendable () -> Date
   private let calendar: Calendar
   /// 最後に読み込んだ・保存した設定。推定費用の表示はこの値（保存済みの値）で作る
-  private var saved: AppSettings
+  private var saved: AppSettings {
+    didSet {
+      if saved.monthlyBudget != oldValue.monthlyBudget || saved.priceTable != oldValue.priceTable
+        || saved.yenPerDollar != oldValue.yenPerDollar
+        || saved.yenPerDollarPublishedOn != oldValue.yenPerDollarPublishedOn
+      {
+        costInputsVersion += 1
+      }
+    }
+  }
 
   /// 自動で取った為替レート（例：「1 ドル = 161.05 円（2026/12/4 公表）」）。円の予算を保存していなければ `nil`
   var exchangeRateNote: String? {
@@ -177,13 +188,6 @@ final class SettingsModel {
     !form.hasSameValues(as: SettingsForm(settings: saved))
   }
 
-  /// 「保存」を押せるか。未保存の変更があるときに加え、以前の円以外の月次予算が残っている間も押せる。
-  /// 旧予算は円の欄に出さないため、欄が空欄のままでは変更がないと判定される。それでも保存すれば
-  /// 円の欄の値（空欄なら上限なし）に置き換わると案内しているため、そのまま保存できるようにする（AI-04）
-  var canSave: Bool {
-    hasUnsavedChanges || form.legacyBudget != nil
-  }
-
   /// 保存の知らせを消す。`id` が最新の保存のものでなければ何もしない
   func hideSavedNotice(id: Int) {
     guard id == savedNoticeID else { return }
@@ -225,7 +229,7 @@ final class SettingsModel {
     visibleScreenCount = max(0, visibleScreenCount - 1)
   }
 
-  /// メニューで保存された文体・整形の実行先を取り込む（#197）。
+  /// ほかの画面で保存された値（文体・整形の実行先・録音ショートカット・為替レートなど）を取り込む（#197）。
   ///
   /// この画面で編集中の項目は編集中の値のままにし、編集していない項目だけを保存先の値にする。
   /// 開いたままの画面で「保存」しても、メニューで変えた値を画面を開いた時点の値に戻さない
@@ -233,6 +237,10 @@ final class SettingsModel {
     let latest = store.load()
     if form.inputMode == saved.inputMode {
       form.inputMode = latest.inputMode
+    }
+    // 録音ショートカットは初回セットアップでも変えられる
+    if form.recordingShortcut == saved.recordingShortcut {
+      form.recordingShortcut = latest.recordingShortcut
     }
     if form.refinementMode == saved.refinementMode {
       form.refinementMode = latest.refinementMode
@@ -244,6 +252,10 @@ final class SettingsModel {
         engine: latest.refinementEngine, cloudProvider: latest.cloudRefinementProvider)
     }
     saved.inputMode = latest.inputMode
+    saved.recordingShortcut = latest.recordingShortcut
+    // 為替レートは画面で編集せず、円の上限を入れた後に自動で取って保存する（AI-05）
+    saved.yenPerDollar = latest.yenPerDollar
+    saved.yenPerDollarPublishedOn = latest.yenPerDollarPublishedOn
     saved.refinementMode = latest.refinementMode
     saved.refinementEngine = latest.refinementEngine
     saved.cloudRefinementProvider = latest.cloudRefinementProvider

@@ -161,15 +161,11 @@ struct SettingsModelTests {
     #expect(!model.hasUnsavedChanges)
     #expect(!model.showsSavedNotice)
 
-    #expect(!model.canSave)
-
     model.form.recordingTrigger = .pushToTalk
     #expect(model.hasUnsavedChanges)
-    #expect(model.canSave)
 
     #expect(model.save())
     #expect(!model.hasUnsavedChanges)
-    #expect(!model.canSave)
     #expect(model.showsSavedNotice)
     #expect(model.savedNoticeID == 1)
 
@@ -181,20 +177,52 @@ struct SettingsModelTests {
     #expect(!model.showsSavedNotice)
   }
 
-  @Test("AI-04: 以前のドルの月次予算が残っていれば、円の欄が空欄のままでも保存でき、保存すると上限なしになる")
-  func legacyBudgetCanBeClearedWithBlankField() throws {
+  @Test("AI-04: 以前のドルの月次予算は、ほかの項目を保存しても残し、ボタンで消して保存したときだけ上限なしにする")
+  func legacyBudgetIsClearedOnlyByButton() throws {
     var settings = AppSettings()
     settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 100_000, currencyCode: "USD")
     try store.save(settings)
     let model = makeModel()
 
-    // 編集はしていないため「元に戻す」の対象はないが、保存はできる
-    #expect(!model.hasUnsavedChanges)
-    #expect(model.canSave)
+    model.form.recordingTrigger = .pushToTalk
+    #expect(model.save())
+    #expect(store.load().monthlyBudget?.currencyCode == "USD")
 
+    model.form.clearLegacyBudget()
+    #expect(model.hasUnsavedChanges)
     #expect(model.save())
     #expect(store.load().monthlyBudget == nil)
-    #expect(!model.canSave)
+  }
+
+  @Test("REC-01, AI-05: 画面を開いている間に保存された録音ショートカットと為替レートを、古い値に戻さない")
+  func keepsShortcutAndRateSavedElsewhere() throws {
+    let model = makeModel()
+    var latest = store.load()
+    latest.recordingShortcut = KeyCombination(key: .space, modifiers: [.option])
+    latest.yenPerDollar = 150
+    try store.save(latest)
+
+    model.form.sessionSoundsEnabled.toggle()
+    #expect(model.save())
+    #expect(store.load().recordingShortcut == latest.recordingShortcut)
+    #expect(store.load().yenPerDollar == 150)
+    #expect(model.form.recordingShortcut == latest.recordingShortcut)
+  }
+
+  @Test("AI-05: 画面を開いている間に為替レートが変わったら、費用を読み直す印を進める")
+  func rateChangeRequestsCostRefresh() throws {
+    let model = makeModel()
+    let before = model.costInputsVersion
+    var latest = store.load()
+    latest.yenPerDollar = 151
+    try store.save(latest)
+
+    model.adoptExternalChanges()
+    #expect(model.costInputsVersion == before + 1)
+
+    // 費用に関わらない値だけなら読み直さない
+    model.adoptExternalChanges()
+    #expect(model.costInputsVersion == before + 1)
   }
 
   @Test("2.3節: 前の保存の知らせを消す処理は、新しい保存の知らせを消さない")

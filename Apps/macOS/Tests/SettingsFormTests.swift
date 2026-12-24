@@ -637,7 +637,36 @@ struct SettingsFormTests {
     #expect(try form.applied(to: saved).monthlyBudget == nil)
   }
 
-  @Test("AI-04: 以前にドルで保存した予算は円の欄に出さず案内し、保存すると円の欄の値に置き換える")
+  @Test("REC-01: ショートカットに1つでも問題があれば、ほかのショートカットも前の値のままにし、同じキーを2つに割り当てない")
+  func conflictingShortcutsKeepAllPreviousShortcuts() throws {
+    let recording = KeyCombination(key: .space, modifiers: [.option])
+    let translation = KeyCombination(key: .space, modifiers: [.control, .option])
+    let base = AppSettings(recordingShortcut: recording, translationShortcut: translation)
+    var form = SettingsForm(settings: base)
+    form.recordingShortcut = translation
+    form.sessionSoundsEnabled.toggle()
+
+    let (settings, issues) = form.applying(to: base)
+    #expect(issues == [.translationShortcutConflict])
+    #expect(settings.recordingShortcut == recording)
+    #expect(settings.translationShortcut == translation)
+    #expect(settings.sessionSoundsEnabled != base.sessionSoundsEnabled)
+  }
+
+  @Test("7章, AC-12: 除外アプリに問題のある行があっても、前の除外は残し、正しい行は足す")
+  func invalidExcludedAppKeepsPreviousExclusions() {
+    let base = AppSettings(excludedApps: ["com.example.bank"])
+    var form = SettingsForm(settings: base)
+    form.excludedAppRows[0].bundleID = "銀行"
+    let added = form.addExcludedApp(bundleID: "com.example.vault")
+    #expect(added)
+
+    let (settings, issues) = form.applying(to: base)
+    #expect(issues == [.excludedAppBundleID(rowID: form.excludedAppRows[0].id)])
+    #expect(settings.excludedApps == ["com.example.bank", "com.example.vault"])
+  }
+
+  @Test("AI-04: 以前にドルで保存した予算は円の欄に出さず案内し、円の金額を入れるか消すまで残す")
   func legacyDollarBudgetIsReplaced() throws {
     var settings = AppSettings()
     settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 100, currencyCode: "USD")
@@ -645,7 +674,10 @@ struct SettingsFormTests {
 
     #expect(form.budgetLimit.isEmpty)
     #expect(form.notices == [.legacyBudget(limit: 100, currencyCode: "USD")])
-    #expect(try form.applied(to: settings).monthlyBudget == nil)
+    #expect(try form.applied(to: settings).monthlyBudget == settings.monthlyBudget)
+    var cleared = form
+    cleared.clearLegacyBudget()
+    #expect(try cleared.applied(to: settings).monthlyBudget == nil)
 
     form.budgetLimit = "5000"
     #expect(
@@ -774,6 +806,20 @@ struct SettingsFormTests {
 
     #expect(saved.siteIdentificationAllowed)
     #expect(saved.siteStyleOverrides == ["example.com": .polite])
+  }
+
+  @Test("CTX-02, 2.3節: サイトの行に問題があるときは、前のサイト別の文体をそのまま残す")
+  func invalidSiteRowKeepsBaseOverrides() {
+    // 正規化を重ねると変わるサイト名（www.example.com → example.com）でも変えない
+    let base = AppSettings(siteStyleOverrides: ["www.www.example.com": .polite])
+    var form = SettingsForm(settings: base)
+    form.addSiteStyleRow()
+    form.siteStyleRows[form.siteStyleRows.count - 1].key = "https://"
+
+    let (settings, issues) = form.applying(to: base)
+
+    #expect(issues.contains { $0.group == .siteStyles })
+    #expect(settings.siteStyleOverrides == base.siteStyleOverrides)
   }
 
   @Test("CTX-02: サイト単位の識別は既定で許可せず、許可を外しても上書きの一覧は残す")

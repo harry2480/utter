@@ -4,8 +4,8 @@ import UtterPersistence
 
 /// 設定画面の入力中の値（2.1〜2.3節, 5章, 6章, 7章, AC-05, AC-12, REC-01）。
 ///
-/// 数値・通貨・単価・bundle ID・サイトは文字列のまま持ち、保存するとき（`applied(to:)`）にまとめて検証する。
-/// 検証に通らない項目があれば何も保存せず、項目ごとの問題（`SettingsIssue`）を返す。
+/// 数値・通貨・単価・bundle ID・サイトは文字列のまま持ち、保存するとき（`applying(to:)`）に項目ごとに検証する。
+/// 検証に通らない項目は前の値のままにし、項目ごとの問題（`SettingsIssue`）を返す。
 /// 画面が扱わない項目（同意状態・履歴）は保存の基準にした設定の値をそのまま残す。
 ///
 /// 金額と分数は地域設定によらず、半角数字と小数点（`.`）だけを受け付ける（桁区切りは使わない）。
@@ -145,8 +145,8 @@ struct SettingsForm: Hashable, Sendable {
 
   /// 月次予算の上限（円）。空欄なら上限なし（AI-04）。判定では自動で取った為替レートでドルに直す（AI-05 の macOS の例外）
   var budgetLimit: String
-  /// 以前にドルなど円以外で保存した月次予算。画面では編集せず、保存すると円の欄の値（空欄なら上限なし）に置き換わる
-  let legacyBudget: MonthlyBudgetSetting?
+  /// 以前にドルなど円以外で保存した月次予算。円の欄に金額を入れるか、画面のボタンで消すまで、上限の判定に使い続ける
+  private(set) var legacyBudget: MonthlyBudgetSetting?
   var priceUpdatedOn: CalendarDay?
   var priceRows: [PriceRow]
 
@@ -421,6 +421,19 @@ struct SettingsForm: Hashable, Sendable {
   /// 入力を検証し、`base` に画面の項目を反映した設定を返す。
   /// 問題があれば、見つかった問題をすべて `SettingsValidationError` で投げる（一部だけを反映しない）
   func applied(to base: AppSettings) throws(SettingsValidationError) -> AppSettings {
+    let (settings, issues) = applying(to: base)
+    guard issues.isEmpty else { throw SettingsValidationError(issues: issues) }
+    return settings
+  }
+
+  /// 以前に円以外で保存した月次予算を使うのをやめる（円の欄が空欄なら上限なしになる, AI-04）
+  mutating func clearLegacyBudget() {
+    legacyBudget = nil
+  }
+
+  /// `base` に画面の値を反映したものと、見つかった問題を返す。問題のある項目は `base` の値のままにする（直すまで前の値を使う, 2.3節）。
+  /// `base` は保存先の最新の値にする（画面で扱わない項目をそのまま残すため）
+  func applying(to base: AppSettings) -> (settings: AppSettings, issues: [SettingsIssue]) {
     var issues: [SettingsIssue] = []
     var settings = base
 
@@ -487,10 +500,36 @@ struct SettingsForm: Hashable, Sendable {
     applyStyles(to: &settings, issues: &issues)
     applyExcludedApps(to: &settings, issues: &issues)
 
-    guard issues.isEmpty else {
-      throw SettingsValidationError(issues: issues)
+    keepBaseValues(of: issues, in: &settings, base: base)
+    return (settings, issues)
+  }
+
+  /// 1つの問題がまとまりのほかの値にも関わる項目を、まとまりごと `base` の値に戻す（サイト別の文体は `applyStyles` で扱う）
+  private func keepBaseValues(
+    of issues: [SettingsIssue], in settings: inout AppSettings, base: AppSettings
+  ) {
+    let groups = Set(issues.compactMap(\.group))
+    // ショートカットどうしは重ならないように決めるため、1つでも問題があれば全部を前の値にする
+    // （一部だけを保存すると、前の値のままのショートカットと同じキーになることがある）
+    if groups.contains(.shortcuts) {
+      settings.recordingShortcut = base.recordingShortcut
+      settings.recordingTrigger = base.recordingTrigger
+      settings.editModeShortcut = base.editModeShortcut
+      settings.translationShortcut = base.translationShortcut
+      settings.askShortcut = base.askShortcut
     }
-    return settings
+    if groups.contains(.priceTable) {
+      settings.priceTable = base.priceTable
+    }
+    if groups.contains(.appStyles) {
+      settings.appStyleOverrides = base.appStyleOverrides
+    }
+    if groups.contains(.excludedApps) {
+      // 除外は外れるほうが困るため、前の一覧に、正しく入力できている行を足す（7章, AC-12）
+      let known = Set(base.excludedApps.map { $0.lowercased() })
+      settings.excludedApps =
+        base.excludedApps + settings.excludedApps.filter { !known.contains($0.lowercased()) }
+    }
   }
 
   /// 最大録音時間（秒）。入力（分）が数でない・範囲外なら `nil`。
@@ -589,8 +628,8 @@ struct SettingsForm: Hashable, Sendable {
     let currency = CloudCostBridge.dollarCode
 
     if budgetLimit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      // 空欄なら上限なし（AI-04）。以前の円以外の予算もここで消える
-      settings.monthlyBudget = nil
+      // 空欄なら上限なし（AI-04）。以前の円以外の予算は、画面のボタンで消すまで残す（知らないうちに上限なしにしない）
+      if legacyBudget == nil { settings.monthlyBudget = nil }
     } else if let limit = Self.amount(budgetLimit) {
       settings.monthlyBudget = MonthlyBudgetSetting(
         limitAmount: limit, currencyCode: CloudCostBridge.yenCode)
@@ -658,7 +697,10 @@ struct SettingsForm: Hashable, Sendable {
       }
     }
     settings.siteIdentificationAllowed = siteIdentificationAllowed
-    settings.siteStyleOverrides = siteOverrides
+    // 問題があるときは代入しない。`base` の値を代入し直すと、正規化がもう一度かかって変わることがある
+    if !issues.contains(where: { $0.group == .siteStyles }) {
+      settings.siteStyleOverrides = siteOverrides
+    }
   }
 
   private func applyExcludedApps(to settings: inout AppSettings, issues: inout [SettingsIssue]) {
@@ -791,6 +833,25 @@ enum SettingsIssue: Hashable, Sendable {
     }
   }
 
+  /// 1つでも問題があれば、まとめて前の値のままにする項目のまとまり
+  enum Group {
+    case shortcuts, priceTable, appStyles, siteStyles, excludedApps
+  }
+
+  /// 問題がまとまりのほかの値にも関わるときの、そのまとまり
+  var group: Group? {
+    switch self {
+    case .recordingShortcut, .editModeShortcut, .editModeShortcutSameAsRecording,
+      .translationShortcut, .translationShortcutConflict, .askShortcut, .askShortcutConflict:
+      .shortcuts
+    case .priceUpdatedOnMissing, .priceModelEmpty, .priceModelDuplicate, .priceAmount: .priceTable
+    case .appBundleID, .appBundleIDDuplicate: .appStyles
+    case .siteHost, .siteHostDuplicate: .siteStyles
+    case .excludedAppBundleID, .excludedAppDuplicate: .excludedApps
+    default: nil
+    }
+  }
+
   /// 画面に出す文言。利用者の入力値は埋め込まない
   var message: String {
     switch self {
@@ -846,7 +907,7 @@ enum SettingsNotice: Hashable, Sendable {
   case performanceRetentionNotAllowed
   /// クラウド AI を選んでいて、月次予算が未設定（AI-04）。上限なしで送る
   case budgetNotSet
-  /// 以前に円以外で保存した月次予算がある。保存すると円の欄の値に置き換わる
+  /// 以前に円以外で保存した月次予算がある。円の金額を入れるか、消すまで使い続ける
   case legacyBudget(limit: Decimal, currencyCode: String)
   /// 月次予算はあるが、単価表に選んだ送信先（Claude・OpenAI API キー方式）の整形用モデルがない（AI-05）。費用を推定できない
   case refinementModelNotInPriceTable
@@ -874,7 +935,7 @@ enum SettingsNotice: Hashable, Sendable {
     case .budgetNotSet:
       "月次予算が空欄のため、クラウド AI へは上限なしで送ります。上限を設けるには、円で金額を入れてください。"
     case .legacyBudget(let limit, let code):
-      "以前に \(limit.formatted(.currency(code: code))) で設定した月次予算が、今も上限の判定に使われています。保存すると円の欄の値に置き換わります（空欄なら上限なし）。"
+      "以前に \(limit.formatted(.currency(code: code))) で設定した月次予算が、今も上限の判定に使われています。円の欄に金額を入れると置き換わります。"
     case .refinementModelNotInPriceTable:
       "単価表に整形用モデルがないため、費用を推定できません。予算の判定では、推定できない送信は行いません。"
     case .translationAccurateModelNotInPriceTable:

@@ -114,6 +114,17 @@ struct NoticeText: View {
   }
 }
 
+/// 設定の文字の欄
+struct SettingsTextField: View {
+  let model: SettingsModel
+  let placeholder: String
+  @Binding var text: String
+
+  var body: some View {
+    TextField(placeholder, text: $text)
+  }
+}
+
 extension View {
   /// 設定の行の右に置く入力欄。行の操作部品の補助文字の色を上書きし、入力した文字を主文字の色で出す
   func settingsField(width: Double) -> some View {
