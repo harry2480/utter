@@ -56,15 +56,11 @@ struct AskPanelView: View {
       }
       Spacer()
       if content.historyEnabled, content.history == nil {
-        Button {
-          actions.openHistory()
-        } label: {
-          Image(systemName: "clock.arrow.circlepath")
-        }
-        .buttonStyle(.borderless)
-        .disabled(content.isAnswering)
-        .accessibilityLabel("履歴を探す")
-        .help("履歴を探す（⌘↑）")
+        Button("履歴") { actions.openHistory() }
+          .buttonStyle(.borderless)
+          .disabled(content.isAnswering)
+          .accessibilityLabel("履歴を探す")
+          .help("履歴を探す（⌘↑）")
       }
       Button {
         actions.close()
@@ -240,7 +236,7 @@ private struct AttachmentChip: View {
   }
 }
 
-/// 1往復のやり取り
+/// 1往復のやり取り。質問は右に寄せた吹き出し、回答は左にそのまま出す
 private struct TurnView: View {
   let turn: AskTurn
   let index: Int
@@ -249,14 +245,11 @@ private struct TurnView: View {
   let actions: AskPanelActions
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack(alignment: .top, spacing: 6) {
-        Image(systemName: "person.fill")
-          .foregroundStyle(UtterTheme.translationSecondaryText)
-          .accessibilityHidden(true)
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 0) {
+        Spacer(minLength: 64)
         VStack(alignment: .leading, spacing: 2) {
           Text(turn.question)
-            .fontWeight(.semibold)
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
           if !turn.attachments.isEmpty {
@@ -268,13 +261,14 @@ private struct TurnView: View {
             .foregroundStyle(UtterTheme.translationSecondaryText)
           }
         }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 7)
+        .background(UtterTheme.translationRow, in: RoundedRectangle(cornerRadius: 12))
       }
       .accessibilityElement(children: .combine)
       answer
     }
-    .padding(10)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(UtterTheme.translationRow, in: RoundedRectangle(cornerRadius: 8))
   }
 
   @ViewBuilder
@@ -304,8 +298,8 @@ private struct TurnView: View {
         HStack(spacing: 8) {
           Button("コピー") { actions.copy(index) }
           if canInsert {
-            Button("入力欄へ挿入") { actions.insert(index) }
-              .help("パネルを閉じて、開いたときの入力欄へ入れます")
+            Button("入力欄に入れる") { actions.insert(index) }
+              .help("パネルを閉じて、開いたときの入力欄に入れます")
           }
         }
         .controlSize(.small)

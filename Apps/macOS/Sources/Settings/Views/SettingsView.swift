@@ -342,7 +342,7 @@ private struct AISettingsTab: View {
         .onDisappear { apiKey.fieldDisappeared() }
         .onAppear { consent.reload() }
       ConsentToggleSection(
-        title: "Claude へ送ってよいもの", model: consent,
+        title: SettingsNavigation.claudeConsentSection, model: consent,
         rows: [
           ("文章：話した言葉を送る", .textRefinement(.claude)),
           ("声で編集：選んだ文と指示を送る", .editSelection(.claude)),

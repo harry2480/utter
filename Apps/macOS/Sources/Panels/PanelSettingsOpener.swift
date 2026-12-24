@@ -1,4 +1,4 @@
-/// 翻訳・気軽に聞くのパネルから、設定・同意の画面を開く口（#441）。
+/// 翻訳・気軽に聞くのパネルから、設定を開く口（#441）。
 ///
 /// パネルは AppKit のウィンドウで、SwiftUI のウィンドウを開く操作（`openWindow`）を持たない。
 /// アプリの間ずっと出ている画面（メニューバーのアイコン）が `handler` をつなぎ、パネルはここを呼ぶ。
@@ -14,7 +14,7 @@ final class PanelSettingsOpener {
 
 /// 翻訳・気軽に聞くのパネルから開く設定
 enum PanelSettingsDestination: Hashable, Sendable {
-  /// 送信の同意の画面
+  /// 送信の許可（「AIと料金」の「Claude へ送ってよいもの」）
   case consent
   /// Claude API キーの設定
   case apiKey

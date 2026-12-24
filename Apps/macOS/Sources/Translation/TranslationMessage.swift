@@ -65,7 +65,7 @@ enum TranslationMessage {
     }
   }
 
-  /// 翻訳スタイルの表示名（TRN-16）
+  /// 訳し方の表示名（TRN-16）
   static func name(of style: TranslationStyleChoice) -> String {
     switch style {
     case .literal: "直訳"
@@ -148,14 +148,14 @@ enum TranslationMessage {
   static func text(for problem: TranslationProblem) -> String {
     switch problem {
     case .consentNotGranted:
-      "翻訳の送信に同意していないため、送信しませんでした。同意の画面で「翻訳」に同意すると使えます。"
+      "翻訳する文を Claude へ送る許可がないため、送信しませんでした。設定の「AIと料金」の「Claude へ送ってよいもの」で、「翻訳」をオンにすると使えます。"
     case .apiKeyNotSet:
       "Claude API キーが保存されていないため、送信しませんでした。翻訳には Claude API キーが要ります。"
     case .apiKeyUnavailable: "Claude API キーを読み出せないため、送信しませんでした。"
     case .apiKeyRejected: "Claude API キーが受け付けられませんでした。保存したキーを確かめてください。"
-    case .budgetExceeded: "月次予算の上限に達するため、送信しませんでした。"
+    case .budgetExceeded: "今月の料金が月の上限に達するため、送信しませんでした。"
     case .budgetUnavailable:
-      "予算の上限を確かめられないため、送信しませんでした。月次予算と単価表を確かめてください。"
+      "月の上限に収まるかを確かめられないため、送信しませんでした。設定の「AIと料金」で、月の上限・モデルの単価・為替レートを確かめてください。"
     case .cloudUnavailable: "送信の設定（モデル名）を使えないため、送信しませんでした。"
     case .sourceTooLong:
       "選択したテキストが長すぎるため、送信しませんでした（\(TranslationLimits.maxSourceCharacters)文字まで）。"
@@ -183,9 +183,9 @@ enum TranslationMessage {
   /// 設定を開くボタンの名前
   static func buttonTitle(for destination: PanelSettingsDestination) -> String {
     switch destination {
-    case .consent: "同意の画面を開く…"
+    case .consent: "送信の許可を開く…"
     case .apiKey: "API キーの設定を開く…"
-    case .cloudCost: "費用の設定を開く…"
+    case .cloudCost: "料金の設定を開く…"
     case .translation: "翻訳の設定を開く…"
     }
   }
@@ -195,7 +195,7 @@ enum TranslationMessage {
     switch notice {
     case .couldNotStart(let failure): text(for: failure)
     case .sessionInProgress:
-      "音声入力・Edit Mode の処理中のため、翻訳を始めませんでした。終わってからもう一度押してください。"
+      "音声入力・声で編集の処理中のため、翻訳を始めませんでした。終わってからもう一度押してください。"
     case .otherPanelOpen: "気軽に聞くのパネルを開いているため、翻訳を始めませんでした。"
     case .replaced(verified: true): "訳案で置き換えました。"
     case .replaced(verified: false): "訳案で置き換えましたが、反映を確認できませんでした。入力欄を確かめてください。"
