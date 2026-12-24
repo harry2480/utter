@@ -37,6 +37,8 @@ final class PetGrowthModel {
     var roomPetIDs: Set<String> = []
     /// ペットごとの着せ替え。何も付けていないペットは入らない
     var outfits: [String: Set<PetItem>] = [:]
+    /// 先月の1日から今日までの日記（PET-11）。新しい順
+    var diary: [PetDiaryDay] = []
 
     var look: PetLook { PetLook(record: record, outfit: outfit) }
 
@@ -399,7 +401,10 @@ final class PetGrowthModel {
       items: try store.itemProgress(), outfit: outfits[petID] ?? [],
       goals: try today.map(store.goalProgress) ?? PetGoalProgress(),
       room: try store.room(), roomPetIDs: try store.roomPetIDs(),
-      outfits: outfits)
+      outfits: outfits,
+      diary: try today.flatMap { today in
+        try today.startOfPreviousMonth.map { try store.diary(from: $0, through: today) }
+      } ?? [])
   }
 }
 

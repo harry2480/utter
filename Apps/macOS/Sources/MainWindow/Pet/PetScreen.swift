@@ -41,6 +41,7 @@ struct PetScreen: View {
         PetRoomSection(
           model: growth, snapshot: snapshot, customPets: model.customPets,
           customName: { model.customPetName($0) })
+        PetDiarySection(days: snapshot.diary, customName: { model.customPetName($0) })
       }
 
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {

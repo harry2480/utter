@@ -76,6 +76,7 @@ targets:
       - path: Sources/Pet/PetBodyFigures.swift
       - path: Sources/Pet/PetFurnitureFigures.swift
       - path: Sources/Pet/PetGoalLabels.swift
+      - path: Sources/Pet/PetDiaryEntry.swift
       - path: Sources/Pet/PetRoomSpot.swift
       - path: Sources/Pet/PetRoomEditor.swift
       - path: Sources/Pet/PetFurnitureLabels.swift
