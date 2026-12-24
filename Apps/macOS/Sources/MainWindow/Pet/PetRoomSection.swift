@@ -11,6 +11,8 @@ struct PetRoomSection: View {
   @State private var time = PetRoomTime(hour: Calendar.current.component(.hour, from: Date()))
   /// 「過ごし方を変える」を押した回数
   @State private var turn = 0
+  /// 模様替えの途中の状態。していないときは nil
+  @State private var editor: PetRoomEditor?
 
   var body: some View {
     let candidates = snapshot.roomCandidates(customPets: customPets, customName: customName)
@@ -27,24 +29,31 @@ struct PetRoomSection: View {
         .labelsHidden()
         .fixedSize()
         Spacer()
-        Button("過ごし方を変える") {
-          turn += 1
-          // 様子は離れた一覧に出るので、変わったことを読み上げる
-          AccessibilityNotification.Announcement("過ごし方を変えました").post()
+        if editor == nil {
+          Button("模様替え") { editor = PetRoomEditor(room: snapshot.room) }
+          Button("過ごし方を変える") {
+            turn += 1
+            // 様子は離れた一覧に出るので、変わったことを読み上げる
+            AccessibilityNotification.Announcement("過ごし方を変えました").post()
+          }
+          .disabled(residents.isEmpty)
         }
-        .disabled(residents.isEmpty)
       }
-      PetRoomScene(room: snapshot.room, time: time, residents: residents, spots: spots)
-      UtterCard {
-        ForEach(candidates) { pet in
-          if pet != candidates.first { UtterCardDivider() }
-          UtterToggleRow(
-            title: pet.name,
-            detail: residents.firstIndex(of: pet).map { spots[$0].activity.displayName }
-              ?? "部屋にいません",
-            isOn: Binding(
-              get: { snapshot.roomPetIDs.contains(pet.id) },
-              set: { isInRoom in Task { await model.setInRoom(isInRoom, petID: pet.id) } }))
+      if editor != nil {
+        PetRoomDecorateView(model: model, snapshot: snapshot, time: time, editor: $editor)
+      } else {
+        PetRoomScene(room: snapshot.room, time: time, residents: residents, spots: spots)
+        UtterCard {
+          ForEach(candidates) { pet in
+            if pet != candidates.first { UtterCardDivider() }
+            UtterToggleRow(
+              title: pet.name,
+              detail: residents.firstIndex(of: pet).map { spots[$0].activity.displayName }
+                ?? "部屋にいません",
+              isOn: Binding(
+                get: { snapshot.roomPetIDs.contains(pet.id) },
+                set: { isInRoom in Task { await model.setInRoom(isInRoom, petID: pet.id) } }))
+          }
         }
       }
     }

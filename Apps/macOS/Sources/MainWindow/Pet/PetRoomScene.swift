@@ -7,6 +7,14 @@ struct PetRoomScene: View {
   let time: PetRoomTime
   let residents: [PetRoomResident]
   let spots: [PetRoomSpot]
+  /// 模様替えで選んでいる家具
+  var selected: PetFurniture?
+  /// 模様替えで家具をドラッグしたとき。動かした先（部屋の座標での中心）を渡す。`nil` なら動かせない
+  var onDrag: ((PetFurniture, Int, Int) -> Void)?
+  var onSelect: (PetFurniture) -> Void = { _ in }
+
+  /// ドラッグを始めたときの家具の場所
+  @State private var dragOrigin: PetRoom.Item?
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -45,6 +53,15 @@ struct PetRoomScene: View {
       }
       ForEach(room.itemsFromBack, id: \.furniture) { item in
         PetFurnitureView(furniture: item.furniture, size: Double(item.furniture.size), time: time)
+          .overlay {
+            if item.furniture == selected {
+              RoundedRectangle(cornerRadius: UtterCornerRadius.card, style: .continuous)
+                .strokeBorder(UtterTheme.windowAccent, style: StrokeStyle(lineWidth: 2, dash: [6]))
+            }
+          }
+          .contentShape(Rectangle())
+          .onTapGesture { onSelect(item.furniture) }
+          .gesture(drag(item), isEnabled: onDrag != nil)
           .position(x: Double(item.x), y: Double(item.y))
       }
       // 夜と夕方は、部屋の全体に影をかける
@@ -69,6 +86,23 @@ struct PetRoomScene: View {
       .animation(reduceMotion ? nil : .easeInOut(duration: 1.2), value: spots)
     }
     .frame(width: Double(PetRoom.width), height: Double(PetRoom.height))
+    .coordinateSpace(.named(Self.space))
+  }
+
+  private static let space = "petRoom"
+
+  /// 家具は動くので、動かない部屋の座標で測る
+  private func drag(_ item: PetRoom.Item) -> some Gesture {
+    DragGesture(minimumDistance: 3, coordinateSpace: .named(Self.space))
+      .onChanged { value in
+        // 前のドラッグが途中で取り消されて残っていれば、使わない
+        let origin = dragOrigin.flatMap { $0.furniture == item.furniture ? $0 : nil } ?? item
+        dragOrigin = origin
+        onDrag?(
+          origin.furniture, origin.x + Int(value.translation.width.rounded()),
+          origin.y + Int(value.translation.height.rounded()))
+      }
+      .onEnded { _ in dragOrigin = nil }
   }
 
   private var shade: Color {

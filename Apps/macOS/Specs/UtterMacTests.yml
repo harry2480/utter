@@ -77,6 +77,7 @@ targets:
       - path: Sources/Pet/PetFurnitureFigures.swift
       - path: Sources/Pet/PetGoalLabels.swift
       - path: Sources/Pet/PetRoomSpot.swift
+      - path: Sources/Pet/PetRoomEditor.swift
       - path: Sources/Pet/PetDex.swift
       # ペットの育成の記録と画面の値（PET-05。画面は含めない）
       - path: Sources/Pet/PetGrowthModel.swift

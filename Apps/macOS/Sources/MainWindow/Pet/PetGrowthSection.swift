@@ -155,7 +155,7 @@ struct PetGrowthSection: View {
 
 extension PetGrowthModel.Failure {
   /// 画面に出し、VoiceOver で読み上げる文
-  fileprivate var message: String {
+  var message: String {
     switch self {
     case .removal: "育成の記録を消せませんでした。もう一度試してください"
     case .egg: "たまごの操作ができませんでした。もう一度試してください"

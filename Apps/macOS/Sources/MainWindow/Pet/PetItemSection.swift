@@ -73,7 +73,7 @@ struct PetItemSection: View {
     let isEquipped = snapshot.outfit.contains(item)
     let canPurchase = snapshot.items.canPurchase(item)
     let shape = RoundedRectangle(cornerRadius: UtterCornerRadius.card, style: .continuous)
-    let detail = isEquipped ? "付けています" : isOwned ? "使えます" : item.condition(snapshot.items)
+    let detail = isEquipped ? "付けています" : isOwned ? "使えます" : item.source.condition(snapshot.items)
     return Button {
       if isOwned {
         Task { await model.setItem(item, isEquipped: !isEquipped, petID: snapshot.petID) }
@@ -206,14 +206,17 @@ extension PetItem {
     }
   }
 
-  /// まだ使えないアイテムの手に入れ方と、今の値
-  fileprivate func condition(_ progress: PetItemProgress) -> String {
+}
+
+extension PetItem.Source {
+  /// まだ使えないアイテム・家具の手に入れ方と、今の値
+  func condition(_ progress: PetItemProgress) -> String {
     func text(
       _ title: String, _ goal: Int, _ unit: String, label: String = "今は", now: Int
     ) -> String {
       "\(title) \(goal.formatted()) \(unit)で使えます（\(label) \(now.formatted())）"
     }
-    return switch source {
+    return switch self {
     case .free: "使えます"
     case .points(let price): "\(price.formatted()) ポイント"
     case .inputs(let goal): text("音声入力", goal, "回", now: progress.inputCount)

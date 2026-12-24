@@ -109,6 +109,8 @@ final class PetGrowthModel {
   private(set) var goalNotice: GoalNotice?
   /// 直前のアイテムとおやつの操作の結果。次の操作か読み直しで消える
   private(set) var itemNotice: ItemNotice?
+  /// 直前に交換した家具（PET-10）
+  private(set) var roomNotice: PetFurniture?
   /// 直前のたまごの操作の結果。次の操作か読み直しで消える
   private(set) var eggNotice: EggNotice?
 
@@ -191,6 +193,7 @@ final class PetGrowthModel {
     evolution = nil
     eggNotice = nil
     itemNotice = nil
+    roomNotice = nil
     goalNotice = nil
   }
 
@@ -251,6 +254,28 @@ final class PetGrowthModel {
       onSuccess: { model, done in model.itemNotice = done ? .fed(snack) : nil },
       onFailure: { $0.failure = .item })
     await lastJob?.value
+  }
+
+  /// 家具をポイントと交換する（PET-10）。足りなければ何も変わらない
+  func purchase(_ furniture: PetFurniture) async {
+    clearNotices()
+    enqueue(
+      { try $0.purchase(furniture) },
+      onSuccess: { model, done in model.roomNotice = done ? furniture : nil },
+      onFailure: { $0.failure = .room })
+    await lastJob?.value
+  }
+
+  /// 模様替えした部屋を残す（PET-10）
+  /// - Returns: 残したか
+  func saveRoom(_ room: PetRoom) async -> Bool {
+    clearNotices()
+    enqueue(
+      { try $0.save(room) },
+      onSuccess: { model, done in if !done { model.failure = .room } },
+      onFailure: { $0.failure = .room })
+    await lastJob?.value
+    return failure != .room
   }
 
   /// ペットを部屋に入れるか、部屋から出す（PET-10）
