@@ -93,7 +93,7 @@ struct PetGrowthModelTests {
     #expect(snapshot?.record.growth.stage == .growing)
     #expect(
       model.evolution
-        == PetGrowthModel.Evolution(
+        == PetGrowthModel.PetAndLook(
           petID: PetKind.dog.rawValue, look: PetLook(stage: .growing)))
 
     // 続けて押しても、次の条件に届くまで進まない
@@ -134,5 +134,24 @@ struct PetGrowthModelTests {
     let growth = PetGrowth(level: 30, experience: 0, bond: 80, stage: .final, finalForm: .longTalk)
     #expect(PetLook(record: PetGrowthRecord(growth: growth)).finalForm == .longTalk)
     #expect(PetLook(record: PetGrowthRecord(growth: growth, shownStage: .mature)).finalForm == nil)
+  }
+
+  @Test("PET-06: 姿が変わったときだけ知らせる（音声入力のたびには知らせない）")
+  func notifiesLookChange() async {
+    var count = 0
+    model.onLookChange = { count += 1 }
+    await model.reload()
+    #expect(count == 1)
+    for _ in 0..<5 { model.recordInput(characterCount: 1200) }
+    await model.reload()
+    #expect(count == 1)
+    await model.evolve(petID: PetKind.dog.rawValue, from: .baby)
+    #expect(count == 2)
+    await model.show(.baby, petID: PetKind.dog.rawValue)
+    #expect(count == 3)
+    // 同じ段階の別のペットに選び直したときも知らせる
+    settings.value.petID = PetKind.cat.rawValue
+    await model.reload()
+    #expect(count == 4)
   }
 }

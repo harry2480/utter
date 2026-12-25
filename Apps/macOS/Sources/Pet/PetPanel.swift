@@ -104,7 +104,8 @@ struct PetCornerView: View {
   var body: some View {
     if let display {
       PetView(
-        kind: display.kind, mood: display.mood, size: display.size.points, custom: display.custom
+        kind: display.kind, mood: display.mood, size: display.size.points, custom: display.custom,
+        look: display.look
       )
       .frame(
         width: display.size.footprint.width, height: display.size.footprint.height,
@@ -191,7 +192,7 @@ final class PetCornerPresenter: HUDPresenting {
       screens: NSScreen.screens.map(\.visibleFrame))
   }
 
-  /// 設定を読み直して反映する（設定の画面で変えたとき, #319・#332）。HUD を出している間は、隠すときに反映する
+  /// 設定を読み直して反映する（設定の画面で変えたとき, #319・#332。ペットの姿が変わったとき, PET-06）。HUD を出している間は、隠すときに反映する
   func reloadSettings() {
     enqueue(.reload)
   }

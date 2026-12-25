@@ -90,7 +90,10 @@ final class AppComposition {
   ) {
     // HUD と画面の隅のペット（#321）に同じ表示内容を伝える
     let petCorner = PetCornerPresenter(
-      settings: { PetCornerSettings(settings: settingsStore.load()) },
+      settings: {
+        let settings = settingsStore.load()
+        return PetCornerSettings(settings: settings, look: petGrowth.look(for: settings.petID))
+      },
       onMoved: { position in
         // 動かした位置だけを最新の設定に書く（#331）。保存できなくても、今回の起動の間は動かした位置に出す
         // （`PetCornerPresenter` が動かした位置を持つ）。失敗は記録だけ残す（位置は秘密情報ではないが、値は出さない）
@@ -103,8 +106,14 @@ final class AppComposition {
         }
       })
     let hudPanel = HUDPanelPresenter(
-      appearance: { HUDAppearance(settings: settingsStore.load()) },
+      appearance: {
+        let settings = settingsStore.load()
+        return HUDAppearance(settings: settings, look: petGrowth.look(for: settings.petID))
+      },
       cornerPetFrame: { [weak petCorner] in petCorner?.avoidanceFrame(for: $0) })
+    // 進化などで姿が変わったら、画面の隅のペットを描き直す（PET-06）。HUD の横のペットは次に出すときに読む
+    petGrowth.onLookChange = { [weak petCorner] in petCorner?.reloadSettings() }
+    Task { await petGrowth.reload() }
     // ペットを動かしたら、表示中の HUD（右下の隅）を置き直す（REC-03）
     petCorner.onFrameChanged = { [weak hudPanel] in hudPanel?.cornerPetFrameDidChange() }
     let hud = HUDController(

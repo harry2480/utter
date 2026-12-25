@@ -25,11 +25,14 @@ struct HUDContainerView: View {
       // 上に置くときは HUD が下へ伸びるため、ペットは上端にそろえる（伸びてもペットが動かない）
       let alignment: VerticalAlignment = appearance.placement == .top ? .top : .bottom
       HStack(alignment: alignment, spacing: 0) {
-        PetView(kind: pet.kind, mood: PetMood(presentation), size: pet.side, custom: pet.custom)
-          .frame(
-            width: pet.columnWidth - HUDPet.spacing, height: pet.columnHeight, alignment: .bottom
-          )
-          .padding(.trailing, HUDPet.spacing)
+        PetView(
+          kind: pet.kind, mood: PetMood(presentation), size: pet.side, custom: pet.custom,
+          look: pet.look
+        )
+        .frame(
+          width: pet.columnWidth - HUDPet.spacing, height: pet.columnHeight, alignment: .bottom
+        )
+        .padding(.trailing, HUDPet.spacing)
         HUDView(
           presentation: presentation, size: appearance.size,
           onCancelFrameChange: onCancelFrameChange

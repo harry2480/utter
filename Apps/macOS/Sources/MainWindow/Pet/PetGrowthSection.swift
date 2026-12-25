@@ -123,7 +123,7 @@ struct PetGrowthSection: View {
     }
   }
 
-  private static func message(_ evolution: PetGrowthModel.Evolution) -> String {
+  private static func message(_ evolution: PetGrowthModel.PetAndLook) -> String {
     "\(PetKind(id: evolution.petID).formName(evolution.look))に進化しました。前の姿にも、いつでも戻せます"
   }
 
