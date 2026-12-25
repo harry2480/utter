@@ -173,6 +173,14 @@ public struct UtterDatabase: Sendable {
         table.column("inputCount", .integer).notNull()
       }
     }
+    // 温めているたまご（PET-07）。種類と、手に入れてからの音声入力の回数だけを持つ
+    migrator.registerMigration("v11") { db in
+      try db.create(table: "petEgg") { table in
+        table.autoIncrementedPrimaryKey("id")
+        table.column("kind", .text).notNull()
+        table.column("inputCount", .integer).notNull()
+      }
+    }
     return migrator
   }
 }
