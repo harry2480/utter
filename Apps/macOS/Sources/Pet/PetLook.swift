@@ -52,6 +52,12 @@ extension PetKind {
     case .dragon: isLong ? "とどろきりゅう" : "しんりょくりゅう"
     case .owl: isLong ? "よるのかたりべ" : "もりのけんじゃ"
     case .kotodama: isLong ? "ひびきのことだま" : "めばえのことだま"
+    case .jelly: isLong ? "なみうちスライム" : "あさつゆスライム"
+    case .ghost: isLong ? "ささやきおばけ" : "ひだまりおばけ"
+    case .robot: isLong ? "でんぱロボ" : "わかばロボ"
+    case .starRobot: isLong ? "ながれぼしロボ" : "よつばロボ"
+    case .monitorRobot: isLong ? "ほうそうロボ" : "こもれびロボ"
+    case .pinkRobot: isLong ? "うたうロボ" : "はなびらロボ"
     }
   }
 
@@ -84,7 +90,11 @@ private struct PetOrnament {
     case .slime: UtterTheme.slimeInk
     case .penguin: UtterTheme.penguinInk
     case .kotodama: UtterTheme.kotodamaInk
-    case .cat, .dog, .chick, .rabbit, .fox, .dragon, .owl: UtterTheme.petInk
+    case .jelly: UtterTheme.jellyInk
+    case .ghost: UtterTheme.ghostInk
+    case .cat, .dog, .chick, .rabbit, .fox, .dragon, .owl, .robot, .starRobot, .monitorRobot,
+      .pinkRobot:
+      UtterTheme.petInk
     }
   }
 
@@ -92,7 +102,9 @@ private struct PetOrnament {
   private var isFurry: Bool {
     switch kind {
     case .cat, .dog, .rabbit, .fox, .dragon: true
-    case .chick, .slime, .penguin, .owl, .kotodama: false
+    case .chick, .slime, .penguin, .owl, .kotodama, .jelly, .ghost, .robot, .starRobot,
+      .monitorRobot, .pinkRobot:
+      false
     }
   }
 
@@ -109,6 +121,9 @@ private struct PetOrnament {
     case .dragon: 0.29
     case .owl: 0.28
     case .kotodama: 0.33
+    case .jelly: 0.44
+    case .ghost: 0.31
+    case .robot, .starRobot, .monitorRobot, .pinkRobot: 0.28
     }
   }
 
@@ -118,7 +133,8 @@ private struct PetOrnament {
     case .cat, .dog, .fox, .penguin, .dragon, .owl, .kotodama: 0.22
     case .chick: 0.27
     case .slime: 0.26
-    case .rabbit: 0.32
+    case .rabbit, .jelly: 0.32
+    case .ghost, .robot, .starRobot, .monitorRobot, .pinkRobot: 0.24
     }
   }
 
@@ -132,7 +148,7 @@ private struct PetOrnament {
         ink: ink, width: 0.025, in: context)
     case .fox: drawBushyTail(in: context)
     case .dragon: drawPointedTail(in: context)
-    case .chick, .slime, .penguin, .owl, .kotodama: break
+    default: break
     }
   }
 
@@ -202,9 +218,14 @@ private struct PetOrnament {
       scarf,
       with: .color(form == .longTalk ? UtterTheme.petScarfLong : UtterTheme.petScarfShort),
       style: scale.lineWidth(0.06))
-    fill(
-      scale.ellipse(center: 0.5, scarfY + 0.07, width: 0.1, height: 0.1), UtterTheme.petClasp,
-      in: context)
+    if let robot = kind.figure as? RobotFigure {
+      // ロボは見分けになる胸のしるしを隠さないよう、留め具の代わりにする
+      robot.drawChestMark(in: context, scale: scale)
+    } else {
+      fill(
+        scale.ellipse(center: 0.5, scarfY + 0.07, width: 0.1, height: 0.1), UtterTheme.petClasp,
+        in: context)
+    }
 
     switch form {
     case .longTalk: drawNote(in: context)
@@ -214,11 +235,12 @@ private struct PetOrnament {
 
   /// 長く話す姿の、頭の音符
   private func drawNote(in context: GraphicsContext) {
-    // ひよこは頭の毛、ふくろうは額のしるしと重ならないよう右に置く
+    // ひよこは頭の毛、ふくろうは額のしるし、ロボはアンテナと重ならないよう右に置く
     let x =
       switch kind {
       case .chick: 0.68
       case .owl: 0.58
+      case .robot, .starRobot, .pinkRobot: 0.64
       default: 0.49
       }
     var stem = Path()
@@ -234,11 +256,21 @@ private struct PetOrnament {
 
   /// こまめに話す姿の、頭の双葉
   private func drawLeaves(in context: GraphicsContext) {
-    for (tipX, tipY) in [(0.4, headY - 0.15), (0.62, headY - 0.13)] {
+    // 頭の真ん中にアンテナがあるロボは、横に置く
+    let x =
+      switch kind {
+      case .robot, .starRobot, .pinkRobot: 0.28
+      default: 0.5
+      }
+    // 2本のアンテナの間に置くモニターロボは、葉を細くする
+    let spread = kind == .monitorRobot ? 0.8 : 1
+    for (tipX, tipY) in [
+      (x - 0.1 * spread, headY - 0.15), (x + 0.12 * spread, headY - 0.13),
+    ] {
       var leaf = Path()
-      leaf.move(to: scale.point(0.5, headY))
+      leaf.move(to: scale.point(x, headY))
       leaf.addQuadCurve(to: scale.point(tipX, tipY), control: scale.point(tipX, headY - 0.02))
-      leaf.addQuadCurve(to: scale.point(0.5, headY), control: scale.point(0.5, tipY))
+      leaf.addQuadCurve(to: scale.point(x, headY), control: scale.point(x, tipY))
       fill(leaf, UtterTheme.petLeaf, in: context)
     }
   }
