@@ -165,8 +165,14 @@ enum CloudCostBridge {
   /// 記録のたびに推定費用を `usageStore` へ加算する。加算に失敗すると `BudgetGuard` は以降の予約を拒否する。
   /// 今月に予算と異なる通貨の記録があれば作らない（`usageInOtherCurrency`）。呼び出し側はクラウドへ送らない。
   /// 保存済みの累計を読むため、メインスレッドの外で呼ぶ
+  /// - Parameter didRecord: 累計を保存できたときに呼ぶ。既定では、開いている画面に知らせる
   static func makeBudgetGuard(
-    configuration: Configuration, usageStore: MonthlyUsageStore
+    configuration: Configuration, usageStore: MonthlyUsageStore,
+    didRecord: @escaping @Sendable () -> Void = {
+      Task { @MainActor in
+        NotificationCenter.default.post(name: .utterMonthlyCostRecorded, object: nil)
+      }
+    }
   ) throws -> BudgetGuard {
     let currency = configuration.budget.currency
     let entries = try usageStore.entries()
@@ -180,6 +186,12 @@ enum CloudCostBridge {
         try usageStore.record(
           recorded.cost.amount, currencyCode: recorded.cost.currency.code,
           in: UsageMonth(year: recorded.month.year, month: recorded.month.month))
+        didRecord()
       })
   }
+}
+
+extension Notification.Name {
+  /// 推定費用の今月の累計を保存した。金額・モデルは載せない
+  static let utterMonthlyCostRecorded = Notification.Name("UtterMonthlyCostRecorded")
 }
