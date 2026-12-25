@@ -44,7 +44,7 @@ struct UtterApp: App {
   private let standby: StandbyDriver?
   /// 入力履歴（iOS-HIST-01〜03・05）。記録と画面で同じものを使う
   private let history: MainAppInputHistory
-  /// 設定の「使用量と費用」の統計（AI-08, #297）
+  /// 設定の「使用量」の統計（AI-08, #297）
   private let usageStatistics: UsageStatisticsModel
   /// 使用量の、音声入力の文字数の推移と過去30日の合計（AI-08, #298）
   private let dailyCharacterCounts: DailyCharacterCountsModel
