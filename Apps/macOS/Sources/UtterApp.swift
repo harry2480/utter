@@ -48,11 +48,15 @@ struct UtterApp: App {
   /// 同意の写し（`AppSettingsStore.consentMirror`）は保存先ごとに持つため、別に作った保存先での撤回は送信側に届かない（#347）
   private static let settingsStore = AppSettingsStore(defaults: .standard)
 
+  /// ペットの育成の記録（PET-05）。音声入力の記録とペット画面・「育成の記録を消す」で同じものを使い、順序を入れ替えない
+  private static let petGrowth = PetGrowthModel.standard(
+    settingsStore: settingsStore, database: database, calendar: calendar)
+
   @State private var composition = AppComposition(
     claudeAPIKeyStore: Self.claudeAPIKeyStore, openAIAPIKeyStore: Self.openAIAPIKeyStore,
     chatGPTAccount: Self.chatGPTAccount, database: Self.database, usage: Self.usage,
     settingsStore: Self.settingsStore, askHistoryGate: Self.askHistoryGate,
-    translationHistoryGate: Self.translationHistoryGate)
+    translationHistoryGate: Self.translationHistoryGate, petGrowth: Self.petGrowth)
   /// メニューの状態と切り替え（#197）。設定画面と同じ保存先（UserDefaults の設定）を使う
   @State private var menuBar = MenuBarModel.standard()
   /// 設定画面の状態一式。本体ウィンドウの「設定」（#324）に出す。
@@ -106,7 +110,7 @@ struct UtterApp: App {
     // 機能ごとの画面。1機能1行で、関係する機能の近くに足す
     MainWindowScene(
       navigation: Self.mainWindowNavigation, activation: Self.mainWindowActivation,
-      petCorner: composition.petCorner, settings: settings,
+      petCorner: composition.petCorner, petGrowth: Self.petGrowth, settings: settings,
       dictionary: dictionary,
       translation: composition.translation,
       home: HomeScreenModels(

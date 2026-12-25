@@ -309,6 +309,11 @@ struct DictationUsageStatisticsTests {
   let retention = StubAudioRetention()
   let hud: HUDController
   private let usage = StubUsageEventRecorder()
+  /// ペットの育成に渡した文字数（PET-05）
+  private final class GrowthInputs {
+    var counts: [Int] = []
+  }
+  private let growth = GrowthInputs()
   nonisolated private static let wallClock = Date(timeIntervalSince1970: 1_800_000_000)
 
   init() {
@@ -322,7 +327,7 @@ struct DictationUsageStatisticsTests {
     steps: [StubSpeechRecognizer.Step] = [.confirmed("明日の会議")]
   ) -> SessionCoordinator {
     let clock = clock
-    return SessionCoordinator(
+    let session = SessionCoordinator(
       recorder: recorder,
       recognizer: StubSpeechRecognizer(steps: steps),
       refiner: StubSessionRefiner(),
@@ -333,9 +338,11 @@ struct DictationUsageStatisticsTests {
       now: { clock.now },
       usage: usage,
       date: { Self.wallClock })
+    session.onDictationInserted = { [growth] in growth.counts.append($0) }
+    return session
   }
 
-  @Test("AI-08: 挿入を終えた音声入力ごとに、録音の時間と入れた文字数を本文なしで記録する")
+  @Test("AI-08, PET-05: 挿入を終えた音声入力ごとに、録音の時間と入れた文字数を本文なしで記録し、文字数だけを育成に渡す")
   func recordsDictation() async throws {
     let recorder = StubAudioRecorder()
     let session = makeCoordinator(recorder: recorder)
@@ -355,6 +362,7 @@ struct DictationUsageStatisticsTests {
           recordingSeconds: 2.5, characterCount: 5)
       ])
     #expect(inserter.inserted.map(\.text) == ["明日の会議"])
+    #expect(growth.counts == [5])
     #expect(!events.description.contains("会議"))
   }
 
@@ -378,7 +386,7 @@ struct DictationUsageStatisticsTests {
     #expect(usage.events.map(\.recordingSeconds) == [2])
   }
 
-  @Test("AI-08: 挿入できずにプレビューへ退避した音声入力は記録しない")
+  @Test("AI-08, AC-28: 挿入できずにプレビューへ退避した音声入力は記録しない")
   func doesNotRecordPreviewFallback() async throws {
     inserter.outcome = .preview(.plan(.targetChanged))
     let recorder = StubAudioRecorder()
@@ -391,6 +399,7 @@ struct DictationUsageStatisticsTests {
     #expect(await eventually { retention.events.contains(where: Self.isEnd) })
 
     #expect(usage.events.isEmpty)
+    #expect(growth.counts.isEmpty)
   }
 
   @Test("AI-08: 認識に失敗した音声入力は記録しない")
@@ -403,9 +412,10 @@ struct DictationUsageStatisticsTests {
     #expect(await eventually { Self.isError(session.phase) })
 
     #expect(usage.events.isEmpty)
+    #expect(growth.counts.isEmpty)
   }
 
-  @Test("AI-08: キャンセルした音声入力は記録しない")
+  @Test("AI-08, AC-28: キャンセルした音声入力は記録しない")
   func doesNotRecordCancelledDictation() async throws {
     let recorder = StubAudioRecorder()
     let session = makeCoordinator(recorder: recorder)
@@ -417,6 +427,7 @@ struct DictationUsageStatisticsTests {
     #expect(await eventually { retention.events.contains(where: Self.isEnd) })
 
     #expect(usage.events.isEmpty)
+    #expect(growth.counts.isEmpty)
   }
 
   private static func isError(_ phase: SessionPhase) -> Bool {

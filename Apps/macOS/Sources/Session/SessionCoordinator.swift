@@ -65,6 +65,9 @@ final class SessionCoordinator {
   private(set) var phase: SessionPhase = .idle
   /// 状態が変わるたびに呼ぶ。Esc のイベントタップのコールバックの中からも同期的に呼ばれるため、重い処理をしない
   @ObservationIgnored var onPhaseChange: (@MainActor () -> Void)?
+  /// 音声入力を入力先へ入れ終えるたびに、入れた文字数だけを渡す（ペットの育成, PET-05）。プレビューへの退避では呼ばない。
+  /// 停止→挿入の時間に乗せないため、重い処理をしない
+  @ObservationIgnored var onDictationInserted: (@MainActor (_ characterCount: Int) -> Void)?
   /// 直前の Realtime Direct のセッションで書き込んだテキストを取り除けるか（AC-15）。メニューの表示に使う
   private(set) var canUndoRealtimeDirect = false
 
@@ -570,7 +573,7 @@ final class SessionCoordinator {
     // 待機に戻ったため、以降に次のセッションが始まりうる。次のセッションのタスクを消さないよう先に外す
     runTask = nil
     // 記録の口は待たずに受け取る（停止→挿入の時間に乗せない）
-    if let dictation { usage?.record(dictation) }
+    if let dictation { recordDictation(dictation) }
     // 入力先へ挿入したときだけ履歴に保存する（プレビューへの退避・空の本文は保存しない）
     if inserted {
       await history?.record(refined.text, session: session, sensitivity: sensitivity)
@@ -581,6 +584,14 @@ final class SessionCoordinator {
   }
 
   // MARK: - 統計（AI-08）
+
+  /// 入れ終えた音声入力を統計に記録し、文字数をペットの育成に渡す（PET-05）
+  private func recordDictation(_ event: UsageEvent) {
+    usage?.record(event)
+    if let characterCount = event.characterCount, characterCount > 0 {
+      onDictationInserted?(characterCount)
+    }
+  }
 
   /// 挿入を終えた音声入力の統計。録音の時間は、録音が実際に始まった時刻から止めた時刻まで（準備の待ち時間を含めない）。
   /// 整形がクラウドからローカルへ退避したら、その理由を残す（`route` が `nil` なら整形していない）
@@ -675,7 +686,7 @@ final class SessionCoordinator {
     runTask = nil
     canUndoRealtimeDirect = finished
     // 記録の口は待たずに受け取る
-    if let dictation { usage?.record(dictation) }
+    if let dictation { recordDictation(dictation) }
     if finished, !text.isEmpty {
       let inserter = inserter
       await history?.record(

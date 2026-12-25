@@ -1,0 +1,129 @@
+import Foundation
+import Observation
+import UtterCore
+import UtterPersistence
+
+/// ペットの育成の記録と、ペット画面に出す育ち具合（PET-05, PET-06, AC-28）。
+///
+/// 受け取るのは入れた文字数だけ。ペットが有効なときだけ、選んでいるペットに足す。
+/// 書き込み・読み込み・削除は頼まれた順に1つずつ、メインスレッドの外で行う（音声入力を待たせず、削除の後に古い記録を書かない）。
+/// 記録に失敗しても音声入力には影響させず、ログにも量を出さない
+@MainActor
+@Observable
+final class PetGrowthModel {
+  /// 画面に出す値
+  struct Snapshot: Equatable, Sendable {
+    var record = PetGrowthRecord()
+    var points = 0
+    /// 今日入れた文字数と回数
+    var todayCharacters = 0
+    var todayInputs = 0
+  }
+
+  enum State: Equatable {
+    case loading
+    case loaded(Snapshot)
+    /// 記録を読めない
+    case unavailable
+  }
+
+  private(set) var state: State = .loading
+  /// 直前の「育成の記録を消す」に失敗したか
+  private(set) var removalFailed = false
+
+  private let settings: @MainActor () -> AppSettings
+  private let openStore: @Sendable () async throws -> PetGrowthStore
+  private let calendar: Calendar
+  private let now: @Sendable () -> Date
+  /// 最後に頼んだ仕事。次の仕事はこれが終わってから始める
+  private var lastJob: Task<Void, Never>?
+
+  /// - Parameters:
+  ///   - settings: 保存済みの最新の設定。頼まれるたびに読む
+  ///   - calendar: 日の区切りに使う暦
+  init(
+    settings: @escaping @MainActor () -> AppSettings,
+    openStore: @escaping @Sendable () async throws -> PetGrowthStore,
+    calendar: Calendar, now: @escaping @Sendable () -> Date = { Date() }
+  ) {
+    self.settings = settings
+    self.openStore = openStore
+    self.calendar = calendar
+    self.now = now
+  }
+
+  /// 音声入力を入力先へ入れ終えたときに呼ぶ。待たずに戻る。ペットがオフなら何も残さない
+  func recordInput(characterCount: Int) {
+    let settings = settings()
+    guard settings.petEnabled, characterCount > 0, let day = UsageDate(now(), in: calendar) else {
+      return
+    }
+    let petID = Self.petID(settings)
+    enqueue { store in
+      try store.recordInput(characterCount: characterCount, petID: petID, on: day)
+    }
+  }
+
+  /// 選んでいるペットの育ち具合を読み直す。画面を開いたときと、ペットを選び直したときに呼ぶ
+  func reload() async {
+    removalFailed = false
+    enqueue { _ in }
+    await lastJob?.value
+  }
+
+  /// 育成の記録をすべて消す（「育成の記録を消す」）。使用量の統計・ペットの設定・自作の画像は消さない
+  func removeAll() async {
+    removalFailed = false
+    enqueue({ try $0.removeAll() }, onFailure: { $0.removalFailed = true })
+    await lastJob?.value
+  }
+
+  /// 記録する先のペット。自作のペットの形でも組み込みの種類でもない識別子は、既定のねこにする
+  private static func petID(_ settings: AppSettings) -> String {
+    CustomPetID(rawValue: settings.petID)?.rawValue ?? PetKind(id: settings.petID).rawValue
+  }
+
+  /// 前の仕事の後に `job` を行い、終わったら画面の値を読み直す
+  private func enqueue(
+    _ job: @escaping @Sendable (PetGrowthStore) throws -> Void,
+    onFailure: @escaping @MainActor (PetGrowthModel) -> Void = { _ in }
+  ) {
+    let previous = lastJob
+    let openStore = openStore
+    lastJob = Task {
+      await previous?.value
+      // 読み直すのは、仕事を始める時点で選んでいるペットと今日
+      let petID = Self.petID(settings())
+      let today = UsageDate(now(), in: calendar)
+      let result = await Task.detached(priority: .utility) {
+        () -> (failed: Bool, snapshot: Snapshot?) in
+        guard let store = try? await openStore() else { return (true, nil) }
+        let failed = (try? job(store)) == nil
+        return (failed, try? Self.snapshot(store, petID: petID, today: today))
+      }.value
+      if result.failed { onFailure(self) }
+      state = result.snapshot.map(State.loaded) ?? .unavailable
+    }
+  }
+
+  private nonisolated static func snapshot(
+    _ store: PetGrowthStore, petID: String, today: UsageDate?
+  ) throws -> Snapshot {
+    let day = try today.flatMap { try store.days(from: $0, through: $0).first }
+    return Snapshot(
+      record: try store.record(for: petID), points: try store.points(),
+      todayCharacters: day?.characterCount ?? 0, todayInputs: day?.inputCount ?? 0)
+  }
+}
+
+extension PetStage {
+  /// 画面に出す名前
+  var displayName: String {
+    switch self {
+    case .baby: "幼体"
+    case .growing: "成長期"
+    case .mature: "成熟期"
+    case .final: "最終進化"
+    }
+  }
+}

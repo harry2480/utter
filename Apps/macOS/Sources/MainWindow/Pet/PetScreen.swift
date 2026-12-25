@@ -8,6 +8,7 @@ import UtterPersistence
 /// 表示のオン・オフ、ペットの選択（自作のペットの取り込み・削除, #323）、状態ごとのようす、大きさ、表示する場所と録音中と処理中だけ表示するか
 struct PetScreen: View {
   let model: PetScreenModel
+  let growth: PetGrowthModel
   /// 削除を確かめている自作のペット
   @State private var pendingDeletion: CustomPetID?
 
@@ -30,6 +31,8 @@ struct PetScreen: View {
               in: RoundedRectangle(cornerRadius: UtterCornerRadius.row, style: .continuous))
         }
       }
+
+      PetGrowthSection(model: growth, isPetEnabled: state.isEnabled)
 
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {
         UtterSectionHeader(title: "ペット", subtitle: "表示するペットを選びます")
@@ -135,6 +138,12 @@ struct PetScreen: View {
       }
     }
     .onAppear { model.reload() }
+    // 開いたとき・ペットを選び直したときに、そのペットの育ち具合を読む
+    .task(id: state.petID) { await growth.reload() }
+    // 開いたまま日付が変わったら、「今日の音声入力」を新しい日の量にする
+    .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+      Task { await growth.reload() }
+    }
     // 取り込みはパネルを閉じた後に終わるため、失敗を VoiceOver でも知らせる
     // 同じ文言の失敗が続いても読み上げ直すよう、失敗の回数の変化で知らせる
     .onChange(of: model.customPetErrorCount) {
@@ -305,8 +314,13 @@ private struct PetMoodPreview: View {
 #Preview("ペット画面") {
   let defaults = UserDefaults(suiteName: "utter-pet-screen-preview") ?? .standard
   ScrollView {
-    PetScreen(model: PetScreenModel(store: AppSettingsStore(defaults: defaults)))
-      .padding(UtterSpacing.extraLarge)
+    PetScreen(
+      model: PetScreenModel(store: AppSettingsStore(defaults: defaults)),
+      growth: PetGrowthModel(
+        settings: { AppSettings() },
+        openStore: { PetGrowthStore(database: try UtterDatabase.inMemory()) }, calendar: .current)
+    )
+    .padding(UtterSpacing.extraLarge)
   }
   .frame(width: 640, height: 720)
   .utterWindowRoot()
