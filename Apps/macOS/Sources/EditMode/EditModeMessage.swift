@@ -42,7 +42,7 @@ enum EditModeMessage {
     case .destinationMismatch: "送信先の設定が合わないため、送信しませんでした。選択範囲は変えていません。"
     case .sensitiveInputSuppressed:
       "パスワード欄など、送信しない入力先のため送信しませんでした。選択範囲は変えていません。"
-    case .providerFailed(.budgetExceeded): "今月の料金が月の上限に達するため、送信しませんでした。選択範囲は変えていません。"
+    case .providerFailed(.budgetExceeded): "今月の料金（推定）が月の上限に達するため、送信しませんでした。選択範囲は変えていません。"
     case .providerFailed(.budgetUnverifiable):
       "使うモデルの単価がないなどで、月の上限に収まるかを確かめられないため、送信しませんでした。選択範囲は変えていません。設定画面の「AIと料金」でモデルの単価を確かめてください。"
     case .providerFailed(.timeout): "応答が時間内に届かなかったため、編集しませんでした。選択範囲は変えていません。"
