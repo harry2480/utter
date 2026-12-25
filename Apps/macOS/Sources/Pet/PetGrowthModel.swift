@@ -18,6 +18,8 @@ final class PetGrowthModel {
     var record = PetGrowthRecord()
     /// ポイントと、温めているたまご・出会ったペット（PET-07）
     var eggs = PetEggProgress()
+    /// 育成の記録があるすべてのペット（図鑑, PET-07）
+    var records: [String: PetGrowthRecord] = [:]
     /// 今日入れた文字数と回数
     var todayCharacters = 0
     var todayInputs = 0
@@ -221,6 +223,7 @@ final class PetGrowthModel {
     let day = try today.flatMap { try store.days(from: $0, through: $0).first }
     return Snapshot(
       petID: petID, record: try store.record(for: petID), eggs: try store.eggProgress(),
+      records: try store.records(),
       todayCharacters: day?.characterCount ?? 0, todayInputs: day?.inputCount ?? 0)
   }
 }
