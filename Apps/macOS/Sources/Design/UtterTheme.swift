@@ -132,8 +132,26 @@ enum UtterTheme {
   static let penguinBelly = Color(hex: 0xFFFFFF)
   /// ペンギンの線と目
   static let penguinInk = Color(hex: 0x24324D)
-  /// ペンギンのくちばしと足
+  /// ペンギンとふくろうのくちばしと足
   static let petBeak = Color(hex: 0xF0A030)
+  /// ちびりゅうの体（PET-07）
+  static let dragonSkin = Color(hex: 0x7CC48A)
+  /// ちびりゅうの口のまわりとおなか
+  static let dragonBelly = Color(hex: 0xF5E9A8)
+  /// ちびりゅうの角
+  static let dragonHorn = Color(hex: 0xF6E7CF)
+  /// ふくろうの体（PET-07）
+  static let owlFeather = Color(hex: 0xA98467)
+  /// ふくろうの目のまわり
+  static let owlFace = Color(hex: 0xFBF1DF)
+  /// ふくろうの羽
+  static let owlWing = Color(hex: 0x7E5F49)
+  /// ことだまの体（PET-07）
+  static let kotodamaBody = Color(hex: 0xEAF4FF)
+  /// ことだまの光
+  static let kotodamaShine = Color(hex: 0xFFFFFF)
+  /// ことだまの線と目
+  static let kotodamaInk = Color(hex: 0x24324D)
 
   // 段階ごとの飾り（PET-06）
   /// 成熟期からの額のしるしと、長く話す姿の音符
