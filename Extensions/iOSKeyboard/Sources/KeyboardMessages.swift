@@ -9,7 +9,7 @@ enum KeyboardMessages {
     let message: String
     switch notice {
     case .restrictedInputField(let restrictions):
-      message = "\(restrictionDescription(restrictions))では、音声入力の結果を挿入しません。"
+      message = "\(restrictionDescription(restrictions))では、話した文章を入れません。"
     case .fullAccessRequired:
       message = "フルアクセスが無効なため、本体アプリの結果とキーボードの設定を読めません（文字入力は既定の設定で、学習しません）。"
     case .sharedContainerUnavailable:
@@ -23,7 +23,7 @@ enum KeyboardMessages {
     case .speechModelNotDownloadedOffline:
       message = "音声認識モデルが未取得で、オフラインのため取得もできません。"
     case .cloudRefinementOffline:
-      message = "オフラインのため、Claude で整形できません。文体が「そのまま」以外では話しても入力せず、認識した文は本体アプリでコピーできます。"
+      message = "オフラインのため、Claude で文章を整えられません。文体が「そのまま」以外では話しても入力せず、認識した文は本体アプリでコピーできます。"
     }
     let remedies = notice.remedies.map(remedy)
     return ([message] + remedies.map { "→ \($0)" }).joined(separator: "\n")
@@ -53,16 +53,16 @@ enum KeyboardMessages {
     case .notFound:
       "本体アプリの結果はありません。"
     case .insertable:
-      "本体アプリの結果です。挿入先を確かめてから「挿入」を押してください。"
+      "本体アプリの結果です。入れる場所を確かめてから「カーソルの位置に入れる」を押してください。"
     case .needsConfirmation:
-      "前回の挿入を確認できませんでした。入力欄に入っていれば「入っていた」、入っていなければ「もう一度入れる」を押してください（自動ではやり直しません）。"
+      "前の文章が入力欄に入ったか、確かめられませんでした。入っていれば「入っていた」、入っていなければ「もう一度入れる」を押してください（自動ではやり直しません）。"
     case .notInsertable(let reason):
       notInsertable(reason)
     }
   }
 
   /// 表示している間に有効期限を過ぎた
-  static let previewExpiredWhileShown = "結果の有効期限が切れたため、挿入しません。本体アプリでもう一度録音してください。"
+  static let previewExpiredWhileShown = "結果の有効期限が切れたため、入れません。本体アプリでもう一度録音してください。"
 
   /// 有効期限までの残り時間（iOS-IPC-02）
   static func remaining(minutes: Int) -> String {
@@ -85,17 +85,6 @@ enum KeyboardMessages {
   /// 待機していないときの、マイクのボタンの下の案内（iOS-03・iOS-04, #267）
   static let standbyStartHint = "開いたら戻ってもう一度タップ"
 
-  /// マイクのボタンの表示。待機していないときは本体アプリを開く
-  static func micTitle(_ state: KeyboardStandbyState) -> String {
-    switch state {
-    case .unavailable: "🎤 本体アプリで録音"
-    case .ready, .inserted, .failed, .resultReady, .insertionUnknown: "🎤 録音を始める"
-    case .starting: "🎤 開始しています…"
-    case .recording: "⏹ 止めて挿入"
-    case .processing: "文字にしています…"
-    }
-  }
-
   /// 録音の状態の案内。案内が要らない状態は `nil`
   /// - Parameter resumed: キーボードが閉じる前から続いている録音を引き継いだか（#267）
   static func standbyStatus(_ state: KeyboardStandbyState, resumed: Bool = false) -> String? {
@@ -107,7 +96,7 @@ enum KeyboardMessages {
     case .processing: "文字にしています。"
     // 結果の確認・挿入後は画面の見出しとボタンで分かるため、文は出さない（スクロールさせない）
     case .resultReady, .inserted: nil
-    case .insertionUnknown: "挿入できたか確認できません。下で確かめてください。"
+    case .insertionUnknown: "入ったか確かめられません。下で確かめてください。"
     case .failed(let failure): standbyFailure(failure)
     }
   }
@@ -145,7 +134,7 @@ enum KeyboardMessages {
       case .processingFailed: "文字にできませんでした。本体アプリで確かめてください。"
       case .refinementNotConfigured:
         "Claude の設定（同意・API キー・予算の単価表など）が足りないため、入れていません。utter で確かめてください。"
-      case .refinementFailed: "Claude で整形できなかったため、入れていません。utter を開くと理由と話した文を確かめられます。"
+      case .refinementFailed: "Claude で整えられなかったため、入れていません。utter を開くと理由と話した文を確かめられます。"
       case .revisionFailed: "Claude で直せませんでした。直す前の文章はそのまま残っています。utter を開くと理由を確かめられます。"
       case .revisionTargetMissing: "直す文章が見つかりませんでした（入れた・消されたなど）。"
       case .composeUnavailable:
@@ -153,7 +142,7 @@ enum KeyboardMessages {
       }
     case .hostLost: "本体アプリの待機が途絶えました。本体アプリで待機を始め直してください。"
     case .startTimedOut: "本体アプリが応えませんでした。本体アプリで待機を始め直してください。"
-    case .insertFailed: "挿入できませんでした。結果は挿入候補に残っています。"
+    case .insertFailed: "入れられませんでした。結果は残っています。"
     }
   }
 
@@ -164,15 +153,15 @@ enum KeyboardMessages {
   static func outcome(_ outcome: SharedResultInsertionOutcome?) -> String {
     switch outcome {
     case .inserted:
-      "挿入しました。"
+      "入れました。"
     case .insertionUnknown:
-      "挿入を確認できませんでした。入力欄を確かめて「入っていた」か「もう一度入れる」を選んでください（自動ではやり直しません）。"
+      "入ったか確かめられませんでした。入力欄を確かめて「入っていた」か「もう一度入れる」を選んでください（自動ではやり直しません）。"
     case .notInserted(let reason):
       notInsertable(reason)
     case .notFound:
       "本体アプリの結果はありません。"
     case nil:
-      "結果を読み書きできなかったため、挿入していません。"
+      "結果を読み書きできなかったため、入れていません。"
     }
   }
 
@@ -182,11 +171,11 @@ enum KeyboardMessages {
   ) -> String {
     switch outcome {
     case .dismissed:
-      action == .confirmInserted ? "挿入済みにしました。" : "消しました。本体アプリでも使えません。"
+      action == .confirmInserted ? "入っていたことにしました。入力欄の文章はそのままです。" : "消しました。本体アプリでも使えません。"
     case .notDismissed(.inProgress):
-      "挿入中のため、変更していません。"
+      "入れている途中のため、変更していません。"
     case .notDismissed(.insertable):
-      "挿入を確認できない結果ではないため、変更していません。"
+      "まだ入れていない文章のため、変更していません。"
     case .notDismissed(let reason):
       notInsertable(reason)
     case .conflicted:
@@ -198,12 +187,12 @@ enum KeyboardMessages {
     }
   }
 
-  static let restrictedAtInsertion = "この入力欄では挿入しません。地球儀キーで標準キーボードに切り替えてください。"
+  static let restrictedAtInsertion = "この入力欄では入れません。地球儀キーで標準キーボードに切り替えてください。"
 
   /// 本体アプリへの移動と、元のアプリへの手動復帰の案内（iOS-03, iAC-05）
   static let hostAppGuide =
     "音声入力は本体アプリ「utter」で録音します。画面下端を左右にスワイプするか App スイッチャーで utter に切り替え、"
-    + "録音が終わったらこのアプリに戻って utter キーボードから挿入してください。"
+    + "録音が終わったらこのアプリに戻って utter キーボードから入れてください。"
 
   /// 共有結果を表示できない状態での案内。キーボードから挿入できるとは書かない
   static let hostAppGuideWithoutSharing =
@@ -214,17 +203,17 @@ enum KeyboardMessages {
   private static func notInsertable(_ reason: SharedResultInsertability) -> String {
     switch reason {
     case .insertable, .needsConfirmation:
-      "挿入できます。"
+      "入れられます。"
     case .expired:
-      "結果の有効期限が切れたため、挿入しません。本体アプリでもう一度録音してください。"
+      "結果の有効期限が切れたため、入れません。本体アプリでもう一度録音してください。"
     case .consumed:
-      "この結果は挿入済みです。"
+      "この結果はもう入れました。"
     case .sessionMismatch:
-      "待っている録音の結果ではないため、挿入しません。"
+      "待っている録音の結果ではないため、入れません。"
     case .inProgress:
-      "挿入中です。"
+      "入れている途中です。"
     case .invalidTimestamp:
-      "端末の時刻が結果の作成時より前のため、挿入しません。"
+      "端末の時刻が結果の作成時より前のため、入れません。"
     }
   }
 
