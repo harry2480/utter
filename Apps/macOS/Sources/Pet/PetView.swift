@@ -96,6 +96,9 @@ extension PetKind {
     case .dog: DogFigure()
     case .chick: ChickFigure()
     case .slime: SlimeFigure()
+    case .rabbit: RabbitFigure()
+    case .fox: FoxFigure()
+    case .penguin: PenguinFigure()
     }
   }
 }
@@ -119,6 +122,14 @@ struct PetCanvasScale {
 
   func lineWidth(_ width: Double) -> StrokeStyle {
     StrokeStyle(lineWidth: width * side, lineCap: .round, lineJoin: .round)
+  }
+
+  /// 塗って縁取る
+  func draw(
+    _ path: Path, fill: Color, ink: Color, width: Double = 0.03, in context: GraphicsContext
+  ) {
+    context.fill(path, with: .color(fill))
+    context.stroke(path, with: .color(ink), style: lineWidth(width))
   }
 }
 
@@ -266,4 +277,48 @@ struct PetFace {
   }
   .padding(32)
   .background(UtterTheme.hudSurface)
+}
+
+/// くちばし。口の代わりに描く（ひよこ・ペンギンなど）
+struct PetBeak {
+  /// 上のくちばしの付け根の高さ
+  var y: Double
+  var color: Color
+  var ink: Color
+
+  /// 口が開く顔つき（録音中・入力完了）では上下に大きく開け、もぐもぐ（整形中）では少し開けて
+  /// 下に波線を添える。への字（失敗）は下に短い線を添える
+  func draw(
+    _ mouth: PetExpression.Mouth, in context: GraphicsContext, scale: PetCanvasScale
+  ) {
+    let gap: Double
+    switch mouth {
+    case .open, .smile: gap = 0.035
+    case .wavy: gap = 0.015
+    case .small, .frown: gap = 0
+    }
+    for (top, half) in [(y, 0.05), (y + 0.03 + gap, 0.04)] {
+      var part = Path()
+      part.move(to: scale.point(0.5 - half, top))
+      part.addLine(to: scale.point(0.5 + half, top))
+      part.addLine(to: scale.point(0.5, top + 0.04))
+      part.closeSubpath()
+      scale.draw(part, fill: color, ink: ink, width: 0.015, in: context)
+    }
+    let lineY = y + 0.12 + gap
+    var line = Path()
+    switch mouth {
+    case .wavy:
+      line.move(to: scale.point(0.44, lineY))
+      for (index, x) in [0.47, 0.5, 0.53, 0.56].enumerated() {
+        line.addLine(to: scale.point(x, index.isMultiple(of: 2) ? lineY - 0.02 : lineY))
+      }
+    case .frown:
+      line.move(to: scale.point(0.46, lineY))
+      line.addLine(to: scale.point(0.54, lineY))
+    case .small, .open, .smile:
+      return
+    }
+    context.stroke(line, with: .color(ink), style: scale.lineWidth(0.025))
+  }
 }

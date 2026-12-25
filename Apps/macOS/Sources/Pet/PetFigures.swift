@@ -2,7 +2,8 @@ import SwiftUI
 
 // 組み込みのペット（PET-02, #318, #330）。一辺 1 の正方形の内側に描き、顔の部品は `PetFace` で共通に描く。
 // 動きではみ出す量（`PetMotion.maximumOverflow`）は枠の内側に描く前提で決めている（テストで確かめる）。
-// 種類を足すときはここに描画を足し、`PetKind` と `PetKind.figure` にケースを足す。
+// 種類を足すときは、描画をここか仲間のファイル（`PetForestFigures.swift` など）に足し、`PetKind`・`PetKind.figure` と、
+// `PetLook.swift` の姿の名前・飾りの位置にケースを足す。ファイルを増やしたら `Specs/UtterMacTests.yml` にも足す。
 
 /// ねこ（#318）。茶トラの顔と体
 struct CatFigure: PetFigure {
@@ -168,50 +169,8 @@ struct ChickFigure: PetFigure {
 
     PetFace(eyeY: 0.48, eyeOffset: 0.12, mouthY: 0.6, ink: ink, drawsMouth: false)
       .draw(expression, in: &context, side: side)
-    drawBeak(expression.mouth, in: &context, scale: scale, shading: beakColor)
-  }
-
-  /// くちばし。口が開く顔つき（録音中・入力完了）では上下に大きく開け、もぐもぐ（整形中）では少し開けて
-  /// 下に波線を添える。への字（失敗）は下に短い線を添える
-  private func drawBeak(
-    _ mouth: PetExpression.Mouth, in context: inout GraphicsContext, scale: PetCanvasScale,
-    shading: GraphicsContext.Shading
-  ) {
-    let gap: Double
-    switch mouth {
-    case .open, .smile: gap = 0.035
-    case .wavy: gap = 0.015
-    case .small, .frown: gap = 0
-    }
-    var upper = Path()
-    upper.move(to: scale.point(0.45, 0.56))
-    upper.addLine(to: scale.point(0.55, 0.56))
-    upper.addLine(to: scale.point(0.5, 0.6))
-    upper.closeSubpath()
-    var lower = Path()
-    lower.move(to: scale.point(0.46, 0.6 + gap - 0.01))
-    lower.addLine(to: scale.point(0.54, 0.6 + gap - 0.01))
-    lower.addLine(to: scale.point(0.5, 0.63 + gap))
-    lower.closeSubpath()
-    for part in [upper, lower] {
-      context.fill(part, with: shading)
-      context.stroke(part, with: .color(ink), style: scale.lineWidth(0.015))
-    }
-    let y = 0.68 + gap
-    var line = Path()
-    switch mouth {
-    case .wavy:
-      line.move(to: scale.point(0.44, y))
-      for (index, x) in [0.47, 0.5, 0.53, 0.56].enumerated() {
-        line.addLine(to: scale.point(x, index.isMultiple(of: 2) ? y - 0.02 : y))
-      }
-    case .frown:
-      line.move(to: scale.point(0.46, y))
-      line.addLine(to: scale.point(0.54, y))
-    case .small, .open, .smile:
-      return
-    }
-    context.stroke(line, with: .color(ink), style: scale.lineWidth(0.025))
+    PetBeak(y: 0.56, color: UtterTheme.chickBeak, ink: ink)
+      .draw(expression.mouth, in: context, scale: scale)
   }
 }
 
