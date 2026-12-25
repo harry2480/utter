@@ -22,7 +22,7 @@ struct APIKeyLabels {
 
   static let claude = APIKeyLabels(
     title: "Claude API キー", placeholder: "sk-ant-…",
-    deletionMessage: "削除すると Claude による整形と Edit Mode は使えなくなります。")
+    deletionMessage: "削除すると、Claude で文章を整えること・声で編集・翻訳・気軽に聞くは使えなくなります。")
   static let openAI = APIKeyLabels(
     title: "OpenAI API キー（クラウド音声認識と ChatGPT の API キー方式で共用）", placeholder: "sk-…",
     deletionMessage: "削除するとクラウド音声認識と、「ChatGPT（API キー）」で文章を整えることはできなくなります。")

@@ -123,15 +123,15 @@ struct HUDPresentationTests {
     arguments: [
       (RefinementFallbackNotice.consentNotGranted, "クラウドへの送信に同意していないため、この Mac で整えました"),
       (.sensitiveInput, "入力先が機密入力のため、この Mac で整えました"),
-      (.timeout, "クラウド整形の応答が時間内に届かなかったため、この Mac で整えました"),
-      (.authenticationExpired, "クラウド整形の API キーが無効になっているため、この Mac で整えました"),
-      (.quotaExceeded, "クラウド整形の利用枠が不足しているため、この Mac で整えました"),
-      (.budgetExceeded, "月次予算の上限を超えるため、この Mac で整えました"),
-      (.budgetUnverifiable, "単価表にモデルがないなどで、月次予算に収まるかを確かめられないため、この Mac で整えました"),
+      (.timeout, "クラウド AI の応答が時間内に届かなかったため、この Mac で整えました"),
+      (.authenticationExpired, "クラウド AI の API キーかサインインが無効になっているため、この Mac で整えました"),
+      (.quotaExceeded, "クラウド AI の利用枠が不足しているため、この Mac で整えました"),
+      (.budgetExceeded, "今月の料金（推定）が月の上限を超えるため、この Mac で整えました"),
+      (.budgetUnverifiable, "使うモデルの単価がないなどで、月の上限に収まるかを確かめられないため、この Mac で整えました"),
       (.networkUnavailable, "ネットワークに接続できないため、この Mac で整えました"),
-      (.invalidResponse, "クラウド整形の応答を解釈できなかったため、この Mac で整えました"),
-      (.providerCancelled, "クラウド整形が中断されたため、この Mac で整えました"),
-      (.validationFailed, "クラウド整形の結果が検証を通らなかったため、この Mac で整えました"),
+      (.invalidResponse, "クラウド AI の応答を解釈できなかったため、この Mac で整えました"),
+      (.providerCancelled, "クラウド AI の処理が中断されたため、この Mac で整えました"),
+      (.validationFailed, "クラウド AI の結果が検証を通らなかったため、この Mac で整えました"),
     ])
   func fallbackText(fallback: RefinementFallbackNotice, text: String) throws {
     let presentation = try #require(
@@ -157,7 +157,7 @@ struct HUDPresentationTests {
         "クラウド音声認識への音声の送信に同意していないため、クラウドで音声認識できませんでした"
       ),
       (.apiKeyNotSet, "OpenAI API キーが保存されていないため、クラウドで音声認識できませんでした"),
-      (.budgetExceeded, "月次予算の上限を超えるため、クラウドで音声認識できませんでした"),
+      (.budgetExceeded, "今月の料金（推定）が月の上限を超えるため、クラウドで音声認識できませんでした"),
     ])
   func cloudSpeechRecognitionFailureText(
     failure: CloudSpeechRecognitionNotice, text: String
@@ -210,10 +210,10 @@ struct HUDPresentationTests {
 
     #expect(presentation.indicator == .notice)
     #expect(presentation.title == "録音できる音声の上限に達したため、録音を停止しました")
-    #expect(presentation.messages == ["クラウド整形の応答が時間内に届かなかったため、この Mac で整えました"])
+    #expect(presentation.messages == ["クラウド AI の応答が時間内に届かなかったため、この Mac で整えました"])
     #expect(
       presentation.announcement
-        == "録音できる音声の上限に達したため、録音を停止しました。クラウド整形の応答が時間内に届かなかったため、この Mac で整えました")
+        == "録音できる音声の上限に達したため、録音を停止しました。クラウド AI の応答が時間内に届かなかったため、この Mac で整えました")
   }
 
   @Test("REC-04, AC-16: 失敗の理由と退避の通知が重なったら、失敗の理由を先に出す")
@@ -263,7 +263,7 @@ struct HUDPresentationTests {
     // 失敗は直前の通知に含まれていても読み上げる
     let failure = try presentation(.failed(.insertion), [fallback])
     #expect(
-      failure.announcement(after: inserting) == "入れられませんでした。クラウド整形の応答が時間内に届かなかったため、この Mac で整えました")
+      failure.announcement(after: inserting) == "入れられませんでした。クラウド AI の応答が時間内に届かなかったため、この Mac で整えました")
   }
 
   // MARK: - Realtime Preview（2.2節, AC-03）

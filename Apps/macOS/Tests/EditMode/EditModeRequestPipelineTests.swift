@@ -140,7 +140,7 @@ struct EditModeRequestPipelineTests {
     #expect(
       EditModeMessage.text(for: .providerFailed(.budgetUnverifiable))
         != EditModeMessage.text(for: .providerFailed(.budgetExceeded)))
-    #expect(EditModeMessage.text(for: .providerFailed(.budgetUnverifiable)).contains("単価表"))
+    #expect(EditModeMessage.text(for: .providerFailed(.budgetUnverifiable)).contains("モデルの単価"))
   }
 
   @Test("AC-14: 保存した辞書語を、送ってよい文脈として読む")

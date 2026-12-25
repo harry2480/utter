@@ -184,7 +184,7 @@ struct SessionCloudSpeechRecognitionTests {
     session.toggle()
     #expect(await eventually { session.phase == .error(.recognition) })
 
-    #expect(presenter.current?.message == "月次予算の上限を超えるため、クラウドで音声認識できませんでした")
+    #expect(presenter.current?.message == "今月の料金（推定）が月の上限を超えるため、クラウドで音声認識できませんでした")
     #expect(transport.count == 0)
     #expect(inserter.inserted.isEmpty)
   }

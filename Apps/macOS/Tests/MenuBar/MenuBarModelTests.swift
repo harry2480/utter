@@ -209,11 +209,11 @@ struct MenuBarModelTests {
       (RefinementProviderChoice.localBasic, true, String?.none),
       (.localBasic, false, nil),
       (.claude, true, "文字を Claude へ送信します"),
-      (.claude, false, "送信には同意が必要です"),
+      (.claude, false, "送信には許可が必要です"),
       (.chatGPTSignIn, true, "文字を ChatGPT へ送信します"),
-      (.chatGPTSignIn, false, "送信には同意が必要です"),
+      (.chatGPTSignIn, false, "送信には許可が必要です"),
       (.openAIAPIKey, true, "文字を OpenAI へ送信します"),
-      (.openAIAPIKey, false, "送信には同意が必要です"),
+      (.openAIAPIKey, false, "送信には許可が必要です"),
     ])
   func providerNote(_ choice: RefinementProviderChoice, _ hasConsent: Bool, _ expected: String?) {
     #expect(MenuBarModel.providerNote(choice, hasConsent: hasConsent) == expected)
@@ -225,7 +225,7 @@ struct MenuBarModelTests {
 
     let model = makeModel()
     #expect(model.select(provider: .claude) == .consentRequired)
-    #expect(model.providerNote == "送信には同意が必要です")
+    #expect(model.providerNote == "送信には許可が必要です")
 
     try store.save(
       AppSettings(

@@ -207,7 +207,7 @@ extension MenuBarModel {
   /// 文字を送らない実行先（Local Basic）は `nil`（出さない）。送信先で同意があれば送信先を、同意がなければ同意が要ることを示す
   static func providerNote(_ choice: RefinementProviderChoice, hasConsent: Bool) -> String? {
     guard let destination = destinationName(choice) else { return nil }
-    return hasConsent ? "文字を \(destination) へ送信します" : "送信には同意が必要です"
+    return hasConsent ? "文字を \(destination) へ送信します" : "送信には許可が必要です"
   }
 
   /// 文字の送信先の名前。文字を送らない選択肢は `nil`

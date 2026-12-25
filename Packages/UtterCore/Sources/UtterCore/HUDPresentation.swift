@@ -224,7 +224,7 @@ public struct HUDPresentation: Hashable, Sendable {
     case .stoppedBeforeWriting:
       "入力欄の変更などを検知したため、「話しながら入れる」をやめて停止後にまとめて入力します"
     case .stoppedAfterWriting:
-      "入力欄の変更などを検知したため、話しながら入れるのを途中でやめました"
+      "入力欄の変更などを検知したため、「話しながら入れる」の入力を途中でやめました"
     }
   }
 
@@ -234,8 +234,8 @@ public struct HUDPresentation: Hashable, Sendable {
     case .consentNotGranted: "クラウド音声認識への音声の送信に同意していない"
     case .apiKeyNotSet: "OpenAI API キーが保存されていない"
     case .apiKeyUnavailable: "OpenAI API キーを読み出せない"
-    case .budgetUnavailable: "月次予算・単価表を確かめられない"
-    case .budgetExceeded: "月次予算の上限を超える"
+    case .budgetUnavailable: "月の上限かモデルの単価を確かめられない"
+    case .budgetExceeded: "今月の料金（推定）が月の上限を超える"
     case .audioLimitExceeded: "クラウドへ送れる音声の上限を超えた"
     case .sensitiveInput: "入力先が機密入力の"
     case .configurationUnavailable: "クラウド音声認識の設定を使えない"
@@ -252,15 +252,15 @@ public struct HUDPresentation: Hashable, Sendable {
     switch fallback {
     case .consentNotGranted: "クラウドへの送信に同意していない"
     case .sensitiveInput: "入力先が機密入力の"
-    case .timeout: "クラウド整形の応答が時間内に届かなかった"
-    case .authenticationExpired: "クラウド整形の API キーが無効になっている"
-    case .quotaExceeded: "クラウド整形の利用枠が不足している"
-    case .budgetExceeded: "月次予算の上限を超える"
-    case .budgetUnverifiable: "単価表にモデルがないなどで、月次予算に収まるかを確かめられない"
+    case .timeout: "クラウド AI の応答が時間内に届かなかった"
+    case .authenticationExpired: "クラウド AI の API キーかサインインが無効になっている"
+    case .quotaExceeded: "クラウド AI の利用枠が不足している"
+    case .budgetExceeded: "今月の料金（推定）が月の上限を超える"
+    case .budgetUnverifiable: "使うモデルの単価がないなどで、月の上限に収まるかを確かめられない"
     case .networkUnavailable: "ネットワークに接続できない"
-    case .invalidResponse: "クラウド整形の応答を解釈できなかった"
-    case .providerCancelled: "クラウド整形が中断された"
-    case .validationFailed: "クラウド整形の結果が検証を通らなかった"
+    case .invalidResponse: "クラウド AI の応答を解釈できなかった"
+    case .providerCancelled: "クラウド AI の処理が中断された"
+    case .validationFailed: "クラウド AI の結果が検証を通らなかった"
     }
   }
 

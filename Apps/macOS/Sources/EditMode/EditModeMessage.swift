@@ -11,14 +11,14 @@ enum EditModeMessage {
     case .speechRecognitionNotConfigured:
       // 録音のセッションの HUD（`HUDNotice.speechRecognitionNotConfigured`）と同じ文言
       "音声認識が設定されていません"
-    case .sessionInProgress: "音声入力の処理中のため、Edit を始めませんでした。終わってからもう一度押してください。"
+    case .sessionInProgress: "音声入力の処理中のため、「声で編集」を始めませんでした。終わってからもう一度押してください。"
     case .instructionNotRecorded(let failure): text(for: failure)
     case .replaced(verified: true): "選択範囲を置き換えました。"
     case .replaced(verified: false):
       "選択範囲を置き換えましたが、反映を確認できませんでした。入力欄を確かめてください。"
-    case .restored(verified: true): "Edit を元に戻しました。"
+    case .restored(verified: true): "声での編集を元に戻しました。"
     case .restored(verified: false):
-      "Edit を元に戻しましたが、反映を確認できませんでした。入力欄を確かめてください。"
+      "声での編集を元に戻しましたが、反映を確認できませんでした。入力欄を確かめてください。"
     case .alreadyRestored: "すでに元のテキストに戻っています。"
     }
   }
@@ -27,10 +27,10 @@ enum EditModeMessage {
     switch failure {
     case .accessibilityNotTrusted:
       "アクセシビリティが許可されていないため、選択範囲を読めません。システム設定で utter を許可してください。"
-    case .targetMissing: "入力欄が見つからないため、Edit を始められません。"
-    case .sensitiveInput: "パスワード欄など、読み取らない入力先のため Edit を始めません。"
+    case .targetMissing: "入力欄が見つからないため、「声で編集」を始められません。"
+    case .sensitiveInput: "パスワード欄など、読み取らない入力先のため、「声で編集」を始めません。"
     case .noSelection: "編集するテキストを選択してから始めてください。"
-    case .selectionUnreadable: "この入力欄では選択範囲を確かめられないため、Edit を始められません。"
+    case .selectionUnreadable: "この入力欄では選択範囲を確かめられないため、「声で編集」を始められません。"
     }
   }
 
@@ -38,13 +38,13 @@ enum EditModeMessage {
     switch reason {
     case .emptyInstruction: "音声指示が空のため、編集しませんでした。"
     case .consentNotGranted:
-      "選択テキストの送信に同意していないため、送信しませんでした。選択範囲は変えていません。"
+      "選択した文章の送信を許可していないため、送信しませんでした。選択範囲は変えていません。"
     case .destinationMismatch: "送信先の設定が合わないため、送信しませんでした。選択範囲は変えていません。"
     case .sensitiveInputSuppressed:
       "パスワード欄など、送信しない入力先のため送信しませんでした。選択範囲は変えていません。"
-    case .providerFailed(.budgetExceeded): "予算の上限に達するため、送信しませんでした。選択範囲は変えていません。"
+    case .providerFailed(.budgetExceeded): "今月の料金（推定）が月の上限に達するため、送信しませんでした。選択範囲は変えていません。"
     case .providerFailed(.budgetUnverifiable):
-      "単価表に整形用モデルがないなどで、月次予算に収まるかを確かめられないため、送信しませんでした。選択範囲は変えていません。設定画面の「AIと料金」で単価表を確かめてください。"
+      "使うモデルの単価がないなどで、月の上限に収まるかを確かめられないため、送信しませんでした。選択範囲は変えていません。設定画面の「AIと料金」でモデルの単価を確かめてください。"
     case .providerFailed(.timeout): "応答が時間内に届かなかったため、編集しませんでした。選択範囲は変えていません。"
     case .providerFailed: "編集案を取得できませんでした。選択範囲は変えていません。"
     case .validationFailed(.unchanged): "編集案が選択テキストと変わらなかったため、編集しませんでした。"
@@ -57,9 +57,9 @@ enum EditModeMessage {
     case .apiKeyNotSet:
       "Claude API キーが保存されていないため、送信しませんでした。設定画面の「AIと料金」で保存してください。"
     case .apiKeyUnavailable: "Claude API キーを読み出せないため、送信しませんでした。選択範囲は変えていません。"
-    case .cloudUnavailable: "送信の設定（整形用モデル名）を使えないため、送信しませんでした。選択範囲は変えていません。"
+    case .cloudUnavailable: "送信の設定（モデル名）を使えないため、送信しませんでした。選択範囲は変えていません。"
     case .budgetUnavailable:
-      "予算の上限を確かめられないため、送信しませんでした。設定画面の「AIと料金」で月次予算と単価表を設定してください。"
+      "月の上限に収まるかを確かめられないため、送信しませんでした。設定の「AIと料金」で、月の上限・モデルの単価・為替レートを確かめてください。"
     }
   }
 
@@ -75,7 +75,7 @@ enum EditModeMessage {
   /// 進行中の表示
   static func text(for status: EditModeStatus) -> String {
     switch status {
-    case .listening: "指示を話してください。終わったら、もう一度 Edit Mode のショートカットを押します。"
+    case .listening: "指示を話してください。終わったら、もう一度「声で編集」のショートカットを押します。"
     case .recognizing: "指示を認識しています…"
     case .requesting: "編集案を待っています…"
     }

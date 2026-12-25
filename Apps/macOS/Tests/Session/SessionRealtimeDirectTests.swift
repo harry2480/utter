@@ -313,7 +313,7 @@ struct SessionRealtimeDirectTests {
       log.previews == [
         .preview("こんにちは。今日は", .realtimeDirectStopped(.fieldChanged, wroteText: true))
       ])
-    #expect(showedNotice("入力欄の変更などを検知したため、話しながら入れるのを途中でやめました"))
+    #expect(showedNotice("入力欄の変更などを検知したため、「話しながら入れる」の入力を途中でやめました"))
     // 範囲を確かめられないため、取り消しは出さない
     #expect(!session.canUndoRealtimeDirect)
   }

@@ -36,7 +36,7 @@ struct ChatGPTAccountSection: View {
       // 閉じると isPresented が false になり、次からは出さない
       Button("Got it") {}
     } message: {
-      Text("utter からの整形は、あなたの ChatGPT プランの利用枠で処理されます。利用状況は ChatGPT の設定（Manage usage）で管理できます。")
+      Text("utter で文章を整える処理は、あなたの ChatGPT プランの利用枠で処理されます。利用状況は ChatGPT の設定（Manage usage）で管理できます。")
     }
   }
 

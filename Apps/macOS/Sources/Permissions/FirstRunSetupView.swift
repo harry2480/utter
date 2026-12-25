@@ -148,7 +148,7 @@ struct FirstRunSetupView: View {
           if model.canAdvance {
             Button("次へ") { model.advance() }
           }
-          Button("この実行先にする") { model.chooseRefinement(refinementChoice) }
+          Button("この場所にする") { model.chooseRefinement(refinementChoice) }
             .buttonStyle(.borderedProminent)
         } else {
           Button("次へ") { model.advance() }
@@ -237,7 +237,7 @@ extension FirstRunSetupStep {
     case .accessibility: "アクセシビリティ"
     case .speechModel: "認識モデル"
     case .shortcut: "ショートカット"
-    case .refinement: "整形の実行先"
+    case .refinement: "文章を整える場所"
     }
   }
 }
@@ -546,7 +546,7 @@ private struct ShortcutStepSection: View {
     case .rejected(let combination, let issue):
       "\(ShortcutNotation.display(combination)) は割り当てられません。\(issue.message)"
     case .sameAsEditMode(let combination):
-      "\(ShortcutNotation.display(combination)) は Edit Mode のショートカットと同じです。別の組み合わせにしてください。"
+      "\(ShortcutNotation.display(combination)) は「声で編集」のショートカットと同じです。別の組み合わせにしてください。"
     case .unavailable(_, let reason):
       GlobalShortcutStatusText.reasonText(reason)
     case .available:
@@ -564,7 +564,7 @@ private struct RefinementStepSection: View {
 
   var body: some View {
     Section {
-      Picker("整形の実行先", selection: $selection) {
+      Picker("文章を整える場所", selection: $selection) {
         ForEach(RefinementProviderChoice.allCases) { choice in
           Text(choice.label).tag(choice)
         }
@@ -572,21 +572,21 @@ private struct RefinementStepSection: View {
       .pickerStyle(.radioGroup)
       switch selection {
       case .claude:
-        Text("Claude へは、同意の画面での送信の同意と、設定画面の API キーがそろうまで送信しません。")
+        Text("Claude へは、設定の「AIと料金」での送信の許可と API キーがそろうまで送信しません。")
           .font(.caption).foregroundStyle(.secondary)
       case .chatGPTSignIn:
-        Text("ChatGPT へは、同意の画面での送信の同意と、設定画面でのサインインがそろうまで送信しません。")
+        Text("ChatGPT へは、設定の「AIと料金」での送信の許可とサインインがそろうまで送信しません。")
           .font(.caption).foregroundStyle(.secondary)
       case .openAIAPIKey:
         Text(
-          "ChatGPT（API キー）へは、同意の画面での送信の同意と、設定画面の OpenAI API キー・モデル名がそろうまで送信しません。"
+          "ChatGPT（API キー）へは、設定の「AIと料金」での送信の許可・OpenAI API キー・モデル名がそろうまで送信しません。"
         )
         .font(.caption).foregroundStyle(.secondary)
       case .localBasic:
         EmptyView()
       }
     } header: {
-      Text("整形の実行先")
+      Text("文章を整える場所")
     } footer: {
       Text(
         "既定は「この Mac の中（無料）」で、どこへも送りません。「あとで」を選ぶと既定のままにします。設定の「文章」で変えられます。API キーとサインインは「AIと料金」にあります。"

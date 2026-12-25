@@ -278,7 +278,7 @@ enum ShortcutRecordingIssue: Error, Hashable, Sendable {
     case .multipleModifiers:
       "修飾キーだけで割り当てるときは、Fn か右 Option などの修飾キーを1つだけ押して離してください。"
     case .functionModifier:
-      "録音ショートカットの Fn（地球儀キー）は、「押して開始、もう一度押して停止」で単独のときだけ割り当てられます。Fn＋キーは Edit Mode・翻訳・気軽に聞くに割り当てられます。"
+      "録音ショートカットの Fn（地球儀キー）は、「押して開始、もう一度押して停止」で単独のときだけ割り当てられます。Fn＋キーは「声で編集」「翻訳」「気軽に聞く」に割り当てられます。"
     case .unsupportedKey:
       "このキーには対応していません。英数字・Space・Return・Tab・Delete・矢印・F1〜F20 などを使ってください。"
     case .missingModifier:

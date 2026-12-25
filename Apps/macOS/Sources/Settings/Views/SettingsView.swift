@@ -549,15 +549,15 @@ private struct EstimatedCostView: View {
   private static func message(for reason: CloudCostBridge.Unavailable) -> String {
     switch reason {
     case .exchangeRateUnavailable:
-      "円の予算をドルに直す為替レートをまだ取れていません。取れるまで、クラウドへの送信は止めています。"
+      "円の上限をドルに直す為替レートをまだ取れていません。取れるまで、クラウドへの送信は止めています。"
     case .priceTableIncomplete:
       "モデルの単価の更新日を入れると、推定費用を表示します。"
     case .currencyMismatch:
-      "予算とモデルの単価の通貨が異なるため、推定費用を表示できません。"
+      "月の上限とモデルの単価の通貨が異なるため、推定費用を表示できません。"
     case .invalidMonth:
       "今月の年月を集計に使えないため、推定費用を表示できません。"
     case .usageInOtherCurrency:
-      "今月、別の通貨で推定費用が記録されています。換算はしないため、今月は推定費用を表示できず、予算の判定もできません。"
+      "今月、別の通貨で推定費用が記録されています。換算はしないため、今月は推定費用を表示できず、月の上限に収まるかも確かめられません。"
     }
   }
 }
@@ -573,7 +573,7 @@ private struct TextSettingsTab: View {
   /// 失敗時の切り替えの説明（AI-04, AC-06）
   static let fallbackCaption = [
     "Claude か ChatGPT（ChatGPT プラン）で失敗したら、もう一方で1回だけ整え直します。",
-    "切り替え先へは、その送信先への送信に同意していて、API キー（Claude）またはサインインとモデル（ChatGPT）が",
+    "切り替え先へは、その送信先への送信を許可していて、API キー（Claude）またはサインインとモデル（ChatGPT）が",
     "そろったときだけ送ります。月の上限を入れたときは、Claude へは単価もあって上限に収まるときだけ送ります",
     "（ChatGPT プランには月の上限を使いません）。送れなければ、この Mac の中で整えます。",
     "「ChatGPT（API キー）」へは切り替えません。",
@@ -629,7 +629,7 @@ private struct TextSettingsTab: View {
         disabledSymbols: $model.form.disabledSpokenSymbols)
       SettingsCardSection(
         title: "辞書",
-        footer: "辞書の置換は整形の前にこの Mac で行います。クラウドで整形するときは、辞書の語を整形の手がかりとして送ります。"
+        footer: "辞書の置き換えは、文章を整える前にこの Mac で行います。クラウドで文章を整えるときは、辞書の語を手がかりとして送ります。"
       ) {
         UtterSettingRow(title: "ユーザー辞書") {
           Button("辞書を編集…", action: openDictionary)

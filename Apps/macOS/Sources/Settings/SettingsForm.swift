@@ -96,7 +96,7 @@ struct SettingsForm: Hashable, Sendable {
 
   /// 気軽に聞くを使うか（ASK-01）。オフの間はショートカットもメニューの項目も出さない
   var askEnabled: Bool
-  /// 聞くパネルを開くショートカット。未割り当てなら `nil`。録音・Edit Mode・翻訳とは別のキーにする
+  /// 聞くパネルを開くショートカット。未割り当てなら `nil`。録音・「声で編集」・翻訳とは別のキーにする
   var askShortcut: KeyCombination?
   /// 質問に使う Claude のモデル名。空なら整形用モデル名を使う
   var askModel: String
@@ -598,7 +598,7 @@ struct SettingsForm: Hashable, Sendable {
     settings.translationPreferences = preferences
   }
 
-  /// 気軽に聞く（#446）。ショートカットは録音・Edit Mode・翻訳と同じキーなら保存しない。
+  /// 気軽に聞く（#446）。ショートカットは録音・「声で編集」・翻訳と同じキーなら保存しない。
   /// モデル名は空なら整形用モデル名を使う（`AskPreferences` が前後の空白を除き、空なら `nil` にする）
   private func applyAsk(to settings: inout AppSettings, issues: inout [SettingsIssue]) {
     settings.askEnabled = askEnabled
@@ -792,11 +792,11 @@ enum SettingsIssue: Hashable, Sendable {
   case editModeShortcutSameAsRecording
   /// 翻訳のショートカットが登録できない組み合わせ（TRN-01）
   case translationShortcut
-  /// 翻訳のショートカットが録音・Edit Mode のショートカットと同じ（TRN-01）
+  /// 翻訳のショートカットが録音・「声で編集」のショートカットと同じ（TRN-01）
   case translationShortcutConflict
   /// 気軽に聞くのショートカットが登録できない組み合わせ（ASK-01）
   case askShortcut
-  /// 気軽に聞くのショートカットが録音・Edit Mode・翻訳のショートカットと同じ（ASK-01）
+  /// 気軽に聞くのショートカットが録音・「声で編集」・翻訳のショートカットと同じ（ASK-01）
   case askShortcutConflict
   /// 残っている質問の履歴を消している途中に、履歴をオンにした（ASK-08）
   case askHistoryRemoving
@@ -858,19 +858,19 @@ enum SettingsIssue: Hashable, Sendable {
     case .recordingShortcut:
       return "このショートカットは割り当てられません。記録し直すか、解除してください。"
     case .editModeShortcut:
-      return "このショートカットは Edit Mode に割り当てられません。記録し直すか、解除してください。"
+      return "このショートカットは「声で編集」に割り当てられません。記録し直すか、解除してください。"
     case .translationShortcut:
       return "このショートカットは翻訳に割り当てられません。記録し直すか、解除してください。"
     case .translationShortcutConflict:
-      return "翻訳のショートカットは、録音・Edit Mode のショートカットとは別のキーにしてください。"
+      return "翻訳のショートカットは、録音・「声で編集」のショートカットとは別のキーにしてください。"
     case .askShortcut:
       return "このショートカットは気軽に聞くに割り当てられません。記録し直すか、解除してください。"
     case .askShortcutConflict:
-      return "気軽に聞くのショートカットは、録音・Edit Mode・翻訳のショートカットとは別のキーにしてください。"
+      return "気軽に聞くのショートカットは、録音・「声で編集」・翻訳のショートカットとは別のキーにしてください。"
     case .askHistoryRemoving:
       return "残っている質問の履歴を消している途中です。消し終えてから、もう一度オンにしてください。"
     case .editModeShortcutSameAsRecording:
-      return "Edit Mode のショートカットは、録音のショートカットとは別のキーにしてください。"
+      return "「声で編集」のショートカットは、録音のショートカットとは別のキーにしてください。"
     case .maxRecordingDuration:
       return "最大録音時間は 1〜60 分の数を半角で入力してください（例: 5、1.5）。"
     case .refinementModelEmpty:
