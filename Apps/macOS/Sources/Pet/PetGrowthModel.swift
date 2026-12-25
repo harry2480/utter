@@ -13,11 +13,24 @@ import UtterPersistence
 final class PetGrowthModel {
   /// 画面に出す値
   struct Snapshot: Equatable, Sendable {
+    /// どのペットの記録か
+    var petID: String
     var record = PetGrowthRecord()
     var points = 0
     /// 今日入れた文字数と回数
     var todayCharacters = 0
     var todayInputs = 0
+
+    /// 記録の組み込みのペット。自作のペットなら `nil`（絵が1つなので進化しない）
+    var kind: PetKind? {
+      CustomPetID(rawValue: petID) == nil ? PetKind(id: petID) : nil
+    }
+  }
+
+  /// 進化したペットと、その新しい姿
+  struct Evolution: Equatable {
+    let petID: String
+    let look: PetLook
   }
 
   enum State: Equatable {
@@ -28,8 +41,18 @@ final class PetGrowthModel {
   }
 
   private(set) var state: State = .loading
-  /// 直前の「育成の記録を消す」に失敗したか
-  private(set) var removalFailed = false
+  /// 失敗した操作
+  enum Failure: Equatable {
+    /// 「育成の記録を消す」
+    case removal
+    /// 進化と、見た目の姿の変更
+    case change
+  }
+
+  /// 直前の操作に失敗したか。次の操作か読み直しで消える
+  private(set) var failure: Failure?
+  /// 直前の進化。読み直し・見た目の変更で消える
+  private(set) var evolution: Evolution?
 
   private let settings: @MainActor () -> AppSettings
   private let openStore: @Sendable () async throws -> PetGrowthStore
@@ -58,7 +81,7 @@ final class PetGrowthModel {
     guard settings.petEnabled, characterCount > 0, let day = UsageDate(now(), in: calendar) else {
       return
     }
-    let petID = Self.petID(settings)
+    let petID = Self.recordID(settings.petID)
     enqueue { store in
       try store.recordInput(characterCount: characterCount, petID: petID, on: day)
     }
@@ -66,21 +89,57 @@ final class PetGrowthModel {
 
   /// 選んでいるペットの育ち具合を読み直す。画面を開いたときと、ペットを選び直したときに呼ぶ
   func reload() async {
-    removalFailed = false
+    clearNotices()
     enqueue { _ in }
     await lastJob?.value
   }
 
+  /// 選んでいるペット（`petID`）の姿。そのペットの記録をまだ読んでいなければ `nil`。自作のペットも `nil`
+  func look(for petID: String) -> PetLook? {
+    guard case .loaded(let snapshot) = state, snapshot.petID == Self.recordID(petID),
+      snapshot.kind != nil
+    else { return nil }
+    return PetLook(record: snapshot.record)
+  }
+
+  /// 次の段階へ進める（PET-06）。条件に届いていなければ何も変わらない
+  /// - Parameters:
+  ///   - petID: 画面に出している記録のペット（`Snapshot.petID`）。選び直した直後に、別のペットを進めないため
+  ///   - stage: 画面に出している今の段階
+  func evolve(petID: String, from stage: PetStage) async {
+    clearNotices()
+    enqueue({ _ = try $0.evolve(petID: petID, from: stage) }, onFailure: { $0.failure = .change })
+    await lastJob?.value
+    if case .loaded(let snapshot) = state, snapshot.petID == petID,
+      snapshot.record.growth.stage > stage
+    {
+      evolution = Evolution(petID: petID, look: PetLook(record: snapshot.record))
+    }
+  }
+
+  /// 見た目を `stage` の段階の姿にする（PET-06）。レベル・親密度・段階は変わらない
+  /// - Parameter petID: 画面に出している記録のペット
+  func show(_ stage: PetStage, petID: String) async {
+    clearNotices()
+    enqueue({ try $0.show(stage, petID: petID) }, onFailure: { $0.failure = .change })
+    await lastJob?.value
+  }
+
+  private func clearNotices() {
+    failure = nil
+    evolution = nil
+  }
+
   /// 育成の記録をすべて消す（「育成の記録を消す」）。使用量の統計・ペットの設定・自作の画像は消さない
   func removeAll() async {
-    removalFailed = false
-    enqueue({ try $0.removeAll() }, onFailure: { $0.removalFailed = true })
+    clearNotices()
+    enqueue({ try $0.removeAll() }, onFailure: { $0.failure = .removal })
     await lastJob?.value
   }
 
   /// 記録する先のペット。自作のペットの形でも組み込みの種類でもない識別子は、既定のねこにする
-  private static func petID(_ settings: AppSettings) -> String {
-    CustomPetID(rawValue: settings.petID)?.rawValue ?? PetKind(id: settings.petID).rawValue
+  private static func recordID(_ petID: String) -> String {
+    CustomPetID(rawValue: petID)?.rawValue ?? PetKind(id: petID).rawValue
   }
 
   /// 前の仕事の後に `job` を行い、終わったら画面の値を読み直す
@@ -93,7 +152,7 @@ final class PetGrowthModel {
     lastJob = Task {
       await previous?.value
       // 読み直すのは、仕事を始める時点で選んでいるペットと今日
-      let petID = Self.petID(settings())
+      let petID = Self.recordID(settings().petID)
       let today = UsageDate(now(), in: calendar)
       let result = await Task.detached(priority: .utility) {
         () -> (failed: Bool, snapshot: Snapshot?) in
@@ -111,7 +170,7 @@ final class PetGrowthModel {
   ) throws -> Snapshot {
     let day = try today.flatMap { try store.days(from: $0, through: $0).first }
     return Snapshot(
-      record: try store.record(for: petID), points: try store.points(),
+      petID: petID, record: try store.record(for: petID), points: try store.points(),
       todayCharacters: day?.characterCount ?? 0, todayInputs: day?.inputCount ?? 0)
   }
 }

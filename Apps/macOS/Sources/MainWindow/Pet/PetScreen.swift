@@ -81,8 +81,7 @@ struct PetScreen: View {
         PetMoodPreview(
           kind: state.kind, custom: state.selectedCustom(customPets: model.customPets),
           name: state.selectedCustom(customPets: model.customPets).map { model.customPetName($0) },
-          size: state.size,
-          mood: state.previewMood
+          size: state.size, mood: state.previewMood, look: growth.look(for: state.petID)
         ) {
           model.preview($0)
         }
@@ -283,19 +282,24 @@ private struct PetMoodPreview: View {
   let name: String?
   let size: PetSize
   let mood: PetMood
+  /// 段階ごとの見た目（PET-06）
+  let look: PetLook?
   let preview: (PetMood) -> Void
+
+  /// 組み込みのペットの、今の姿の名前
+  private var figureName: String { look.map(kind.formName) ?? kind.displayName }
 
   var body: some View {
     UtterCard {
       VStack(spacing: UtterSpacing.large) {
         // 大きさを変えても下の切り替えが動かないよう、大の大きさの場所を取る
-        PetView(kind: kind, mood: mood, size: size.points, custom: custom)
+        PetView(kind: kind, mood: mood, size: size.points, custom: custom, look: look)
           .frame(height: PetSize.large.points * 1.4)
           // PetView は読み上げから外しているため、包んだ要素にラベルを付ける
           .accessibilityElement(children: .ignore)
           // 自作のペットは自作のペットの名前で読み、組み込みのペットの名前で読まない
           .accessibilityLabel(
-            "\(name ?? (custom == nil ? kind.displayName : "自作のペット"))、\(size.displayName)、\(mood.previewTitle)"
+            "\(name ?? (custom == nil ? figureName : "自作のペット"))、\(size.displayName)、\(mood.previewTitle)"
           )
         Picker("状態", selection: Binding(get: { mood }, set: { preview($0) })) {
           ForEach(PetScreenState.previewMoods, id: \.self) { mood in

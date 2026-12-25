@@ -9,10 +9,10 @@ struct PetFigureRenderingTests {
   private let side = 64
 
   /// 描いた絵の画素（RGBA）。描けなければ `nil`
-  private func pixels(_ kind: PetKind, _ mood: PetMood) -> [UInt8]? {
+  private func pixels(_ kind: PetKind, _ mood: PetMood, look: PetLook? = nil) -> [UInt8]? {
     let expression = PetAppearance(mood: mood, reduceMotion: true).expression
     let renderer = ImageRenderer(
-      content: PetFigureView(kind: kind, expression: expression)
+      content: PetFigureView(kind: kind, expression: expression, look: look)
         .frame(width: Double(side), height: Double(side)))
     renderer.scale = 1
     guard let image = renderer.cgImage else { return nil }
@@ -46,14 +46,29 @@ struct PetFigureRenderingTests {
 
   @Test("全種類 × 全状態で、絵が枠の上と左右の端に届かない（動きのはみ出しの上限の前提）", arguments: PetKind.allCases)
   func staysInsideFrame(kind: PetKind) throws {
+    expectInsideFrame(try PetMood.allCases.map { try #require(pixels(kind, $0)) }, "\(kind)")
+  }
+
+  private static let looks =
+    PetStage.allCases.map { PetLook(stage: $0, finalForm: .longTalk) }
+    + [PetLook(stage: .final, finalForm: .shortTalk)]
+
+  @Test("PET-06: 段階と最終進化の姿ごとに絵が変わり、枠の上と左右の端に届かない", arguments: PetKind.allCases)
+  func stagesLookDifferent(kind: PetKind) throws {
+    let images = try Self.looks.map { try #require(pixels(kind, .idle, look: $0)) }
+    #expect(Set(images).count == Self.looks.count)
+    expectInsideFrame(images, "\(kind)")
+    #expect(Set(Self.looks.map(kind.formName)).count == Self.looks.count)
+  }
+
+  private func expectInsideFrame(_ images: [[UInt8]], _ comment: Comment) {
     // 下の端は体が枠の近くまであり、端の行にアンチエイリアスがかかるため見ない
     func alpha(_ pixels: [UInt8], x: Int, y: Int) -> UInt8 { pixels[(y * side + x) * 4 + 3] }
-    for mood in PetMood.allCases {
-      let drawn = try #require(pixels(kind, mood))
+    for drawn in images {
       let top = (0..<side).map { alpha(drawn, x: $0, y: 0) }
       let left = (0..<side).map { alpha(drawn, x: 0, y: $0) }
       let right = (0..<side).map { alpha(drawn, x: side - 1, y: $0) }
-      #expect((top + left + right).allSatisfy { $0 == 0 }, "\(kind) \(mood)")
+      #expect((top + left + right).allSatisfy { $0 == 0 }, comment)
     }
   }
 

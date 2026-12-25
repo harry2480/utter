@@ -16,6 +16,8 @@ struct PetView: View {
   var size: Double = PetSize.medium.points
   /// 自作のペット（#333）。組み込みのペットなら nil
   var custom: CustomPetID?
+  /// 段階ごとの見た目（PET-06）。`nil` ならふつうの姿。自作のペットの画像には効かない
+  var look: PetLook?
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.customPetImages) private var customPetImages
@@ -35,7 +37,7 @@ struct PetView: View {
         motionStart.flatMap { $0.mood == mood ? timeline.date.timeIntervalSince($0.date) : nil }
         ?? 0
       let pose = appearance.motion.pose(at: elapsed)
-      PetArtworkView(artwork: artwork, expression: appearance.expression)
+      PetArtworkView(artwork: artwork, expression: appearance.expression, look: look)
         .scaleEffect(x: 1, y: pose.squash, anchor: .bottom)
         .rotationEffect(.degrees(pose.rotationDegrees), anchor: .bottom)
         .offset(x: pose.offsetX * size, y: pose.offsetY * size)
@@ -51,11 +53,12 @@ struct PetView: View {
 private struct PetArtworkView: View {
   let artwork: PetArtwork
   let expression: PetExpression
+  let look: PetLook?
 
   var body: some View {
     switch artwork {
     case .figure(let kind):
-      PetFigureView(kind: kind, expression: expression)
+      PetFigureView(kind: kind, expression: expression, look: look)
     case .image(let image):
       Image(decorative: image, scale: 1)
         .resizable()
@@ -66,14 +69,16 @@ private struct PetArtworkView: View {
   }
 }
 
-/// ペットの絵。種類と顔つきが同じなら描き直さない
+/// ペットの絵。種類・顔つき・段階が同じなら描き直さない
 struct PetFigureView: View, Equatable {
   let kind: PetKind
   let expression: PetExpression
+  var look: PetLook?
 
   var body: some View {
     Canvas { context, canvasSize in
-      kind.figure.draw(expression, in: &context, side: min(canvasSize.width, canvasSize.height))
+      kind.draw(
+        expression, look: look, in: &context, side: min(canvasSize.width, canvasSize.height))
     }
   }
 }
@@ -224,6 +229,20 @@ struct PetFace {
         ForEach(PetMood.allCases, id: \.self) { mood in
           PetView(kind: kind, mood: mood)
         }
+      }
+    }
+  }
+  .padding(32)
+}
+
+#Preview("全種類・全段階") {
+  Grid(horizontalSpacing: 20, verticalSpacing: 16) {
+    ForEach(PetKind.allCases, id: \.self) { kind in
+      GridRow {
+        ForEach(PetStage.allCases, id: \.self) { stage in
+          PetView(kind: kind, mood: .idle, look: PetLook(stage: stage, finalForm: .longTalk))
+        }
+        PetView(kind: kind, mood: .idle, look: PetLook(stage: .final, finalForm: .shortTalk))
       }
     }
   }

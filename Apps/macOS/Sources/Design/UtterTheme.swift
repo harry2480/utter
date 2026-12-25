@@ -116,6 +116,20 @@ enum UtterTheme {
   static let slimeShine = Color(hex: 0xE6F6FF)
   /// スライムの線と目（体が青いため、ほかのペットより青寄りの暗い色）
   static let slimeInk = Color(hex: 0x1E3A5F)
+
+  // 段階ごとの飾り（PET-06）
+  /// 成熟期からの額のしるしと、長く話す姿の音符
+  static let petMark = Color(hex: 0x7DD3FC)
+  /// 成熟期からの胸の毛
+  static let petChest = Color(hex: 0xFFF9F0)
+  /// 長く話す姿の首巻き
+  static let petScarfLong = Color(hex: 0x1F6FB8)
+  /// こまめに話す姿の首巻き
+  static let petScarfShort = Color(hex: 0x7A5BD0)
+  /// 首巻きの留め具
+  static let petClasp = Color(hex: 0xF0C05A)
+  /// こまめに話す姿の双葉
+  static let petLeaf = Color(hex: 0x8FCB8A)
 }
 
 /// 本体ウィンドウの見出しの文字（#305）。各画面にフォントを直書きしない
