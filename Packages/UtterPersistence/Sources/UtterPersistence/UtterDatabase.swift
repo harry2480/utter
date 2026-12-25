@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 
-/// 辞書・使用量・任意の入力履歴・使用量と費用の統計・任意の質問の履歴・翻訳の履歴を保存する SQLite データベース（3章, TXT-03, AI-05, AI-08, 7章, ASK-08, TRN-12）。
+/// 辞書・使用量・任意の入力履歴・使用量と費用の統計・任意の質問の履歴・翻訳の履歴・ペットの育成の記録を保存する SQLite データベース（3章, TXT-03, AI-05, AI-08, 7章, ASK-08, TRN-12, PET-05）。
 ///
 /// 開くたびにスキーマ移行（マイグレーション）を適用する。テストは `inMemory()` を使う。
 /// iOS の入力履歴（iOS-HIST-05）は、同じスキーマを別のファイルとして開き、`inputHistory` 表だけを使う。
@@ -144,6 +144,33 @@ public struct UtterDatabase: Sendable {
     migrator.registerMigration("v9") { db in
       try db.alter(table: "translationHistory") { table in
         table.add(column: "followUps", .text)
+      }
+    }
+    // ペットの育成の記録（PET-05, PET-06）。数だけを残し、本文・入力先・時刻を持たない。使用量の統計（usageEvent）とは別に持つ
+    migrator.registerMigration("v10") { db in
+      try db.create(table: "petGrowth") { table in
+        table.column("petID", .text).primaryKey()
+        table.column("level", .integer).notNull()
+        table.column("experience", .integer).notNull()
+        table.column("bond", .integer).notNull()
+        table.column("stage", .integer).notNull()
+        table.column("finalForm", .text)
+        // 前の段階の見た目に戻しているときの段階。NULL なら今の段階の見た目
+        table.column("shownStage", .integer)
+        // 最終進化の姿を決める累計
+        table.column("characterCount", .integer).notNull()
+        table.column("inputCount", .integer).notNull()
+      }
+      // 利用者のポイント。1行だけ（id = 1）
+      try db.create(table: "petWallet") { table in
+        table.column("id", .integer).primaryKey().check { $0 == 1 }
+        table.column("points", .integer).notNull()
+      }
+      // 日ごとの量。日は記録した時点の端末の暦で区切る（YYYYMMDD）
+      try db.create(table: "petDay") { table in
+        table.column("dayIndex", .integer).primaryKey()
+        table.column("characterCount", .integer).notNull()
+        table.column("inputCount", .integer).notNull()
       }
     }
     return migrator
