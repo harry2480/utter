@@ -218,9 +218,14 @@ private struct PetOrnament {
       scarf,
       with: .color(form == .longTalk ? UtterTheme.petScarfLong : UtterTheme.petScarfShort),
       style: scale.lineWidth(0.06))
-    fill(
-      scale.ellipse(center: 0.5, scarfY + 0.07, width: 0.1, height: 0.1), UtterTheme.petClasp,
-      in: context)
+    if let robot = kind.figure as? RobotFigure {
+      // ロボは見分けになる胸のしるしを隠さないよう、留め具の代わりにする
+      robot.drawChestMark(in: context, scale: scale)
+    } else {
+      fill(
+        scale.ellipse(center: 0.5, scarfY + 0.07, width: 0.1, height: 0.1), UtterTheme.petClasp,
+        in: context)
+    }
 
     switch form {
     case .longTalk: drawNote(in: context)
@@ -254,10 +259,14 @@ private struct PetOrnament {
     // 頭の真ん中にアンテナがあるロボは、横に置く
     let x =
       switch kind {
-      case .robot, .starRobot, .pinkRobot: 0.33
+      case .robot, .starRobot, .pinkRobot: 0.28
       default: 0.5
       }
-    for (tipX, tipY) in [(x - 0.1, headY - 0.15), (x + 0.12, headY - 0.13)] {
+    // 2本のアンテナの間に置くモニターロボは、葉を細くする
+    let spread = kind == .monitorRobot ? 0.8 : 1
+    for (tipX, tipY) in [
+      (x - 0.1 * spread, headY - 0.15), (x + 0.12 * spread, headY - 0.13),
+    ] {
       var leaf = Path()
       leaf.move(to: scale.point(x, headY))
       leaf.addQuadCurve(to: scale.point(tipX, tipY), control: scale.point(tipX, headY - 0.02))
