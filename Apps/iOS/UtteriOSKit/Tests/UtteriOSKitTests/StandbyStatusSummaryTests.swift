@@ -96,7 +96,7 @@ struct StandbyStatusSummaryTests {
         == "キーボードが閉じた後も録音を続けています。キーボードに戻ってマイクを押すと止まります。最大10分で捨てます。")
     #expect(
       summary(standingBy: true, phase: .processing).text
-        == "認識と整形を行っています。終わると、また待機に戻ります。")
+        == "文字にして、文章を整えています。終わると、また待機に戻ります。")
     #expect(
       summary(standingBy: true, phase: .done).text
         == "結果をキーボードへ渡しました。入力欄を確かめてください。")

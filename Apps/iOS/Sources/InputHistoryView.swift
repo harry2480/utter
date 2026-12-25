@@ -77,7 +77,7 @@ private struct InputHistoryContent: View {
       }
     }
     .utterListStyle()
-    .searchable(text: $query, prompt: "整形後・認識したままの文で探す")
+    .searchable(text: $query, prompt: "整えた文・話したままの文で探す")
     .onChange(of: query) { _, newValue in
       copied = false
       Task { await model.search(newValue) }
@@ -145,14 +145,14 @@ private struct InputHistoryContent: View {
     } footer: {
       Text(
         """
-        オンにすると、このアプリで録音した結果とキーボードから録音した結果を、整形後の文・認識したままの文・日時とともに\
+        オンにすると、このアプリで録音した結果とキーボードから録音した結果を、整えた文・話したままの文・日時とともに\
         この iPhone の中だけに残します。音声は残しません。端末のバックアップにも含めず、外部へ送信しません。
         「閉じても録音を続ける」で続けた録音は、キーボードから入れるか「入っていた」を選んだときだけ残します。
         保存期間を過ぎた履歴は自動で消します。オフにすると、残した履歴はすべて消します。
         """
           + (offersKeyboardHistory
-            ? "\n「キーボードに履歴を出す」をオンにすると、整形後の文の最新20件だけを、キーボードと共有する場所に置きます"
-              + "（認識したままの文と、整形できなかった履歴は置きません）。キーボードの「履歴」から選んで入れられます。" : "")
+            ? "\n「キーボードに履歴を出す」をオンにすると、整えた文の最新20件だけを、キーボードと共有する場所に置きます"
+              + "（話したままの文と、整えられなかった履歴は置きません）。キーボードの「履歴」から選んで入れられます。" : "")
       )
     }
   }
@@ -200,9 +200,9 @@ private struct InputHistoryRow: View {
 
   private var outcomeLabel: String {
     switch entry.refinementOutcome {
-    case .notRefined: "整形できなかった"
-    case .raw: "Raw（整形なし）"
-    case .refined, nil: "整形した"
+    case .notRefined: "整えられなかった"
+    case .raw: "そのまま"
+    case .refined, nil: "整えた"
     }
   }
 
@@ -220,17 +220,17 @@ private struct InputHistoryRow: View {
         .foregroundStyle(Color.utterText)
         .lineLimit(6)
       if let raw = entry.rawText {
-        Text("認識したまま: \(raw)")
+        Text("話したまま: \(raw)")
           .font(.system(size: 13))
           .foregroundStyle(Color.utterSecondary)
           .lineLimit(4)
       }
       HStack {
-        Button(entry.refinementOutcome == .refined ? "整形後をコピー" : "文をコピー") {
+        Button(entry.refinementOutcome == .refined ? "整えた文をコピー" : "文をコピー") {
           copy(entry.text)
         }
         if let raw = entry.rawText {
-          Button("認識したままをコピー") { copy(raw) }
+          Button("話したままをコピー") { copy(raw) }
         }
       }
       .buttonStyle(.bordered)

@@ -49,7 +49,7 @@ struct RecordingScreenDisplayTests {
     let destination = ProcessingDestination(
       refinementFor: .raw, settings: settings(engine: .cloudAI, consented: true))
 
-    #expect(destination.name == "整形しない")
+    #expect(destination.name == "整えない")
   }
 
   @Test("AC-06: 同意していなければ、クラウド AI を選んでいても端末内で整形することを示す")
@@ -125,7 +125,7 @@ struct RecordingScreenDisplayTests {
   func rawRoutes(_ route: SessionRefinementRoute) {
     let destination = ProcessingDestination(refinementFor: .raw, route: route)
 
-    #expect(destination.name == "整形しない")
+    #expect(destination.name == "整えない")
     #expect(!destination.sendsText)
   }
 

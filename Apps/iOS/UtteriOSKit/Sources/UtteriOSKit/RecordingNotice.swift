@@ -57,7 +57,7 @@ public enum RecordingFailure: Hashable, Sendable {
     case .noSpeech: "音声を文字にできませんでした。"
     case .saveFailed: "結果を保存できませんでした。下の本文をコピーできます。"
     case .refinementFailed(let notice):
-      "\(notice.detail)ため、Claude で整形できず、入力していません。認識した文は下からコピーできます。"
+      "\(notice.detail)ため、Claude で整えられず、入力していません。認識した文は下からコピーできます。"
     case .revisionFailed(let notice):
       "\(notice.detail)ため、Claude で直せませんでした。直す前の文章はそのまま残っています。"
     case .revisionTargetMissing: "直す文章が見つかりませんでした（入れた・消されたなど）。"
@@ -74,7 +74,7 @@ public enum RecordingFailure: Hashable, Sendable {
 public enum RefinementNotice: Hashable, Sendable {
   /// 処理系にクラウド AI を選んでいるが、Claude への整形の送信に同意していない
   case consentNotGranted
-  /// クラウド整形の設定（モデル名など）を使えない
+  /// Claude で整える設定（モデル名など）を使えない
   case configurationUnavailable
   /// 同意しているが API キーが保存されていない
   case apiKeyNotSet
@@ -157,23 +157,23 @@ public enum RefinementNotice: Hashable, Sendable {
   public var message: String {
     // 同意していないのは失敗ではないため、変える場所を案内する
     if self == .consentNotGranted {
-      return "Claude への送信に同意していないため、端末内で整形しました。設定の「クラウド送信の同意」で変えられます。"
+      return "Claude への送信に同意していないため、端末内で整えました。設定の「クラウド送信の同意」で変えられます。"
     }
-    return "\(detail)ため、Claude では整形せず、端末内の整形（Local Basic）の結果を保存しました。"
+    return "\(detail)ため、Claude では整えず、端末内（Local Basic）で整えた結果を保存しました。"
   }
 
   /// Claude で整形しなかった理由（「〜ため」の前に置く形）
   public var detail: String {
     switch self {
     case .consentNotGranted: "Claude への送信に同意していない"
-    case .configurationUnavailable: "クラウド整形の設定（モデル名など）を使えなかった"
+    case .configurationUnavailable: "Claude で整える設定（モデル名など）を使えなかった"
     case .apiKeyNotSet: "Claude API キーが設定されていない"
     case .apiKeyUnavailable: "Claude API キーを読み出せなかった（端末のロック中など）"
     case .budgetUnavailable(.notConfigured): "単価表（通貨・更新日）が設定されていない"
     case .budgetUnavailable(.currencyMismatch): "月次予算と単価表の通貨が一致しない"
-    case .budgetUnavailable(.modelNotPriced): "整形に使うモデルの単価が単価表にない"
+    case .budgetUnavailable(.modelNotPriced): "文章を整えるモデルの単価が単価表にない"
     case .budgetUnavailable(.usageUnavailable): "推定費用の累計を読み書きできなかった"
-    case .budgetUnavailable(.previousRefinementInProgress): "前の整形の推定費用をまだ記録している"
+    case .budgetUnavailable(.previousRefinementInProgress): "前に整えた分の推定費用をまだ記録している"
     case .budgetUnavailable(.settingsChangedWhileChecking): "予算の確認中に月次予算か単価表が変わった"
     case .sensitiveInput: "機密入力と判定した（判定できない場合を含む）"
     case .budgetExceeded: "今月の予算の上限に達する"
@@ -181,7 +181,7 @@ public enum RefinementNotice: Hashable, Sendable {
     case .quotaExceeded: "Claude API の利用枠が不足している"
     case .timeout: "Claude の応答が時間内に返らなかった"
     case .networkUnavailable: "Claude に接続できなかった"
-    case .unusableResponse: "Claude の応答を整形結果として使えなかった"
+    case .unusableResponse: "Claude の応答を、整えた文として使えなかった"
     }
   }
 

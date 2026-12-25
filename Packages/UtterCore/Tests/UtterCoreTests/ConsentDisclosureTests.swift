@@ -32,8 +32,8 @@ struct ConsentDisclosureTests {
   func refinementSendsOnlyStyleAndTerms() {
     let disclosure = ConsentDisclosure(scope: .transmission(.textRefinement(.claude)))
 
-    #expect(disclosure.content.contains("スタイル区分"))
-    #expect(disclosure.content.contains("辞書語"))
+    #expect(disclosure.content.contains("文体の区分"))
+    #expect(disclosure.content.contains("辞書の語"))
     #expect(disclosure.notSent.contains("音声"))
   }
 
@@ -43,7 +43,7 @@ struct ConsentDisclosureTests {
 
     #expect(disclosure.content == "録音した音声")
     #expect(disclosure.destination == "OpenAI（音声認識 API）")
-    #expect(disclosure.notSent.contains("辞書語"))
+    #expect(disclosure.notSent.contains("辞書の語"))
   }
 
   @Test("AC-06: 文言は同意対象だけで決まり、同意の状態によって変わらない")

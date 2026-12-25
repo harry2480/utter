@@ -286,7 +286,7 @@ public enum RefinementSettingsIssue: Hashable, Sendable {
   public var message: String {
     switch self {
     case .refinementModelEmpty:
-      "整形用モデル名を入力してください。"
+      "文章を整えるモデル名を入力してください。"
     case .budgetLimit:
       "月次予算は 0 以上の数を半角で入力してください（桁区切りなし）。"
     case .currencyCode:
@@ -320,7 +320,7 @@ public enum RefinementSettingsNotice: Hashable, Sendable {
     case .priceUpdatedOnNotSet:
       "単価表の更新日が未設定のため、費用を推定できません。推定できない間は Claude へ送信しません。"
     case .refinementModelNotInPriceTable:
-      "単価表に整形用モデルがないため、費用を推定できません。推定できない間は Claude へ送信しません。"
+      "文章を整えるモデルが単価表にないため、費用を推定できません。推定できない間は Claude へ送信しません。"
     }
   }
 }

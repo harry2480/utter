@@ -94,7 +94,7 @@ struct CloudRefinementTests {
   func consentNoticeMessage() {
     let message = RefinementNotice.consentNotGranted.message
     #expect(message.contains("クラウド送信の同意"))
-    #expect(message.contains("端末内で整形しました"))
+    #expect(message.contains("端末内で整えました"))
   }
 
   @Test("AI-03, iOS-10: 処理系に Local Basic を選んでいれば、同意・API キー・予算があっても送信しない")

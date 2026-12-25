@@ -70,7 +70,7 @@ public struct StandbyStatusSummary: Hashable, Sendable {
     case .recording:
       return "キーボードの操作で録音の途中です。終わると、また待機に戻ります。"
     case .processing:
-      return "認識と整形を行っています。終わると、また待機に戻ります。"
+      return "文字にして、文章を整えています。終わると、また待機に戻ります。"
     case .done:
       return "結果をキーボードへ渡しました。入力欄を確かめてください。"
     case .failed:
@@ -90,11 +90,11 @@ public struct StandbyStatusSummary: Hashable, Sendable {
     case .deviceLocked: "画面がロックされたため、録音を捨てました。"
     case .noSpeech: "話した内容を認識できませんでした。"
     case .processingFailed: "文字にできませんでした。"
-    case .refinementNotConfigured: "Claude の設定（同意・API キー・予算の単価表など）が足りないため、整形していません。"
-    case .refinementFailed: "Claude で整形できなかったため、入力していません。"
+    case .refinementNotConfigured: "Claude の設定（同意・API キー・予算の単価表など）が足りないため、整えていません。"
+    case .refinementFailed: "Claude で整えられなかったため、入力していません。"
     case .revisionFailed: "Claude で直せなかったため、直す前の文章のままにしました。"
     case .revisionTargetMissing: "直す文章が見つかりませんでした。"
-    case .composeUnavailable: "Compose を使えない（同意・API キー）ため、録音しませんでした。"
+    case .composeUnavailable: "「話して文章を作る」を使えない（同意・API キー）ため、録音しませんでした。"
     }
   }
 }
