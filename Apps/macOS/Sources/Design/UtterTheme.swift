@@ -198,6 +198,18 @@ enum UtterTheme {
   static let petClasp = Color(hex: 0xF0C05A)
   /// こまめに話す姿の双葉
   static let petLeaf = Color(hex: 0x8FCB8A)
+  /// 森のたまごの殻と模様（PET-07）
+  static let eggForest = Color(hex: 0xDDEFC8)
+  static let eggForestPattern = Color(hex: 0x86B96B)
+  /// 空のたまごの殻と模様
+  static let eggSky = Color(hex: 0xD6ECFB)
+  static let eggSkyPattern = Color(hex: 0x74B4E3)
+  /// お祝いのたまごの殻と模様
+  static let eggCelebration = Color(hex: 0xFFE6BF)
+  static let eggCelebrationPattern = Color(hex: 0xEE8F6A)
+  /// ことばのたまごの殻と模様
+  static let eggWord = Color(hex: 0xE6DEFB)
+  static let eggWordPattern = Color(hex: 0x9A83DB)
 }
 
 /// 本体ウィンドウの見出しの文字（#305）。各画面にフォントを直書きしない

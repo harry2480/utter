@@ -16,10 +16,13 @@ final class PetGrowthModel {
     /// どのペットの記録か
     var petID: String
     var record = PetGrowthRecord()
-    var points = 0
+    /// ポイントと、温めているたまご・出会ったペット（PET-07）
+    var eggs = PetEggProgress()
     /// 今日入れた文字数と回数
     var todayCharacters = 0
     var todayInputs = 0
+
+    var points: Int { eggs.points }
 
     /// 記録の組み込みのペット。自作のペットなら `nil`（絵が1つなので進化しない）
     var kind: PetKind? {
@@ -53,12 +56,23 @@ final class PetGrowthModel {
     case removal
     /// 進化と、見た目の姿の変更
     case change
+    /// たまごを手に入れる・かえす（PET-07）
+    case egg
   }
 
   /// 直前の操作に失敗したか。次の操作か読み直しで消える
   private(set) var failure: Failure?
   /// 直前の進化。読み直し・見た目の変更で消える
   private(set) var evolution: PetAndLook?
+  /// たまごの操作の結果（PET-07）
+  enum EggNotice: Equatable {
+    case obtained(PetEggKind)
+    /// 生まれたペットの識別子
+    case hatched(String)
+  }
+
+  /// 直前のたまごの操作の結果。次の操作か読み直しで消える
+  private(set) var eggNotice: EggNotice?
 
   private let settings: @MainActor () -> AppSettings
   private let openStore: @Sendable () async throws -> PetGrowthStore
@@ -137,6 +151,32 @@ final class PetGrowthModel {
   private func clearNotices() {
     failure = nil
     evolution = nil
+    eggNotice = nil
+  }
+
+  /// 出会ったペット（PET-07）。まだ読んでいなければ空
+  var metPetIDs: Set<String> {
+    if case .loaded(let snapshot) = state { snapshot.eggs.metPetIDs } else { [] }
+  }
+
+  /// たまごを手に入れる（PET-07）。条件に届いていなければ何も変わらない
+  func obtainEgg(_ kind: PetEggKind) async {
+    clearNotices()
+    enqueue(
+      { try $0.obtainEgg(kind) },
+      onSuccess: { model, obtained in model.eggNotice = obtained ? .obtained(kind) : nil },
+      onFailure: { $0.failure = .egg })
+    await lastJob?.value
+  }
+
+  /// たまごをかえす（PET-07）。まだかえらなければ何も変わらない
+  func hatch(_ egg: PetEgg) async {
+    clearNotices()
+    enqueue(
+      { try $0.hatchEgg(id: egg.id) },
+      onSuccess: { model, petID in model.eggNotice = petID.map(EggNotice.hatched) },
+      onFailure: { $0.failure = .egg })
+    await lastJob?.value
   }
 
   /// 育成の記録をすべて消す（「育成の記録を消す」）。使用量の統計・ペットの設定・自作の画像は消さない
@@ -152,8 +192,9 @@ final class PetGrowthModel {
   }
 
   /// 前の仕事の後に `job` を行い、終わったら画面の値を読み直す
-  private func enqueue(
-    _ job: @escaping @Sendable (PetGrowthStore) throws -> Void,
+  private func enqueue<Value: Sendable>(
+    _ job: @escaping @Sendable (PetGrowthStore) throws -> Value,
+    onSuccess: @escaping @MainActor (PetGrowthModel, Value) -> Void = { _, _ in },
     onFailure: @escaping @MainActor (PetGrowthModel) -> Void = { _ in }
   ) {
     let previous = lastJob
@@ -164,12 +205,12 @@ final class PetGrowthModel {
       let petID = Self.recordID(settings().petID)
       let today = UsageDate(now(), in: calendar)
       let result = await Task.detached(priority: .utility) {
-        () -> (failed: Bool, snapshot: Snapshot?) in
-        guard let store = try? await openStore() else { return (true, nil) }
-        let failed = (try? job(store)) == nil
-        return (failed, try? Self.snapshot(store, petID: petID, today: today))
+        () -> (value: Value?, snapshot: Snapshot?) in
+        guard let store = try? await openStore() else { return (nil, nil) }
+        let value = try? job(store)
+        return (value, try? Self.snapshot(store, petID: petID, today: today))
       }.value
-      if result.failed { onFailure(self) }
+      if let value = result.value { onSuccess(self, value) } else { onFailure(self) }
       state = result.snapshot.map(State.loaded) ?? .unavailable
     }
   }
@@ -179,7 +220,7 @@ final class PetGrowthModel {
   ) throws -> Snapshot {
     let day = try today.flatMap { try store.days(from: $0, through: $0).first }
     return Snapshot(
-      petID: petID, record: try store.record(for: petID), points: try store.points(),
+      petID: petID, record: try store.record(for: petID), eggs: try store.eggProgress(),
       todayCharacters: day?.characterCount ?? 0, todayInputs: day?.inputCount ?? 0)
   }
 }

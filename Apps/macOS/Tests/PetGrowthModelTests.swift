@@ -70,6 +70,41 @@ struct PetGrowthModelTests {
     #expect(try store.points() == 0)
   }
 
+  @Test("PET-07: たまごを交換してかえすと、生まれたペットが出て、一覧から選べるようになる")
+  func hatchesEgg() async throws {
+    #expect(!PetKind.selectable(metPetIDs: model.metPetIDs, selected: .dog).contains(.rabbit))
+    model.recordInput(characterCount: 60 * 1_700)
+    await model.obtainEgg(.sky)
+    #expect(model.eggNotice == .obtained(.sky))
+    await model.obtainEgg(.forest)
+    #expect(model.eggNotice == nil)
+    await model.removeAll()
+    model.recordInput(characterCount: 60 * 1_700)
+    await model.obtainEgg(.forest)
+    #expect(snapshot?.points == 900)
+    let egg = try #require(snapshot?.eggs.eggs.first)
+    await model.hatch(egg)
+    #expect(model.eggNotice == nil)
+
+    for _ in 0..<20 { model.recordInput(characterCount: 1) }
+    await model.hatch(egg)
+    #expect(model.eggNotice == .hatched(PetKind.rabbit.rawValue))
+    #expect(PetKind.selectable(metPetIDs: model.metPetIDs, selected: .dog).contains(.rabbit))
+    await model.reload()
+    #expect(model.eggNotice == nil)
+  }
+
+  @Test("PET-07: 最初から選べるペットと選んでいるペットは、出会っていなくても一覧に出る")
+  func selectableKinds() {
+    let kinds = PetKind.selectable(metPetIDs: [], selected: .owl)
+    #expect(kinds.contains(.cat) && kinds.contains(.owl))
+    #expect(!kinds.contains(.fox))
+    // たまごから生まれるペットは、全部が組み込みの種類にある
+    for petID in PetEggKind.allCases.flatMap(\.petIDs) {
+      #expect(PetKind(rawValue: petID) != nil)
+    }
+  }
+
   @Test("PET-05: 記録を開けなければ、読めないことと消せなかったことを出す")
   func reportsUnavailableStore() async {
     let model = PetGrowthModel(

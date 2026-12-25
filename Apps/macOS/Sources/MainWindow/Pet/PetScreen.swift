@@ -34,10 +34,15 @@ struct PetScreen: View {
 
       PetGrowthSection(model: growth, isPetEnabled: state.isEnabled)
 
+      if case .loaded(let snapshot) = growth.state {
+        PetEggSection(model: growth, progress: snapshot.eggs)
+      }
+
       VStack(alignment: .leading, spacing: UtterSpacing.medium) {
         UtterSectionHeader(title: "ペット", subtitle: "表示するペットを選びます")
         PetChoiceGrid(
-          kinds: PetKind.allCases, customPets: model.customPets,
+          kinds: PetKind.selectable(metPetIDs: growth.metPetIDs, selected: state.kind),
+          customPets: model.customPets,
           selectedKind: state.selectedKind(customPets: model.customPets),
           selectedCustom: state.selectedCustom(customPets: model.customPets),
           canCreate: model.canUseCustomPets,
