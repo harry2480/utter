@@ -9,19 +9,23 @@ struct PanelSettingsOpenerConnection: ViewModifier {
   let opener: PanelSettingsOpener
   let navigation: MainWindowNavigation
   let settingsNavigation: SettingsNavigation
+  let settingsModel: SettingsModel
   let usageStatistics: UsageStatisticsModel
   @Environment(\.openWindow) private var openWindow
 
   func body(content: Content) -> some View {
     content.onAppear {
       opener.handler = {
-        [openWindow, navigation, settingsNavigation, usageStatistics] destination in
+        [openWindow, navigation, settingsNavigation, settingsModel, usageStatistics] destination in
         switch destination {
         case .consent:
           navigation.showSettings(.ai, in: settingsNavigation)
           openWindow(id: MainWindowScene.windowID)
           Task {
             await settingsNavigation.showClaudeConsent {
+              // 料金と使用量は読み終えると背が伸びるため、送った位置がずれないよう先に読んでおく。
+              // 開いた画面の読み込みと重なると、先に始めたほうの結果は捨てられるため、読み終えるまで繰り返す
+              while settingsModel.cost == .loading { await settingsModel.refreshCost() }
               if usageStatistics.state == .loading { await usageStatistics.reload() }
             }
           }

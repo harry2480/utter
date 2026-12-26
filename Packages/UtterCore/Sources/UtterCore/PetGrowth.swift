@@ -28,8 +28,7 @@ public enum PetFinalForm: String, Codable, Hashable, Sendable, CaseIterable {
 
   /// これまでの音声入力の合計から決める。1回あたりの平均が 130 文字以上なら `longTalk`
   public init(totalCharacters: Int, inputCount: Int) {
-    let average = inputCount > 0 ? Double(totalCharacters) / Double(inputCount) : 0
-    self = average >= 130 ? .longTalk : .shortTalk
+    self = inputCount > 0 && totalCharacters / inputCount >= 130 ? .longTalk : .shortTalk
   }
 }
 
@@ -107,6 +106,8 @@ public struct PetGrowth: Hashable, Sendable {
       experience -= experienceForNextLevel
       level += 1
     }
+    // これ以上レベルが上がらないときも、保存した値から作るときと同じ上限に収める
+    experience = min(experience, experienceForNextLevel - 1)
     return level - before
   }
 

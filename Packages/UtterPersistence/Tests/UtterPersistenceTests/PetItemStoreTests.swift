@@ -52,9 +52,12 @@ struct PetItemStoreTests {
     #expect(try store.feed(.cake, petID: "cat"))
     #expect(try store.points() == 1_850)
     #expect(try store.record(for: "cat").growth.bond == bond + 15)
-    while try store.record(for: "cat").growth.bond < PetGrowth.maximumBond {
-      #expect(try store.feed(.cake, petID: "cat"))
+    // 1回で1以上増えるので、多くても上限の回数で届く
+    for _ in 0..<PetGrowth.maximumBond
+    where try store.record(for: "cat").growth.bond < PetGrowth.maximumBond {
+      try #require(try store.feed(.cake, petID: "cat"))
     }
+    #expect(try store.record(for: "cat").growth.bond == PetGrowth.maximumBond)
     let points = try store.points()
     #expect(try !store.feed(.cookie, petID: "cat"))
     #expect(try store.points() == points)
