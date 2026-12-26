@@ -73,7 +73,7 @@ extension PetGrowthStore {
     try db.execute(sql: "UPDATE petWallet SET points = points - ?", arguments: [points])
   }
 
-  private static func itemProgress(in db: Database) throws -> PetItemProgress {
+  static func itemProgress(in db: Database) throws -> PetItemProgress {
     let days = try Row.fetchAll(db, sql: "SELECT * FROM petDay")
     return PetItemProgress(
       points: try Int.fetchOne(db, sql: "SELECT points FROM petWallet") ?? 0,
