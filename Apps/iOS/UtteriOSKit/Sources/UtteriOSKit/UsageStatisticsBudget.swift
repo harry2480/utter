@@ -17,7 +17,8 @@ extension UsageStatisticsModel {
   /// 「料金」に出す、選んだ期間の金額（AI-05, AI-08）。月の上限を決めていなくても出す。
   ///
   /// 今月で、上限の通貨の推定費用を出せるときは、統計の合計と、上限の判定に使う今月の合計の大きいほうを出す。
-  /// 統計を消すと前者だけが減り、上限を決める前に使った分は後者に入らないため
+  /// 統計を消すと前者だけが減り、上限を決める前に使った分は後者に入らないため。
+  /// 両方に入った分を見分けられないので足さない。どちらかにしかない分があると少なく出ることを、画面に書く
   public func costOverview(
     _ report: UsageStatisticsReport, progress: MonthlyBudgetProgress?
   ) -> UsageCostOverview {
