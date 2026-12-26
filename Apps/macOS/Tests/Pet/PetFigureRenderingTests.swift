@@ -102,6 +102,19 @@ struct PetFigureRenderingTests {
     #expect(drawn[index + 1] < 130)
   }
 
+  @Test("PET-08: 頭に何か付けると、最終進化の頭の飾りを出さない", arguments: PetKind.allCases)
+  func headItemHidesFinalOrnament(kind: PetKind) throws {
+    // 最終進化の2つの姿は首巻きの色も違うため、首より上だけを比べる
+    func head(_ form: PetFinalForm, _ outfit: Set<PetItem>) throws -> [UInt8] {
+      let look = PetLook(stage: .final, finalForm: form, outfit: outfit)
+      let drawn = try #require(pixels(kind, .idle, look: look))
+      expectInsideFrame([drawn], "\(kind) \(form)")
+      return Array(drawn.prefix(side * 40 * 4))
+    }
+    #expect(try head(.longTalk, [.beret]) == head(.shortTalk, [.beret]))
+    #expect(try head(.longTalk, [.cushion]) != head(.shortTalk, [.cushion]))
+  }
+
   private func expectInsideFrame(_ images: [[UInt8]], _ comment: Comment) {
     // 下の端は体が枠の近くまであり、端の行にアンチエイリアスがかかるため見ない
     func alpha(_ pixels: [UInt8], x: Int, y: Int) -> UInt8 { pixels[(y * side + x) * 4 + 3] }
