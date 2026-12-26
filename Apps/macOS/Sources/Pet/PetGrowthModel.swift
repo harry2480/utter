@@ -88,7 +88,8 @@ final class PetGrowthModel {
   /// アイテムとおやつの操作の結果（PET-08）
   enum ItemNotice: Equatable {
     case purchased(PetItem)
-    case fed(PetSnack)
+    /// あげたペットと、あげた後の親密度。選び直した後に、別のペットの結果として出さないため
+    case fed(PetSnack, petID: String, bond: Int)
   }
 
   /// 報酬を受け取った結果（PET-09）
@@ -214,7 +215,7 @@ final class PetGrowthModel {
     clearNotices()
     enqueue(
       { try $0.purchase(item) },
-      onSuccess: { model, done in model.itemNotice = done ? .purchased(item) : nil },
+      onSuccess: { model, done in if done { model.itemNotice = .purchased(item) } },
       onFailure: { $0.failure = .item })
     await lastJob?.value
   }
@@ -239,8 +240,13 @@ final class PetGrowthModel {
   func feed(_ snack: PetSnack, petID: String) async {
     clearNotices()
     enqueue(
-      { try $0.feed(snack, petID: petID) },
-      onSuccess: { model, done in model.itemNotice = done ? .fed(snack) : nil },
+      { store in
+        try store.feed(snack, petID: petID) ? store.record(for: petID).growth.bond : nil
+      },
+      // 続けて押した2回目が足りずに断られても、1回目の結果は残す
+      onSuccess: { model, bond in
+        if let bond { model.itemNotice = .fed(snack, petID: petID, bond: bond) }
+      },
       onFailure: { $0.failure = .item })
     await lastJob?.value
   }

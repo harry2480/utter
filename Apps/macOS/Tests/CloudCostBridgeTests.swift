@@ -98,6 +98,20 @@ struct CloudCostBridgeTests {
     }
   }
 
+  @Test("AI-05: 推定費用の累計を保存したら1回知らせる")
+  func notifiesAfterRecording() async throws {
+    let store = MonthlyUsageStore(database: try UtterDatabase.inMemory())
+    let configuration = try configuration(try settings(limit: 1))
+    try await confirmation { recorded in
+      let budgetGuard = try CloudCostBridge.makeBudgetGuard(
+        configuration: configuration, usageStore: store, didRecord: { recorded() })
+      let usage = TokenUsage(inputTokens: 100_000, outputTokens: 0)
+      let reservation = try await budgetGuard.reserve(
+        model: "model-a", expectedUsage: usage, in: configuration.month)
+      await budgetGuard.settle(reservation, actualUsage: usage)
+    }
+  }
+
   // MARK: 上限なしと円の予算（AI-04, AI-05 の macOS の例外）
 
   @Test("AI-04: 月次予算が未設定なら上限なしの予算にする")
