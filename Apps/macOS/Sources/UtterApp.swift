@@ -103,7 +103,8 @@ struct UtterApp: App {
         .modifier(
           PanelSettingsOpenerConnection(
             opener: composition.settingsOpener, navigation: Self.mainWindowNavigation,
-            settingsNavigation: settings.navigation, usageStatistics: settings.usageStatistics))
+            settingsNavigation: settings.navigation, settingsModel: settings.model,
+            usageStatistics: settings.usageStatistics))
     }
     .menuBarExtraStyle(.window)
     // 機能ごとの画面。1機能1行で、関係する機能の近くに足す

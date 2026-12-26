@@ -17,7 +17,7 @@ struct PetGoalSection: View {
           + "ミッションも実績も、ペットを表示している間の音声入力だけを数えます")
       missionCard("今日", missions: PetMission.allCases.filter { !$0.isWeekly })
       missionCard("今週（月曜から）", missions: PetMission.allCases.filter(\.isWeekly))
-      if case .mission = model.goalNotice, let notice { caption(notice) }
+      if !isAchievementNotice, let notice { caption(notice) }
       UtterSectionHeader(
         title: "実績",
         subtitle:
@@ -28,12 +28,16 @@ struct PetGoalSection: View {
           achievementRow(achievement)
         }
       }
-      if case .achievement = model.goalNotice, let notice { caption(notice) }
+      if isAchievementNotice, let notice { caption(notice) }
     }
     // 離れた場所に文が増えるだけなので、VoiceOver では読み上げる
     .onChange(of: model.goalNotice) {
       if let notice { AccessibilityNotification.Announcement(notice).post() }
     }
+  }
+
+  private var isAchievementNotice: Bool {
+    if case .achievement = model.goalNotice { true } else { false }
   }
 
   private var notice: String? {
@@ -42,6 +46,8 @@ struct PetGoalSection: View {
       "「\(achievement.displayName)」の報酬 \(achievement.points.formatted()) ポイントを受け取りました"
     case .mission(let mission):
       "「\(mission.displayName)」の報酬 \(mission.points) ポイントと経験値 \(mission.experience) を受け取りました"
+    case .expired(let mission):
+      "\(mission.isWeekly ? "週" : "日付")が変わったため、「\(mission.displayName)」の報酬は受け取れませんでした"
     case nil: nil
     }
   }
