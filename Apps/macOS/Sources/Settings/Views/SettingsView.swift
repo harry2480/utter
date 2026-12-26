@@ -122,13 +122,13 @@ struct SettingsView: View {
 
   /// 見つけた項目がある場所を開く
   private func open(_ item: SettingsSearchItem) {
-    let searchText = navigation.searchText
     Task {
-      // 使用量は読み終えると背が伸びるため、下のまとまりへ送った位置がずれないよう、先に読んでおく
-      if item.tab == .ai, usageStatistics.state == .loading { await usageStatistics.reload() }
-      // 読む間に打ち直した・ほかのタブを選んだ・設定を離れたなら、移らない
-      guard navigation.searchText == searchText else { return }
-      navigation.show(item)
+      await navigation.show(item) {
+        // 料金と使用量は読み終えると背が伸びるため、下のまとまりへ送った位置がずれないよう、先に読んでおく
+        guard item.tab == .ai else { return }
+        if model.cost == .loading { await model.refreshCost() }
+        if usageStatistics.state == .loading { await usageStatistics.reload() }
+      }
     }
   }
 

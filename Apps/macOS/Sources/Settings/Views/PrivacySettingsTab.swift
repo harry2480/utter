@@ -92,7 +92,7 @@ struct PrivacySettingsTab: View {
   ].joined()
 
   /// 履歴をオフにしているときの説明。オフにしても前の履歴は自動では消えない（TRN-12, ASK-08）
-  static let historyOffCaption = "新しくは残しません。前の履歴があれば、消すか期限が来るまで残ります。"
+  static let historyOffCaption = "新しくは残しません。前の履歴は、消すまで残ります。期限を過ぎたものは、次の起動で消えます。"
 
   /// AC-06, CTX-03: 翻訳・質問・声で編集で送るもの
   static let requestCaption =

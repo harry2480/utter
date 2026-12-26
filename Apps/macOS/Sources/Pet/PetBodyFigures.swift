@@ -41,7 +41,7 @@ extension PetOutfitPainter {
       drawBody(&mask)
     }
     if let torso { context.clip(to: torso) }
-    // ことだまは吹き出しの形で下が細いため、服を上げて着せる
+    // ことだまは吹き出しの形で下が細いため、服を上げて着せる。話しかけの点は服の下に隠れる
     if kind == .kotodama { context.translateBy(x: 0, y: scale.side * -0.09) }
     switch item {
     case .hoodie:

@@ -14,7 +14,7 @@ enum AskMessage {
     case .apiKeyRejected:
       "Claude API キーが受け付けられませんでした。API キーを確かめてください。"
     case .budgetExceeded:
-      "今月の料金が月の上限に達するため、送りませんでした。"
+      "今月の料金（推定）が月の上限に達するため、送りませんでした。"
     case .budgetUnavailable:
       "月の上限に収まるかを確かめられないため、送りませんでした。設定の「AIと料金」で、月の上限・モデルの単価・為替レートを確かめてください。"
     case .cloudUnavailable:
