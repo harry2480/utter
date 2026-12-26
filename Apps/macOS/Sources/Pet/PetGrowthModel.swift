@@ -25,6 +25,12 @@ final class PetGrowthModel {
     var todayInputs = 0
 
     var points: Int { eggs.points }
+    /// 使えるアイテムと条件の値（PET-08）
+    var items = PetItemProgress()
+    /// 記録のペットが付けているアイテム（PET-08）
+    var outfit: Set<PetItem> = []
+
+    var look: PetLook { PetLook(record: record, outfit: outfit) }
 
     /// 記録の組み込みのペット。自作のペットなら `nil`（絵が1つなので進化しない）
     var kind: PetKind? {
@@ -60,6 +66,8 @@ final class PetGrowthModel {
     case change
     /// たまごを手に入れる・かえす（PET-07）
     case egg
+    /// 着せ替え・アイテムの交換・おやつ（PET-08）
+    case item
   }
 
   /// 直前の操作に失敗したか。次の操作か読み直しで消える
@@ -73,6 +81,15 @@ final class PetGrowthModel {
     case hatched(String)
   }
 
+  /// アイテムとおやつの操作の結果（PET-08）
+  enum ItemNotice: Equatable {
+    case purchased(PetItem)
+    /// あげたペットと、あげた後の親密度。選び直した後に、別のペットの結果として出さないため
+    case fed(PetSnack, petID: String, bond: Int)
+  }
+
+  /// 直前のアイテムとおやつの操作の結果。次の操作か読み直しで消える
+  private(set) var itemNotice: ItemNotice?
   /// 直前のたまごの操作の結果。次の操作か読み直しで消える
   private(set) var eggNotice: EggNotice?
 
@@ -124,7 +141,7 @@ final class PetGrowthModel {
 
   private static func shown(_ state: State) -> PetAndLook? {
     guard case .loaded(let snapshot) = state, snapshot.kind != nil else { return nil }
-    return PetAndLook(petID: snapshot.petID, look: PetLook(record: snapshot.record))
+    return PetAndLook(petID: snapshot.petID, look: snapshot.look)
   }
 
   /// 次の段階へ進める（PET-06）。条件に届いていなければ何も変わらない
@@ -138,7 +155,7 @@ final class PetGrowthModel {
     if case .loaded(let snapshot) = state, snapshot.petID == petID,
       snapshot.record.growth.stage > stage
     {
-      evolution = PetAndLook(petID: petID, look: PetLook(record: snapshot.record))
+      evolution = PetAndLook(petID: petID, look: snapshot.look)
     }
   }
 
@@ -154,6 +171,48 @@ final class PetGrowthModel {
     failure = nil
     evolution = nil
     eggNotice = nil
+    itemNotice = nil
+  }
+
+  /// アイテムをポイントと交換する（PET-08）。足りなければ何も変わらない
+  func purchase(_ item: PetItem) async {
+    clearNotices()
+    enqueue(
+      { try $0.purchase(item) },
+      onSuccess: { model, done in if done { model.itemNotice = .purchased(item) } },
+      onFailure: { $0.failure = .item })
+    await lastJob?.value
+  }
+
+  /// アイテムを付け外しする（PET-08）
+  /// - Parameter petID: 画面に出している記録のペット
+  func setItem(_ item: PetItem, isEquipped: Bool, petID: String) async {
+    clearNotices()
+    enqueue(
+      { store in
+        if isEquipped {
+          try store.equip(item, petID: petID)
+        } else {
+          try store.unequip(item.slot, petID: petID)
+        }
+      }, onFailure: { $0.failure = .item })
+    await lastJob?.value
+  }
+
+  /// おやつをあげる（PET-08）。足りない・親密度が上限なら何も変わらない
+  /// - Parameter petID: 画面に出している記録のペット
+  func feed(_ snack: PetSnack, petID: String) async {
+    clearNotices()
+    enqueue(
+      { store in
+        try store.feed(snack, petID: petID) ? store.record(for: petID).growth.bond : nil
+      },
+      // 続けて押した2回目が足りずに断られても、1回目の結果は残す
+      onSuccess: { model, bond in
+        if let bond { model.itemNotice = .fed(snack, petID: petID, bond: bond) }
+      },
+      onFailure: { $0.failure = .item })
+    await lastJob?.value
   }
 
   /// 出会ったペット（PET-07）。まだ読んでいなければ空
@@ -224,7 +283,8 @@ final class PetGrowthModel {
     return Snapshot(
       petID: petID, record: try store.record(for: petID), eggs: try store.eggProgress(),
       records: try store.records(),
-      todayCharacters: day?.characterCount ?? 0, todayInputs: day?.inputCount ?? 0)
+      todayCharacters: day?.characterCount ?? 0, todayInputs: day?.inputCount ?? 0,
+      items: try store.itemProgress(), outfit: try store.outfit(for: petID))
   }
 }
 

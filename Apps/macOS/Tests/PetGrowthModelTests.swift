@@ -94,6 +94,51 @@ struct PetGrowthModelTests {
     #expect(model.eggNotice == nil)
   }
 
+  @Test("PET-08: 交換したアイテムを付けると姿が変わり、外すと戻る")
+  func wearsItem() async throws {
+    model.recordInput(characterCount: 60 * 400)
+    let petID = PetKind.dog.rawValue
+    await model.setItem(.beret, isEquipped: true, petID: petID)
+    #expect(snapshot?.outfit == [])
+    await model.purchase(.beret)
+    #expect(model.itemNotice == .purchased(.beret))
+    #expect(snapshot?.points == 80)
+
+    var changes = 0
+    model.onLookChange = { changes += 1 }
+    await model.setItem(.beret, isEquipped: true, petID: petID)
+    #expect(model.look(for: petID)?.outfit == [.beret])
+    #expect(changes == 1)
+    await model.setItem(.beret, isEquipped: false, petID: petID)
+    #expect(model.look(for: petID)?.outfit == [])
+  }
+
+  @Test("PET-08: おやつをあげると、ポイントを使って親密度が増える")
+  func feedsSnack() async throws {
+    model.recordInput(characterCount: 60 * 100)
+    await model.reload()
+    let bond = try #require(snapshot?.record.growth.bond)
+    await model.feed(.fish, petID: PetKind.dog.rawValue)
+    #expect(model.itemNotice == .fed(.fish, petID: PetKind.dog.rawValue, bond: bond + 7))
+    #expect(snapshot?.record.growth.bond == bond + 7)
+    #expect(snapshot?.points == 40)
+    await model.feed(.fish, petID: PetKind.dog.rawValue)
+    #expect(model.itemNotice == nil)
+  }
+
+  @Test("PET-08: おやつを続けて押し、2回目が足りずに断られても、1回目の結果を残す")
+  func keepsNoticeOfFirstFeeding() async {
+    let petID = PetKind.dog.rawValue
+    model.recordInput(characterCount: 60 * 100)
+    async let first: Void = model.feed(.fish, petID: petID)
+    async let second: Void = model.feed(.fish, petID: petID)
+    _ = await (first, second)
+    #expect(snapshot?.points == 40)
+    #expect(
+      model.itemNotice
+        == .fed(.fish, petID: petID, bond: snapshot?.record.growth.bond ?? 0))
+  }
+
   @Test("PET-07: 最初から選べるペットと選んでいるペットは、出会っていなくても一覧に出る")
   func selectableKinds() {
     let kinds = PetKind.selectable(metPetIDs: [], selected: .owl)
