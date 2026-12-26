@@ -296,17 +296,13 @@ final class PetGrowthModel {
   func saveRoom() async {
     guard let room = roomEditor?.room else { return }
     clearNotices()
-    let message = "部屋を保存できませんでした。もう一度試してください"
+    let text = "部屋を保存できませんでした。もう一度試してください"
     enqueue(
       { try $0.save(room) },
       onSuccess: { model, done in
-        if done {
-          model.roomEditor = nil
-        } else {
-          model.roomEditor?.notify(message, isFailure: true)
-        }
+        if done { model.roomEditor = nil } else { model.roomEditor?.notify(text, isFailure: true) }
       },
-      onFailure: { $0.roomEditor?.notify(message, isFailure: true) })
+      onFailure: { $0.roomEditor?.notify(text, isFailure: true) })
     await lastJob?.value
   }
 
