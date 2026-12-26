@@ -153,7 +153,7 @@ enum TranslationMessage {
       "Claude API キーが保存されていないため、送信しませんでした。翻訳には Claude API キーが要ります。"
     case .apiKeyUnavailable: "Claude API キーを読み出せないため、送信しませんでした。"
     case .apiKeyRejected: "Claude API キーが受け付けられませんでした。保存したキーを確かめてください。"
-    case .budgetExceeded: "今月の料金が月の上限に達するため、送信しませんでした。"
+    case .budgetExceeded: "今月の料金（推定）が月の上限に達するため、送信しませんでした。"
     case .budgetUnavailable:
       "月の上限に収まるかを確かめられないため、送信しませんでした。設定の「AIと料金」で、月の上限・モデルの単価・為替レートを確かめてください。"
     case .cloudUnavailable: "送信の設定（モデル名）を使えないため、送信しませんでした。"

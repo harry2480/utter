@@ -59,6 +59,10 @@ struct PetGrowthTests {
     #expect(PetFinalForm(totalCharacters: 1_300, inputCount: 10) == .longTalk)
     #expect(PetFinalForm(totalCharacters: 1_299, inputCount: 10) == .shortTalk)
     #expect(PetFinalForm(totalCharacters: 0, inputCount: 0) == .shortTalk)
+    // 大きな合計でも丸めで境界を越えない
+    let inputs = 100_000_000_000_000
+    #expect(PetFinalForm(totalCharacters: 130 * inputs, inputCount: inputs) == .longTalk)
+    #expect(PetFinalForm(totalCharacters: 130 * inputs - 1, inputCount: inputs) == .shortTalk)
     var growth = PetGrowth(level: 25, experience: 0, bond: 70, stage: .mature, finalForm: nil)
     let result6 = growth.evolve(finalForm: .longTalk)
     #expect(result6)
@@ -90,6 +94,18 @@ struct PetGrowthTests {
     #expect(growth.bond == 70)
     #expect(growth.stage == .final)
     #expect(growth.finalForm == .longTalk)
+  }
+
+  @Test("PET-05: レベルが上限でも、足した後の値を保存して作り直せば変わらない")
+  func roundTripAtMaximumLevel() {
+    var growth = PetGrowth(
+      level: .max, experience: .max - 1, bond: 5, stage: .baby, finalForm: nil)
+    let gained = growth.addExperience(1)
+    #expect(gained == 0)
+    let restored = PetGrowth(
+      level: growth.level, experience: growth.experience, bond: growth.bond, stage: growth.stage,
+      finalForm: growth.finalForm)
+    #expect(restored == growth)
   }
 
   @Test("PET-05: 壊れた保存値は範囲に収め、レベルは上げない")
