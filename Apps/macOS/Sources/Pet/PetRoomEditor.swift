@@ -32,6 +32,8 @@ struct PetRoomEditor: Equatable {
   private(set) var isFailure = false
   /// 知らせた回数。同じ文が続いても読み上げられるように数える
   private(set) var noticeCount = 0
+  /// 保存を待つ間は、動かしても残らないので編集を止める
+  private(set) var isSaving = false
 
   init(room: PetRoom) { self.room = room }
 
@@ -42,6 +44,18 @@ struct PetRoomEditor: Equatable {
     message = text
     self.isFailure = isFailure
     noticeCount += 1
+  }
+
+  /// 保存する部屋。もう保存を待っていれば `nil`
+  mutating func startSaving() -> PetRoom? {
+    guard !isSaving else { return nil }
+    isSaving = true
+    return room
+  }
+
+  mutating func failSaving() {
+    isSaving = false
+    notify("部屋を保存できませんでした。もう一度試してください", isFailure: true)
   }
 
   /// 置いてあれば選び、なければ空いている場所に置いて選ぶ。壁紙と床は貼り替える
@@ -71,7 +85,7 @@ struct PetRoomEditor: Equatable {
     guard let item = selectedItem else { return }
     let (dx, dy) = direction.step
     // ふつうは20ずつ。端の手前では残りの分だけ動かす
-    for distance in [20, 10, 5] + Array(stride(from: 30, through: PetRoom.width, by: 10)) {
+    for distance in [20, 10, 5] + stride(from: 30, through: PetRoom.width, by: 10) + [4, 3, 2, 1] {
       let (x, y) = (item.x + dx * distance, item.y + dy * distance)
       if room.move(item.furniture, toX: x, y: y) == nil {
         notify("\(item.furniture.displayName)を\(direction.displayName)動かしました")
