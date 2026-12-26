@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import UtterCore
 import UtterPersistence
@@ -54,6 +55,42 @@ struct PetGoalTests {
     #expect(snapshot?.points == 51)
   }
 
+  @Test("PET-09: 画面に出した後に日が変わると、理由を知らせ、続いている週の報酬は受け取れる")
+  func reportsExpiredMission() async throws {
+    // 2026-12-22（火）の昼
+    let clock = Clock(Date(timeIntervalSince1970: 1_797_940_800))
+    let store = PetGrowthStore(database: try UtterDatabase.inMemory())
+    let model = PetGrowthModel(
+      settings: { AppSettings(petEnabled: true) }, openStore: { store },
+      calendar: Calendar(identifier: .gregorian), now: { clock.now })
+    let petID = PetKind.cat.rawValue
+    for _ in 0..<100 { model.recordInput(characterCount: 1) }
+    await model.reload()
+    clock.advance(days: 1)
+    await model.claim(.weeklyInputs, petID: petID)
+    #expect(model.goalNotice == .mission(.weeklyInputs))
+    // 上の受け取りで今日の値に読み直したので、まだ届いていないだけのときは何も言わない
+    await model.claim(.dailyInputs5, petID: petID)
+    #expect(model.goalNotice == nil)
+
+    for _ in 0..<5 { model.recordInput(characterCount: 1) }
+    await model.reload()
+    clock.advance(days: 1)
+    await model.claim(.dailyInputs5, petID: petID)
+    #expect(model.goalNotice == .expired(.dailyInputs5))
+    #expect(model.failure == nil)
+  }
+
+  @Test("PET-09: 受け取りに続けて記録を消すと、受け取った知らせも残らない")
+  func clearsNoticeAfterRemoval() async {
+    model.recordInput(characterCount: 60)
+    async let claim: Void = model.claim(.firstInput)
+    async let removal: Void = model.removeAll()
+    _ = await (claim, removal)
+    #expect(model.goalNotice == nil)
+    #expect(snapshot?.points == 0)
+  }
+
   @Test("PET-09: 保存を開けないときは、受け取れなかったと知らせる")
   func reportsFailure() async {
     struct Unavailable: Error {}
@@ -98,4 +135,15 @@ struct PetGoalTests {
     #expect(
       Set(PetAchievement.allCases.map(\.displayName)).count == PetAchievement.allCases.count)
   }
+}
+
+/// 進められる時計
+private final class Clock: Sendable {
+  private let date: Mutex<Date>
+
+  init(_ date: Date) { self.date = Mutex(date) }
+
+  var now: Date { date.withLock { $0 } }
+
+  func advance(days: Int) { date.withLock { $0 += Double(days) * 86_400 } }
 }
