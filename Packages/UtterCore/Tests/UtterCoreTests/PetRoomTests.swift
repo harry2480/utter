@@ -89,6 +89,27 @@ struct PetRoomTests {
     #expect(room.items.count == 2)
   }
 
+  @Test("PET-10: 続けて前後を入れ替えても、1回で追い越す家具は1つだけ")
+  func passesOneAtATime() {
+    var room = PetRoom(items: [
+      .init(.bed, x: 300, y: 182), .init(.sofa, x: 300, y: 208), .init(.desk, x: 300, y: 235),
+    ])
+    func order() -> [PetFurniture] { room.itemsFromBack.map(\.furniture) }
+    #expect(order() == [.bed, .sofa, .desk])
+    room.bringForward(.bed)
+    #expect(order() == [.sofa, .bed, .desk])
+    room.bringForward(.bed)
+    #expect(order() == [.sofa, .desk, .bed])
+    room.bringForward(.sofa)
+    #expect(order() == [.desk, .sofa, .bed])
+    room.sendBackward(.bed)
+    #expect(order() == [.desk, .bed, .sofa])
+    room.sendBackward(.sofa)
+    #expect(order() == [.desk, .sofa, .bed])
+    room.sendBackward(.sofa)
+    #expect(order() == [.sofa, .desk, .bed])
+  }
+
   @Test("PET-10: 壁に掛けるものどうしは重ならない")
   func separatesWallItems() {
     var room = PetRoom.initial
