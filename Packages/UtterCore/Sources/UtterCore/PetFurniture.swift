@@ -26,7 +26,7 @@ public enum PetFurniture: String, Codable, Hashable, Sendable, CaseIterable {
     }
   }
 
-  /// 部屋（740×340）の中での一辺の長さ。壁紙と床は一面なので 0
+  /// 部屋（`PetRoom.width`×`PetRoom.height`）の中での一辺の長さ。壁紙と床は一面なので 0
   public var size: Int {
     switch self {
     case .bed: 130
