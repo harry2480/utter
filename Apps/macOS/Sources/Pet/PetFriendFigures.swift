@@ -105,16 +105,7 @@ struct RobotFigure: PetFigure {
     // 体と胸のしるし
     scale.draw(
       roundedRect(0.31, 0.68, 0.38, 0.27, radius: 0.08, scale), fill: shell, ink: ink, in: context)
-    if emblem == .antennas {
-      for x in [0.42, 0.5, 0.58] {
-        context.fill(
-          scale.ellipse(center: x, 0.84, width: 0.05, height: 0.05), with: .color(accent))
-      }
-    } else {
-      scale.draw(
-        emblemPath(center: 0.5, 0.84, radius: 0.055, scale), fill: accent, ink: ink, width: 0.015,
-        in: context)
-    }
+    drawChestMark(in: context, scale: scale)
 
     // 耳のねじ・頭・顔の画面
     for x in [0.14, 0.86] {
@@ -130,6 +121,21 @@ struct RobotFigure: PetFigure {
 
     PetFace(eyeY: 0.46, eyeOffset: 0.13, mouthY: 0.56, ink: faceInk)
       .draw(expression, in: &context, side: side)
+  }
+
+  /// 胸のしるし。最終進化では首巻きの上に、留め具の代わりとして描き直す
+  func drawChestMark(in context: GraphicsContext, scale: PetCanvasScale) {
+    if emblem == .antennas {
+      for x in [0.42, 0.5, 0.58] {
+        context.fill(
+          scale.ellipse(center: x, 0.84, width: 0.05, height: 0.05), with: .color(accent))
+      }
+    } else {
+      scale.draw(
+        emblemPath(center: 0.5, 0.84, radius: 0.055, scale), fill: accent, ink: UtterTheme.petInk,
+        width: 0.015,
+        in: context)
+    }
   }
 
   private func drawAntenna(in context: GraphicsContext, scale: PetCanvasScale, ink: Color) {

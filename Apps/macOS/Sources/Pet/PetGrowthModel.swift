@@ -20,6 +20,8 @@ final class PetGrowthModel {
     var eggs = PetEggProgress()
     /// 育成の記録があるすべてのペット（図鑑, PET-07）
     var records: [String: PetGrowthRecord] = [:]
+    /// 「今日」と「今週」として読んだ日
+    var day: UsageDate?
     /// 今日入れた文字数と回数
     var todayCharacters = 0
     var todayInputs = 0
@@ -88,13 +90,16 @@ final class PetGrowthModel {
   /// アイテムとおやつの操作の結果（PET-08）
   enum ItemNotice: Equatable {
     case purchased(PetItem)
-    case fed(PetSnack)
+    /// あげたペットと、あげた後の親密度。選び直した後に、別のペットの結果として出さないため
+    case fed(PetSnack, petID: String, bond: Int)
   }
 
   /// 報酬を受け取った結果（PET-09）
   enum GoalNotice: Equatable {
     case achievement(PetAchievement)
     case mission(PetMission)
+    /// 画面に出した後に日か週が変わり、受け取れなかった
+    case expired(PetMission)
   }
 
   /// 直前の報酬の受け取りの結果。次の操作か読み直しで消える
@@ -192,7 +197,7 @@ final class PetGrowthModel {
     clearNotices()
     enqueue(
       { try $0.claim(achievement, today: today) },
-      onSuccess: { model, done in if done { model.goalNotice = .achievement(achievement) } },
+      onSuccess: { $0.finishClaim(as: $1 ? .achievement(achievement) : nil) },
       onFailure: { $0.failure = .goal })
     await lastJob?.value
   }
@@ -201,12 +206,25 @@ final class PetGrowthModel {
   /// - Parameter petID: 経験値を足す、画面に出している記録のペット
   func claim(_ mission: PetMission, petID: String) async {
     guard let today = UsageDate(now(), in: calendar) else { return }
+    var isExpired = false
+    if case .loaded(let snapshot) = state, let day = snapshot.day {
+      isExpired = mission.isWeekly ? day.monday != today.monday : day != today
+    }
     clearNotices()
     enqueue(
       { try $0.claim(mission, petID: petID, today: today) },
-      onSuccess: { model, done in if done { model.goalNotice = .mission(mission) } },
+      onSuccess: { [isExpired] in
+        $0.finishClaim(as: $1 ? .mission(mission) : isExpired ? .expired(mission) : nil)
+      },
       onFailure: { $0.failure = .goal })
     await lastJob?.value
+  }
+
+  /// 続けて押した2回目が断られても（`nil`）、1回目の結果は残す
+  private func finishClaim(as notice: GoalNotice?) {
+    guard let notice else { return }
+    failure = nil
+    goalNotice = notice
   }
 
   /// アイテムをポイントと交換する（PET-08）。足りなければ何も変わらない
@@ -214,7 +232,7 @@ final class PetGrowthModel {
     clearNotices()
     enqueue(
       { try $0.purchase(item) },
-      onSuccess: { model, done in model.itemNotice = done ? .purchased(item) : nil },
+      onSuccess: { model, done in if done { model.itemNotice = .purchased(item) } },
       onFailure: { $0.failure = .item })
     await lastJob?.value
   }
@@ -239,8 +257,13 @@ final class PetGrowthModel {
   func feed(_ snack: PetSnack, petID: String) async {
     clearNotices()
     enqueue(
-      { try $0.feed(snack, petID: petID) },
-      onSuccess: { model, done in model.itemNotice = done ? .fed(snack) : nil },
+      { store in
+        try store.feed(snack, petID: petID) ? store.record(for: petID).growth.bond : nil
+      },
+      // 続けて押した2回目が足りずに断られても、1回目の結果は残す
+      onSuccess: { model, bond in
+        if let bond { model.itemNotice = .fed(snack, petID: petID, bond: bond) }
+      },
       onFailure: { $0.failure = .item })
     await lastJob?.value
   }
@@ -273,7 +296,10 @@ final class PetGrowthModel {
   /// 育成の記録をすべて消す（「育成の記録を消す」）。使用量の統計・ペットの設定・自作の画像は消さない
   func removeAll() async {
     clearNotices()
-    enqueue({ try $0.removeAll() }, onFailure: { $0.failure = .removal })
+    // 先に頼んだ操作の結果も、消し終えたら残さない
+    enqueue(
+      { try $0.removeAll() }, onSuccess: { model, _ in model.clearNotices() },
+      onFailure: { $0.failure = .removal })
     await lastJob?.value
   }
 
@@ -312,7 +338,7 @@ final class PetGrowthModel {
     let day = try today.flatMap { try store.days(from: $0, through: $0).first }
     return Snapshot(
       petID: petID, record: try store.record(for: petID), eggs: try store.eggProgress(),
-      records: try store.records(),
+      records: try store.records(), day: today,
       todayCharacters: day?.characterCount ?? 0, todayInputs: day?.inputCount ?? 0,
       items: try store.itemProgress(), outfit: try store.outfit(for: petID),
       goals: try today.map(store.goalProgress) ?? PetGoalProgress())
