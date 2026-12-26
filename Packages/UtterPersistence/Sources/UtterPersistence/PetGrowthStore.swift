@@ -39,7 +39,7 @@ public struct PetDay: Hashable, Sendable {
 
 /// ペットの育成の記録の保存層（PET-05, PET-06, AC-28）。
 ///
-/// ペットごとの育ち具合と累計・ポイント・日ごとの量・温めているたまごだけを残す。本文・入力先のアプリやサイト・時刻は受け取らない。
+/// ペットごとの育ち具合と累計・ポイント・日ごとの量・温めているたまご・交換したアイテム・ペットごとの着せ替えだけを残す。本文・入力先のアプリやサイト・時刻は受け取らない。
 /// 使用量の統計（`UsageEventStore`）とは別の表で、どちらを消してももう一方は変わらない
 public struct PetGrowthStore: Sendable {
   let database: UtterDatabase
@@ -142,7 +142,7 @@ public struct PetGrowthStore: Sendable {
   /// 育成の記録をすべて消す（「育成の記録を消す」）。使用量の統計・ペットの設定・自作の画像は消さない
   public func removeAll() throws {
     try database.writer.write { db in
-      for table in ["petGrowth", "petWallet", "petDay", "petEgg"] {
+      for table in ["petGrowth", "petWallet", "petDay", "petEgg", "petItem", "petOutfit"] {
         try db.execute(sql: "DELETE FROM \(table)")
       }
     }
