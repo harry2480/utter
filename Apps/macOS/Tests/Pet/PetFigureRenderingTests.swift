@@ -94,10 +94,11 @@ struct PetFigureRenderingTests {
 
   @Test("PET-08: 服は顔にかからない", arguments: PetKind.allCases)
   func clothesStayBelowFace(kind: PetKind) throws {
-    // 目と口はどの種類もこの行より上にある
+    // 目と口が収まる高さ。口のいちばん低い種類に合わせる。ことだまは口が高く、服も上げて着せる
+    let rows = kind == .kotodama ? 42 : 48
     func face(_ outfit: Set<PetItem>) throws -> [UInt8] {
       let drawn = try #require(pixels(kind, .idle, look: PetLook(stage: .mature, outfit: outfit)))
-      return Array(drawn.prefix(side * 42 * 4))
+      return Array(drawn.prefix(side * rows * 4))
     }
     let bare = try face([])
     for item in PetItem.allCases where item.slot == .clothes {
