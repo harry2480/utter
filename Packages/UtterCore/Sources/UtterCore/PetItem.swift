@@ -7,6 +7,9 @@ public enum PetItem: String, Codable, Hashable, Sendable, CaseIterable {
   case microphone, coffee, book, laptop, balloon
   case backpack, cape, butterflyWings, angelWings
   case cushion, flowerBed, cloud, skateboard, magicCircle
+  case pastelColor, mintColor, nightColor, goldColor
+  case hoodie, raincoat, suit, sweater, workVest
+  case lightAura, starAura, fireAura, noteAura, rainbowAura
 
   /// 付ける場所。1か所に1つだけ付けられる
   public enum Slot: String, Codable, Hashable, Sendable, CaseIterable {
@@ -15,6 +18,11 @@ public enum PetItem: String, Codable, Hashable, Sendable, CaseIterable {
     case hand
     case back
     case feet
+    /// 体の色
+    case color
+    case clothes
+    /// 体のまわり
+    case aura
   }
 
   /// 手に入れ方。お金は使わず、使ったアプリと話した言葉も条件にしない
@@ -27,6 +35,8 @@ public enum PetItem: String, Codable, Hashable, Sendable, CaseIterable {
     case inputs(Int)
     /// 入れた文字数
     case characters(Int)
+    /// 音声入力をした日数。続いていなくてよい
+    case days(Int)
     /// 続けて音声入力をした日数（いちばん長かったとき）
     case streak(Int)
     /// いちばん仲のよいペットの親密度
@@ -42,12 +52,15 @@ public enum PetItem: String, Codable, Hashable, Sendable, CaseIterable {
     case .microphone, .coffee, .book, .laptop, .balloon: .hand
     case .backpack, .cape, .butterflyWings, .angelWings: .back
     case .cushion, .flowerBed, .cloud, .skateboard, .magicCircle: .feet
+    case .pastelColor, .mintColor, .nightColor, .goldColor: .color
+    case .hoodie, .raincoat, .suit, .sweater, .workVest: .clothes
+    case .lightAura, .starAura, .fireAura, .noteAura, .rainbowAura: .aura
     }
   }
 
   public var source: Source {
     switch self {
-    case .strawHat, .roundGlasses, .microphone, .backpack, .cushion: .free
+    case .strawHat, .roundGlasses, .microphone, .backpack, .cushion, .hoodie: .free
     case .beret: .points(320)
     case .knitHat: .points(280)
     case .wizardHat: .points(850)
@@ -59,14 +72,27 @@ public enum PetItem: String, Codable, Hashable, Sendable, CaseIterable {
     case .flowerBed: .points(260)
     case .cloud: .points(480)
     case .magicCircle: .points(1_800)
+    case .pastelColor: .points(300)
+    case .nightColor: .points(900)
+    case .raincoat: .points(380)
+    case .suit: .points(600)
+    case .lightAura: .points(300)
+    case .starAura: .points(650)
     case .balloon: .inputs(100)
+    case .mintColor: .inputs(300)
+    case .noteAura: .inputs(1_000)
     case .headphones: .inputs(500)
     case .book: .characters(50_000)
     case .goggles: .characters(200_000)
+    case .workVest: .characters(100_000)
+    case .goldColor: .characters(1_000_000)
+    case .sweater: .days(30)
     case .skateboard: .streak(14)
+    case .fireAura: .streak(20)
     case .crown: .streak(30)
     case .angelWings: .bond(90)
     case .butterflyWings: .raisedPets(6)
+    case .rainbowAura: .raisedPets(16)
     }
   }
 }
@@ -102,6 +128,7 @@ public struct PetItemProgress: Hashable, Sendable {
   public var points: Int
   public var inputCount: Int
   public var characterCount: Int
+  public var dayCount: Int
   public var longestStreak: Int
   public var maximumBond: Int
   public var raisedPetCount: Int
@@ -109,12 +136,14 @@ public struct PetItemProgress: Hashable, Sendable {
   public var purchased: Set<PetItem>
 
   public init(
-    points: Int = 0, inputCount: Int = 0, characterCount: Int = 0, longestStreak: Int = 0,
-    maximumBond: Int = 0, raisedPetCount: Int = 0, purchased: Set<PetItem> = []
+    points: Int = 0, inputCount: Int = 0, characterCount: Int = 0, dayCount: Int = 0,
+    longestStreak: Int = 0, maximumBond: Int = 0, raisedPetCount: Int = 0,
+    purchased: Set<PetItem> = []
   ) {
     self.points = points
     self.inputCount = inputCount
     self.characterCount = characterCount
+    self.dayCount = dayCount
     self.longestStreak = longestStreak
     self.maximumBond = maximumBond
     self.raisedPetCount = raisedPetCount
@@ -128,6 +157,7 @@ public struct PetItemProgress: Hashable, Sendable {
     case .points: purchased.contains(item)
     case .inputs(let count): inputCount >= count
     case .characters(let count): characterCount >= count
+    case .days(let count): dayCount >= count
     case .streak(let count): longestStreak >= count
     case .bond(let value): maximumBond >= value
     case .raisedPets(let count): raisedPetCount >= count

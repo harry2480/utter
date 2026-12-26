@@ -6,9 +6,9 @@ import Testing
 struct PetItemTests {
   private func days(_ indexes: Int...) -> [UsageDate] { indexes.compactMap(UsageDate.init(index:)) }
 
-  @Test("PET-08: どの場所にも、最初から使えるアイテムがある")
+  @Test("PET-08: 体の色とオーラのほかは、どの場所にも最初から使えるアイテムがある")
   func freeItemInEverySlot() {
-    for slot in PetItem.Slot.allCases {
+    for slot in PetItem.Slot.allCases where slot != .color && slot != .aura {
       #expect(PetItem.allCases.contains { $0.slot == slot && $0.source == .free })
     }
   }
@@ -21,6 +21,8 @@ struct PetItemTests {
     #expect(PetItemProgress(inputCount: 500).owns(.headphones))
     #expect(PetItemProgress(characterCount: 50_000).owns(.book))
     #expect(PetItemProgress(longestStreak: 30).owns(.crown))
+    #expect(!PetItemProgress(dayCount: 29).owns(.sweater))
+    #expect(PetItemProgress(dayCount: 30).owns(.sweater))
     #expect(PetItemProgress(maximumBond: 90).owns(.angelWings))
     #expect(PetItemProgress(raisedPetCount: 6).owns(.butterflyWings))
     #expect(!PetItemProgress(points: 9_999).owns(.beret))

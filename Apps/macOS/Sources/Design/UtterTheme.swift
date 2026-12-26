@@ -211,6 +211,11 @@ enum UtterTheme {
   static let itemDark = Color(hex: 0x2B2E38)
   static let itemBrown = Color(hex: 0x7A4B2E)
   static let itemStraw = Color(hex: 0xF2D489)
+  /// 体の色を変える着せ替え（PET-08）
+  static let petTintPastel = Color(hex: 0xFFC4DA)
+  static let petTintMint = Color(hex: 0xA9EBCB)
+  static let petTintNight = Color(hex: 0x8C9BEB)
+  static let petTintGold = Color(hex: 0xFFCF4D)
   /// 森のたまごの殻と模様（PET-07）
   static let eggForest = Color(hex: 0xDDEFC8)
   static let eggForestPattern = Color(hex: 0x86B96B)

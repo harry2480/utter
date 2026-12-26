@@ -70,6 +70,52 @@ struct PetFigureRenderingTests {
     expectInsideFrame(images, "\(kind)")
   }
 
+  @Test("PET-01, PET-08: 体の色を変えても、状態ごとに絵が変わる", arguments: PetKind.allCases)
+  func tintedMoodsLookDifferent(kind: PetKind) throws {
+    for color in PetItem.allCases where color.slot == .color {
+      let look = PetLook(stage: .mature, outfit: [color])
+      let images = try PetMood.allCases.map { try #require(pixels(kind, $0, look: look)) }
+      #expect(Set(images).count == PetMood.allCases.count, "\(kind) \(color)")
+    }
+  }
+
+  @Test("PET-08: 服は体の形からはみ出さない", arguments: PetKind.allCases)
+  func clothesStayOnBody(kind: PetKind) throws {
+    let bare = try #require(pixels(kind, .idle, look: PetLook(stage: .mature)))
+    for item in PetItem.allCases where item.slot == .clothes {
+      let dressed = try #require(
+        pixels(kind, .idle, look: PetLook(stage: .mature, outfit: [item])))
+      let outside = stride(from: 3, to: bare.count, by: 4).filter {
+        bare[$0] == 0 && dressed[$0] > 0
+      }
+      #expect(outside.isEmpty, "\(kind) \(item)")
+    }
+  }
+
+  @Test("PET-08: 服は顔にかからない", arguments: PetKind.allCases)
+  func clothesStayBelowFace(kind: PetKind) throws {
+    // 目と口が収まる高さ。口のいちばん低い種類に合わせる。ことだまは口が高く、服も上げて着せる
+    let rows = kind == .kotodama ? 42 : 48
+    func face(_ outfit: Set<PetItem>) throws -> [UInt8] {
+      let drawn = try #require(pixels(kind, .idle, look: PetLook(stage: .mature, outfit: outfit)))
+      return Array(drawn.prefix(side * rows * 4))
+    }
+    let bare = try face([])
+    for item in PetItem.allCases where item.slot == .clothes {
+      #expect(try face([item]) == bare, "\(kind) \(item)")
+    }
+  }
+
+  @Test("PET-06, PET-08: 最終進化で服を着ると、首巻きで隠さずネクタイまで見せる")
+  func suitIsVisibleOnFinalForm() throws {
+    let drawn = try #require(
+      pixels(.cat, .idle, look: PetLook(stage: .final, finalForm: .longTalk, outfit: [.suit])))
+    // ネクタイの真ん中
+    let index = (Int(0.86 * Double(side)) * side + side / 2) * 4
+    #expect(drawn[index] > 140)
+    #expect(drawn[index + 1] < 130)
+  }
+
   @Test("PET-08: 頭に何か付けると、最終進化の頭の飾りを出さない", arguments: PetKind.allCases)
   func headItemHidesFinalOrnament(kind: PetKind) throws {
     // 最終進化の2つの姿は首巻きの色も違うため、首より上だけを比べる
