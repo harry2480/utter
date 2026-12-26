@@ -46,10 +46,18 @@ struct PetRoomDecorateView: View {
           Button("最初の部屋に戻す") { model.roomEditor?.reset() }
           Spacer()
           Button("やめる") { model.roomEditor = nil }
-          Button("保存") { Task { await model.saveRoom() } }
-            .buttonStyle(.borderedProminent)
+          Button("保存") {
+            Task {
+              // 編集の画面は閉じるので、ここで読み上げる
+              if await model.saveRoom() {
+                AccessibilityNotification.Announcement("部屋を保存しました").post()
+              }
+            }
+          }
+          .buttonStyle(.borderedProminent)
         }
       }
+      .disabled(current.isSaving)
       // 離れた場所に文が出るだけなので、VoiceOver では読み上げる
       .onChange(of: current.noticeCount) {
         AccessibilityNotification.Announcement(current.message).post()
