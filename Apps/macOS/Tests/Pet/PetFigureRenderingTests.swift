@@ -92,6 +92,20 @@ struct PetFigureRenderingTests {
     }
   }
 
+  @Test("PET-08: 服は顔にかからない", arguments: PetKind.allCases)
+  func clothesStayBelowFace(kind: PetKind) throws {
+    // 目と口が収まる高さ。口のいちばん低い種類に合わせる。ことだまは口が高く、服も上げて着せる
+    let rows = kind == .kotodama ? 42 : 48
+    func face(_ outfit: Set<PetItem>) throws -> [UInt8] {
+      let drawn = try #require(pixels(kind, .idle, look: PetLook(stage: .mature, outfit: outfit)))
+      return Array(drawn.prefix(side * rows * 4))
+    }
+    let bare = try face([])
+    for item in PetItem.allCases where item.slot == .clothes {
+      #expect(try face([item]) == bare, "\(kind) \(item)")
+    }
+  }
+
   @Test("PET-06, PET-08: 最終進化で服を着ると、首巻きで隠さずネクタイまで見せる")
   func suitIsVisibleOnFinalForm() throws {
     let drawn = try #require(
@@ -100,6 +114,19 @@ struct PetFigureRenderingTests {
     let index = (Int(0.86 * Double(side)) * side + side / 2) * 4
     #expect(drawn[index] > 140)
     #expect(drawn[index + 1] < 130)
+  }
+
+  @Test("PET-08: 頭に何か付けると、最終進化の頭の飾りを出さない", arguments: PetKind.allCases)
+  func headItemHidesFinalOrnament(kind: PetKind) throws {
+    // 最終進化の2つの姿は首巻きの色も違うため、首より上だけを比べる
+    func head(_ form: PetFinalForm, _ outfit: Set<PetItem>) throws -> [UInt8] {
+      let look = PetLook(stage: .final, finalForm: form, outfit: outfit)
+      let drawn = try #require(pixels(kind, .idle, look: look))
+      expectInsideFrame([drawn], "\(kind) \(form)")
+      return Array(drawn.prefix(side * 40 * 4))
+    }
+    #expect(try head(.longTalk, [.beret]) == head(.shortTalk, [.beret]))
+    #expect(try head(.longTalk, [.cushion]) != head(.shortTalk, [.cushion]))
   }
 
   private func expectInsideFrame(_ images: [[UInt8]], _ comment: Comment) {
