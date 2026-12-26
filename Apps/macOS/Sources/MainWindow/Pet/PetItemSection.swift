@@ -166,7 +166,7 @@ extension PetSnack {
 }
 
 extension PetItem {
-  fileprivate var displayName: String {
+  var displayName: String {
     switch self {
     case .strawHat: "麦わら帽子"
     case .headphones: "ヘッドホン"
