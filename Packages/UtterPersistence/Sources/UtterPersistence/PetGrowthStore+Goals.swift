@@ -16,6 +16,7 @@ extension PetGrowthStore {
       guard try Self.goalProgress(today: today, in: db).canClaim(achievement) else { return false }
       try Self.addPoints(achievement.points, in: db)
       try Self.insertClaim(achievement.rawValue, period: 0, in: db)
+      try Self.insert(.achievement(achievement), on: today, in: db)
       return true
     }
   }
@@ -30,8 +31,11 @@ extension PetGrowthStore {
       else { return false }
       try Self.addPoints(mission.points, in: db)
       var record = try Self.fetch(petID, in: db) ?? PetGrowthRecord()
+      let level = record.growth.level
       record.growth.addExperience(mission.experience)
       try Self.save(record, petID: petID, in: db)
+      try Self.insertLevel(
+        from: level, to: record.growth.level, petID: petID, on: today, in: db)
       // 過ぎた日と週の印も残す。時差や時計の変更で日付が戻ったときに、もう一度受け取れないように
       try Self.insertClaim(
         mission.rawValue, period: mission.isWeekly ? monday.index : today.index, in: db)

@@ -39,7 +39,7 @@ public struct PetDay: Hashable, Sendable {
 
 /// ペットの育成の記録の保存層（PET-05, PET-06, AC-28）。
 ///
-/// ペットごとの育ち具合と累計・ポイント・日ごとの量・温めているたまご・交換したアイテム・ペットごとの着せ替え・報酬を受け取った印・交換した家具・部屋の家具の置き方・部屋に入れたペットだけを残す。本文・入力先のアプリやサイト・時刻は受け取らない。
+/// ペットごとの育ち具合と累計・ポイント・日ごとの量・温めているたまご・交換したアイテム・ペットごとの着せ替え・報酬を受け取った印・交換した家具・部屋の家具の置き方・部屋に入れたペット・日記に載せるできごとの種類と日だけを残す。本文・入力先のアプリやサイト・時刻は受け取らない。
 /// 使用量の統計（`UsageEventStore`）とは別の表で、どちらを消してももう一方は変わらない
 public struct PetGrowthStore: Sendable {
   let database: UtterDatabase
@@ -62,11 +62,14 @@ public struct PetGrowthStore: Sendable {
     let reward = PetInputReward(characterCount: characterCount)
     return try database.writer.write { db in
       var record = try Self.fetch(petID, in: db) ?? PetGrowthRecord()
+      let level = record.growth.level
       record.growth.addExperience(reward.experience)
       record.growth.addBond(1)
       record.characterCount += characterCount
       record.inputCount += 1
       try Self.save(record, petID: petID, in: db)
+      try Self.insertLevel(
+        from: level, to: record.growth.level, petID: petID, on: day, in: db)
       try db.execute(
         sql: """
           INSERT INTO petWallet (id, points) VALUES (1, ?)
@@ -144,7 +147,7 @@ public struct PetGrowthStore: Sendable {
     try database.writer.write { db in
       for table in [
         "petGrowth", "petWallet", "petDay", "petEgg", "petItem", "petOutfit", "petClaim",
-        "petFurniture", "petRoomItem", "petRoomPet",
+        "petFurniture", "petRoomItem", "petRoomPet", "petEvent",
       ] {
         try db.execute(sql: "DELETE FROM \(table)")
       }
