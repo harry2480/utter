@@ -33,6 +33,12 @@ final class PetGrowthModel {
     var outfit: Set<PetItem> = []
     /// ミッションと実績の進み具合（PET-09）
     var goals = PetGoalProgress()
+    /// 部屋の家具の置き方（PET-10）
+    var room = PetRoom.initial
+    /// 部屋に入れたペット（PET-10）
+    var roomPetIDs: Set<String> = []
+    /// ペットごとの着せ替え。何も付けていないペットは入らない
+    var outfits: [String: Set<PetItem>] = [:]
 
     var look: PetLook { PetLook(record: record, outfit: outfit) }
 
@@ -74,6 +80,8 @@ final class PetGrowthModel {
     case item
     /// ミッションと実績の報酬の受け取り（PET-09）
     case goal
+    /// 部屋（PET-10）
+    case room
   }
 
   /// 直前の操作に失敗したか。次の操作か読み直しで消える
@@ -268,6 +276,17 @@ final class PetGrowthModel {
     await lastJob?.value
   }
 
+  /// ペットを部屋に入れるか、部屋から出す（PET-10）
+  func setInRoom(_ isInRoom: Bool, petID: String) async {
+    clearNotices()
+    enqueue(
+      { try $0.setInRoom(isInRoom, petID: petID) },
+      // 続けて押した1回目だけが失敗したときは、2回目が済んだら知らせを消す
+      onSuccess: { model, _ in if model.failure == .room { model.failure = nil } },
+      onFailure: { $0.failure = .room })
+    await lastJob?.value
+  }
+
   /// 出会ったペット（PET-07）。まだ読んでいなければ空
   var metPetIDs: Set<String> {
     if case .loaded(let snapshot) = state { snapshot.eggs.metPetIDs } else { [] }
@@ -336,12 +355,15 @@ final class PetGrowthModel {
     _ store: PetGrowthStore, petID: String, today: UsageDate?
   ) throws -> Snapshot {
     let day = try today.flatMap { try store.days(from: $0, through: $0).first }
+    let outfits = try store.outfits()
     return Snapshot(
       petID: petID, record: try store.record(for: petID), eggs: try store.eggProgress(),
       records: try store.records(), day: today,
       todayCharacters: day?.characterCount ?? 0, todayInputs: day?.inputCount ?? 0,
-      items: try store.itemProgress(), outfit: try store.outfit(for: petID),
-      goals: try today.map(store.goalProgress) ?? PetGoalProgress())
+      items: try store.itemProgress(), outfit: outfits[petID] ?? [],
+      goals: try today.map(store.goalProgress) ?? PetGoalProgress(),
+      room: try store.room(), roomPetIDs: try store.roomPetIDs(),
+      outfits: outfits)
   }
 }
 
