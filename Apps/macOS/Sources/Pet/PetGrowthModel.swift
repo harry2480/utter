@@ -114,6 +114,8 @@ final class PetGrowthModel {
   private(set) var goalNotice: GoalNotice?
   /// 直前のアイテムとおやつの操作の結果。次の操作か読み直しで消える
   private(set) var itemNotice: ItemNotice?
+  /// 部屋の模様替えの途中の状態（PET-10）。ほかの画面へ移っても続けられるように、ここに持つ
+  var roomEditor: PetRoomEditor?
   /// 直前のたまごの操作の結果。次の操作か読み直しで消える
   private(set) var eggNotice: EggNotice?
 
@@ -276,6 +278,38 @@ final class PetGrowthModel {
     await lastJob?.value
   }
 
+  /// 模様替えの途中で、家具をポイントと交換する（PET-10）。足りなければ何も変わらない
+  func purchase(_ furniture: PetFurniture) async {
+    clearNotices()
+    enqueue(
+      { try $0.purchase(furniture) },
+      onSuccess: { model, done in
+        let name = furniture.displayName
+        model.roomEditor?.notify(
+          done ? "\(name)と交換しました。押すと置けます" : "\(name)と交換できませんでした。ポイントを確かめてください",
+          isFailure: !done)
+      },
+      onFailure: {
+        $0.roomEditor?.notify("交換できませんでした。もう一度試してください", isFailure: true)
+      })
+    await lastJob?.value
+  }
+
+  /// 模様替えした部屋を残して終える（PET-10）。残せなければ、途中の状態のまま知らせる
+  /// - Returns: 残して終えたか
+  func saveRoom() async -> Bool {
+    guard let room = roomEditor?.startSaving() else { return false }
+    clearNotices()
+    enqueue(
+      { try $0.save(room) },
+      onSuccess: { model, done in
+        if done { model.roomEditor = nil } else { model.roomEditor?.failSaving() }
+      },
+      onFailure: { $0.roomEditor?.failSaving() })
+    await lastJob?.value
+    return roomEditor == nil
+  }
+
   /// ペットを部屋に入れるか、部屋から出す（PET-10）
   func setInRoom(_ isInRoom: Bool, petID: String) async {
     clearNotices()
@@ -315,9 +349,13 @@ final class PetGrowthModel {
   /// 育成の記録をすべて消す（「育成の記録を消す」）。使用量の統計・ペットの設定・自作の画像は消さない
   func removeAll() async {
     clearNotices()
-    // 先に頼んだ操作の結果も、消し終えたら残さない
+    // 先に頼んだ操作の結果も、消し終えたら残さない。交換した家具も消えるので、模様替えの途中なら終える
     enqueue(
-      { try $0.removeAll() }, onSuccess: { model, _ in model.clearNotices() },
+      { try $0.removeAll() },
+      onSuccess: { model, _ in
+        model.clearNotices()
+        model.roomEditor = nil
+      },
       onFailure: { $0.failure = .removal })
     await lastJob?.value
   }

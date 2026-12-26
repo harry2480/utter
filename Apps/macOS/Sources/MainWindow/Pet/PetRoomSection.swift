@@ -27,24 +27,31 @@ struct PetRoomSection: View {
         .labelsHidden()
         .fixedSize()
         Spacer()
-        Button("過ごし方を変える") {
-          turn += 1
-          // 様子は離れた一覧に出るので、変わったことを読み上げる
-          AccessibilityNotification.Announcement("過ごし方を変えました").post()
+        if model.roomEditor == nil {
+          Button("模様替え") { model.roomEditor = PetRoomEditor(room: snapshot.room) }
+          Button("過ごし方を変える") {
+            turn += 1
+            // 様子は離れた一覧に出るので、変わったことを読み上げる
+            AccessibilityNotification.Announcement("過ごし方を変えました").post()
+          }
+          .disabled(residents.isEmpty)
         }
-        .disabled(residents.isEmpty)
       }
-      PetRoomScene(room: snapshot.room, time: time, residents: residents, spots: spots)
-      UtterCard {
-        ForEach(candidates) { pet in
-          if pet != candidates.first { UtterCardDivider() }
-          UtterToggleRow(
-            title: pet.name,
-            detail: residents.firstIndex(of: pet).map { spots[$0].activity.displayName }
-              ?? "部屋にいません",
-            isOn: Binding(
-              get: { snapshot.roomPetIDs.contains(pet.id) },
-              set: { isInRoom in Task { await model.setInRoom(isInRoom, petID: pet.id) } }))
+      if model.roomEditor != nil {
+        PetRoomDecorateView(model: model, snapshot: snapshot, time: time)
+      } else {
+        PetRoomScene(room: snapshot.room, time: time, residents: residents, spots: spots)
+        UtterCard {
+          ForEach(candidates) { pet in
+            if pet != candidates.first { UtterCardDivider() }
+            UtterToggleRow(
+              title: pet.name,
+              detail: residents.firstIndex(of: pet).map { spots[$0].activity.displayName }
+                ?? "部屋にいません",
+              isOn: Binding(
+                get: { snapshot.roomPetIDs.contains(pet.id) },
+                set: { isInRoom in Task { await model.setInRoom(isInRoom, petID: pet.id) } }))
+          }
         }
       }
     }
