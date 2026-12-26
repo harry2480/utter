@@ -149,15 +149,7 @@ extension PetOutfitPainter {
   }
 
   private func star(_ x: Double, _ y: Double, _ radius: Double) -> Path {
-    var path = Path()
-    path.addLines(
-      (0..<10).map { index in
-        let angle = Double(index) * .pi / 5 - .pi / 2
-        let length = index.isMultiple(of: 2) ? radius : radius * 0.45
-        return scale.point(x + cos(angle) * length, y + sin(angle) * length)
-      })
-    path.closeSubpath()
-    return path
+    PetCanvasScale.star(center: scale.point(x, y), radius: radius * scale.side)
   }
 
   /// 体を包む炎。`inset` の分だけ内側に描く

@@ -11,9 +11,12 @@ struct PetFigureRenderingTests {
   /// 描いた絵の画素（RGBA）。描けなければ `nil`
   private func pixels(_ kind: PetKind, _ mood: PetMood, look: PetLook? = nil) -> [UInt8]? {
     let expression = PetAppearance(mood: mood, reduceMotion: true).expression
+    return pixels(PetFigureView(kind: kind, expression: expression, look: look))
+  }
+
+  private func pixels(_ view: some View) -> [UInt8]? {
     let renderer = ImageRenderer(
-      content: PetFigureView(kind: kind, expression: expression, look: look)
-        .frame(width: Double(side), height: Double(side)))
+      content: view.frame(width: Double(side), height: Double(side)))
     renderer.scale = 1
     guard let image = renderer.cgImage else { return nil }
     var buffer = [UInt8](repeating: 0, count: side * side * 4)
@@ -114,6 +117,46 @@ struct PetFigureRenderingTests {
     let index = (Int(0.86 * Double(side)) * side + side / 2) * 4
     #expect(drawn[index] > 140)
     #expect(drawn[index + 1] < 130)
+  }
+
+  @Test("PET-10: 家具・壁紙・床は、どれも違う絵になり、家具は枠の上と左右の端に届かない")
+  func furnitureLooksDifferent() throws {
+    let images = try PetFurniture.allCases.map {
+      try #require(pixels(PetFurnitureView(furniture: $0, size: Double(side))))
+    }
+    #expect(Set(images).count == PetFurniture.allCases.count)
+    expectInsideFrame(images, "家具")
+  }
+
+  @Test("PET-10: 窓は時間帯で空が変わり、照明は夕方と夜に光る")
+  func furnitureChangesWithTime() throws {
+    func images(_ furniture: PetFurniture) throws -> [[UInt8]] {
+      try [PetRoomTime.day, .evening, .night].map {
+        try #require(pixels(PetFurnitureView(furniture: furniture, size: Double(side), time: $0)))
+      }
+    }
+    #expect(try Set(images(.window)).count == 3)
+    #expect(try Set(images(.bed)).count == 1)
+    let lamp = try images(.lamp)
+    #expect(lamp[0] != lamp[1])
+    #expect(lamp[1] == lamp[2])
+  }
+
+  @Test("PET-10: 壁紙と床の模様は、渡した範囲の中だけに描く")
+  func surfaceStaysInsideFrame() throws {
+    for surface in PetFurniture.allCases where surface.size == 0 {
+      let half = Double(side) / 2
+      let drawn = try #require(
+        pixels(
+          Canvas { context, size in
+            PetRoomSurface.draw(
+              surface, in: CGRect(x: 0, y: half, width: size.width, height: half), unit: 24,
+              context: context)
+          }))
+      let alphas = stride(from: 3, to: drawn.count, by: 4).map { drawn[$0] }
+      #expect(alphas.prefix(side * side / 2).allSatisfy { $0 == 0 }, "\(surface)")
+      #expect(alphas.suffix(side * side / 2).allSatisfy { $0 == 255 }, "\(surface)")
+    }
   }
 
   @Test("PET-08: 頭に何か付けると、最終進化の頭の飾りを出さない", arguments: PetKind.allCases)
