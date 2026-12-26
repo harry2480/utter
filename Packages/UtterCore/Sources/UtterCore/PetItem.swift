@@ -43,6 +43,8 @@ public enum PetItem: String, Codable, Hashable, Sendable, CaseIterable {
     case bond(Int)
     /// 音声入力で育てたペットの数
     case raisedPets(Int)
+    /// 報酬を受け取った実績の数（PET-09）
+    case achievements(Int)
   }
 
   public var slot: Slot {
@@ -132,13 +134,18 @@ public struct PetItemProgress: Hashable, Sendable {
   public var longestStreak: Int
   public var maximumBond: Int
   public var raisedPetCount: Int
+  /// 報酬を受け取った実績の数
+  public var achievementCount: Int
   /// ポイントと交換したアイテム
   public var purchased: Set<PetItem>
+  /// ポイントと交換した家具（PET-10）
+  public var purchasedFurniture: Set<PetFurniture>
 
   public init(
     points: Int = 0, inputCount: Int = 0, characterCount: Int = 0, dayCount: Int = 0,
     longestStreak: Int = 0, maximumBond: Int = 0, raisedPetCount: Int = 0,
-    purchased: Set<PetItem> = []
+    achievementCount: Int = 0, purchased: Set<PetItem> = [],
+    purchasedFurniture: Set<PetFurniture> = []
   ) {
     self.points = points
     self.inputCount = inputCount
@@ -147,20 +154,31 @@ public struct PetItemProgress: Hashable, Sendable {
     self.longestStreak = longestStreak
     self.maximumBond = maximumBond
     self.raisedPetCount = raisedPetCount
+    self.achievementCount = achievementCount
     self.purchased = purchased
+    self.purchasedFurniture = purchasedFurniture
   }
 
   /// 使えるか。条件のあるアイテムは、届いたときから使える。どの条件の値も減らないため、一度使えたら使えなくならない
   public func owns(_ item: PetItem) -> Bool {
-    switch item.source {
+    meets(item.source, isPurchased: purchased.contains(item))
+  }
+
+  public func owns(_ furniture: PetFurniture) -> Bool {
+    meets(furniture.source, isPurchased: purchasedFurniture.contains(furniture))
+  }
+
+  private func meets(_ source: PetItem.Source, isPurchased: Bool) -> Bool {
+    switch source {
     case .free: true
-    case .points: purchased.contains(item)
+    case .points: isPurchased
     case .inputs(let count): inputCount >= count
     case .characters(let count): characterCount >= count
     case .days(let count): dayCount >= count
     case .streak(let count): longestStreak >= count
     case .bond(let value): maximumBond >= value
     case .raisedPets(let count): raisedPetCount >= count
+    case .achievements(let count): achievementCount >= count
     }
   }
 
@@ -168,6 +186,11 @@ public struct PetItemProgress: Hashable, Sendable {
   public func canPurchase(_ item: PetItem) -> Bool {
     guard case .points(let price) = item.source else { return false }
     return !purchased.contains(item) && points >= price
+  }
+
+  public func canPurchase(_ furniture: PetFurniture) -> Bool {
+    guard case .points(let price) = furniture.source else { return false }
+    return !purchasedFurniture.contains(furniture) && points >= price
   }
 }
 

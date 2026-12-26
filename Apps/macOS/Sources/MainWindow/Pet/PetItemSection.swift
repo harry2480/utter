@@ -229,6 +229,7 @@ extension PetItem {
     case .bond(let goal):
       text("どれかのペットの親密度", goal, "", label: "いちばん高いペットは", now: progress.maximumBond)
     case .raisedPets(let goal): text("育てたペット", goal, "匹", now: progress.raisedPetCount)
+    case .achievements(let goal): text("受け取った実績", goal, "個", now: progress.achievementCount)
     }
   }
 }

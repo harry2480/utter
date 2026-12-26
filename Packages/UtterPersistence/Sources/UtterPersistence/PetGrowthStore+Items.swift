@@ -69,7 +69,7 @@ extension PetGrowthStore {
     }
   }
 
-  private static func spend(_ points: Int, in db: Database) throws {
+  static func spend(_ points: Int, in db: Database) throws {
     try db.execute(sql: "UPDATE petWallet SET points = points - ?", arguments: [points])
   }
 
@@ -84,7 +84,12 @@ extension PetGrowthStore {
       maximumBond: try Int.fetchOne(db, sql: "SELECT MAX(bond) FROM petGrowth") ?? 0,
       raisedPetCount: try Int.fetchOne(
         db, sql: "SELECT COUNT(*) FROM petGrowth WHERE inputCount > 0") ?? 0,
+      achievementCount: try Int.fetchOne(
+        db, sql: "SELECT COUNT(*) FROM petClaim WHERE period = 0") ?? 0,
       purchased: try Set(
-        String.fetchAll(db, sql: "SELECT itemID FROM petItem").compactMap(PetItem.init(rawValue:))))
+        String.fetchAll(db, sql: "SELECT itemID FROM petItem").compactMap(PetItem.init(rawValue:))),
+      purchasedFurniture: try Set(
+        String.fetchAll(db, sql: "SELECT furnitureID FROM petFurniture")
+          .compactMap(PetFurniture.init(rawValue:))))
   }
 }
