@@ -59,10 +59,10 @@ struct SettingsSearchItem: Hashable, Sendable {
       tab: .voiceInput, section: "音声を文字にする場所", title: "場所",
       keywords: "音声認識 クラウド OpenAI この Mac の中"),
     .init(
-      tab: .voiceInput, section: "次の録音への備え", title: "音声認識モデル", keywords: "メモリを多く使うことを許可する 読み込み"),
-    .init(
       tab: .voiceInput, section: "ローカルの音声認識", title: "ローカルの音声認識", keywords: "エンジン"),
     speechModel,
+    .init(
+      tab: .voiceInput, section: "次の録音への備え", title: "音声認識モデル", keywords: "メモリを多く使うことを許可する 読み込み"),
   ]
 
   private static let speechModel = Self(
@@ -74,10 +74,10 @@ struct SettingsSearchItem: Hashable, Sendable {
     .init(
       tab: .text, section: "文章を整える場所", title: "文章を整える場所",
       keywords: "整形 クラウド Claude ChatGPT この Mac の中 失敗したら、もう一方で整え直す 切り替え"),
-    .init(tab: .text, section: "辞書", title: "ユーザー辞書", keywords: "単語 登録 固有名詞"),
     .init(
       tab: .text, section: "記号の名前", title: "話した記号の名前を記号にする",
       keywords: "記号ごとのオン・オフ スラッシュ ハイフン ドット"),
+    .init(tab: .text, section: "辞書", title: "ユーザー辞書", keywords: "単語 登録 固有名詞"),
   ]
 
   private static let apps: [Self] = [

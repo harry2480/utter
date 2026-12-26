@@ -126,7 +126,7 @@ struct HUDPresentationTests {
       (.timeout, "クラウド AI の応答が時間内に届かなかったため、この Mac で整えました"),
       (.authenticationExpired, "クラウド AI の API キーかサインインが無効になっているため、この Mac で整えました"),
       (.quotaExceeded, "クラウド AI の利用枠が不足しているため、この Mac で整えました"),
-      (.budgetExceeded, "今月の料金が月の上限を超えるため、この Mac で整えました"),
+      (.budgetExceeded, "今月の料金（推定）が月の上限を超えるため、この Mac で整えました"),
       (.budgetUnverifiable, "使うモデルの単価がないなどで、月の上限に収まるかを確かめられないため、この Mac で整えました"),
       (.networkUnavailable, "ネットワークに接続できないため、この Mac で整えました"),
       (.invalidResponse, "クラウド AI の応答を解釈できなかったため、この Mac で整えました"),
@@ -157,7 +157,7 @@ struct HUDPresentationTests {
         "クラウド音声認識への音声の送信に同意していないため、クラウドで音声認識できませんでした"
       ),
       (.apiKeyNotSet, "OpenAI API キーが保存されていないため、クラウドで音声認識できませんでした"),
-      (.budgetExceeded, "今月の料金が月の上限を超えるため、クラウドで音声認識できませんでした"),
+      (.budgetExceeded, "今月の料金（推定）が月の上限を超えるため、クラウドで音声認識できませんでした"),
     ])
   func cloudSpeechRecognitionFailureText(
     failure: CloudSpeechRecognitionNotice, text: String
