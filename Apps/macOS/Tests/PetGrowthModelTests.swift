@@ -27,6 +27,14 @@ struct PetGrowthModelTests {
     if case .loaded(let snapshot) = model.state { snapshot } else { nil }
   }
 
+  /// 何も記録がないとき
+  private var emptySnapshot: PetGrowthModel.Snapshot {
+    PetGrowthModel.Snapshot(
+      petID: PetKind.dog.rawValue,
+      day: UsageDate(
+        Date(timeIntervalSince1970: 1_800_000_000), in: Calendar(identifier: .gregorian)))
+  }
+
   @Test("PET-05, AC-28: 音声入力のたびに、選んでいるペットの育ち具合・ポイント・今日の量が増える")
   func grows() async {
     model.recordInput(characterCount: 600)
@@ -49,7 +57,7 @@ struct PetGrowthModelTests {
     settings.value.petEnabled = false
     model.recordInput(characterCount: 600)
     await model.reload()
-    #expect(snapshot == PetGrowthModel.Snapshot(petID: PetKind.dog.rawValue))
+    #expect(snapshot == emptySnapshot)
   }
 
   @Test("PET-05: 入れ終えた時点で選んでいたペットに足す")
@@ -65,7 +73,7 @@ struct PetGrowthModelTests {
   func removesAll() async throws {
     model.recordInput(characterCount: 600)
     await model.removeAll()
-    #expect(snapshot == PetGrowthModel.Snapshot(petID: PetKind.dog.rawValue))
+    #expect(snapshot == emptySnapshot)
     #expect(model.failure == nil)
     #expect(try store.points() == 0)
   }
@@ -119,11 +127,24 @@ struct PetGrowthModelTests {
     await model.reload()
     let bond = try #require(snapshot?.record.growth.bond)
     await model.feed(.fish, petID: PetKind.dog.rawValue)
-    #expect(model.itemNotice == .fed(.fish))
+    #expect(model.itemNotice == .fed(.fish, petID: PetKind.dog.rawValue, bond: bond + 7))
     #expect(snapshot?.record.growth.bond == bond + 7)
     #expect(snapshot?.points == 40)
     await model.feed(.fish, petID: PetKind.dog.rawValue)
     #expect(model.itemNotice == nil)
+  }
+
+  @Test("PET-08: おやつを続けて押し、2回目が足りずに断られても、1回目の結果を残す")
+  func keepsNoticeOfFirstFeeding() async {
+    let petID = PetKind.dog.rawValue
+    model.recordInput(characterCount: 60 * 100)
+    async let first: Void = model.feed(.fish, petID: petID)
+    async let second: Void = model.feed(.fish, petID: petID)
+    _ = await (first, second)
+    #expect(snapshot?.points == 40)
+    #expect(
+      model.itemNotice
+        == .fed(.fish, petID: petID, bond: snapshot?.record.growth.bond ?? 0))
   }
 
   @Test("PET-07: 最初から選べるペットと選んでいるペットは、出会っていなくても一覧に出る")
