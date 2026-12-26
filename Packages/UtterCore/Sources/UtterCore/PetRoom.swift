@@ -180,11 +180,21 @@ public struct PetRoom: Hashable, Sendable {
   private mutating func pass(
     _ furniture: PetFurniture, among order: [Item], by step: Int
   ) -> Bool {
-    guard let index = items.firstIndex(where: { $0.furniture == furniture }),
-      let next = order.drop(while: { $0.furniture != furniture }).dropFirst()
-        .first(where: { $0.plane == items[index].plane && $0.overlaps(items[index]) })
+    guard let item = items.first(where: { $0.furniture == furniture }) else { return false }
+    var plane = order.filter { $0.plane == item.plane }
+    guard let from = plane.firstIndex(of: item),
+      let next = plane[(from + 1)...].firstIndex(where: { $0.overlaps(item) })
     else { return false }
-    items[index].layer = next.depth + step - items[index].bottom
+    plane.remove(at: from)
+    plane.insert(item, at: next)
+    // 追い越した家具のすぐ先に入れる。その先の家具は、追いついてしまうときだけ同じ向きにずらす
+    var depth = plane[next - 1].depth
+    for other in plane[next...] {
+      depth += step
+      guard other == item || (other.depth - depth) * step < 0 else { break }
+      guard let index = items.firstIndex(of: other) else { break }
+      items[index].layer = depth - other.bottom
+    }
     return true
   }
 }
