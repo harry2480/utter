@@ -280,7 +280,10 @@ final class PetGrowthModel {
   func setInRoom(_ isInRoom: Bool, petID: String) async {
     clearNotices()
     enqueue(
-      { try $0.setInRoom(isInRoom, petID: petID) }, onFailure: { $0.failure = .room })
+      { try $0.setInRoom(isInRoom, petID: petID) },
+      // 続けて押した1回目だけが失敗したときは、2回目が済んだら知らせを消す
+      onSuccess: { model, _ in if model.failure == .room { model.failure = nil } },
+      onFailure: { $0.failure = .room })
     await lastJob?.value
   }
 
