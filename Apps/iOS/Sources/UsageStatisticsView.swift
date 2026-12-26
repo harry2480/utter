@@ -113,11 +113,12 @@ struct UsageStatisticsView: View {
       let code = progress.currency.code
       LabeledContent("上限までの残り（目安）", value: amount(code, progress.remaining))
       if let spent = overview.spent[code], spent > progress.spent {
-        note("残りは、上限を決めてから使った分で計算しています。")
+        note("残りは、上限を決めてから使った分で計算しています。使った金額には、統計を記録しない間の分が入っていないことがあります。")
       }
       if let unattributed = progress.unattributed {
         LabeledContent("内訳に含まれない分", value: amount(code, unattributed))
-        note("今月の合計のうち、下の内訳に入っていない分です（統計を消した・記録しない間に送ったなど）。")
+        note(
+          "今月の合計のうち、下の内訳に入っていない分です（統計を消した・記録しない間に送ったなど）。使った金額には、上限を決める前の分が入っていないことがあります。")
       }
     }
   }

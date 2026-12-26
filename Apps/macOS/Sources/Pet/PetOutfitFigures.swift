@@ -48,7 +48,7 @@ struct PetOutfitPainter {
           fill(oval(x, 0.95, width, 0.2), UtterTheme.itemWhite, in: context)
         }
       case .skateboard:
-        for x in [0.22, 0.78] { fill(oval(x, 1.01, 0.1, 0.1), UtterTheme.itemGray, in: context) }
+        for x in [0.22, 0.78] { fill(oval(x, 1, 0.1, 0.1), UtterTheme.itemGray, in: context) }
         fill(box(0.04, 0.92, 0.92, 0.07, radius: 0.035), UtterTheme.itemOrange, in: context)
       case .magicCircle:
         for (width, height) in [(1.1, 0.2), (0.86, 0.13)] {
