@@ -37,6 +37,10 @@ struct PetRoomEditorTests {
     for _ in 0..<60 { editor.nudge(.left) }
     let left = try #require(item(.bed, in: editor))
     #expect(left.x < 60)
+    // 端まで残りわずかでも、端まで動かせる
+    editor.drag(toX: left.x + 3, y: left.y)
+    editor.nudge(.left)
+    #expect(item(.bed, in: editor)?.x == left.x)
     #expect(editor.room.items.allSatisfy { editor.room.problem(with: $0) == nil })
   }
 
@@ -77,7 +81,7 @@ struct PetRoomEditorTests {
     model.roomEditor = PetRoomEditor(room: .initial)
     model.roomEditor?.choose(.chair)
     let room = try #require(model.roomEditor?.room)
-    await model.saveRoom()
+    #expect(await !model.saveRoom())
     #expect(model.roomEditor?.room == room)
     #expect(model.roomEditor?.isFailure == true)
     #expect(try store.room() == .initial)
@@ -89,10 +93,17 @@ struct PetRoomEditorTests {
     try store.recordInput(characterCount: 60 * 200, petID: "cat", on: day)
     await model.purchase(.chair)
     #expect(model.roomEditor?.message == "いすと交換しました。押すと置けます")
+    // 残りの 40 ポイントでは、星のクッションとは交換できない
+    await model.purchase(.starCushion)
+    #expect(model.roomEditor?.message == "星のクッションと交換できませんでした。ポイントを確かめてください")
     // 次の操作をしたら、その結果に変わる
     model.roomEditor?.choose(.bed)
     #expect(model.roomEditor?.message == "ベッドを選んでいます")
-    await model.saveRoom()
+    // 保存を待つ間は、もう一度は保存できない
+    var waiting = try #require(model.roomEditor)
+    #expect(waiting.startSaving() == room)
+    #expect(waiting.startSaving() == nil)
+    #expect(await model.saveRoom())
     #expect(model.roomEditor == nil)
     #expect(try store.room() == room)
     #expect(try store.points() == 40)
