@@ -63,8 +63,9 @@ struct PetItemSection: View {
   private var notice: String? {
     switch model.itemNotice {
     case .purchased(let item): "\(item.displayName)と交換しました。押すと付けられます"
-    case .fed(let snack): "\(snack.displayName)をあげました。親密度は \(snapshot.record.growth.bond) です"
-    case nil: nil
+    case .fed(let snack, let petID, let bond) where petID == snapshot.petID:
+      "\(snack.displayName)をあげました。親密度は \(bond) です"
+    case .fed, nil: nil
     }
   }
 
@@ -118,10 +119,12 @@ struct PetItemSection: View {
   }
 
   private func snackRow(_ snack: PetSnack) -> some View {
-    let isFull = snapshot.record.growth.bond >= PetGrowth.maximumBond
+    // 上限の近くでは、上限までしか増えない
+    let gain = min(snack.bond, PetGrowth.maximumBond - snapshot.record.growth.bond)
+    let isFull = gain <= 0
     return UtterSettingRow(
       title: snack.displayName,
-      detail: isFull ? "親密度は上限です" : "\(snack.price) ポイント・親密度 +\(snack.bond)"
+      detail: isFull ? "親密度は上限です" : "\(snack.price) ポイント・親密度 +\(gain)"
     ) {
       Button("あげる") { Task { await model.feed(snack, petID: snapshot.petID) } }
         .disabled(isFull || snapshot.points < snack.price)
