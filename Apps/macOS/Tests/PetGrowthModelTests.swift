@@ -119,11 +119,24 @@ struct PetGrowthModelTests {
     await model.reload()
     let bond = try #require(snapshot?.record.growth.bond)
     await model.feed(.fish, petID: PetKind.dog.rawValue)
-    #expect(model.itemNotice == .fed(.fish))
+    #expect(model.itemNotice == .fed(.fish, petID: PetKind.dog.rawValue, bond: bond + 7))
     #expect(snapshot?.record.growth.bond == bond + 7)
     #expect(snapshot?.points == 40)
     await model.feed(.fish, petID: PetKind.dog.rawValue)
     #expect(model.itemNotice == nil)
+  }
+
+  @Test("PET-08: おやつを続けて押し、2回目が足りずに断られても、1回目の結果を残す")
+  func keepsNoticeOfFirstFeeding() async {
+    let petID = PetKind.dog.rawValue
+    model.recordInput(characterCount: 60 * 100)
+    async let first: Void = model.feed(.fish, petID: petID)
+    async let second: Void = model.feed(.fish, petID: petID)
+    _ = await (first, second)
+    #expect(snapshot?.points == 40)
+    #expect(
+      model.itemNotice
+        == .fed(.fish, petID: petID, bond: snapshot?.record.growth.bond ?? 0))
   }
 
   @Test("PET-07: 最初から選べるペットと選んでいるペットは、出会っていなくても一覧に出る")
