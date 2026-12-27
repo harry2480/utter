@@ -35,6 +35,7 @@ struct PetScreen: View {
       PetGrowthSection(model: growth, isPetEnabled: state.isEnabled)
 
       if case .loaded(let snapshot) = growth.state {
+        PetSeasonSection(model: growth, snapshot: snapshot)
         PetGoalSection(model: growth, snapshot: snapshot)
         PetItemSection(model: growth, snapshot: snapshot)
         PetEggSection(model: growth, progress: snapshot.eggs)

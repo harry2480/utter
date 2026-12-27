@@ -48,7 +48,8 @@ struct PetGoalSection: View {
       "「\(mission.displayName)」の報酬 \(mission.points) ポイントと経験値 \(mission.experience) を受け取りました"
     case .expired(let mission):
       "\(mission.isWeekly ? "週" : "日付")が変わったため、「\(mission.displayName)」の報酬は受け取れませんでした"
-    case nil: nil
+    // 「季節のイベント」が出す
+    case .season, .seasonEnded, nil: nil
     }
   }
 
@@ -61,7 +62,7 @@ struct PetGoalSection: View {
         .accessibilityAddTraits(.isHeader)
       ForEach(missions, id: \.self) { mission in
         if mission != missions.first { UtterCardDivider() }
-        row(
+        PetGoalRow(
           title: mission.displayName, reward: "\(mission.points) ポイント・経験値 \(mission.experience)",
           value: progress.value(for: mission), goal: mission.goal,
           isClaimed: progress.claimedMissions.contains(mission)
@@ -71,7 +72,7 @@ struct PetGoalSection: View {
   }
 
   private func achievementRow(_ achievement: PetAchievement) -> some View {
-    row(
+    PetGoalRow(
       title: "\(achievement.displayName)：\(achievement.condition)",
       reward: "\(achievement.points.formatted()) ポイント",
       value: progress.value(for: achievement), goal: achievement.goal,
@@ -83,22 +84,39 @@ struct PetGoalSection: View {
     ) { await model.claim(achievement) }
   }
 
-  private func row(
-    title: String, reward: String, value: Int, goal: Int, countLabel: String = "",
-    showsCount: Bool = true, isClaimed: Bool,
-    claim: @escaping () async -> Void
-  ) -> some View {
-    let isAchieved = value >= goal
+  private func caption(_ text: String) -> some View {
+    Text(text)
+      .font(UtterTypography.caption)
+      .foregroundStyle(UtterTheme.windowText)
+  }
+}
+
+/// 進み具合と「受け取る」の行。季節のイベント（PET-11）と共用する
+struct PetGoalRow: View {
+  let title: String
+  /// もらえるもの。`nil` なら出さない
+  let reward: String?
+  let value: Int
+  let goal: Int
+  var countLabel = ""
+  var showsCount = true
+  let isClaimed: Bool
+  let claim: () async -> Void
+
+  var body: some View {
     let count = "\(countLabel)\(min(value, goal).formatted()) / \(goal.formatted())"
-    return VStack(alignment: .leading, spacing: 0) {
-      UtterSettingRow(title: title, detail: showsCount ? "\(count)・\(reward)" : reward) {
+    VStack(alignment: .leading, spacing: 0) {
+      UtterSettingRow(
+        title: title,
+        detail: [showsCount ? count : nil, reward].compactMap { $0 }.joined(separator: "・")
+      ) {
         if isClaimed {
           Label("受け取りました", systemImage: "checkmark")
             .font(UtterTypography.caption)
             .foregroundStyle(UtterTheme.windowSecondaryText)
         } else {
           Button("受け取る") { Task { await claim() } }
-            .disabled(!isAchieved)
+            .disabled(value < goal)
             .accessibilityLabel("\(title)、報酬を受け取る")
         }
       }
@@ -110,11 +128,5 @@ struct PetGoalSection: View {
           .accessibilityHidden(true)
       }
     }
-  }
-
-  private func caption(_ text: String) -> some View {
-    Text(text)
-      .font(UtterTypography.caption)
-      .foregroundStyle(UtterTheme.windowText)
   }
 }

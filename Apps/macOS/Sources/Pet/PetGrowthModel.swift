@@ -41,6 +41,8 @@ final class PetGrowthModel {
     var outfits: [String: Set<PetItem>] = [:]
     /// 先月の1日から今日までの日記（PET-11）。新しい順
     var diary: [PetDiaryDay] = []
+    /// 今日開いている季節のイベントの進み具合（PET-11）。開いていなければ `nil`
+    var season: PetSeasonProgress?
 
     var look: PetLook { PetLook(record: record, outfit: outfit) }
 
@@ -115,6 +117,10 @@ final class PetGrowthModel {
   enum GoalNotice: Equatable {
     case achievement(PetAchievement)
     case mission(PetMission)
+    /// 季節のイベントで受け取ったもの（PET-11）
+    case season(PetSeasonReward)
+    /// 画面に出した後に季節のイベントの期間が終わり、受け取れなかった
+    case seasonEnded(PetSeason)
     /// 画面に出した後に日か週が変わり、受け取れなかった
     case expired(PetMission)
   }
@@ -257,6 +263,25 @@ final class PetGrowthModel {
     guard let notice else { return }
     failure = nil
     goalNotice = notice
+  }
+
+  /// 季節のイベントの報酬を受け取る（PET-11）。届いていない・もう受け取った・期間が終わったときは何も変わらない
+  func claim(_ mission: PetSeasonMission, in season: PetSeason) async {
+    guard let today = UsageDate(now(), in: calendar) else { return }
+    let hasEnded = PetSeason.current(on: today) != season
+    clearNotices()
+    enqueue(
+      { try $0.claim(mission, in: season, today: today) },
+      onSuccess: {
+        $0.finishClaim(as: $1.map(GoalNotice.season) ?? (hasEnded ? .seasonEnded(season) : nil))
+      },
+      onFailure: { $0.failure = .goal })
+    await lastJob?.value
+  }
+
+  /// 次に開く季節のイベント（PET-11）
+  var nextSeason: PetSeason? {
+    UsageDate(now(), in: calendar).flatMap(PetSeason.next(after:))
   }
 
   /// アイテムをポイントと交換する（PET-08）。足りなければ何も変わらない
@@ -441,7 +466,8 @@ final class PetGrowthModel {
       outfits: outfits,
       diary: try today.flatMap { today in
         try today.startOfPreviousMonth.map { try store.diary(from: $0, through: today) }
-      } ?? [])
+      } ?? [],
+      season: try today.flatMap(store.seasonProgress))
   }
 }
 

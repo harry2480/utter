@@ -29,6 +29,12 @@ public enum PetSeason: String, Codable, Hashable, Sendable, CaseIterable {
   public static func current(on day: UsageDate) -> PetSeason? {
     allCases.first { $0.days(in: day.year)?.contains(day) == true }
   }
+
+  /// その日より後に、次に開くイベント
+  public static func next(after day: UsageDate) -> PetSeason? {
+    allCases.first { season in season.days(in: day.year).map { $0.lowerBound > day } == true }
+      ?? allCases.first
+  }
 }
 
 /// 季節のイベントのミッション（PET-11）。期間中の音声入力だけを数える。保存した識別子なので、`rawValue` は変えない
