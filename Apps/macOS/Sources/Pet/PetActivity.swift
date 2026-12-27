@@ -75,12 +75,13 @@ struct PetActivity: Equatable, Sendable {
   /// 今日までの `period` の日。古い順
   func days(in period: Period) -> ArraySlice<Day> { days.suffix(period.rawValue) }
 
-  /// 前の同じ長さの期間と比べた文字数の増減（%）。前の期間に音声入力がなければ `nil`
+  /// 前の同じ長さの期間と比べた文字数の増減（%）。小数は切り捨てるので、900 以上なら必ず 10 倍以上。
+  /// 前の期間に音声入力がなければ `nil`
   func change(in period: Period) -> Int? {
     let previous = Total(days.dropLast(period.rawValue).suffix(period.rawValue)).characterCount
     guard previous > 0 else { return nil }
     let current = Total(days(in: period)).characterCount
-    return Int((Double(current) / Double(previous) * 100 - 100).rounded())
+    return (current - previous) * 100 / previous
   }
 
   /// 今日か昨日まで続いている、音声入力をした日の数。
