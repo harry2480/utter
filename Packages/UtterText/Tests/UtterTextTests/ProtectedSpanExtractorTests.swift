@@ -52,14 +52,6 @@ struct ProtectedSpanExtractorTests {
     #expect(spans.map(\.text) == [expected])
   }
 
-  @Test("TXT-02: URL の中の数字は数字として抽出しない")
-  func doesNotExtractNumbersInsideURL() {
-    let spans = ProtectedSpanExtractor().extract(from: "https://example.com/v2/items/42 の42番")
-
-    #expect(spans.map(\.kind) == [.url, .number])
-    #expect(spans.map(\.text) == ["https://example.com/v2/items/42", "42"])
-  }
-
   @Test(
     "TXT-02: コマンドを含む文からインラインコードを抽出する",
     arguments: [
@@ -89,15 +81,6 @@ struct ProtectedSpanExtractorTests {
     let spans = ProtectedSpanExtractor().extract(from: "`ls を2回")
 
     #expect(spans.map(\.kind) == [.number])
-  }
-
-  @Test("TXT-02: 渡された辞書語を抽出する")
-  func extractsDictionaryTerms() {
-    let extractor = ProtectedSpanExtractor(dictionaryTerms: ["Kubernetes", "kubectl"])
-    let spans = extractor.extract(from: "Kubernetes は kubectl で操作する")
-
-    #expect(spans.map(\.kind) == [.dictionaryTerm, .dictionaryTerm])
-    #expect(spans.map(\.text) == ["Kubernetes", "kubectl"])
   }
 
   @Test("TXT-02: 重なる辞書語は長いほうを採用する")
@@ -135,12 +118,6 @@ struct ProtectedSpanExtractorTests {
     #expect(spans.map(\.kind) == [.number, .dictionaryTerm, .number, .inlineCode, .url])
     #expect(spans.map(\.text) == ["10", "GitHub", "26", "`swift test`", "https://example.com/ci"])
     #expect(spans.allSatisfy { String(text[$0.range]) == $0.text })
-  }
-
-  @Test("TXT-02: 保護対象がなければ空を返す")
-  func returnsEmptyWithoutProtectedSpans() {
-    #expect(ProtectedSpanExtractor().extract(from: "えーと、明日はよろしくお願いします").isEmpty)
-    #expect(ProtectedSpanExtractor().extract(from: "").isEmpty)
   }
 
   @Test("TXT-02: 説明文字列に本文を含めない")

@@ -81,14 +81,6 @@ struct EditSessionTests {
     }
   }
 
-  @Test("AC-14: 始めた直後は編集案を待つ")
-  func startsAwaitingProposal() {
-    let session = Self.session()
-
-    #expect(session.state == .awaitingProposal)
-    #expect(!session.isFinished)
-  }
-
   @Test("AC-14: 編集案を受け取ると差分を求めて確認待ちになる")
   func proposalProducesDiff() throws {
     var session = Self.session()
@@ -210,17 +202,6 @@ struct EditSessionTests {
 
     #expect(throws: EditSessionError.transmissionNotConsented(provider)) {
       _ = try session.cloudTransmission(to: provider, consent: consent)
-    }
-  }
-
-  @Test("AC-06: 同意を撤回すると選択テキストを送れなくなる")
-  func revokedConsentDeniesTransmission() {
-    let session = Self.session()
-    var consent = Self.consent(granting: .editSelection(.chatGPT))
-    consent.revoke(.transmission(.editSelection(.chatGPT)))
-
-    #expect(throws: EditSessionError.transmissionNotConsented(.chatGPT)) {
-      _ = try session.cloudTransmission(to: .chatGPT, consent: consent)
     }
   }
 

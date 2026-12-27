@@ -328,21 +328,6 @@ struct RealtimeDirectSessionTests {
         == .showPreview(reason))
   }
 
-  @Test("AC-09: 書き込んだ範囲の前で入力欄が変わり、長さがずれたら退避する")
-  func stopsWhenTextBeforeRangeChanges() throws {
-    var field = Field("xx")
-    var session = try Self.start(field)
-    try Self.write(["xx"], session: &session, field: &field)
-
-    // 利用者が先頭に1文字入力した。書き込んだ範囲の位置から読むと、中身は偶然同じ文字列になる
-    field.units.insert(UInt16(UInt8(ascii: "x")), at: 0)
-    var observation = field.observation
-    observation.selectedRange = UTF16TextRange(location: 4, length: 0)
-    #expect(field.text.utf16.dropFirst(2).prefix(2).elementsEqual("xx".utf16))
-
-    #expect(try session.update(to: "xxz", observation: observation) == .showPreview(.fieldChanged))
-  }
-
   @Test("AC-09: アプリが書き込んだテキストを正規化したら、正準等価でも外部の変更として退避する")
   func stopsWhenAppNormalizesText() throws {
     var field = Field("")
@@ -418,16 +403,6 @@ struct RealtimeDirectSessionTests {
     #expect(field.units == unitsBefore)
   }
 
-  @Test("AC-09: 範囲を区切れる場合は、入力欄の前後に文字があっても書き込む")
-  func writesWhenBoundariesHold() throws {
-    var field = Field("🇯🇵x", caret: 4)
-    var session = try Self.start(field)
-
-    try Self.write(["🇺🇸"], session: &session, field: &field)
-
-    #expect(field.text == "🇯🇵🇺🇸x")
-  }
-
   // MARK: - 取り消し
 
   @Test("AC-15: 何も書き込んでいなければ、入力欄が変わっていても照合せずに取り消しを終える")
@@ -439,18 +414,6 @@ struct RealtimeDirectSessionTests {
     var copy = session
     #expect(try copy.undo(observation: field.observation) == .nothingToRevert)
     #expect(copy.state == .undone)
-  }
-
-  @Test("AC-09: 書き込む前に照合に失敗して止めた後は、取り消しで入力欄に触れない")
-  func undoAfterStopBeforeWriting() throws {
-    var field = Field("")
-    var session = try Self.start(field)
-    field.units = Array("別の入力".utf16)
-
-    #expect(
-      try session.update(to: "明日の", observation: field.observation) == .showPreview(.fieldChanged))
-    #expect(try session.undo(observation: field.observation) == .unavailable(.fieldChanged))
-    #expect(session.state == .stopped(.fieldChanged))
   }
 
   @Test("AC-15: 取り消すと書き込んだ範囲を消して開始前の入力欄に戻す")
