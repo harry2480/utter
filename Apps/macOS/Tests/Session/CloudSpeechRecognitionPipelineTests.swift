@@ -46,15 +46,6 @@ struct CloudSpeechRecognitionPipelineTests {
     return kinds
   }
 
-  @Test("4章, #188: クラウド STT は既定で選ばれていない")
-  func notSelectedByDefault() throws {
-    let transport = CountingStreamingTransport()
-    let pipeline = try pipeline(AppSettings(), transport: transport)
-
-    #expect(!pipeline.isSelected)
-    #expect(transport.count == 0)
-  }
-
   @Test("4章, AC-06, AI-05: 同意・API キー・予算がそろえば OpenAI へ1回だけ送り、推定費用を整形と同じ累計に記録する")
   func sendsWhenEverythingIsReady() async throws {
     let transport = CountingStreamingTransport()

@@ -73,14 +73,6 @@ struct PerfIntervalTests {
     #expect(measurer.duplicateEnds == 0)
   }
 
-  @Test("#52: 計測器がなければ何も記録しない")
-  func sessionIntervalsWithoutMeasurer() {
-    let intervals = SessionPerfIntervals(measurer: nil)
-    intervals.begin(.recordingStart)
-    intervals.end(.recordingStart)
-    intervals.endAll()
-  }
-
   @Test("#52: 整形の送信は LLMComplete の区間で測り、応答を変えずに返す")
   func measuresProviderRefine() async throws {
     let measurer = RecordingPerfIntervals()

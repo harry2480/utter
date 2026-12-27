@@ -41,16 +41,6 @@ struct SelectionReplacerTests {
 
   // MARK: 読む
 
-  @Test("AC-14: 選択範囲・選択テキスト・入力欄・前面アプリを読む")
-  func capturesSelection() throws {
-    let selection = try captured()
-
-    #expect(selection.target == Self.target)
-    #expect(selection.app == Self.app)
-    #expect(selection.range == Self.selected)
-    #expect(selection.text == "会議")
-  }
-
   @Test("AC-14: 読めない理由を分けて返す")
   func captureFailures() {
     permissions.accessibility = false

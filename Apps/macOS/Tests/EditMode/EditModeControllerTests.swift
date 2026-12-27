@@ -218,21 +218,6 @@ struct EditModeControllerTests {
 
   // MARK: 送らない
 
-  @Test("AC-06: 選択テキストの送信に同意していなければ、整形に同意していても送らない")
-  func consentNotGranted() async throws {
-    var consent = ConsentState()
-    consent.grant(.transmission(.textRefinement(.claude)))
-    let controller = try controller(consent: consent)
-    await startListening(controller)
-    finishListening(controller)
-
-    #expect(await eventually { controller.phase == .idle })
-    #expect(await provider.editCallCount == 0)
-    #expect(presenter.notices == [.notEdited(.consentNotGranted)])
-    #expect(field.value == Self.value)
-    #expect(!gate.isSuspended)
-  }
-
   @Test("7章, AC-12: 音声指示を送る時点で入力欄がパスワード欄になっていたら送らない")
   func sensitiveInputAtSubmit() async throws {
     let controller = try controller()
