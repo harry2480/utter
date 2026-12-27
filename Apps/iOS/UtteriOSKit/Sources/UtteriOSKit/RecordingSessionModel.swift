@@ -71,6 +71,12 @@ public final class RecordingSessionModel {
   @ObservationIgnored private var revisionTarget: SessionID?
   /// Compose（iOS-11）の録音か。話した内容を何を書くかの指示として扱う
   @ObservationIgnored private var composing = false
+  /// 話しながら入れる録音か（iOS-13）
+  @ObservationIgnored private var streams = false
+  /// 話しながら入れる文字。最初に確定した部分を受け取ったときに辞書を読んで作る
+  @ObservationIgnored private var streamed: StreamedDictation?
+  /// 話しながら入れる録音で、入力欄に入れてよい文字の全体。ほかの録音では `nil`
+  public var streamedText: String? { streams ? streamed?.text ?? "" : nil }
   /// 録音中の途中の文字を Claude で整形して表示に使うか（iOS-04）。整形は表示のためだけで、保存する結果は止めた後の整形で作る
   @ObservationIgnored public var refinesLiveTranscript = false
   /// 録音中に整形した途中の文字。`source` は整形に送った途中の文字
@@ -242,9 +248,12 @@ public final class RecordingSessionModel {
   ///   その ID で共有結果を保存する（キーボードが結果を見つけるため, iOS-04）
   ///   - revising: 挿入前の結果を声で直すときの対象。話した内容を直し方の指示として扱い、対象を書き換えた結果を
   ///     `sessionID` で保存し、対象は消す（iOS-04）。`nil` なら音声入力
-  /// - Parameter composing: Compose（iOS-11）の録音か。話した内容を何を書くかの指示として扱う
+  ///   - composing: Compose（iOS-11）の録音か。話した内容を何を書くかの指示として扱う
+  ///   - streaming: 話しながら入れる録音か（iOS-13）。確定した部分から順に `streamedText` に足し、Claude では整形しない。
+  ///     声で直す・Compose では使わない
   public func startRecording(
-    sessionID requested: SessionID? = nil, revising: SessionID? = nil, composing: Bool = false
+    sessionID requested: SessionID? = nil, revising: SessionID? = nil, composing: Bool = false,
+    streaming: Bool = false
   ) async {
     guard !isPreparing else { return }
     if case .error = stateMachine.phase {
@@ -271,6 +280,8 @@ public final class RecordingSessionModel {
     let sessionID = token.sessionID
     revisionTarget = revising
     self.composing = revising == nil && composing
+    streams = streaming && revising == nil && !composing
+    streamed = nil
     liveRefineTask?.cancel()
     liveRefineTask = nil
     liveRefinement = nil
@@ -633,6 +644,10 @@ public final class RecordingSessionModel {
     case .partial, .confirmed:
       // 途中の文字は画面（待機セッションではキーボード）に出すだけで、保存・記録しない
       transcript.apply(event.kind)
+      if streams, case .confirmed(let chunk) = event.kind {
+        guard await prepareStreamedDictation(for: event.sessionID) else { return }
+        streamed?.append(confirmed: chunk)
+      }
       onLiveCaptureChanged?(event.sessionID)
       scheduleLiveRefinement(for: event.sessionID)
     case .completed(let text):
@@ -657,6 +672,20 @@ public final class RecordingSessionModel {
     }
   }
 
+  /// 話しながら入れる文字の処理に使う辞書などを、最初の1回だけ読む（iOS-13）
+  /// - Returns: 続けてよければ `true`。読む間に取り消された・別の録音が始まったなら `false`
+  private func prepareStreamedDictation(for sessionID: SessionID) async -> Bool {
+    guard streamed == nil else { return true }
+    let mode = sessionRefinementMode ?? refinementMode
+    let dictionary = mode == .raw ? nil : await dependencies.dictionary()
+    guard capture?.sessionID == sessionID else { return false }
+    streamed = StreamedDictation(
+      preparer: RefinementRequestPreparer(
+        dictionary: dictionary, spokenSymbols: dependencies.spokenSymbols()),
+      refiner: dependencies.refiner, mode: mode)
+    return true
+  }
+
   /// 認識が録音より先に終わった場合は、録音を止めて認識の段階へ進める（認識は終端イベントの後に音声を読まない）
   private func finishRecordingEarly() {
     guard stateMachine.phase == .recording else { return }
@@ -675,7 +704,8 @@ public final class RecordingSessionModel {
   /// 途中の文字が十分に増え、前の整形から間が空いていれば、途中の文字を Claude で整形する（表示のため, iOS-04）。
   /// 送るかどうか・同意・API キー・予算は止めた後の整形と同じ `CloudRefinement` が確かめる。Claude で整形できなければ表示を変えない
   private func scheduleLiveRefinement(for sessionID: SessionID) {
-    guard refinesLiveTranscript, revisionTarget == nil, !composing, liveRefineTask == nil,
+    guard refinesLiveTranscript, revisionTarget == nil, !composing, !streams,
+      liveRefineTask == nil,
       let cloud = dependencies.cloudRefinement, capture?.sessionID == sessionID,
       stateMachine.phase == .recording
     else {
@@ -729,6 +759,18 @@ public final class RecordingSessionModel {
       return
     }
     let mode = sessionRefinementMode ?? refinementMode
+    if streams {
+      // 入れた文字を変えないよう、全体を整形し直さず、残りだけを足して保存する。Claude には送らない（iOS-13）
+      guard await prepareStreamedDictation(for: refining.sessionID),
+        stateMachine.currentToken == refining, var streamed
+      else { return }
+      streamed.finish(completed: text, provisional: transcript.provisionalText)
+      self.streamed = streamed
+      await saveRefined(
+        streamed.text, rawText: text, mode: mode,
+        route: .localOnly(mode == .raw ? .rawMode : .cloudNotConfigured), token: refining)
+      return
+    }
     // 辞書の置換・辞書語（TXT-03, #298）、記号の名前の変換（TXT-05, #289）、カスタム指示（#298）を添える。Raw では変えない
     let dictionary = mode == .raw ? nil : await dependencies.dictionary()
     // 辞書を読む間に取り消されたセッションの結果は使わない
@@ -777,6 +819,14 @@ public final class RecordingSessionModel {
       refined = dependencies.refiner.refine(request)
       route = mode == .raw ? .localOnly(.rawMode) : .localOnly(.cloudNotConfigured)
     }
+    await saveRefined(refined, rawText: text, mode: mode, route: route, token: refining)
+  }
+
+  /// 整形した本文を共有結果に保存し、履歴・統計へ渡してセッションを終える
+  private func saveRefined(
+    _ refined: String, rawText text: String, mode: RefinementMode, route: SessionRefinementRoute,
+    token refining: SessionToken
+  ) async {
     guard !refined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       failure = .noSpeech
       apply(.failed, token: refining)

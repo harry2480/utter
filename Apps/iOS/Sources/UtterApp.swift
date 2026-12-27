@@ -317,7 +317,10 @@ struct UtterApp: App {
     let preferences = StandbyPreferences()
     let coordinator = StandbySessionCoordinator(
       signals: NotifyingStandbySignals(store: store, groupIdentifier: appGroupID),
-      audio: audio, capture: RecordingStandbyCapture(model: model, liveWriter: store),
+      audio: audio,
+      capture: RecordingStandbyCapture(
+        model: model, liveWriter: store,
+        streamsDictation: { preferences.insertionMode == .streaming }),
       configuration: preferences.sessionConfiguration,
       insertionMode: { preferences.insertionMode }, composeAvailability: composeAvailability)
     return StandbyDriver(
