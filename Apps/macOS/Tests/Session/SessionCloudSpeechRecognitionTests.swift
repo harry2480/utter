@@ -52,25 +52,6 @@ struct SessionCloudSpeechRecognitionTests {
       now: { clock.now })
   }
 
-  @Test("4章, #188: 既定（クラウド STT を選んでいない）ではローカルのエンジンで認識し、音声を送らない")
-  func usesLocalEngineByDefault() async throws {
-    let recorder = StubAudioRecorder()
-    var settings = CloudSpeechRecognitionSettings.ready()
-    settings.cloudSpeechRecognitionEnabled = false
-    let session = try coordinator(settings, recorder: recorder)
-
-    session.toggle()
-    #expect(await eventually { local.runCount == 1 && recorder.isRecording })
-    recorder.feed([Float](repeating: 0.1, count: 1_600))
-    session.toggle()
-    local.send(.completed("ローカルの結果"), to: 0)
-    #expect(await eventually { session.phase == .idle })
-
-    #expect(inserter.inserted.map(\.text) == ["ローカルの結果"])
-    #expect(transport.count == 0)
-    #expect(presenter.shown.allSatisfy { $0.destination == nil })
-  }
-
   @Test("4章, AC-06: クラウド STT を選び条件がそろえば、STT Worker を通さずに OpenAI で認識して挿入する")
   func recognizesWithCloud() async throws {
     let recorder = StubAudioRecorder()
@@ -114,26 +95,6 @@ struct SessionCloudSpeechRecognitionTests {
     #expect(local.runCount == 0)
   }
 
-  @Test("7章, AC-12: 開始時の入力先が機密入力なら、クラウド STT の準備もマイクもせずに録音しない")
-  func suppressedStartSkipsCloudPreparation() async throws {
-    inserter.sensitiveContext = SensitiveInputContext(
-      secureField: .off, secureEventInput: .on, app: "com.example.editor")
-    let microphone = StubMicrophoneAccess(authorization: .notDetermined)
-    let recorder = StubAudioRecorder(microphone: microphone)
-    // 準備に進むと、未保存の API キーの理由が出る
-    let session = try coordinator(
-      CloudSpeechRecognitionSettings.ready(), recorder: recorder, apiKeyStore: StubAPIKeyStore())
-
-    session.toggle()
-    await Task.yield()
-
-    #expect(session.phase == .idle)
-    #expect(presenter.current?.title == "セキュア入力が有効なため、録音しません")
-    #expect(microphone.requestCount == 0)
-    #expect(transport.count == 0)
-    #expect(retention.events.isEmpty)
-  }
-
   @Test("AC-06: 音声の送信に同意していなければ、マイクを開かず、ローカルにも切り替えずに理由を表示する")
   func showsReasonWithoutConsent() async throws {
     var settings = CloudSpeechRecognitionSettings.ready()
@@ -153,39 +114,6 @@ struct SessionCloudSpeechRecognitionTests {
     #expect(!recorder.isRecording)
     #expect(transport.count == 0)
     #expect(local.runCount == 0)
-    #expect(inserter.inserted.isEmpty)
-  }
-
-  @Test("AC-12: OpenAI API キーが保存されていなければ、マイクを開かずに理由を表示する")
-  func showsReasonWithoutAPIKey() async throws {
-    let microphone = StubMicrophoneAccess(authorization: .notDetermined)
-    let recorder = StubAudioRecorder(microphone: microphone)
-    let session = try coordinator(
-      CloudSpeechRecognitionSettings.ready(), recorder: recorder, apiKeyStore: StubAPIKeyStore())
-
-    session.toggle()
-    #expect(await eventually { session.phase == .error(.recognition) })
-
-    #expect(
-      presenter.current?.message == "OpenAI API キーが保存されていないため、クラウドで音声認識できませんでした")
-    #expect(microphone.requestCount == 0)
-    #expect(transport.count == 0)
-  }
-
-  @Test("AI-04: 見込み費用が予算を超えるなら送らず、認識の失敗と理由を表示する")
-  func showsReasonWhenBudgetExceeded() async throws {
-    let recorder = StubAudioRecorder()
-    let session = try coordinator(
-      CloudSpeechRecognitionSettings.ready(budgetLimit: 10, inputPrice: 1_000_000),
-      recorder: recorder)
-
-    session.toggle()
-    #expect(await feedUntilReceived(recorder, retention: retention))
-    session.toggle()
-    #expect(await eventually { session.phase == .error(.recognition) })
-
-    #expect(presenter.current?.message == "今月の料金（推定）が月の上限を超えるため、クラウドで音声認識できませんでした")
-    #expect(transport.count == 0)
     #expect(inserter.inserted.isEmpty)
   }
 

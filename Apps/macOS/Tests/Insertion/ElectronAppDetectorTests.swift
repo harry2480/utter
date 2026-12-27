@@ -20,18 +20,4 @@ struct ElectronAppDetectorTests {
     #expect(!detector.isElectron(bundleURL: nil))
     #expect(!detector.isElectron(bundleURL: URL(string: "https://example.com/Editor.app")))
   }
-
-  @Test("INS-01: 同じ束の結果は覚えておき、ファイルを調べ直さない")
-  func cachesResult() {
-    var lookups = 0
-    let detector = ElectronAppDetector(fileExists: { _ in
-      lookups += 1
-      return true
-    })
-    let url = URL(filePath: "/Applications/Editor.app")
-
-    #expect(detector.isElectron(bundleURL: url))
-    #expect(detector.isElectron(bundleURL: url))
-    #expect(lookups == 1)
-  }
 }

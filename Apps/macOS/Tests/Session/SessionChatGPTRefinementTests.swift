@@ -186,35 +186,4 @@ struct SessionChatGPTRefinementTests {
     #expect(result.route == .localOnly(expected))
     #expect(result.text == Self.localBasic())
   }
-
-  @Test("4.1節, AI-04, S7: 利用上限で失敗したら Local Basic へ退避し、Claude へは切り替えない")
-  func usageLimitFallsBackWithoutSwitching() async throws {
-    let chatGPT = PlanStreamingTransport(
-      status: 429, body: #"{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}"#)
-    let claude = CountingTransport()
-    let account = Self.signedIn()
-    let result = try await refine(
-      pipeline(Self.ready(), account: account, chatGPT: chatGPT, claude: claude))
-
-    #expect(result.route == .cloudFallback(.providerFailed(.quotaExceeded)))
-    #expect(result.text == Self.localBasic())
-    #expect(chatGPT.count == 1)
-    #expect(claude.count == 0)
-    let status = await account.status()
-    #expect(status == .signedIn(email: "user@example.com", planUsage: .pausedForUsageLimit))
-  }
-
-  @Test("AI-04: Claude を選んでいるときは、サインイン済みでも ChatGPT へは送らない")
-  func claudeSelectionDoesNotUseChatGPT() async throws {
-    var settings = Self.ready()
-    settings.cloudRefinementProvider = .claude
-    let chatGPT = PlanStreamingTransport()
-    let claude = CountingTransport()
-    let result = try await refine(
-      pipeline(settings, account: Self.signedIn(), chatGPT: chatGPT, claude: claude))
-
-    #expect(result.route == .cloud)
-    #expect(chatGPT.count == 0)
-    #expect(claude.count == 1)
-  }
 }

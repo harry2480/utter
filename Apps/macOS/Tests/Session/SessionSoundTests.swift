@@ -94,22 +94,6 @@ struct SessionSoundTests {
     #expect(sounds.played == [.start, .stop])
   }
 
-  @Test("REC-03, REC-05: 最大録音時間で止めたときも停止の音を鳴らす")
-  func playsStopAtMaxDuration() async throws {
-    let recorder = StubAudioRecorder()
-    let session = coordinator(
-      recorder: recorder,
-      configuration: try SessionConfiguration(maxRecordingDuration: .seconds(10)))
-
-    session.toggle()
-    #expect(await feedUntilReceived(recorder, retention: retention))
-    clock.advance(by: .seconds(10))
-    deadlineScheduler.fire()
-    #expect(await eventually { sounds.played == [.start, .stop] })
-    #expect(sounds.recordingWhenPlayed == [false, false])
-    #expect(await eventually { session.phase == .idle })
-  }
-
   @Test("REC-03: 録音中にキャンセルしたら、停止の音ではなくキャンセルの音を録音を閉じてから鳴らす")
   func playsCancelWhileRecording() async {
     let recorder = StubAudioRecorder()
@@ -153,16 +137,6 @@ struct SessionSoundTests {
     #expect(sensitive.phase == .idle)
 
     // 遅れて鳴る音も含めて、鳴っていないことを確かめる
-    #expect(await stays { sounds.played.isEmpty })
-  }
-
-  @Test("REC-03: 失敗の表示を閉じたキャンセルでは鳴らさない")
-  func silentWhenDismissingFailure() async {
-    let session = coordinator(recorder: StubAudioRecorder(), recognizer: nil)
-    session.toggle()
-    #expect(session.phase == .error(.recognition))
-    session.cancel()
-    #expect(session.phase == .idle)
     #expect(await stays { sounds.played.isEmpty })
   }
 

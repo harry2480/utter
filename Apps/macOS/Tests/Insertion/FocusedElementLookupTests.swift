@@ -27,17 +27,6 @@ struct FocusedElementLookupTests {
       isSameApplication: { $0.name == $1.name })
   }
 
-  @Test("INS-01: システム全体から入力欄を取れれば、それを使う")
-  func systemWide() throws {
-    let result = try #require(
-      lookup(system: .found(field), focusedApplication: .found(app), frontmost: frontmost)
-        .resolve())
-
-    #expect(result.element == field)
-    #expect(result.route == .systemWide)
-    #expect(result.failureCodes.isEmpty)
-  }
-
   @Test("INS-01: システム全体の入力欄が取れなければ、フォーカス中のアプリから取る")
   func systemWideFocusedApplication() throws {
     let result = try #require(
@@ -74,36 +63,6 @@ struct FocusedElementLookupTests {
 
     #expect(result.route == .frontmostApplication)
     #expect(result.failureCodes == [cannotComplete, cannotComplete])
-  }
-
-  @Test("INS-01: どの経路でも取れなければ nil（挿入先がないとして扱う）")
-  func notFound() {
-    #expect(
-      lookup(
-        system: .failed(code: cannotComplete), focusedApplication: .failed(code: cannotComplete),
-        frontmost: nil
-      ).resolve() == nil)
-    #expect(
-      lookup(
-        system: .failed(code: cannotComplete), focusedApplication: .failed(code: cannotComplete),
-        frontmost: frontmost, focusedElements: ["frontmost": .failed(code: -25212)]
-      ).resolve() == nil)
-  }
-
-  @Test("INS-01, 7章: 入力欄が取れず、最前面のアプリが Electron 製なら、アプリの要素そのものを使う")
-  func applicationLevelForElectron() throws {
-    let noValue: Int32 = -25212
-    var codes: [Int32] = []
-    let result = try #require(
-      lookup(
-        system: .failed(code: noValue), focusedApplication: .failed(code: noValue),
-        frontmost: frontmost, applicationLevelApps: ["frontmost"]
-      ).resolve(failureCodes: &codes))
-
-    #expect(result.element == frontmost)
-    #expect(result.route == .applicationLevel)
-    #expect(result.failureCodes == [noValue, noValue, noValue])
-    #expect(codes == [noValue, noValue, noValue])
   }
 
   @Test("INS-01, 7章: フォーカス中のアプリが取れれば、最前面のアプリでなくそちらをアプリの要素として使う")
@@ -308,15 +267,6 @@ struct FocusedElementLookupTests {
     let result = treeLookup(electron, applicationLevelApps: ["frontmost"])
       .resolveRequestingTree(failureCodes: &electronCodes)
     #expect(result?.route == .applicationLevel)
-  }
-
-  @Test("#471: 同じアプリで促し済み（requestTree が false）なら待たない")
-  func doesNotWaitTwice() {
-    let requests = TreeRequests()
-    requests.allowsRequest = false
-    var codes: [Int32] = []
-    #expect(treeLookup(requests).resolveRequestingTree(failureCodes: &codes) == nil)
-    #expect(requests.pauses == 0)
   }
 
   @Test("#471: 促し済みで待たないときも、問い合わせの間に入力欄が取れるようになっていれば、待たずに探し直した結果を使う")

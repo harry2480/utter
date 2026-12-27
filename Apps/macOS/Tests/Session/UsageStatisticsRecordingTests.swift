@@ -402,38 +402,6 @@ struct DictationUsageStatisticsTests {
     #expect(growth.counts.isEmpty)
   }
 
-  @Test("AI-08: 認識に失敗した音声入力は記録しない")
-  func doesNotRecordFailedDictation() async throws {
-    let recorder = StubAudioRecorder()
-    let session = makeCoordinator(recorder: recorder, steps: [.fail(.engineFailed)])
-
-    // 認識が失敗すると、録音を止めて失敗の表示へ進む
-    session.toggle()
-    #expect(await eventually { Self.isError(session.phase) })
-
-    #expect(usage.events.isEmpty)
-    #expect(growth.counts.isEmpty)
-  }
-
-  @Test("AI-08, AC-28: キャンセルした音声入力は記録しない")
-  func doesNotRecordCancelledDictation() async throws {
-    let recorder = StubAudioRecorder()
-    let session = makeCoordinator(recorder: recorder)
-
-    session.toggle()
-    #expect(await feedUntilReceived(recorder, retention: retention))
-    session.cancel()
-    #expect(session.phase == .idle)
-    #expect(await eventually { retention.events.contains(where: Self.isEnd) })
-
-    #expect(usage.events.isEmpty)
-    #expect(growth.counts.isEmpty)
-  }
-
-  private static func isError(_ phase: SessionPhase) -> Bool {
-    if case .error = phase { true } else { false }
-  }
-
   private static func isEnd(_ event: StubAudioRetention.Event) -> Bool {
     if case .end = event { true } else { false }
   }

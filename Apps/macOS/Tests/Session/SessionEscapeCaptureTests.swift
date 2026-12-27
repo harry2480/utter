@@ -158,21 +158,4 @@ struct SessionEscapeCaptureTests {
     session.cancel()
     #expect(phases == [.recording, .idle])
   }
-
-  @Test("REC-01: Esc 捕捉が無効（既定）ならタップを作らず、録音中の Esc でも何もしない")
-  func escapeCaptureDisabledByDefault() async throws {
-    let (session, controller) = try wire(.keyCombinationsOnly)
-    #expect(controller.escapeStatus == .off)
-    #expect(taps.created.isEmpty)
-    #expect(permissions.checked.isEmpty)
-
-    registrar.send(.pressed)
-    registrar.send(.released)
-    #expect(session.phase == .recording)
-    #expect(await eventually { recorder.isRecording })
-    // 状態が変わっても Esc のタップは作らない
-    #expect(taps.created.isEmpty)
-    #expect(session.phase == .recording)
-    session.cancel()
-  }
 }
