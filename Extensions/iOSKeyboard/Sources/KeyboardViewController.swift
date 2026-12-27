@@ -904,7 +904,8 @@ final class KeyboardViewController: UIInputViewController {
       snapshot.kind = nil
     case .resultReady, .insertionUnknown, .failed(.insertFailed):
       // 結果のプレビューと明示的な操作の画面に出す
-      statusMessage = nil
+      statusMessage =
+        standby?.isStreamingStopped == true ? KeyboardMessages.streamingRemainder : nil
       reload()
     default:
       break

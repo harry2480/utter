@@ -112,6 +112,9 @@ enum KeyboardMessages {
   /// 話しながら入れるのを途中でやめた（iOS-13）
   static let streamingStoppedCaption = "入力欄が変わったため止めました。残りは話し終えてから確かめて入れます"
 
+  /// 途中でやめた残りを確かめる画面に出した。入ったか確かめられなかった部分を含むことがある（iOS-13）
+  static let streamingRemainder = "途中で止めた残りです。先頭がすでに入っていないか、入力欄を確かめてください。"
+
   /// 声で直す録音中の案内
   static let revisionRecordingTitle = "直し方を話してください（例: 会議を打ち合わせに変えて）"
 

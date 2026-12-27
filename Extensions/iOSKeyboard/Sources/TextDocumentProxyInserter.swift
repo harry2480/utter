@@ -53,6 +53,8 @@ final class TextDocumentProxyInserter: SharedResultTextInserter, KeyboardStreami
   func insert(
     _ text: String, isStillTarget: @escaping SharedResultInsertionTargetCheck
   ) async -> SharedResultInsertionConfirmation {
+    // 話しながら入れた分の直後かも確かめるため、前の挿入を忘れる前に判定する（この後、入れるまで待ちはない）
+    let isTarget = isStillTarget()
     // 話しながら入れた分の残りなら、取り消しは前に入れた分とまとめる（iOS-13）
     let earlier = isStreaming && canContinueStreaming() ? streamedText : ""
     // 新しい挿入を試す前に、前の挿入は取り消せなくする（挿入しなかった・確認できなかったときに前の取り消しを残さない）
@@ -63,7 +65,7 @@ final class TextDocumentProxyInserter: SharedResultTextInserter, KeyboardStreami
       return .unknown
     }
     // 確保を待つ間に閉じられ、別の入力欄で表示し直された。挿入せず、確認できないものとして扱う（iOS-06, #271）
-    guard isStillTarget() else { return .unknown }
+    guard isTarget else { return .unknown }
     guard KeyboardInputField(proxy).restrictions.isEmpty else {
       // 挿入していないが、確保した結果は挿入結果不明にして自動では再挿入しない（安全側）
       return .unknown
