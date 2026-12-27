@@ -316,7 +316,10 @@ final class PetGrowthModel {
         return done
       },
       onSuccess: { model, done in
-        if done { model.roomEditor?.notify("\(furniture.displayName)と交換しました。押すと置けます") }
+        let name = furniture.displayName
+        model.roomEditor?.notify(
+          done ? "\(name)と交換しました。押すと置けます" : "\(name)と交換できませんでした。ポイントを確かめてください",
+          isFailure: !done)
       },
       onFailure: {
         $0.roomEditor?.notify("交換できませんでした。もう一度試してください", isFailure: true)
@@ -325,24 +328,28 @@ final class PetGrowthModel {
   }
 
   /// 模様替えした部屋を残して終える（PET-10）。残せなければ、途中の状態のまま知らせる
-  func saveRoom() async {
-    guard let room = roomEditor?.room else { return }
+  /// - Returns: 残して終えたか
+  func saveRoom() async -> Bool {
+    guard let room = roomEditor?.startSaving() else { return false }
     clearNotices()
-    let text = "部屋を保存できませんでした。もう一度試してください"
     enqueue(
       { try $0.save(room) },
       onSuccess: { model, done in
-        if done { model.roomEditor = nil } else { model.roomEditor?.notify(text, isFailure: true) }
+        if done { model.roomEditor = nil } else { model.roomEditor?.failSaving() }
       },
-      onFailure: { $0.roomEditor?.notify(text, isFailure: true) })
+      onFailure: { $0.roomEditor?.failSaving() })
     await lastJob?.value
+    return roomEditor == nil
   }
 
   /// ペットを部屋に入れるか、部屋から出す（PET-10）
   func setInRoom(_ isInRoom: Bool, petID: String) async {
     clearNotices()
     enqueue(
-      { try $0.setInRoom(isInRoom, petID: petID) }, onFailure: { $0.failure = .room })
+      { try $0.setInRoom(isInRoom, petID: petID) },
+      // 続けて押した1回目だけが失敗したときは、2回目が済んだら知らせを消す
+      onSuccess: { model, _ in if model.failure == .room { model.failure = nil } },
+      onFailure: { $0.failure = .room })
     await lastJob?.value
   }
 

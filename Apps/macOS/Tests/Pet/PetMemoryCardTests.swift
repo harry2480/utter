@@ -23,7 +23,7 @@ struct PetMemoryCardTests {
     var card = try card()
     #expect(card.title == "2026年12月5日(土)")
     #expect(card.fileName == "utter-2026-12-05.png")
-    #expect(card.details == ["1,200 文字・9 回", "一", "二", "三", "ほか 2 件"])
+    #expect(card.details == ["\(1_200.formatted()) 文字・9 回", "一", "二", "三", "ほか 2 件"])
     card.showsAmount = false
     card.showsEvents = false
     #expect(card.details.isEmpty)
@@ -37,6 +37,21 @@ struct PetMemoryCardTests {
     card.showsName = false
     #expect(!card.accessibilityText.contains("ねこ"))
     #expect(try self.card(custom: CustomPetID()).pet.name == nil)
+  }
+
+  @Test("PET-11: 自作のペットのカードでも、できごとの文に名前があれば外せる")
+  func hasName() throws {
+    let custom = CustomPetID()
+    #expect(try card().hasName)
+    #expect(try !card(custom: custom).hasName)
+    var card = PetMemoryCard(
+      entry: try self.card().entry, pet: .init(kind: .cat, custom: custom),
+      eventTexts: PetMemoryCard.EventText.texts(
+        of: [.hatched(petID: "owl")], itemName: { _ in "" }))
+    #expect(card.hasName)
+    #expect(card.accessibilityText.contains("ふくろう"))
+    card.showsName = false
+    #expect(!card.accessibilityText.contains("ふくろう"))
   }
 
   @Test("PET-11: 名前を外すとできごとの文にも名前を入れず、成長のできごとから先に載せる")
