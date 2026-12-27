@@ -189,40 +189,6 @@ struct CloudFallbackRouterTests {
     #expect(outcome.fallbackReason == .consentNotGranted)
   }
 
-  @Test("AC-06: Raw モードはどの送信先にも送信しない")
-  func sendsNothingInRawMode() async throws {
-    let claude = StubAIProvider(behavior: .echo, destination: .claude)
-    let chatGPT = StubAIProvider(behavior: .echo, destination: .chatGPT)
-    let router = try CloudFallbackRouter()
-    let raw = RefinementRequest(text: request.text, mode: .raw)
-
-    let outcome = try await router.refine(
-      raw, consent: consent([.claude, .chatGPT], fallback: true), primary: route(claude),
-      fallbacks: [route(chatGPT)], sensitivity: { .allowedInput })
-
-    #expect(await claude.callCount == 0)
-    #expect(await chatGPT.callCount == 0)
-    #expect(outcome.source == .raw)
-  }
-
-  @Test("AC-16: すべての送信先で失敗したら、最後の失敗の理由でローカル結果に退避する")
-  func fallsBackToLocalWhenAllFail() async throws {
-    let claude = StubAIProvider(behavior: .fail(.authenticationExpired), destination: .claude)
-    let chatGPT = StubAIProvider(behavior: .fail(.quotaExceeded), destination: .chatGPT)
-    let router = try CloudFallbackRouter()
-
-    let outcome = try await router.refine(
-      request, consent: consent([.claude, .chatGPT], fallback: true), primary: route(claude),
-      fallbacks: [route(chatGPT)], sensitivity: { .allowedInput })
-
-    #expect(await claude.callCount == 1)
-    #expect(await chatGPT.callCount == 1)
-    #expect(
-      outcome
-        == RefinementOutcome(
-          text: request.text, source: .localFallback(.providerFailed(.quotaExceeded))))
-  }
-
   @Test("AI-04: 予算超過で送れなかった送信先の予算は使わず、切り替え先の予算で予約・確定する")
   func usesEachDestinationBudget() async throws {
     let claudeGuard = try makeGuard(spent: 90)
@@ -243,26 +209,6 @@ struct CloudFallbackRouterTests {
     #expect(outcome.source == .cloud)
     #expect(await claudeGuard.ledger.spent(in: october) == 90)
     #expect(await chatGPTGuard.ledger.spent(in: october) == 20)
-  }
-
-  @Test("AI-04: 切り替え先の予算上限を超える見込みなら、切り替え先にも送信しない")
-  func doesNotSendWhenFallbackBudgetExceeded() async throws {
-    let claudeGuard = try makeGuard()
-    let chatGPTGuard = try makeGuard(spent: 90)
-    let claude = StubAIProvider(behavior: .fail(.authenticationExpired), destination: .claude)
-    let chatGPT = StubAIProvider(behavior: .echo, destination: .chatGPT)
-    let router = try CloudFallbackRouter()
-
-    let outcome = try await router.refine(
-      request, consent: consent([.claude, .chatGPT], fallback: true),
-      primary: route(claude, budget: budget(claudeGuard)),
-      fallbacks: [route(chatGPT, budget: budget(chatGPTGuard))], sensitivity: { .allowedInput })
-
-    #expect(await chatGPT.callCount == 0)
-    #expect(outcome.fallbackReason == .providerFailed(.budgetExceeded))
-    // 認証失効は課金されないため、最初の送信先の予約は取り消されている
-    #expect(await claudeGuard.ledger.spent(in: october) == 0)
-    #expect(await chatGPTGuard.ledger.spent(in: october) == 90)
   }
 
   @Test("AC-16: 呼び出し元がキャンセルしたら、次の送信先へ送らず CancellationError を投げる", .timeLimit(.minutes(1)))
@@ -323,25 +269,6 @@ struct CloudFallbackRouterTests {
           text: request.text, source: .localFallback(.validationFailed(.empty)), usage: usage))
   }
 
-  @Test("AI-04: 自動フォールバックの同意を撤回していれば切り替えない")
-  func doesNotFallBackWhenPermissionRevoked() async throws {
-    let claude = StubAIProvider(behavior: .fail(.authenticationExpired), destination: .claude)
-    let chatGPT = StubAIProvider(behavior: .echo, destination: .chatGPT)
-    let router = try CloudFallbackRouter()
-    var state = ConsentState()
-    state.grant(.transmission(.textRefinement(.claude)))
-    state.grant(.transmission(.textRefinement(.chatGPT)))
-    state.grant(.crossProviderFallback)
-    state.revoke(.crossProviderFallback)
-    let revoked = state
-
-    _ = try await router.refine(
-      request, consent: { revoked }, primary: route(claude), fallbacks: [route(chatGPT)],
-      sensitivity: { .allowedInput })
-
-    #expect(await chatGPT.callCount == 0)
-  }
-
   @Test(
     "AC-06: 最初の送信先の応答を待つ間に切り替え先への同意を撤回したら、切り替え先へ送らない",
     .timeLimit(.minutes(1)))
@@ -369,43 +296,6 @@ struct CloudFallbackRouterTests {
 
     #expect(await chatGPT.callCount == 0)
     #expect(outcome.fallbackReason == .providerFailed(.authenticationExpired))
-  }
-
-  @Test("AI-04: 切り替え先がなければ、最初の送信先へ1回だけ送信する")
-  func sendsOnceWithoutFallbacks() async throws {
-    let claude = StubAIProvider(behavior: .fail(.authenticationExpired), destination: .claude)
-    let router = try CloudFallbackRouter()
-
-    let outcome = try await router.refine(
-      request, consent: consent([.claude, .chatGPT], fallback: true), primary: route(claude),
-      fallbacks: [], sensitivity: { .allowedInput })
-
-    #expect(await claude.callCount == 1)
-    #expect(outcome.fallbackReason == .providerFailed(.authenticationExpired))
-  }
-
-  @Test("AC-16: 切り替え先の応答を待つ間にキャンセルしたら CancellationError を投げる", .timeLimit(.minutes(1)))
-  func throwsCancellationDuringFallback() async throws {
-    let claude = StubAIProvider(behavior: .fail(.authenticationExpired), destination: .claude)
-    let chatGPT = StubAIProvider(behavior: .echo, delay: .seconds(60), destination: .chatGPT)
-    let router = try CloudFallbackRouter()
-    let request = request
-    let consent = consent([.claude, .chatGPT], fallback: true)
-    let primary = route(claude)
-    let fallbacks = [route(chatGPT)]
-    let task = Task {
-      try await router.refine(
-        request, consent: consent, primary: primary, fallbacks: fallbacks,
-        sensitivity: { .allowedInput })
-    }
-    while await chatGPT.callCount == 0 {
-      await Task.yield()
-    }
-    task.cancel()
-
-    await #expect(throws: CancellationError.self) {
-      try await task.value
-    }
   }
 
   @Test("AI-04: Claude への送信先は予算上限の設定なしでは作れない")

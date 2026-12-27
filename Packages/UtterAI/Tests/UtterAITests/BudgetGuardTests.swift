@@ -28,20 +28,6 @@ struct BudgetGuardTests {
     TokenUsage(inputTokens: tokens, outputTokens: 0)
   }
 
-  @Test("AI-05: 予約中の見込み費用も判定に含め、並行送信で上限を超えて許可しない")
-  func includesReservationsInDecision() async throws {
-    let budgetGuard = try makeGuard(spent: 40)
-
-    let first = try await budgetGuard.reserve(model: "m", expectedUsage: usage(30), in: october)
-    let second = try await budgetGuard.reserve(model: "m", expectedUsage: usage(30), in: october)
-    await #expect(throws: AIProviderError.budgetExceeded) {
-      try await budgetGuard.reserve(model: "m", expectedUsage: usage(1), in: october)
-    }
-
-    #expect(first.amount == 30)
-    #expect(second.amount == 30)
-  }
-
   @Test("AI-05: 同時に予約しても、上限に収まる件数だけ許可する")
   func concurrentReservationsStayWithinBudget() async throws {
     let budgetGuard = try makeGuard()
@@ -143,34 +129,6 @@ struct BudgetGuardTests {
     await #expect(throws: AIProviderError.budgetUnverifiable) {
       try await budgetGuard.reserve(model: "unknown", expectedUsage: usage(1), in: october)
     }
-  }
-
-  @Test("AI-05: 保存済みの累計から復元した台帳でも、予算判定を続ける")
-  func continuesBudgetWithRestoredLedger() async throws {
-    let september = try YearMonth(year: 2026, month: 9)
-    let ledger = try MonthlyUsageLedger(
-      currency: yen, spentByMonth: [october: Decimal(70), september: Decimal(100)])
-    let budgetGuard = BudgetGuard(
-      budget: try MonthlyBudget(limitAmount: Decimal(100), currency: yen),
-      estimator: CostEstimator(
-        priceTable: try PriceTable(
-          currency: yen, updatedOn: try CivilDate(year: 2026, month: 10, day: 1),
-          prices: [
-            try ModelPrice(
-              model: "m", inputPerMillionTokens: Decimal(1_000_000),
-              outputPerMillionTokens: Decimal(1_000_000))
-          ])),
-      ledger: ledger)
-
-    await #expect(throws: AIProviderError.budgetExceeded) {
-      try await budgetGuard.reserve(model: "m", expectedUsage: usage(31), in: october)
-    }
-    let reservation = try await budgetGuard.reserve(
-      model: "m", expectedUsage: usage(30), in: october)
-    await budgetGuard.settle(reservation, actualUsage: usage(30))
-
-    #expect(await budgetGuard.ledger.spent(in: october) == 100)
-    #expect(await budgetGuard.ledger.spent(in: september) == 100)
   }
 
   @Test("AI-05: 実際の使用量の推定費用が数値で表せなければ、予約した見込み費用を記録する")

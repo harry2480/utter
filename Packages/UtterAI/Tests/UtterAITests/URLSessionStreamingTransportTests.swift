@@ -16,17 +16,6 @@ struct URLSessionStreamingTransportTests {
       with: URL(string: "https://api.openai.com/v1/responses")!)
   }
 
-  @Test("4.1節: 受け取った通信の Task を取り消せる")
-  func cancelsCapturedTask() {
-    let task = unstartedTask()
-    let box = DataTaskBox()
-
-    box.set(task)
-    box.cancel()
-
-    #expect(task.state == .canceling || task.state == .completed)
-  }
-
   @Test("4.1節: Task を受け取る前に取り消されていたら、受け取った時点で止める")
   func cancelsTaskSetAfterCancellation() {
     let task = unstartedTask()

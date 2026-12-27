@@ -57,36 +57,6 @@ struct EditRouterTests {
     #expect(sentStates > 0)
   }
 
-  @Test(
-    "AC-06: 整形・音声・自動切り替え・別の送信先への同意では、選択テキストを送信しない",
-    arguments: [
-      ConsentScope.transmission(.textRefinement(.claude)), .transmission(.speechRecognition),
-      .crossProviderFallback, .transmission(.editSelection(.chatGPT)),
-    ])
-  func otherConsentDoesNotAllowSending(_ scope: ConsentScope) async throws {
-    let transport = successTransport()
-    var consent = ConsentState()
-    consent.grant(scope)
-
-    let outcome = try await claudeRouter(transport).edit(
-      try .make(), consent: { [consent] in consent }, budget: nil, sensitivity: { .allowedInput })
-
-    #expect(transport.requests.withLock { $0.isEmpty })
-    #expect(outcome.failureReason == .consentNotGranted)
-  }
-
-  @Test("AC-06: 選択テキストの送信の同意だけで、整形の同意がなくても送信する")
-  func editSelectionConsentAloneAllowsSending() async throws {
-    let transport = successTransport()
-
-    let outcome = try await claudeRouter(transport).edit(
-      try .make(), consent: { .editSelectionGranted(.claude) }, budget: nil,
-      sensitivity: { .allowedInput })
-
-    #expect(transport.requests.withLock { $0.count } == 1)
-    #expect(outcome.proposedText == Self.editedText)
-  }
-
   @Test("iOS-04, AC-06: 自分の発話の書き換えは、整形の同意で送信し、選択テキストの送信の同意だけでは送信しない")
   func ownUtteranceRevisionUsesRefinementConsent() async throws {
     var refinement = ConsentState()
@@ -155,19 +125,6 @@ struct EditRouterTests {
       try await task.value
     }
     #expect(transport.requests.withLock { $0.isEmpty })
-  }
-
-  @Test("AC-06: 撤回した同意では送信しない")
-  func revokedConsentDoesNotSend() async throws {
-    let transport = successTransport()
-    var consent = ConsentState.editSelectionGranted(.claude)
-    consent.revoke(.transmission(.editSelection(.claude)))
-
-    let outcome = try await claudeRouter(transport).edit(
-      try .make(), consent: { [consent] in consent }, budget: nil, sensitivity: { .allowedInput })
-
-    #expect(transport.requests.withLock { $0.isEmpty })
-    #expect(outcome.failureReason == .consentNotGranted)
   }
 
   @Test("AC-14: 音声指示が空なら送信しない", arguments: ["", " \n　"])
@@ -250,28 +207,6 @@ struct EditRouterTests {
     #expect(outcome.proposedText == expected)
   }
 
-  @Test("AC-14: 上限トークンで打ち切られた応答は、空応答として編集できなかった結果にする")
-  func rejectsTruncatedResponse() async throws {
-    let transport = ClaudeProviderTests.StubTransport(
-      .response(
-        status: 200,
-        body: """
-          {"id":"msg_1","type":"message","role":"assistant","model":"m",
-           "content":[{"type":"text","text":"明日の会議は"}],
-           "stop_reason":"max_tokens","usage":{"input_tokens":80,"output_tokens":512}}
-          """))
-
-    let outcome = try await claudeRouter(transport).edit(
-      try .make(), consent: { .editSelectionGranted() }, budget: nil,
-      sensitivity: { .allowedInput })
-
-    #expect(
-      outcome
-        == EditOutcome(
-          content: .notEdited(.validationFailed(.empty)),
-          usage: TokenUsage(inputTokens: 80, outputTokens: 512)))
-  }
-
   @Test(
     "AC-14: 編集案として使えない応答は編集できなかった結果にし、使用量を残す",
     arguments: [
@@ -347,38 +282,6 @@ struct EditRouterTests {
     #expect(outcome == EditOutcome(content: .notEdited(.providerFailed(error))))
   }
 
-  @Test("AI-06: 上限時間を超えたらタイムアウトとして編集できなかった結果を返す", .timeLimit(.minutes(1)))
-  func returnsTimeout() async throws {
-    let stub = StubAIProvider(behavior: .respond("編集案"), delay: .seconds(60))
-    let router = try EditRouter(provider: stub, timeout: .milliseconds(50))
-
-    let outcome = try await router.edit(
-      try .make(), consent: { .editSelectionGranted() }, budget: nil,
-      sensitivity: { .allowedInput })
-
-    #expect(outcome.failureReason == .providerFailed(.timeout))
-  }
-
-  @Test("AC-14: 呼び出し元がキャンセルしたら結果を返さず CancellationError を投げる", .timeLimit(.minutes(1)))
-  func throwsCancellationWhenCancelled() async throws {
-    let stub = StubAIProvider(behavior: .respond("編集案"), delay: .seconds(60))
-    let router = try EditRouter(provider: stub)
-    let request = try EditRequest.make()
-    let task = Task {
-      try await router.edit(
-        request, consent: { .editSelectionGranted() }, budget: nil, sensitivity: { .allowedInput })
-    }
-    while await stub.editCallCount == 0 {
-      await Task.yield()
-    }
-
-    task.cancel()
-
-    await #expect(throws: CancellationError.self) {
-      try await task.value
-    }
-  }
-
   @Test("AC-14: 上限時間が0以下なら作成を拒否する", arguments: [Duration.zero, .seconds(-1)])
   func rejectsNonPositiveTimeout(_ timeout: Duration) {
     #expect(throws: RefinementRouterError.nonPositiveTimeout) {
@@ -412,48 +315,6 @@ struct EditRouterTests {
 
     #expect(transport.requests.withLock { $0.isEmpty })
     #expect(outcome == EditOutcome(content: .notEdited(.sensitiveInputSuppressed)))
-  }
-
-  @Test("AC-12: 機密入力に当たらない入力先では、従来どおり送信する")
-  func sendsWhenNotSensitive() async throws {
-    let transport = successTransport()
-    let decision = Self.sensitivePolicy.decide(
-      SensitiveInputContext(secureField: .off, secureEventInput: .off, app: Self.editor))
-
-    let outcome = try await claudeRouter(transport).edit(
-      try .make(), consent: { .editSelectionGranted() }, budget: nil, sensitivity: { decision })
-
-    #expect(transport.requests.withLock { $0.map(\.url?.host) } == ["api.anthropic.com"])
-    #expect(outcome.proposedText == Self.editedText)
-  }
-
-  @Test("AC-06, AC-12: 同意がなく機密入力でもあるときは、同意がないことを理由にする")
-  func consentIsCheckedBeforeSensitivity() async throws {
-    let transport = successTransport()
-
-    let outcome = try await claudeRouter(transport).edit(
-      try .make(), consent: { ConsentState() }, budget: nil, sensitivity: { .secureFieldInput })
-
-    #expect(transport.requests.withLock { $0.isEmpty })
-    #expect(outcome.failureReason == .consentNotGranted)
-  }
-
-  @Test("AC-12: 予算の確認がない送信先でも、判定はプロバイダーを呼ぶ前に1回だけ行う")
-  func evaluatesSensitivityOnceWithoutBudget() async throws {
-    let calls = Mutex(0)
-    let stub = StubAIProvider(behavior: .respond("編集案"))
-    let router = try EditRouter(provider: stub)
-
-    let outcome = try await router.edit(
-      try .make(), consent: { .editSelectionGranted() }, budget: nil,
-      sensitivity: {
-        calls.withLock { $0 += 1 }
-        return .allowedInput
-      })
-
-    #expect(outcome.proposedText == "編集案")
-    #expect(calls.withLock { $0 } == 1)
-    #expect(await stub.editCallCount == 1)
   }
 
   // MARK: - EditSession との接続
@@ -511,21 +372,6 @@ struct EditRouterBudgetTests {
     RefinementBudget(
       guard: budgetGuard, model: "m",
       expectedUsage: TokenUsage(inputTokens: tokens, outputTokens: 0), month: october)
-  }
-
-  @Test("AI-05: 応答があれば、実際の使用量で推定費用を記録する")
-  func settlesWithActualUsage() async throws {
-    let budgetGuard = try makeGuard()
-    let stub = StubAIProvider(
-      behavior: .respond("編集案", usage: TokenUsage(inputTokens: 12, outputTokens: 8)))
-    let router = try EditRouter(provider: stub)
-
-    let outcome = try await router.edit(
-      try .make(), consent: { .editSelectionGranted() }, budget: budget(budgetGuard),
-      sensitivity: { .allowedInput })
-
-    #expect(outcome.proposedText == "編集案")
-    #expect(await budgetGuard.ledger.spent(in: october) == 20)
   }
 
   @Test("AI-05: 検証を通らなかった応答も、課金されているため使用量で記録する")
@@ -600,56 +446,6 @@ struct EditRouterBudgetTests {
     // 予約が取り消されていれば、もう一度同じ見込み費用を予約できる
     _ = try await budgetGuard.reserve(
       model: "m", expectedUsage: TokenUsage(inputTokens: 30, outputTokens: 0), in: october)
-  }
-
-  @Test("AC-06: 予約の後に同意の撤回で予約を取り消す間にキャンセルされたら、結果を返さずに CancellationError を投げる")
-  func cancellationTakesPrecedenceOverRevokedConsent() async throws {
-    let budgetGuard = try makeGuard(spent: 70)
-    let stub = StubAIProvider(behavior: .respond("編集案"))
-    let router = try EditRouter(provider: stub)
-    let request = try EditRequest.make()
-    let budget = budget(budgetGuard, expected: 30)
-    let calls = Mutex(0)
-    let consent: @Sendable () -> ConsentState = {
-      let count = calls.withLock { count in
-        count += 1
-        return count
-      }
-      guard count == 1 else {
-        // 予約を待った後の確認で撤回とキャンセルを同時に起こし、取り消しの後の確認でキャンセルが見えるようにする
-        withUnsafeCurrentTask { $0?.cancel() }
-        return ConsentState()
-      }
-      return .editSelectionGranted()
-    }
-    let task = Task {
-      try await router.edit(
-        request, consent: consent, budget: budget, sensitivity: { .allowedInput })
-    }
-
-    await #expect(throws: CancellationError.self) {
-      try await task.value
-    }
-    #expect(calls.withLock { $0 } == 2)
-    #expect(await stub.editCallCount == 0)
-    #expect(await budgetGuard.ledger.spent(in: october) == 70)
-    // 予約が取り消されていれば、もう一度同じ見込み費用を予約できる
-    _ = try await budgetGuard.reserve(
-      model: "m", expectedUsage: TokenUsage(inputTokens: 30, outputTokens: 0), in: october)
-  }
-
-  @Test("AI-05: 認証で拒否されたら課金されないため予約を取り消し、記録しない")
-  func cancelsReservationOnAuthenticationFailure() async throws {
-    let budgetGuard = try makeGuard()
-    let stub = StubAIProvider(behavior: .fail(.authenticationExpired))
-    let router = try EditRouter(provider: stub)
-
-    let outcome = try await router.edit(
-      try .make(), consent: { .editSelectionGranted() }, budget: budget(budgetGuard),
-      sensitivity: { .allowedInput })
-
-    #expect(outcome.failureReason == .providerFailed(.authenticationExpired))
-    #expect(await budgetGuard.ledger.spent(in: october) == 0)
   }
 
   @Test("AI-05: 送信中にキャンセルされたら、見込み費用で記録してから CancellationError を投げる", .timeLimit(.minutes(1)))

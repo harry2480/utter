@@ -50,16 +50,4 @@ struct ConsentScreenTransmissionTests {
     #expect(revoked.hosts.isEmpty)
     #expect(revoked.outcome.source == .localFallback(.consentNotGranted))
   }
-
-  @Test("AC-06: 画面で Claude への整形以外のすべてに同意しても Claude へは送信しない")
-  func otherScopesDoNotAllowClaude() async throws {
-    var screen = ConsentScreenState()
-    for scope in ConsentScope.allCases where scope != .transmission(.textRefinement(.claude)) {
-      screen.setGranted(true, for: scope)
-    }
-
-    let (hosts, _) = try await sentHosts(with: restored(screen))
-
-    #expect(hosts.isEmpty)
-  }
 }

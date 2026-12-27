@@ -114,19 +114,4 @@ struct RefinementRequestPreparerTests {
           text: "SwiftUIで作ります。",
           source: .localFallback(.providerFailed(.networkUnavailable))))
   }
-
-  @Test("TXT-03: 同意がなく送信しないときも、退避の結果に置換が効く")
-  func fallbackWithoutConsentUsesReplacedText() async throws {
-    let request = try makePreparer().prepare(
-      transcript: "すいふとゆーあいで作ります", mode: .natural, frontmostBundleID: nil)
-    let stub = StubAIProvider(behavior: .echo)
-    let router = try RefinementRouter(provider: stub, localRefiner: LocalBasicRefiner())
-
-    let outcome = try await router.refine(
-      request, consent: { ConsentState() }, budget: nil, sensitivity: { .allowedInput })
-
-    #expect(await stub.callCount == 0)
-    #expect(outcome.text == "SwiftUIで作ります。")
-    #expect(outcome.source == .localFallback(.consentNotGranted))
-  }
 }

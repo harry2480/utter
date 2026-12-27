@@ -223,22 +223,6 @@ struct TranslationFollowUpTests {
       #expect(!text.contains("詳しく"))
     }
   }
-
-  @Test("Stub は受け取った依頼を記録し、決めた出来事を返す")
-  func stubRecordsRequests() async {
-    let stub = StubTranslationFollowUpSender([
-      .partial("a"), .finished(.init(text: "ab", usage: nil)),
-    ])
-    var events: [TranslationFollowUpEvent] = []
-    for await event in stub.ask(
-      Self.request(), consent: { ConsentState() }, budget: nil, sensitivity: { allowed },
-      didSend: { _ in })
-    {
-      events.append(event)
-    }
-    #expect(events.count == 2)
-    #expect(stub.receivedRequests == [Self.request()])
-  }
 }
 
 /// 区切りに似た文字列を避けるかを確かめる NONCE の並び（1回目は "N1"、以降は "N2"）

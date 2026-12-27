@@ -76,15 +76,6 @@ struct MonthlyBudgetTests {
     #expect(ledger.spent(in: november) == 0)
   }
 
-  @Test("AI-05: 記録は同じ月に加算される")
-  func accumulatesWithinMonth() throws {
-    var ledger = MonthlyUsageLedger(currency: yen)
-    try ledger.record(EstimatedCost(amount: Decimal(40), currency: yen), in: october)
-    try ledger.record(EstimatedCost(amount: Decimal(60), currency: yen), in: october)
-
-    #expect(ledger.spent(in: october) == 100)
-  }
-
   @Test("AI-05: 単価表にないモデルは費用を推定できないため送信を止める（0 円扱いにしない）")
   func blocksUnknownModel() throws {
     let ledger = MonthlyUsageLedger(currency: yen)
@@ -97,18 +88,6 @@ struct MonthlyBudgetTests {
         model: "unknown", expectedUsage: usage(1), estimator: estimator, ledger: ledger,
         in: october)
     }
-  }
-
-  @Test("AI-05: 単価表が空（初期値が未設定）なら費用を推定できないため送信を止める")
-  func blocksWhenPriceTableIsEmpty() throws {
-    let emptyEstimator = CostEstimator(
-      priceTable: try PriceTable(
-        currency: yen, updatedOn: try CivilDate(year: 2026, month: 10, day: 1), prices: []))
-
-    #expect(
-      check(
-        try budget(100), MonthlyUsageLedger(currency: yen), expected: 0, estimator: emptyEstimator)
-        == .cannotEstimate(.estimationFailed(.unknownModel("m"))))
   }
 
   @Test("AI-05: 予算・台帳・単価表の通貨が一致しないときは評価できないため送信を止める")

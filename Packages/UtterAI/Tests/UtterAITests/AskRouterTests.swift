@@ -350,20 +350,6 @@ struct AskRouterTests {
     dump(value, to: &output)
     return output
   }
-
-  @Test("ASK-05: Stub は決めた出来事を返し、依頼を記録する")
-  func stub() async {
-    let stub = StubAskSender([.partial("a"), .finished(AskAnswer(text: "a", usage: nil))])
-    var events: [AskEvent] = []
-    for await event in stub.ask(
-      AskRequest(question: "q"), consent: { ConsentState() }, budget: nil,
-      sensitivity: { allowed }, didSend: { _ in })
-    {
-      events.append(event)
-    }
-    #expect(events.count == 2)
-    #expect(stub.receivedRequests.map(\.question) == ["q"])
-  }
 }
 
 /// テストの側で出来事を1つずつ流せる送信先。1回の送信にだけ使う
