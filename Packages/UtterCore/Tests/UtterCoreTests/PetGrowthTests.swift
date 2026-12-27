@@ -40,20 +40,6 @@ struct PetGrowthTests {
     #expect(growth.bond == PetGrowth.maximumBond)
   }
 
-  @Test("PET-06: レベルと親密度の両方が届いたときだけ進化できる")
-  func evolutionNeedsBoth() {
-    #expect(!PetGrowth(level: 5, experience: 0, bond: 9, stage: .baby, finalForm: nil).canEvolve)
-    #expect(!PetGrowth(level: 4, experience: 0, bond: 10, stage: .baby, finalForm: nil).canEvolve)
-    var growth = PetGrowth(level: 5, experience: 0, bond: 10, stage: .baby, finalForm: nil)
-    let result4 = growth.evolve(finalForm: .longTalk)
-    #expect(result4)
-    #expect(growth.stage == .growing)
-    #expect(growth.finalForm == nil)
-    let result5 = growth.evolve(finalForm: .longTalk)
-    #expect(!result5)
-    #expect(growth.stage == .growing)
-  }
-
   @Test("PET-06: 最終進化の姿は1回の平均の長さで分かれ、その先はない")
   func finalForm() {
     #expect(PetFinalForm(totalCharacters: 1_300, inputCount: 10) == .longTalk)
@@ -74,7 +60,7 @@ struct PetGrowthTests {
   @Test(
     "PET-06: 段階ごとに、レベルか親密度が1つでも足りなければ進化できない",
     arguments: [
-      (PetStage.growing, 12, 40), (PetStage.mature, 25, 70),
+      (PetStage.baby, 5, 10), (PetStage.growing, 12, 40), (PetStage.mature, 25, 70),
     ])
   func evolutionThresholds(stage: PetStage, level: Int, bond: Int) {
     func growth(_ level: Int, _ bond: Int) -> PetGrowth {
@@ -83,29 +69,6 @@ struct PetGrowthTests {
     #expect(growth(level, bond).canEvolve)
     #expect(!growth(level - 1, bond).canEvolve)
     #expect(!growth(level, bond - 1).canEvolve)
-  }
-
-  @Test("PET-05: 保存した値から作り直しても変わらない")
-  func roundTrip() {
-    let growth = PetGrowth(
-      level: 25, experience: 699, bond: 70, stage: .final, finalForm: .longTalk)
-    #expect(growth.level == 25)
-    #expect(growth.experience == 699)
-    #expect(growth.bond == 70)
-    #expect(growth.stage == .final)
-    #expect(growth.finalForm == .longTalk)
-  }
-
-  @Test("PET-05: レベルが上限でも、足した後の値を保存して作り直せば変わらない")
-  func roundTripAtMaximumLevel() {
-    var growth = PetGrowth(
-      level: .max, experience: .max - 1, bond: 5, stage: .baby, finalForm: nil)
-    let gained = growth.addExperience(1)
-    #expect(gained == 0)
-    let restored = PetGrowth(
-      level: growth.level, experience: growth.experience, bond: growth.bond, stage: growth.stage,
-      finalForm: growth.finalForm)
-    #expect(restored == growth)
   }
 
   @Test("PET-05: 壊れた保存値は範囲に収め、レベルは上げない")

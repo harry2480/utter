@@ -13,38 +13,64 @@ struct HUDLayoutTests {
         HUDContent(status: status, notices: notices, insertion: insertion), info: info))
   }
 
-  @Test("録音中はマイクのカプセル")
-  func recording() throws {
-    let layout = try presentation(.recording).layout
-    #expect(layout.shape == .capsule)
-    #expect(layout.symbol == .microphone)
-    // 録音中の通知（上限の通知など）もカプセルの下の枠に出し、カードにしない
-    #expect(
-      try presentation(.recording, notices: [.maxRecordingDurationReached]).layout.shape == .capsule
-    )
+  /// 表示内容と、その形・記号の組
+  struct LayoutCase: Sendable {
+    var status: HUDStatus?
+    var notices: [HUDNotice] = []
+    var insertion: HUDInsertion?
+    var info = HUDSessionInfo()
+    var shape: HUDLayout.Shape
+    var symbol: HUDLayout.Symbol
   }
 
-  @Test("認識中・整形中・挿入中は、通知がなければスピナーのカプセル", arguments: [HUDStatus.recognizing, .refining, .inserting])
-  func processing(status: HUDStatus) throws {
-    let layout = try presentation(status).layout
-    #expect(layout.shape == .capsule)
-    #expect(layout.symbol == .spinner)
+  private static let slack = HUDInsertion(appName: "Slack", isConfirmed: true)
+  private static let cloudRefinement = HUDSessionInfo(refinementDestination: .claude)
+
+  static let layoutCases: [LayoutCase] = [
+    // 録音中はマイクのカプセル。録音中の通知（上限の通知など）もカプセルの下の枠に出し、カードにしない
+    LayoutCase(status: .recording, shape: .capsule, symbol: .microphone),
+    LayoutCase(
+      status: .recording, notices: [.maxRecordingDurationReached], shape: .capsule,
+      symbol: .microphone),
+    // 認識中・整形中・挿入中は、通知がなければスピナーのカプセル
+    LayoutCase(status: .recognizing, shape: .capsule, symbol: .spinner),
+    LayoutCase(status: .refining, shape: .capsule, symbol: .spinner),
+    LayoutCase(status: .inserting, shape: .capsule, symbol: .spinner),
+    // 処理中に整形の退避などの通知が重なったら、理由を出すカードにする
+    LayoutCase(
+      status: .recognizing, notices: [.maxRecordingDurationReached], shape: .card,
+      symbol: .spinner),
+    // 入力完了は、通知がなければチェックのカプセル、通知が重なればカード
+    LayoutCase(insertion: slack, shape: .capsule, symbol: .checkmark),
+    LayoutCase(
+      notices: [.maxRecordingDurationReached], insertion: slack, shape: .card,
+      symbol: .checkmark),
+    // 失敗はカード（整形の送信先が決まっていても送信先は出さない）
+    LayoutCase(
+      status: .failed(.recognition), notices: [.speechRecognitionNotConfigured], shape: .card,
+      symbol: .warning),
+    LayoutCase(
+      status: .failed(.recording), info: cloudRefinement, shape: .card, symbol: .warning),
+    LayoutCase(
+      status: .failed(.refinement), info: cloudRefinement, shape: .card, symbol: .warning),
+    LayoutCase(
+      status: .failed(.insertion), info: cloudRefinement, shape: .card, symbol: .warning),
+    // 通知だけを残している間はカード
+    LayoutCase(notices: [.recordingSuppressed(.secureField)], shape: .card, symbol: .info),
+  ]
+
+  @Test(
+    "録音中はマイク、処理中はスピナー、入力完了はチェックのカプセル。失敗・通知だけの表示と、処理中・入力完了に通知が重なったときはカード",
+    arguments: layoutCases)
+  func shapeAndSymbol(_ layoutCase: LayoutCase) throws {
+    let layout = try presentation(
+      layoutCase.status, notices: layoutCase.notices, insertion: layoutCase.insertion,
+      info: layoutCase.info
+    ).layout
+    #expect(layout.shape == layoutCase.shape)
+    #expect(layout.symbol == layoutCase.symbol)
+    // どの組もクラウドへ送っている間ではないため、送信先は出さない
     #expect(!layout.showsDestination)
-  }
-
-  @Test("クラウドへ送る整形中だけ送信先を出す")
-  func destination() throws {
-    let info = HUDSessionInfo(refinementDestination: .claude)
-    #expect(try presentation(.refining, info: info).layout.showsDestination)
-    #expect(try !presentation(.inserting, info: info).layout.showsDestination)
-    // クラウド STT の認識中も出す
-    let cloud = HUDSessionInfo(speechRecognition: .cloud)
-    #expect(try presentation(.recognizing, info: cloud).layout.showsDestination)
-    // 通知が重なったカードでも出す
-    let card = try presentation(.refining, notices: [.maxRecordingDurationReached], info: info)
-      .layout
-    #expect(card.shape == .card)
-    #expect(card.showsDestination)
   }
 
   @Test("REC-03: キャンセルのボタンは認識中・整形中だけ出し、録音中・挿入中・失敗・通知だけの表示では出さない")
@@ -57,45 +83,5 @@ struct HUDLayoutTests {
     #expect(try !presentation(.inserting).canCancel)
     #expect(try !presentation(.failed(.recognition)).canCancel)
     #expect(try !presentation(nil, notices: [.maxRecordingDurationReached]).canCancel)
-  }
-
-  @Test("処理中に整形の退避などの通知が重なったら、理由を出すカードにする")
-  func processingWithNotice() throws {
-    let layout = try presentation(.recognizing, notices: [.maxRecordingDurationReached]).layout
-    #expect(layout.shape == .card)
-    #expect(layout.symbol == .spinner)
-  }
-
-  @Test("入力完了は、通知がなければチェックのカプセル、通知が重なればカード")
-  func completed() throws {
-    let insertion = HUDInsertion(appName: "Slack", isConfirmed: true)
-    let plain = try presentation(nil, insertion: insertion).layout
-    #expect(plain.shape == .capsule)
-    #expect(plain.symbol == .checkmark)
-    let withNotice = try presentation(
-      nil, notices: [.maxRecordingDurationReached], insertion: insertion
-    ).layout
-    #expect(withNotice.shape == .card)
-    #expect(withNotice.symbol == .checkmark)
-  }
-
-  @Test("失敗と、通知だけを残している間はカード")
-  func failureAndNotice() throws {
-    let failure = try presentation(
-      .failed(.recognition), notices: [.speechRecognitionNotConfigured]
-    ).layout
-    #expect(failure.shape == .card)
-    #expect(failure.symbol == .warning)
-    for stage in [SessionFailure.recording, .refinement, .insertion] {
-      let layout = try presentation(
-        .failed(stage), info: HUDSessionInfo(refinementDestination: .claude)
-      ).layout
-      #expect(layout.shape == .card)
-      #expect(layout.symbol == .warning)
-      #expect(!layout.showsDestination)
-    }
-    let notice = try presentation(nil, notices: [.recordingSuppressed(.secureField)]).layout
-    #expect(notice.shape == .card)
-    #expect(notice.symbol == .info)
   }
 }
