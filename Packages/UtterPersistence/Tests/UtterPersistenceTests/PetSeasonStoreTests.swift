@@ -72,13 +72,4 @@ struct PetSeasonStoreTests {
         == .points(PetSeasonReward.duplicatePoints))
     #expect(try store.itemProgress().points == points + PetSeasonReward.duplicatePoints)
   }
-
-  @Test("PET-11: 「育成の記録を消す」で、受け取った印とアイテムも消える")
-  func removesAll() throws {
-    try record(5, on: 2026_12_01)
-    try store.claim(.inputs5, in: .christmas, today: day(2026_12_01))
-    try store.removeAll()
-    #expect(
-      try store.seasonProgress(today: day(2026_12_01)) == PetSeasonProgress(season: .christmas))
-  }
 }

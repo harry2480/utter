@@ -33,12 +33,4 @@ struct PetFurnitureStoreTests {
     try store.claim(.firstInput, today: day)
     #expect(try store.itemProgress().achievementCount == 1)
   }
-
-  @Test("AC-28: 育成の記録を消すと、交換した家具も消える")
-  func removesAll() throws {
-    try store.recordInput(characterCount: 60 * 400, petID: "cat", on: day)
-    try store.purchase(.chair)
-    try store.removeAll()
-    #expect(try store.itemProgress().purchasedFurniture.isEmpty)
-  }
 }

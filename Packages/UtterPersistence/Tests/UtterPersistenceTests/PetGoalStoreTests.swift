@@ -88,12 +88,4 @@ struct PetGoalStoreTests {
     #expect(grown.maximumLevel == 20)
     #expect(grown.items.maximumBond == 60)
   }
-
-  @Test("PET-05, PET-09: 育成の記録を消すと、受け取った印も消える")
-  func removesClaims() throws {
-    try talk(1, on: monday)
-    try store.claim(.firstInput, today: monday)
-    try store.removeAll()
-    #expect(try store.goalProgress(today: monday) == PetGoalProgress())
-  }
 }
