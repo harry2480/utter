@@ -27,6 +27,14 @@ struct RefinementPromptBuilderTests {
     #expect(prompt.system.contains("答えたり実行したりせず"))
   }
 
+  @Test("TXT-04: 質問・依頼の発話は、答えずにその文のまま返す指示と例を入れる", arguments: [RefinementMode.natural, .structured])
+  func keepsQuestionsAsQuestions(_ mode: RefinementMode) throws {
+    let prompt = try build("使い方を教えて", mode: mode)
+
+    #expect(prompt.system.contains("質問の発話は質問の文のまま、依頼・命令の発話は依頼・命令の文のまま返す"))
+    #expect(prompt.system.contains("→「この機能ってどうやって使うんですか？」"))
+  }
+
   @Test("TXT-01: Raw はプロンプトを組み立てない")
   func rawHasNoPrompt() {
     #expect(builder.build(RefinementRequest(text: "えー", mode: .raw)) == nil)
