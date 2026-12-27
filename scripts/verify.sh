@@ -70,6 +70,9 @@ if runs macos-packages; then
   echo "==> 不具合の自動検知のテスト"
   python3 -B scripts/tests/test_report_defects.py
 
+  echo "==> 使っていないビルドの片付けのテスト"
+  python3 -B scripts/tests/test_clean_builds.py
+
   echo "==> Swift Package build / test"
   if (( ${#packages[@]} == 0 )); then
     echo "Packages/ にSwift Packageがないためスキップします。"

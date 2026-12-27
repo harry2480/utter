@@ -25,6 +25,20 @@ struct PetActivityTests {
     #expect(try self.activity([(2026_12_18, 200), (2026_12_25, 50)]).change(in: .week) == -75)
   }
 
+  @Test("PET-11: 前の期間は、今の期間の最初の日の前日までにする")
+  func periodBoundaries() throws {
+    let month = try activity([(2026_11_25, 100), (2026_11_26, 50), (2026_12_25, 200)])
+    #expect(month.change(in: .month) == 150)
+    let quarter = try activity([(2026_09_26, 100), (2026_09_27, 50), (2026_12_25, 200)])
+    #expect(quarter.change(in: .quarter) == 150)
+  }
+
+  @Test("PET-11: 10 倍に届かない増え方を、900% に切り上げない")
+  func changeBelowTenfold() throws {
+    #expect(try activity([(2026_12_18, 1_000), (2026_12_25, 9_999)]).change(in: .week) == 899)
+    #expect(try activity([(2026_12_18, 1_000), (2026_12_25, 10_000)]).change(in: .week) == 900)
+  }
+
   @Test("PET-11: 続けた日は、今日まだ入れていなければ昨日までを数え、間が空くと切れる")
   func streak() throws {
     #expect(try activity([(2026_12_23, 1), (2026_12_24, 1)]).currentStreak.count == 2)
