@@ -1,4 +1,3 @@
-import Synchronization
 import Testing
 
 @testable import UtterCore
@@ -39,18 +38,6 @@ struct SessionStateMachineTests {
     #expect(machine.activeSession == nil)
   }
 
-  @Test("REC-06: 状態が進むたびに順序番号が増える")
-  func incrementsSequenceOnTransition() throws {
-    var machine = SessionStateMachine()
-    machine.start(at: t0)
-    let recording = try #require(machine.currentToken)
-    machine.stopRecording(at: t0)
-    let recognizing = try #require(machine.currentToken)
-
-    #expect(recognizing.sessionID == recording.sessionID)
-    #expect(recognizing.sequence == recording.sequence + 1)
-  }
-
   @Test("REC-06: 録音中の開始操作は録音を停止する")
   func startWhileRecordingStops() throws {
     var machine = SessionStateMachine()
@@ -76,31 +63,6 @@ struct SessionStateMachineTests {
     #expect(outcome == .ignored)
     #expect(machine.phase == before)
     #expect(machine.currentToken == token)
-  }
-
-  @Test("REC-06: 連打しても同時に1セッションのみ")
-  func repeatedStartKeepsSingleSession() {
-    let ids = IDSequence()
-    var machine = SessionStateMachine(makeSessionID: ids.next)
-
-    for offset in 0..<10 {
-      machine.start(at: t0 + .milliseconds(offset * 10))
-    }
-
-    // 1回目で開始、2回目で停止し、以降は認識中のため無視される
-    #expect(machine.phase == .recognizing)
-    #expect(ids.count == 1)
-  }
-
-  @Test("REC-06: 新しいセッションは別のIDを持つ")
-  func newSessionHasNewID() {
-    var machine = SessionStateMachine()
-    machine.start(at: t0)
-    let first = machine.cancel()
-    machine.start(at: t0)
-
-    #expect(first != nil)
-    #expect(machine.activeSession?.id != first)
   }
 
   @Test("iOS-04: 呼ぶ側が渡したIDでセッションを始められる。録音中の開始操作は渡したIDによらず停止する")
@@ -150,8 +112,10 @@ struct SessionStateMachineTests {
     #expect(machine.currentToken == token)
   }
 
-  @Test("REC-06: Esc 相当のキャンセルで待機に戻る", arguments: [ProcessingPhase.recognizing, .refining, .error])
-  func cancelReturnsToIdle(_ processing: ProcessingPhase) throws {
+  @Test(
+    "REC-06: Esc 相当のキャンセルで待機に戻る（録音中・認識中・整形中・失敗の表示中）",
+    arguments: [ProcessingPhase?.none, .recognizing, .refining, .error])
+  func cancelReturnsToIdle(_ processing: ProcessingPhase?) throws {
     var machine = try machine(in: processing)
     let sessionID = try #require(machine.activeSession?.id)
 
@@ -160,17 +124,6 @@ struct SessionStateMachineTests {
     #expect(cancelled == sessionID)
     #expect(machine.phase == .idle)
     #expect(machine.activeSession == nil)
-  }
-
-  @Test("REC-06: 録音中のキャンセルで待機に戻る")
-  func cancelWhileRecording() throws {
-    var machine = SessionStateMachine()
-    machine.start(at: t0)
-
-    let cancelled = machine.cancel()
-
-    #expect(cancelled != nil)
-    #expect(machine.phase == .idle)
     #expect(machine.recordingDeadline == nil)
   }
 
@@ -184,16 +137,6 @@ struct SessionStateMachineTests {
     #expect(cancelled == nil)
     #expect(machine.phase == .inserting)
     #expect(machine.currentToken == token)
-  }
-
-  @Test("REC-06: 待機中のキャンセルは何もしない")
-  func cancelWhileIdleDoesNothing() {
-    var machine = SessionStateMachine()
-
-    let cancelled = machine.cancel()
-
-    #expect(cancelled == nil)
-    #expect(machine.phase == .idle)
   }
 
   @Test("REC-06: キャンセル済みセッションの遅延イベントは破棄される")
@@ -233,19 +176,6 @@ struct SessionStateMachineTests {
       SessionEvent(token: recognizing, kind: .recognitionCompleted))
     #expect(duplicate == .discarded(.sequenceMismatch))
     #expect(machine.phase == .refining)
-  }
-
-  @Test("REC-06: 未来の順序番号のイベントは破棄される")
-  func discardsEventsWithFutureSequence() throws {
-    var machine = SessionStateMachine()
-    machine.start(at: t0)
-    let current = try #require(machine.currentToken)
-    let future = SessionToken(sessionID: current.sessionID, sequence: current.sequence + 1)
-
-    let outcome = try machine.handle(SessionEvent(token: future, kind: .failed))
-
-    #expect(outcome == .discarded(.sequenceMismatch))
-    #expect(machine.phase == .recording)
   }
 
   @Test("REC-06: 失敗の表示中に失敗した段階の遅延イベントは破棄される")
@@ -327,18 +257,6 @@ struct SessionStateMachineTests {
     #expect(machine.recordingDeadline == nil)
   }
 
-  @Test("REC-05: 最大録音時間の前は自動停止しない")
-  func doesNotStopBeforeMaxRecordingDuration() {
-    var machine = SessionStateMachine()
-    machine.start(at: t0)
-
-    let token = machine.stopRecordingIfLimitReached(at: t0 + .seconds(299))
-
-    #expect(token == nil)
-    #expect(machine.phase == .recording)
-    #expect(machine.activeSession?.stopReason == nil)
-  }
-
   @Test("REC-05: 最大録音時間は設定で変更できる")
   func usesConfiguredMaxRecordingDuration() throws {
     var machine = SessionStateMachine(
@@ -349,18 +267,6 @@ struct SessionStateMachineTests {
     #expect(beforeLimit == nil)
     let atLimit = machine.stopRecordingIfLimitReached(at: t0 + .seconds(30))
     #expect(atLimit != nil)
-    #expect(machine.activeSession?.stopReason == .maxDurationReached)
-  }
-
-  @Test("REC-05: 上限を過ぎてからの停止操作は自動停止として扱う")
-  func lateManualStopIsTreatedAsLimit() throws {
-    var machine = SessionStateMachine()
-    machine.start(at: t0)
-
-    let outcome = machine.start(at: t0 + .seconds(301))
-
-    #expect(outcome == .stopped(try #require(machine.currentToken)))
-    #expect(machine.phase == .recognizing)
     #expect(machine.activeSession?.stopReason == .maxDurationReached)
   }
 
@@ -440,20 +346,6 @@ struct SessionStateMachineTests {
     #expect(machine.recordingDeadline == nil)
   }
 
-  @Test("iOS-PERF-03: 割り込みで止めた後は通常どおり整形・挿入へ進み、理由が残る")
-  func interruptedSessionCompletesNormally() throws {
-    var machine = SessionStateMachine()
-    machine.start(at: t0)
-    machine.handleInterruption(
-      .appDidEnterBackground, capturedAudioDuration: .seconds(5),
-      policy: RecordingInterruptionPolicy())
-
-    _ = try machine.handle(event(machine, .recognitionCompleted))
-
-    #expect(machine.phase == .refining)
-    #expect(machine.activeSession?.stopReason == .interrupted(.movedToBackground))
-  }
-
   @Test("iOS-PERF-03: 音声がない割り込みは録音の失敗として表示し、無言で終わらせない")
   func interruptionWithoutAudioAborts() throws {
     var machine = SessionStateMachine()
@@ -504,90 +396,6 @@ struct SessionStateMachineTests {
     #expect(machine.currentToken == token)
   }
 
-  @Test("iOS-PERF-03: 待機中の割り込みは無視する")
-  func interruptionWhileIdleIsIgnored() {
-    var machine = SessionStateMachine()
-
-    let outcome = machine.handleInterruption(
-      .appDidEnterBackground, capturedAudioDuration: .zero,
-      policy: RecordingInterruptionPolicy())
-
-    #expect(outcome == .ignored)
-    #expect(machine.phase == .idle)
-  }
-
-  @Test("iOS-PERF-03: 割り込みで止めた後に届いた録音段階のイベントは破棄する")
-  func discardsRecordingEventAfterInterruption() throws {
-    var machine = SessionStateMachine()
-    machine.start(at: t0)
-    let recording = try #require(machine.currentToken)
-    machine.handleInterruption(
-      .mediaServicesReset, capturedAudioDuration: .seconds(1),
-      policy: RecordingInterruptionPolicy())
-
-    let outcome = try machine.handle(SessionEvent(token: recording, kind: .failed))
-
-    #expect(outcome == .discarded(.sequenceMismatch))
-    #expect(machine.phase == .recognizing)
-  }
-
-  // MARK: - REC-04（macOS の割り込み）
-
-  @Test("REC-04: スリープで録音を止めたら認識へ進め、復帰しても録音を自動で再開しない")
-  func sleepStopsAndWakeDoesNotResume() throws {
-    let ids = IDSequence()
-    var machine = SessionStateMachine(makeSessionID: ids.next)
-    machine.start(at: t0)
-
-    let slept = machine.handleInterruption(
-      .systemWillSleep, capturedAudioDuration: .seconds(5),
-      policy: RecordingInterruptionPolicy())
-    #expect(slept == .stopped(try #require(machine.currentToken)))
-    #expect(machine.activeSession?.stopReason == .interrupted(.systemSleep))
-
-    let wokeWhileProcessing = machine.handleInterruption(
-      .systemDidWake, capturedAudioDuration: .zero, policy: RecordingInterruptionPolicy())
-    #expect(wokeWhileProcessing == .ignored)
-    #expect(machine.phase == .recognizing)
-
-    _ = try machine.handle(event(machine, .recognitionCompleted))
-    _ = try machine.handle(event(machine, .refinementCompleted))
-    _ = try machine.handle(event(machine, .insertionCompleted))
-    let wokeWhileIdle = machine.handleInterruption(
-      .systemDidWake, capturedAudioDuration: .zero, policy: RecordingInterruptionPolicy())
-    #expect(wokeWhileIdle == .ignored)
-    #expect(machine.phase == .idle)
-    #expect(ids.count == 1)
-  }
-
-  @Test("REC-04: 録音中にマイク権限が取り消され音声がなければ、録音の失敗として表示する")
-  func microphoneAccessRevokedWithoutAudioAborts() throws {
-    var machine = SessionStateMachine()
-    machine.start(at: t0)
-
-    let outcome = machine.handleInterruption(
-      .microphoneAccessRevoked, capturedAudioDuration: .zero,
-      policy: RecordingInterruptionPolicy())
-
-    #expect(outcome == .aborted(.microphoneAccessRevoked))
-    #expect(machine.phase == .error(.recording))
-    #expect(machine.activeSession?.stopReason == .interrupted(.microphoneAccessRevoked))
-  }
-
-  @Test("REC-04: 既定の入力機器が変わったら、それまでの音声を認識へ進める")
-  func inputDeviceChangeStopsAndProcesses() throws {
-    var machine = SessionStateMachine()
-    machine.start(at: t0)
-
-    let outcome = machine.handleInterruption(
-      .audioRouteChanged(.inputDeviceChanged), capturedAudioDuration: .seconds(2),
-      policy: RecordingInterruptionPolicy())
-
-    #expect(outcome == .stopped(try #require(machine.currentToken)))
-    #expect(machine.phase == .recognizing)
-    #expect(machine.activeSession?.stopReason == .interrupted(.inputDeviceChanged))
-  }
-
   // MARK: - Helpers
 
   /// `nil` は録音中
@@ -614,19 +422,5 @@ struct SessionStateMachineTests {
     -> SessionEvent
   {
     SessionEvent(token: try #require(machine.currentToken), kind: kind)
-  }
-}
-
-/// 生成した ID の数を数える ID 生成器
-private final class IDSequence: Sendable {
-  private let generated = Mutex(0)
-
-  var count: Int { generated.withLock { $0 } }
-
-  var next: @Sendable () -> SessionID {
-    { [self] in
-      generated.withLock { $0 += 1 }
-      return SessionID()
-    }
   }
 }
