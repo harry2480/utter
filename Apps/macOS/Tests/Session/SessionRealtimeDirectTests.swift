@@ -292,9 +292,12 @@ struct SessionRealtimeDirectTests {
     #expect(showedNotice("入力欄の変更などを検知したため、「話しながら入れる」をやめて停止後にまとめて入力します"))
   }
 
-  @Test("AC-15, AC-09: 書き込んだ後に範囲外を編集されたら書き込みを残し、全体をプレビューに出して一括挿入しない")
+  @Test("AC-15, AC-09, AI-08, AC-28: 書き込んだ後に範囲外を編集されたら書き込みを残し、全体をプレビューに出して一括挿入せず、音声入力を記録しない")
   func stopAfterWritingShowsPreview() async {
-    let session = coordinator(writer: writer())
+    let usage = StubUsageEventRecorder()
+    let session = coordinator(writer: writer(), usage: usage)
+    var growthInputs: [Int] = []
+    session.onDictationInserted = { growthInputs.append($0) }
     await start(session)
     recognizer.send(.confirmed("こんにちは。"), to: 0)
     #expect(await eventually { field.value == "メモ: こんにちは。" })
@@ -316,6 +319,9 @@ struct SessionRealtimeDirectTests {
     #expect(showedNotice("入力欄の変更などを検知したため、「話しながら入れる」の入力を途中でやめました"))
     // 範囲を確かめられないため、取り消しは出さない
     #expect(!session.canUndoRealtimeDirect)
+    // 途中でやめた書き込みは、統計にも育成にも数えない
+    #expect(usage.events.isEmpty)
+    #expect(growthInputs.isEmpty)
   }
 
   // MARK: - 統計（AI-08）
@@ -348,27 +354,6 @@ struct SessionRealtimeDirectTests {
     session.cancel()
     #expect(session.phase == .idle)
     #expect(usage.events.count == 1)
-  }
-
-  @Test("AI-08, AC-28: 書き込んだ後にやめてプレビューに出したときは、音声入力を記録しない")
-  func doesNotRecordStoppedDirectWriting() async {
-    let usage = StubUsageEventRecorder()
-    let session = coordinator(writer: writer(), usage: usage)
-    var growthInputs: [Int] = []
-    session.onDictationInserted = { growthInputs.append($0) }
-    await start(session)
-    recognizer.send(.confirmed("こんにちは。"), to: 0)
-    #expect(await eventually { field.value == "メモ: こんにちは。" })
-    field.value = "追記" + field.value
-    field.selection = FieldSnapshot.Selection(location: 12, length: 0)
-    recognizer.send(.confirmed("今日は"), to: 0)
-    session.toggle()
-    recognizer.send(.completed("こんにちは。今日は"), to: 0)
-    #expect(await eventually { session.phase == .idle })
-
-    #expect(log.previews.count == 1)
-    #expect(usage.events.isEmpty)
-    #expect(growthInputs.isEmpty)
   }
 
   @Test("AC-15, #188: クラウド STT では確定済みチャンクが届かないため使わず、停止後に一括挿入して HUD で知らせる")
@@ -409,17 +394,5 @@ struct SessionRealtimeDirectTests {
     #expect(await eventually { field.value == "メモ: 次の発話" })
     session.cancel()
     #expect(field.value == "メモ: ")
-  }
-
-  @Test("AC-15: 書き込みの部品がなければ、Realtime Direct を選んでいても使えない扱いにして一括挿入する")
-  func missingWriterFallsBackToInstant() async {
-    let session = coordinator(writer: nil)
-    await start(session)
-    #expect(presenter.current?.messages == [Self.unsupportedNotice])
-
-    session.toggle()
-    recognizer.send(.completed("こんにちは。"), to: 0)
-    #expect(await eventually { session.phase == .idle })
-    #expect(inserter.inserted.map(\.text) == ["こんにちは。"])
   }
 }

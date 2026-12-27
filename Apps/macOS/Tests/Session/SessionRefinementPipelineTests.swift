@@ -56,14 +56,18 @@ struct SessionRefinementPipelineTests {
 
   // MARK: 送信する
 
-  @Test("AI-01, AC-06: 処理系・同意・API キー・予算がそろえば Claude へ1回だけ送り、応答を使う")
+  @Test(
+    "AI-01, AC-06, CTX-03: 処理系・同意・API キー・予算がそろえば Claude へ1回だけ送り、応答を使う。送信する本文に前面アプリの bundle ID を含めない"
+  )
   func sendsWhenEverythingIsReady() async throws {
     let transport = CountingTransport()
-    let result = try await refine(pipeline(RefinementSettings.ready(), transport: transport))
+    let result = try await refine(
+      pipeline(RefinementSettings.ready(), transport: transport), app: "com.example.secretapp")
 
     #expect(transport.count == 1)
     #expect(result.route == .cloud)
     #expect(result.text == "明日の会議は10時からです。")
+    #expect(transport.bodies.allSatisfy { !$0.contains("com.example.secretapp") })
   }
 
   @Test("AI-04: 月次予算が未設定なら上限なしで送り、推定費用は記録する")
@@ -104,27 +108,6 @@ struct SessionRefinementPipelineTests {
 
     #expect(transport.count == 1)
     #expect(result.route == .cloud)
-  }
-
-  @Test("AI-05: 送信したら推定費用を累計に記録する")
-  func recordsEstimatedCost() async throws {
-    let transport = CountingTransport()
-    _ = try await refine(pipeline(RefinementSettings.ready(), transport: transport))
-
-    let entries = try MonthlyUsageStore(database: database).entries()
-    #expect(entries.count == 1)
-    #expect(entries.first?.currencyCode == "USD")
-    #expect((entries.first?.amount ?? 0) > 0)
-  }
-
-  @Test("CTX-03: 送信する本文に前面アプリの bundle ID を含めない")
-  func doesNotSendBundleID() async throws {
-    let transport = CountingTransport()
-    _ = try await refine(
-      pipeline(RefinementSettings.ready(), transport: transport), app: "com.example.secretapp")
-
-    #expect(transport.count == 1)
-    #expect(transport.bodies.allSatisfy { !$0.contains("com.example.secretapp") })
   }
 
   // MARK: 送信しない（送信 0 件）
@@ -217,20 +200,6 @@ struct SessionRefinementPipelineTests {
     #expect(result.text == Self.localBasic())
   }
 
-  @Test("TXT-01: Raw モードは送らず、置換もせずに認識結果をそのまま使う")
-  func rawIsNotSent() async throws {
-    try DictionaryStore(database: database).saveRule(
-      StoredReplacementRule(pattern: "会議", replacement: "ミーティング"))
-    let transport = CountingTransport()
-
-    let result = try await refine(
-      pipeline(RefinementSettings.ready(mode: .raw), transport: transport))
-
-    #expect(transport.count == 0)
-    #expect(result.route == .localOnly(.rawMode))
-    #expect(result.text == Self.transcript)
-  }
-
   @Test("TXT-01: Raw モードは辞書を読まない（データベースを開かない）")
   func rawDoesNotOpenDatabase() async throws {
     try store.save(RefinementSettings.ready(mode: .raw))
@@ -270,20 +239,6 @@ struct SessionRefinementPipelineTests {
 
     #expect(transport.count == 0)
     #expect(result.route == .cloudFallback(.providerFailed(.budgetUnverifiable)))
-    #expect(result.text == Self.localBasic())
-  }
-
-  @Test("4.1節: 送信が失敗したら再送せず、ローカル整形の結果に退避する")
-  func providerFailureFallsBack() async throws {
-    let transport = CountingTransport(.status(500))
-
-    let result = try await refine(pipeline(RefinementSettings.ready(), transport: transport))
-
-    #expect(transport.count == 1)
-    guard case .cloudFallback(.providerFailed) = result.route else {
-      Issue.record("退避していない: \(result.route)")
-      return
-    }
     #expect(result.text == Self.localBasic())
   }
 

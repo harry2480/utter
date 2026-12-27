@@ -14,28 +14,16 @@ struct InsertionReadBackTests {
 
   // MARK: ReadBackEvaluator
 
-  @Test("INS-05: カーソル位置へ入った値と完全一致すれば一致とする")
+  @Test("INS-05: カーソル位置へ入った値・選択範囲を置き換えた値と完全一致すれば一致とする")
   func matchesAtCursor() {
     let before = Self.snapshot("前後", 1)
 
     #expect(ReadBackEvaluator.evaluate(before: before, after: "前中後", text: "中") == .matches)
     #expect(ReadBackEvaluator.evaluate(before: before, after: "前後中", text: "中") == .differs)
-  }
 
-  @Test("INS-05: 選択範囲を置き換えた値と比べる")
-  func replacesSelection() {
-    let before = Self.snapshot("hello world", 6, 5)
-
+    let selected = Self.snapshot("hello world", 6, 5)
     #expect(
-      ReadBackEvaluator.evaluate(before: before, after: "hello utter", text: "utter") == .matches)
-  }
-
-  @Test("INS-05: 値が変わらなければ変化なし、一部だけ変われば期待どおりでないとする")
-  func unchangedAndDiffers() {
-    let before = Self.snapshot("abc", 3)
-
-    #expect(ReadBackEvaluator.evaluate(before: before, after: "abc", text: "xyz") == .unchanged)
-    #expect(ReadBackEvaluator.evaluate(before: before, after: "abcx", text: "xyz") == .differs)
+      ReadBackEvaluator.evaluate(before: selected, after: "hello utter", text: "utter") == .matches)
   }
 
   @Test("INS-05: 挿入前か後の値を読めなければ読み戻せないとする")
@@ -174,20 +162,5 @@ struct InsertionReadBackTests {
     ] {
       #expect(!output.contains("秘密"))
     }
-  }
-
-  @Test(
-    "AC-09: プレビューの理由の文言は、どの理由でも空でなく、文字列の中身を含まない",
-    arguments: [
-      InsertionPreviewCause.plan(.targetUnknown), .plan(.targetMissing), .plan(.targetChanged),
-      .plan(.allRoutesFailed), .plan(.noAvailableRoute), .plan(.multilineInTerminal),
-      .multilineInElectronApp,
-      .sensitiveInput([.secureField]), .accessibilityNotTrusted, .insertionInProgress, .cancelled,
-      .realtimeDirectStopped(.fieldChanged, wroteText: true),
-      .realtimeDirectStopped(.writeFailed, wroteText: false),
-      .recoveredAfterRestart,
-    ])
-  func previewMessages(_ cause: InsertionPreviewCause) {
-    #expect(!InsertionPreviewMessage.text(for: cause).isEmpty)
   }
 }

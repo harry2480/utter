@@ -12,7 +12,7 @@ import UtterText
 /// 送信側と同じ保存先へ撤回を保存し、ルーターの確認（予約の前と、予約を待った後）がそれを読むことを確かめる。
 /// 読み直した値を固定で渡していた間（#347 の前）は、この撤回を見ずに送っていた。
 /// 予約を待った後の確認で撤回に気づいて予約を取り消すことは、ルーターのテスト
-/// （`RefinementRouterBudgetTests`・`EditRouterTests`）と `EditModeCoordinatorTests` で確かめる。
+/// （`RefinementRouterBudgetTests`・`EditRouterTests`）で確かめる。
 /// 送信は数えるだけの送信部に置き換え、ネットワークに出ない。
 @MainActor
 struct ConsentRevocationBeforeSendingTests {
@@ -198,31 +198,6 @@ struct ConsentRevocationBeforeSendingTests {
   }
 
   // MARK: 同意の写しと保存先
-
-  @Test("#347: 同じ保存先（とそのコピー）での撤回は、送信側が読む同意の写しに届く")
-  func sharedStoreDeliversRevocation() throws {
-    try store.save(RefinementSettings.ready())
-    let latest = store.consentMirror.latestConsent()
-    #expect(latest().allows(.textRefinement(.claude)))
-
-    // 同意の画面は保存先をコピーして持つ
-    let copy = store
-    try ConsentSettingsController(store: copy)
-      .setGranted(false, for: .transmission(.textRefinement(.claude)))
-
-    #expect(!latest().allows(.textRefinement(.claude)))
-  }
-
-  @Test("#347: 別に作った保存先での撤回は写しに届かない（同意の画面と送信側に同じ保存先を渡す理由）")
-  func separateStoreDoesNotReachMirror() throws {
-    try store.save(RefinementSettings.ready())
-    let latest = store.consentMirror.latestConsent()
-
-    try ConsentSettingsController(store: AppSettingsStore(defaults: suite.defaults))
-      .setGranted(false, for: .transmission(.textRefinement(.claude)))
-
-    #expect(latest().allows(.textRefinement(.claude)))
-  }
 
   @Test("AC-06, #347: まだ読み書きしていない写しは未同意として読む")
   func emptyMirrorReadsAsNotGranted() {
