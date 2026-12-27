@@ -75,9 +75,6 @@ struct FalselyRejectedRefinement: Sendable, CustomTestStringConvertible {
 }
 
 enum AcceptableRefinementEvaluationSet {
-  /// 1区分あたりの最小件数（暫定）
-  static let minimumSamplesPerKind = 3
-
   static let samples: [AcceptableRefinementSample] =
     fillerRemovals + structurings + selfCorrections + politeExpansions + protectedContents
     + mixedLanguages + passthroughs

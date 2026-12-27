@@ -40,29 +40,6 @@ public struct MonthlyUsageStore: Sendable {
     }
   }
 
-  /// `from` から `through` まで（両端を含む）の月をまたいだ推定費用の合計
-  public func spent(
-    from start: UsageMonth, through end: UsageMonth, currencyCode: String
-  ) throws -> Decimal {
-    try Self.validate(currencyCode)
-    guard start <= end else { return 0 }
-    return try database.writer.read { db in
-      try String.fetchAll(
-        db,
-        sql: """
-          SELECT amount FROM monthlyUsage
-          WHERE currencyCode = ? AND monthIndex BETWEEN ? AND ?
-          """,
-        arguments: [currencyCode, start.index, end.index]
-      ).reduce(Decimal(0)) { total, text in
-        // 月ごとには表せても、月をまたいだ合計は範囲を超えて NaN になりうる
-        let next = total + (try Self.decode(text))
-        guard !next.isNaN else { throw MonthlyUsageStoreError.totalOverflow }
-        return next
-      }
-    }
-  }
-
   /// 記録のあるすべての月と通貨の累計。月の古い順、同じ月は通貨コード順
   public func entries() throws -> [MonthlyUsageEntry] {
     try database.writer.read { db in

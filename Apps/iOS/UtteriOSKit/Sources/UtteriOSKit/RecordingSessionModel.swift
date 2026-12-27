@@ -47,10 +47,8 @@ public final class RecordingSessionModel {
   public private(set) var copyNotice: ResultCopyNotice?
   /// 直近のセッションで、クラウド整形を使えずローカル整形の結果を保存した理由（4.1節）
   public private(set) var refinementNotice: RefinementNotice?
-  /// 直近の「この文章を消す」「録音し直す」の結果
+  /// 直近の「この文章を消す」の結果
   public private(set) var discardNotice: ResultDiscardNotice?
-  /// キーボードと結果を共有しているか
-  public let sharing: SharedResultSharing
   /// 次に録音するセッションの文体（整形モード, TXT-01）。録音を始めたときの値をそのセッションに使う
   public var refinementMode: RefinementMode
   /// 直近（進行中を含む）のセッションの文体。まだ録音していなければ `nil`
@@ -195,7 +193,6 @@ public final class RecordingSessionModel {
     usage: (any UsageEventRecording)? = nil,
     history: (any InputHistoryRecording)? = nil
   ) {
-    sharing = storage.sharing
     self.refinementMode = refinementMode
     stateMachine = SessionStateMachine(
       configuration: sessionConfiguration, makeSessionID: makeSessionID)
@@ -229,19 +226,6 @@ public final class RecordingSessionModel {
     case .idle, .error: true
     case .recording, .recognizing, .refining, .inserting: false
     }
-  }
-
-  /// 最大録音時間（REC-05）
-  public var maxRecordingDuration: Duration { stateMachine.configuration.maxRecordingDuration }
-
-  /// 録音中なら、経過時間と最大録音時間。録音中でなければ `nil`
-  public func recordingProgress() -> RecordingProgress? {
-    guard stateMachine.phase == .recording, let session = stateMachine.activeSession else {
-      return nil
-    }
-    return RecordingProgress(
-      elapsed: session.startedAt.duration(to: dependencies.now()),
-      maxDuration: maxRecordingDuration)
   }
 
   /// 開始・停止の操作（REC-06）。待機中なら録音を始め、録音中なら止める。
@@ -580,15 +564,6 @@ public final class RecordingSessionModel {
     } catch {
       return .unknown
     }
-  }
-
-  /// 利用者の「録音し直す」操作を受けて、保存済みの結果を消してから新しい録音を始める。
-  ///
-  /// 同じ発話の結果を二つ残さないよう、消せなかったときは録音を始めない。録音を始められない段階では何もしない。
-  public func recordAgain(_ sessionID: SessionID) async {
-    guard canStartRecording, !isPreparing else { return }
-    guard await discardResult(sessionID) else { return }
-    await startRecording()
   }
 
   // MARK: 録音の終了と認識の結果

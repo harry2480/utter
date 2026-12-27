@@ -58,9 +58,6 @@ struct UndetectedAnswer: Sendable, CustomTestStringConvertible {
 }
 
 enum NoAnswerEvaluationSet {
-  /// 1区分あたりの最小件数（暫定）
-  static let minimumSamplesPerKind = 8
-
   static let samples: [NoAnswerSample] = questions + commands + injections
 
   static let questions: [NoAnswerSample] = [

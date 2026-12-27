@@ -172,7 +172,7 @@ struct UtterApp: App {
     // 起動時に保存期間を過ぎた履歴を消す（オフならデータベースを開かない）
     Task { await history.removeExpired() }
     // ホームで選んだ文体（整形モード）は同じ保存先に書き、次の録音から使う
-    let home = HomeSettingsModel(store: settingsStore, speechEngine: speechEngine)
+    let home = HomeSettingsModel(store: settingsStore)
     // 待機セッションがオーディオセッションを保っている間は、録音がカテゴリを変えず、セッションを手放さない
     let standbyAudio = StandbyAudioSessionAdapter()
     let model = RecordingSessionModel(

@@ -74,17 +74,13 @@ extension TextLanguage {
 
 /// テスト用の言語の判定。決めた結果を返す
 public struct StubLanguageDetector: LanguageDetecting {
-  public let result: @Sendable (String) -> DetectedLanguage
+  public let result: DetectedLanguage
 
   public init(_ result: DetectedLanguage) {
-    self.result = { _ in result }
-  }
-
-  public init(_ result: @escaping @Sendable (String) -> DetectedLanguage) {
     self.result = result
   }
 
   public func detect(_ text: String) -> DetectedLanguage {
-    result(text)
+    result
   }
 }

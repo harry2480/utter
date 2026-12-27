@@ -8,7 +8,7 @@ import UtterSpeech
 // 画面（Apps/iOS/Sources）はここで決めた文言を出すだけにし、判定をテストできるようにする。
 // 本文は持たない（途中の文字は `InterimTranscript` が表示のためだけに持つ）。
 
-/// 認識・整形の行き先の表示（ホーム・録音中のチップ・結果）。
+/// 整形の行き先の表示（ホーム・録音中のチップ・結果）。
 ///
 /// 端末の外へ文字を送る先には「文字を送信」と示す（AC-06）。表示のための判定で、送信の可否は
 /// `CloudRefinement` が送信の直前に同意・API キー・予算から決める。送りうる先を少なく見せないよう、迷う場合は送る側に倒す。
@@ -24,15 +24,6 @@ public struct ProcessingDestination: Hashable, Sendable {
   private init(name: String, sendsText: Bool) {
     self.name = name
     self.sendsText = sendsText
-  }
-
-  /// 認識の行き先。iOS の STT はどれも端末内で、音声も文字も送らない
-  public init(speechEngine: SpeechEngineSelection) {
-    switch speechEngine {
-    case .unconfigured: name = "未設定（文字にしません）"
-    case .speechAnalyzer: name = "SpeechAnalyzer（端末内）"
-    }
-    sendsText = false
   }
 
   /// これから録音する発話の整形先。保存済みの設定から決める。
@@ -132,53 +123,6 @@ extension RefinementModeSetting {
   }
 }
 
-/// 録音時間の表示（REC-05）
-public enum RecordingDurationText {
-  /// 「分:秒」（秒は 2 桁）。端数の秒は切り捨て、負の値は 0 にする
-  public static func clock(_ duration: Duration) -> String {
-    let total = max(duration, .zero).components.seconds
-    let seconds = total % 60
-    return "\(total / 60):\(seconds < 10 ? "0" : "")\(seconds)"
-  }
-
-  /// ホームに出す最大録音時間（「最大録音時間 5 分」）
-  public static func maximum(_ duration: Duration) -> String {
-    let total = max(duration, .zero).components.seconds
-    let minutes = total / 60
-    let seconds = total % 60
-    let text =
-      switch (minutes, seconds) {
-      case (0, _): "\(seconds) 秒"
-      case (_, 0): "\(minutes) 分"
-      default: "\(minutes) 分 \(seconds) 秒"
-      }
-    return "最大録音時間 \(text)"
-  }
-}
-
-/// 録音中の経過時間と最大録音時間（REC-05）
-public struct RecordingProgress: Hashable, Sendable {
-  /// 録音を始めてからの時間。0〜最大録音時間に収める
-  public let elapsed: Duration
-  public let maxDuration: Duration
-
-  public init(elapsed: Duration, maxDuration: Duration) {
-    self.maxDuration = max(maxDuration, .zero)
-    self.elapsed = min(max(elapsed, .zero), self.maxDuration)
-  }
-
-  /// 「経過 / 最大録音時間」（「0:12 / 5:00」）
-  public var text: String {
-    "\(RecordingDurationText.clock(elapsed)) / \(RecordingDurationText.clock(maxDuration))"
-  }
-
-  /// 最大録音時間に対する経過の割合（0〜1）
-  public var fraction: Double {
-    guard maxDuration > .zero else { return 1 }
-    return elapsed / maxDuration
-  }
-}
-
 /// 保存した結果が消えるまでの残り時間（iOS-IPC-02）
 public enum ResultRemainingTime {
   /// 残り時間を分に切り上げる（作成直後は 10 分、残り 30 秒なら 1 分）。期限を過ぎていれば `nil`
@@ -197,32 +141,6 @@ public enum ResultRemainingTime {
       return nil
     }
     return "あと \(minutes) 分で消えます"
-  }
-}
-
-/// 結果の画面に出す、元のアプリに戻ってキーボードから入れる手順（iOS-03, iOS-07）。
-///
-/// 戻る操作は利用者が行う（本体アプリから元のアプリを開く公開 API はない, iOS-03）。手順の文言は
-/// キーボードからの導線と復帰の検証（#53）の結果に合わせて見直す（仮置き）。
-public struct ResultReturnGuide: Hashable, Sendable {
-  /// キーボードから入れる手順。キーボードと共有していなければ空
-  public let steps: [String]
-  /// キーボードが使えないときのコピーの案内
-  public let copyHint: String
-
-  public init(sharing: SharedResultSharing) {
-    switch sharing {
-    case .appGroup:
-      steps = [
-        "画面左上の「◀︎」（表示されている場合）か、画面の下端を横にスワイプして、元のアプリに戻ります。",
-        "入力欄をタップし、地球儀キーで utter キーボードに切り替えます。",
-        "キーボードに出る本文と入力欄を確かめて「カーソルの位置に入れる」を押します。",
-      ]
-      copyHint = "パスワードや電話番号の欄など utter キーボードが出ない欄では、この画面でコピーして貼り付けてください。"
-    case .appLocalOnly:
-      steps = []
-      copyHint = "結果をキーボードと共有していないため、この画面でコピーし、元のアプリに戻って貼り付けてください。"
-    }
   }
 }
 

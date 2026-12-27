@@ -219,7 +219,7 @@ public enum ResultCopyNotice: Hashable, Sendable {
   }
 }
 
-/// 「この文章を消す」「録音し直す」で結果を消した操作の結果（iOS-IPC-01〜03, #201）。
+/// 「この文章を消す」で結果を消した操作の結果（iOS-IPC-01〜03, #201）。
 public enum ResultDiscardNotice: Hashable, Sendable {
   case discarded
   /// キーボードが挿入中（猶予時間内）のため消さなかった
@@ -251,20 +251,6 @@ extension RecordingInterruptionCause {
     case .lowPowerMode: "低電力モードになった"
     case .systemSleep: "端末がスリープした"
     case .microphoneAccessRevoked: "マイクの利用の許可が取り消された"
-    }
-  }
-}
-
-extension SharedResultSharing {
-  /// 救済画面に出す、キーボードと共有しているかの説明
-  public var message: String {
-    switch self {
-    case .appGroup:
-      "結果はキーボードと共有しています。"
-    case .appLocalOnly(.appGroupNotConfigured):
-      "App Group が未設定のため、結果はこのアプリの中にだけ保存し、キーボードとは共有しません。"
-    case .appLocalOnly(.appGroupUnavailable):
-      "App Group を開けなかったため、結果はこのアプリの中にだけ保存し、キーボードとは共有しません。"
     }
   }
 }
