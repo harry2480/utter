@@ -88,7 +88,7 @@ struct LaunchAudioRecoveryTests {
     #expect(preview.shown.map(\.text) == [expected])
   }
 
-  @Test("AC-10: 断ったら、認識せずに候補の音声をすべて削除する")
+  @Test("AC-10: 断ったら、認識せずに候補の音声をすべて削除し、新しいセッションの停止を解く")
   func declineRemovesAudio() async throws {
     let queue = try queue()
     try leaveAudio(in: queue)
@@ -103,6 +103,9 @@ struct LaunchAudioRecoveryTests {
     #expect(recognizer.sessions.isEmpty)
     #expect(preview.shown.isEmpty)
     #expect(try queue.store.list().isEmpty)
+    // 断ったときも、新しいセッションの停止を解く
+    #expect(gate.suspendAttempts == 1)
+    #expect(!gate.isSuspended)
   }
 
   @Test("AC-10: 認識し直せなかったら音声を残し、件数を知らせる（次回の起動時にもう一度尋ねる）")
@@ -187,21 +190,6 @@ struct LaunchAudioRecoveryTests {
     #expect(outcome == .attempted(previewed: 1, unrecovered: 0))
     #expect(gate.suspendAttempts == 4)
     #expect(gate.wasSuspendedWhen == [true])
-    #expect(!gate.isSuspended)
-  }
-
-  @Test("AC-10: 断ったときも、新しいセッションの停止を解く")
-  func resumesAfterDecline() async throws {
-    let queue = try queue()
-    try leaveAudio(in: queue)
-
-    _ = await recovery(
-      queue, recognizer: RecordingSpeechRecognizer(steps: []),
-      prompt: StubAudioRecoveryPrompt(answer: false)
-    )
-    .start().value
-
-    #expect(gate.suspendAttempts == 1)
     #expect(!gate.isSuspended)
   }
 }
