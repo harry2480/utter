@@ -46,16 +46,12 @@ struct PetRoomStoreTests {
     #expect(try store.room() == PetRoom(items: [.init(.bed, x: 300, y: 240, layer: 3)]))
   }
 
-  @Test("AC-28: 育成の記録を消すと、部屋と部屋のペットも消える")
-  func removesAll() throws {
-    try store.save(PetRoom())
+  @Test("PET-10: ペットを部屋に入れる・出す。2回入れても1匹のまま")
+  func setsPetsInRoom() throws {
     try store.setInRoom(true, petID: "cat")
     try store.setInRoom(true, petID: "cat")
     try store.setInRoom(true, petID: "dog")
     try store.setInRoom(false, petID: "dog")
     #expect(try store.roomPetIDs() == ["cat"])
-    try store.removeAll()
-    #expect(try store.room() == .initial)
-    #expect(try store.roomPetIDs().isEmpty)
   }
 }

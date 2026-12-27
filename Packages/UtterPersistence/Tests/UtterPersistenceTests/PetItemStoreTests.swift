@@ -76,14 +76,4 @@ struct PetItemStoreTests {
     #expect(progress.maximumBond == 6)
     #expect(progress.raisedPetCount == 2)
   }
-
-  @Test("PET-05, PET-08: 育成の記録を消すと、交換したアイテムと着せ替えも消える")
-  func removesItems() throws {
-    try earn(320)
-    try store.purchase(.beret)
-    try store.equip(.beret, petID: "cat")
-    try store.removeAll()
-    #expect(try store.itemProgress() == PetItemProgress())
-    #expect(try store.outfit(for: "cat").isEmpty)
-  }
 }

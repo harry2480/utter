@@ -89,13 +89,4 @@ struct PetEggStoreTests {
     #expect(
       try database.writer.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM petEgg") } == 1)
   }
-
-  @Test("PET-05, PET-07: 育成の記録を消すと、たまごと出会ったペットも消える")
-  func removesEggs() throws {
-    try store.recordInput(characterCount: 60 * 800, petID: "cat", on: day)
-    #expect(try store.obtainEgg(.forest))
-    try store.removeAll()
-    #expect(try store.eggProgress() == PetEggProgress())
-    #expect(try store.records().isEmpty)
-  }
 }

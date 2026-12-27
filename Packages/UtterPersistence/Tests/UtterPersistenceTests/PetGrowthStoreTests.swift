@@ -140,6 +140,38 @@ struct PetGrowthStoreTests {
     #expect(try store.points() == 1)
   }
 
+  @Test("PET-05, PET-07〜11, AC-28: 育成の記録を消すと、たまご・アイテム・家具・部屋・受け取った印・出来事もすべて消える")
+  func removesEveryPetTable() throws {
+    for _ in 0..<5 { try store.recordInput(characterCount: 60 * 1_000, petID: "cat", on: day) }
+    #expect(try store.obtainEgg(.forest))
+    #expect(try store.purchase(.beret))
+    #expect(try store.equip(.beret, petID: "cat"))
+    #expect(try store.purchase(.chair))
+    #expect(try store.save(.initial))
+    try store.setInRoom(true, petID: "cat")
+    #expect(try store.claim(.firstInput, today: day))
+    #expect(try store.claim(.inputs5, in: .christmas, today: day) == .item(.santaHat))
+    // 表を足したときに消し忘れないよう、表の一覧はデータベースから読む
+    let before = try petTableCounts()
+    #expect(!before.isEmpty)
+    #expect(before.filter { $0.value == 0 }.isEmpty)
+
+    try store.removeAll()
+    #expect(try petTableCounts().filter { $0.value > 0 }.isEmpty)
+    #expect(try store.room() == .initial)
+  }
+
+  /// ペットの表の名前と行の数
+  private func petTableCounts() throws -> [String: Int] {
+    try database.writer.read { db in
+      let names = try String.fetchAll(
+        db, sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'pet%'")
+      return try names.reduce(into: [:]) {
+        $0[$1] = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM \($1)")
+      }
+    }
+  }
+
   private func insert(
     level: Int, bond: Int, stage: Int, finalForm: String?, characters: Int, inputs: Int
   ) throws {
