@@ -163,7 +163,7 @@ public struct TranslationRouter: TranslationSending {
               // 次の区切りの行の書き始めで打ち切られたときは、その前の区切りの本文は届き終えている
               let unfinished =
                 parser.endsInMarkerStart() ? nil : parser.parse(final: false).inProgress
-              let parsed = parser.parseTruncated()
+              let parsed = Self.recovered(parser.parseTruncated(), for: request)
               if let failure = validator.validate(parsed, for: request) {
                 Self.logRejected(failure, parser: parser, request: request)
                 continuation.yield(.failed(.validation(failure)))
@@ -201,7 +201,9 @@ public struct TranslationRouter: TranslationSending {
     -> ParsedTranslation
   {
     let parsed = parser.parse(final: final)
-    guard request.kind == .readPage else { return parsed }
+    guard request.kind == .readPage else {
+      return final ? recovered(parsed, for: request) : parsed
+    }
     let summary = TranslationSection.tone(.natural)
     let markers = parsed.sections.filter { $0.section == summary }.count
     if final, markers != 1 {
@@ -211,6 +213,17 @@ public struct TranslationRouter: TranslationSending {
       )
     }
     return parsed.pageSummary(final: final, continues: request.pageContinuation != nil)
+  }
+
+  /// 訳案の区切りの行だけを書き忘れた応答なら補う。補ったことは、形だけを残す（本文は出さない）
+  static func recovered(_ parsed: ParsedTranslation, for request: TranslationRequest)
+    -> ParsedTranslation
+  {
+    guard let recovered = parsed.recoveringMissingMarker(for: request) else { return parsed }
+    AILog.response.notice(
+      "訳案の区切りの行を補いました: 種類=\(request.kind.logName, privacy: .public) \(parsed.logShape, privacy: .public)"
+    )
+    return recovered
   }
 
   /// URL 翻訳で、訳の区切りに本文を書かず、題名の行からも書き始めなかった応答か（全文訳を断った・聞き返したなど）

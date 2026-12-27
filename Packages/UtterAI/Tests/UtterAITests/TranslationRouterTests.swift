@@ -281,6 +281,53 @@ struct TranslationRouterTests {
     #expect(events.last == .failed(.validation(failure)))
   }
 
+  @Test("TRN-03: 訳案が1つで、その区切りの行だけを書き忘れた応答は、解説より前の本文を訳案として使う")
+  func recoversMissingMarker() async {
+    let text = "The meeting starts at 10.\n\nSee you.\n\(marker("note"))\n解説\n"
+    for chunks in [[text], text.map { String($0) }] {
+      let stub = StubAIStreamingProvider.chunks(chunks)
+      let events = await collect(router(stub), request(tones: [.natural]))
+      guard case .finished(let result) = events.last else {
+        Issue.record("訳案を使わなかった: \(String(describing: events.last))")
+        continue
+      }
+      #expect(
+        result.candidates == [
+          TranslationCandidate(tone: .natural, text: "The meeting starts at 10.\n\nSee you.")
+        ])
+      #expect(result.note == "解説")
+      #expect(stub.callCount == 1)
+    }
+  }
+
+  @Test(
+    "TRN-03: 区切りの書き忘れと言い切れない応答と、補っても検証を通らない訳案は失敗にする",
+    arguments: [
+      // 訳案の区切りがある（前の本文は前置き）
+      ("前置き\n@@N1:natural\nA\n@@N1:note\nC", [.natural], .malformed),
+      ("前置き\n@@N1:note\nC\n@@N1:natural\nA", [.natural], .malformed),
+      // 解説の区切りがない（拒否などの返事かもしれない）
+      ("A", [.natural], .malformed),
+      ("A\n@@N1:phrases\n", [.natural], .malformed),
+      // どのトーンの訳案か決められない
+      ("A\n@@N1:note\nC", [.natural, .polite], .malformed),
+      // 書き損じた区切りの行を訳案に混ぜない
+      ("@@N2:natural\nA\n@@N1:note\nC", [.natural], .malformed),
+      ("@@N1:natural@@\nA\n@@N1:note\nC", [.natural], .malformed),
+      ("@@N1:natura\nA\n@@N1:note\nC", [.natural], .malformed),
+      ("Here's the translation: See it.\n@@N1:note\nC", [.natural], .preamble),
+      ("詳しくは https://example.com/a を見てください。\n@@N1:note\nC", [.natural], .unchanged),
+      ("See https://example.com/b.\n@@N1:note\nC", [.natural], .protectedSpanChanged),
+    ] as [(String, [TranslationTone], TranslationValidationFailure)])
+  func rejectsUnrecoverableResponse(
+    text: String, tones: [TranslationTone], failure: TranslationValidationFailure
+  ) async {
+    let stub = StubAIStreamingProvider.chunks([text])
+    let events = await collect(
+      router(stub), request("詳しくは https://example.com/a を見てください。", tones: tones))
+    #expect(events.last == .failed(.validation(failure)))
+  }
+
   @Test("TRN-03: 原文の改行が CRLF でも、改行だけが違う原文のままの訳案は失敗にする")
   func rejectsUnchangedWithCRLFSource() async {
     let stub = StubAIStreamingProvider.chunks(["@@N1:natural\nこんにちは\n世界\n@@N1:polite\nHello\n"])
