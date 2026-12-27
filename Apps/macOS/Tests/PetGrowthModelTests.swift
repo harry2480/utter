@@ -23,16 +23,18 @@ struct PetGrowthModelTests {
       now: { Date(timeIntervalSince1970: 1_800_000_000) })
   }
 
-  private var snapshot: PetGrowthModel.Snapshot? {
-    if case .loaded(let snapshot) = model.state { snapshot } else { nil }
+  /// 記録のないときの画面の値
+  private func emptySnapshot() throws -> PetGrowthModel.Snapshot {
+    let today = try #require(
+      UsageDate(
+        Date(timeIntervalSince1970: 1_800_000_000), in: Calendar(identifier: .gregorian)))
+    return PetGrowthModel.Snapshot(
+      petID: PetKind.dog.rawValue, day: today,
+      activity: PetActivity(records: [], today: today))
   }
 
-  /// 何も記録がないとき
-  private var emptySnapshot: PetGrowthModel.Snapshot {
-    PetGrowthModel.Snapshot(
-      petID: PetKind.dog.rawValue,
-      day: UsageDate(
-        Date(timeIntervalSince1970: 1_800_000_000), in: Calendar(identifier: .gregorian)))
+  private var snapshot: PetGrowthModel.Snapshot? {
+    if case .loaded(let snapshot) = model.state { snapshot } else { nil }
   }
 
   @Test("PET-05, AC-28: 音声入力のたびに、選んでいるペットの育ち具合・ポイント・今日の量が増える")
@@ -57,7 +59,15 @@ struct PetGrowthModelTests {
     settings.value.petEnabled = false
     model.recordInput(characterCount: 600)
     await model.reload()
-    #expect(snapshot == emptySnapshot)
+    #expect(snapshot == (try emptySnapshot()))
+  }
+
+  @Test("PET-11: 音声入力をすると、活動記録の今日の量に入る")
+  func addsToActivity() async {
+    model.recordInput(characterCount: 600)
+    await model.reload()
+    #expect(snapshot?.activity?.days.last?.characterCount == 600)
+    #expect(snapshot?.activity?.days.last?.inputCount == 1)
   }
 
   @Test("PET-05: 入れ終えた時点で選んでいたペットに足す")
@@ -73,7 +83,7 @@ struct PetGrowthModelTests {
   func removesAll() async throws {
     model.recordInput(characterCount: 600)
     await model.removeAll()
-    #expect(snapshot == emptySnapshot)
+    #expect(snapshot == (try emptySnapshot()))
     #expect(model.failure == nil)
     #expect(try store.points() == 0)
   }
