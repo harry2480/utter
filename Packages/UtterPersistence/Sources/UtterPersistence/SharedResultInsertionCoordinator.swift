@@ -252,6 +252,8 @@ public actor SharedResultInsertionCoordinator {
     guard let loaded = try await store.load(sessionID: sessionID), loaded.status == .ready else {
       return .unavailable
     }
+    // 除いた印は本文と一緒に保存してあるため、何度呼んでも・途中で失敗してやり直しても、除くのは1回だけになる
+    guard !loaded.isStreamSettled else { return .remaining }
     if KeyboardStreamProgress.remainder(of: loaded.text, after: scalars).isEmpty {
       // すべて入力欄に入っている。挿入と同じく、結果を消すより前に控えを書く（iOS-HIST-02）
       if let receipts, await receipts.isExpected(sessionID) {

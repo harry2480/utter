@@ -21,11 +21,21 @@ struct KeyboardStreamingTests {
       return true
     }
 
-    func canContinueStreaming() -> Bool { isUntouched }
+    /// この回数だけ確かめた後にカーソルが動く
+    var checksBeforeMove: Int?
+
+    func canContinueStreaming() -> Bool {
+      if let remaining = checksBeforeMove {
+        checksBeforeMove = remaining - 1
+        return remaining > 0
+      }
+      return isUntouched
+    }
 
     func insert(
       _ text: String, isStillTarget: @escaping SharedResultInsertionTargetCheck
     ) async -> SharedResultInsertionConfirmation {
+      guard isStillTarget() else { return .unknown }
       self.text += text
       return .confirmed
     }
@@ -187,18 +197,41 @@ struct KeyboardStreamingTests {
     #expect(try await results.load(sessionID: id)?.text == "中盤、")
   }
 
-  @Test("iAC-22: 結果の読み直しが重なっても、入れ終えた分を除くのは1回だけ")
-  func overlappingReloadsSettleOnce() async throws {
-    let id = SessionID()
-    try await results.save(
-      SharedResult(sessionID: id, text: "ああああ残り", createdAt: now), expectedRevision: nil)
-    try await signals.saveStreamProgress(KeyboardStreamProgress(sessionID: id, insertedScalars: 2))
-    let dictation = keyboard(Field()).dictation
+  @Test("iAC-22: 結果から除くのに失敗しても入れ終えた量を失わず、次に除く")
+  func failedSettlementIsRetried() async throws {
+    let field = Field()
+    let dictation = keyboard(field).dictation
+    let id = try await startRecording(dictation)
+    await dictation.receiveStreamedText("前半、", for: id)
 
-    async let first = dictation.settleStreamedResult(id)
-    async let second = dictation.settleStreamedResult(id)
-    _ = await (first, second)
-    #expect(try await results.load(sessionID: id)?.text == "ああ残り")
+    // 結果がまだない
+    #expect(await dictation.settleStreamedResult(id) == .unavailable)
+    try await finish(dictation, id, text: "前半、後半")
+    #expect(field.text == "前半、後半")
+    #expect(dictation.state == .inserted)
+  }
+
+  @Test("iOS-13: 結果から除くのを待つ間にカーソルが動いたら、残りを自動で入れない")
+  func caretMovedWhileSettling() async throws {
+    let field = Field()
+    let dictation = keyboard(field).dictation
+    let id = try await startRecording(dictation)
+    await dictation.receiveStreamedText("前半、", for: id)
+
+    // 1回目の確認（除いた後）は通り、入れる直前に動いている
+    field.checksBeforeMove = 1
+    try await finish(dictation, id, text: "前半、後半")
+    #expect(field.text == "前半、")
+    #expect(dictation.state == .insertionUnknown(id))
+  }
+
+  @Test("iOS-13: 作り直されたキーボードが入れ終えた量を読めなければ、入れ終えた分がないとはみなさない")
+  func unreadableProgressIsNotZero() async throws {
+    let id = SessionID()
+    try await signals.saveStreamProgress(KeyboardStreamProgress(sessionID: id, insertedScalars: 2))
+    try Data("壊れた".utf8).write(
+      to: directory.url.appendingPathComponent("standby/stream-progress.json"))
+    #expect(await keyboard(Field()).dictation.settleStreamedResult(id) == .unavailable)
   }
 
   @Test("iOS-13: 声で直す録音の文字は、話しながら入れない")

@@ -16,6 +16,8 @@ public struct SharedResult: Hashable, Sendable, Codable {
   public private(set) var status: SharedResultStatus
   /// 挿入する本文
   public private(set) var text: String
+  /// 話しながら入れ終えた先頭の部分を、本文から除いたか（iOS-13）。もう一度除かないための印で、本文と一緒に保存する
+  public private(set) var isStreamSettled = false
   /// 結果の種類（整形結果・Compose の下書き・指示だけ, iOS-11）。種類のない古い保存値は整形結果として読む
   public let kind: SharedResultKind
   /// 状態が変わるたびに増える。保存層の比較交換に使う
@@ -168,8 +170,9 @@ public struct SharedResult: Hashable, Sendable, Codable {
   /// 話しながら入れ終えた先頭の部分を本文から除く（iOS-13）。残りがなければ本文を変えない
   mutating func removeInsertedPrefix(scalars: Int) {
     let rest = KeyboardStreamProgress.remainder(of: text, after: scalars)
-    guard scalars > 0, !rest.isEmpty else { return }
+    guard !isStreamSettled, scalars > 0, !rest.isEmpty else { return }
     text = rest
+    isStreamSettled = true
     revision += 1
   }
 
@@ -213,7 +216,8 @@ extension SharedResult: CustomStringConvertible, CustomReflectable {
 
 extension SharedResult {
   private enum CodingKeys: String, CodingKey {
-    case sessionID, createdAt, expiresAt, status, text, kind, revision, configuration
+    case sessionID, createdAt, expiresAt, status, text, kind, revision, configuration,
+      isStreamSettled
   }
 
   public init(from decoder: any Decoder) throws {
@@ -227,6 +231,8 @@ extension SharedResult {
     kind = try container.decodeIfPresent(SharedResultKind.self, forKey: .kind) ?? .refined
     revision = try container.decode(UInt64.self, forKey: .revision)
     configuration = try container.decode(SharedResultConfiguration.self, forKey: .configuration)
+    isStreamSettled =
+      try container.decodeIfPresent(Bool.self, forKey: .isStreamSettled) ?? false
   }
 
   public func encode(to encoder: any Encoder) throws {
@@ -239,6 +245,7 @@ extension SharedResult {
     try container.encode(kind, forKey: .kind)
     try container.encode(revision, forKey: .revision)
     try container.encode(configuration, forKey: .configuration)
+    if isStreamSettled { try container.encode(true, forKey: .isStreamSettled) }
   }
 }
 

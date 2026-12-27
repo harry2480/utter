@@ -23,8 +23,7 @@ public struct KeyboardStreamProgress: Hashable, Sendable, Codable {
 /// 話しながら入れ終えた量の置き場所（iOS-13）。本番は `StandbySessionStore`
 public protocol KeyboardStreamProgressStoring: Sendable {
   func saveStreamProgress(_ progress: KeyboardStreamProgress) async throws
-  /// 読んで消す（1回だけ結果から除くため）
-  func takeStreamProgress(for sessionID: SessionID) async throws -> KeyboardStreamProgress?
+  func loadStreamProgress(for sessionID: SessionID) async throws -> KeyboardStreamProgress?
 }
 
 extension StandbySessionStore: KeyboardStreamProgressStoring {}

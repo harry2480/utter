@@ -112,16 +112,11 @@ public actor StandbySessionStore {
     try write(progress, to: Self.streamProgressFileName)
   }
 
-  /// `sessionID` の録音で入れ終えた量を読んで消す。なければ `nil`。
-  ///
-  /// 読むのと消すのを分けない。結果の読み直しが重なっても、1回だけ結果から除くため（二重に除くと文字を失う）
-  /// - Throws: 消せなければ投げる（呼ぶ側は、結果から除かない）
-  public func takeStreamProgress(for sessionID: SessionID) throws -> KeyboardStreamProgress? {
-    let progress = try? read(KeyboardStreamProgress.self, from: Self.streamProgressFileName)
-    guard let progress, progress.sessionID == sessionID else { return nil }
-    try FileManager.default.removeItem(
-      at: directory.appendingPathComponent(Self.streamProgressFileName))
-    return progress
+  /// `sessionID` の録音で入れ終えた量。なければ `nil`
+  /// - Throws: 読めなければ投げる（量がないことと区別する）
+  public func loadStreamProgress(for sessionID: SessionID) throws -> KeyboardStreamProgress? {
+    let progress = try read(KeyboardStreamProgress.self, from: Self.streamProgressFileName)
+    return progress?.sessionID == sessionID ? progress : nil
   }
 
   // MARK: 待機の開始の要求（キーボードが書き、本体アプリが1回だけ消費する, #267）
