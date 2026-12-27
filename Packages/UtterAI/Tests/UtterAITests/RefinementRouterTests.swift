@@ -1,3 +1,4 @@
+import Synchronization
 import Testing
 import UtterCore
 
@@ -16,18 +17,30 @@ struct RefinementRouterTests {
     }
   }
 
-  /// キャンセルに応じず、指定時間が過ぎるまで応答しないプロバイダー
-  private struct UncooperativeProvider: AIProvider {
-    let delay: Duration
+  /// キャンセルに応じず、30秒たつまで応答しないプロバイダー。
+  ///
+  /// 混んだ環境でも揺れないよう、経過時間ではなく「戻った時点でまだ応答していないこと」で待たなかったことを確かめる。
+  /// 30秒は、応答を待ってしまう実装のときにテストが止まらず失敗で終わるための上限
+  private final class UncooperativeProvider: AIProvider {
     var destination: CloudAIProviderKind { .claude }
     var isTokenBilled: Bool { true }
+    var hasResponded: Bool { responded.withLock { $0 } }
+
+    private let responded = Mutex(false)
+    private let calls = AsyncStream.makeStream(of: Void.self)
 
     func refine(_ request: RefinementRequest) async throws(AIProviderError) -> RefinementResponse {
-      let delay = delay
+      calls.continuation.yield()
       await Task.detached {
-        try? await Task.sleep(for: delay)
+        try? await Task.sleep(for: .seconds(30))
       }.value
+      responded.withLock { $0 = true }
       return RefinementResponse(text: request.text)
+    }
+
+    /// `refine` が呼ばれるまで待つ
+    func waitUntilCalled() async {
+      for await _ in calls.stream { return }
     }
   }
 
@@ -253,15 +266,13 @@ struct RefinementRouterTests {
 
   @Test("AC-16: キャンセルに応じないプロバイダーでも上限時間で退避する", .timeLimit(.minutes(1)))
   func fallsBackOnTimeoutWithUncooperativeProvider() async throws {
-    let router = try RefinementRouter(
-      provider: UncooperativeProvider(delay: .seconds(3)), timeout: .milliseconds(50))
-    let clock = ContinuousClock()
-    let start = clock.now
+    let provider = UncooperativeProvider()
+    let router = try RefinementRouter(provider: provider, timeout: .milliseconds(50))
 
     let outcome = try await router.refine(
       request, consent: { .refinementGranted() }, budget: nil, sensitivity: { .allowedInput })
 
-    #expect(clock.now - start < .seconds(2))
+    #expect(!provider.hasResponded)
     #expect(outcome.fallbackReason == .providerFailed(.timeout))
   }
 
@@ -284,23 +295,22 @@ struct RefinementRouterTests {
   @Test(
     "AC-16: キャンセルに応じないプロバイダーでも、呼び出し元のキャンセルで待たずに戻る", .timeLimit(.minutes(1)))
   func returnsOnCancellationWithUncooperativeProvider() async throws {
-    let router = try RefinementRouter(
-      provider: UncooperativeProvider(delay: .seconds(3)), timeout: .seconds(30))
+    let provider = UncooperativeProvider()
+    // 上限時間で戻ったのではないとわかるよう、プロバイダーの応答より長くする
+    let router = try RefinementRouter(provider: provider, timeout: .seconds(50))
     let request = request
-    let clock = ContinuousClock()
-    let start = clock.now
     let task = Task {
       try await router.refine(
         request, consent: { .refinementGranted() }, budget: nil, sensitivity: { .allowedInput })
     }
-    try await Task.sleep(for: .milliseconds(20))
+    await provider.waitUntilCalled()
 
     task.cancel()
 
     await #expect(throws: CancellationError.self) {
       try await task.value
     }
-    #expect(clock.now - start < .seconds(2))
+    #expect(!provider.hasResponded)
   }
 
   @Test(
