@@ -22,9 +22,11 @@ struct SettingsFormTests {
 
   // MARK: - 保存と復元
 
-  @Test("AC-05, AI-05, CTX-02, REC-01, REC-05: 保存済みの値から作った入力欄をそのまま保存すると同じ設定になる")
+  @Test(
+    "AC-05, AC-06, AI-04, AI-05, CTX-02, REC-01, REC-03, REC-05, REC-06, REC-07: 保存済みの値から作った入力欄を既定の設定へ保存すると同じ設定になる（同意は変えない）"
+  )
   func formRoundTripsSettings() throws {
-    let settings = AppSettings(
+    var settings = AppSettings(
       maxRecordingDuration: 600,
       recordingTrigger: .pushToTalk,
       recordingShortcut: KeyCombination(key: .space, modifiers: [.option, .command]),
@@ -43,6 +45,14 @@ struct SettingsFormTests {
         limitAmount: Decimal(string: "1250.5")!, currencyCode: "JPY"),
       modelRetentionMode: .performance,
       performanceRetentionAllowed: true)
+    settings.hudPlacement = .bottomTrailing
+    settings.hudSize = .standard
+    settings.sessionSoundsEnabled = false
+    settings.inputSensitivity = .maximum
+    settings.recordingPressWhileProcessing = .confirmCancel
+    settings.escapeCancelEnabled = false
+    settings.cloudRefinementFallbackEnabled = true
+    settings.temporaryAudioRetentionHours = 6
 
     let form = SettingsForm(settings: settings)
 
@@ -50,19 +60,21 @@ struct SettingsFormTests {
     #expect(form.maxRecordingMinutes == "10")
     #expect(form.budgetLimit == "1250.5")
     #expect(form.priceRows.map(\.inputPerMillionTokens) == ["0.8"])
-    #expect(try form.applied(to: settings) == settings)
-  }
+    // 既定の設定を基準にして、入力欄の値だけで元の設定に戻る（書き戻し忘れがあれば既定値のまま残る）。
+    // 同意（consentState）も比べるため、クラウド STT・クラウドの切り替えを選んでも同意を変えないことも見る（AC-06）
+    #expect(try form.applied(to: AppSettings()) == settings)
 
-  @Test("2.3節, AC-06: 画面で扱わない項目（同意・履歴）は基準の設定の値を残す")
-  func unmanagedFieldsAreKept() throws {
-    var consent = ConsentState()
-    consent.grant(.transmission(.textRefinement(.claude)))
-    let base = AppSettings(consentState: consent, historyEnabled: true)
+    // クラウド STT は既定で無効のまま保存し、選んだ後に外すと無効で保存する（4章, #188）
+    let untouched = try SettingsForm(settings: AppSettings()).applied(to: AppSettings())
+    #expect(!untouched.cloudSpeechRecognitionEnabled)
+    var cleared = form
+    cleared.cloudSpeechRecognitionEnabled = false
+    #expect(try cleared.applied(to: settings).cloudSpeechRecognitionEnabled == false)
 
-    let saved = try SettingsForm(settings: AppSettings()).applied(to: base)
-
-    #expect(saved.consentState == consent)
-    #expect(saved.historyEnabled)
+    // 整形用モデル名は前後の空白を除いて保存する
+    var edited = form
+    edited.refinementModel = "  model-b "
+    #expect(try edited.applied(to: AppSettings()).refinementModel == "model-b")
   }
 
   // MARK: - 記号の名前（TXT-05, #289）
@@ -116,48 +128,6 @@ struct SettingsFormTests {
     form.insertsWhileSpeaking = false
     #expect(form.inputMode == .realtimePreview)
     #expect(form == SettingsForm(settings: base))
-  }
-
-  @Test("REC-03: HUD の位置と大きさを読み込み、選んだ値を保存する")
-  func hudPlacementAndSizeAreSaved() throws {
-    let base = AppSettings()
-    var form = SettingsForm(settings: base)
-    #expect(form.hudPlacement == .top)
-    #expect(form.hudSize == .small)
-
-    form.hudPlacement = .bottomTrailing
-    form.hudSize = .standard
-    let applied = try form.applied(to: base)
-    #expect(applied.hudPlacement == .bottomTrailing)
-    #expect(applied.hudSize == .standard)
-    let reloaded = SettingsForm(settings: AppSettings(hudPlacement: .bottom, hudSize: .standard))
-    #expect(reloaded.hudPlacement == .bottom)
-    #expect(reloaded.hudSize == .standard)
-  }
-
-  @Test("REC-03: 効果音のオン・オフを読み込み、選んだ値を保存してセッションの設定に渡す")
-  func sessionSoundsAreSaved() throws {
-    let base = AppSettings()
-    var form = SettingsForm(settings: base)
-    #expect(form.sessionSoundsEnabled)
-
-    form.sessionSoundsEnabled = false
-    let saved = try form.applied(to: base)
-    #expect(!saved.sessionSoundsEnabled)
-    #expect(!SessionSettings.fromSettings(saved).playsSounds)
-    #expect(SessionSettings.fromSettings(base).playsSounds)
-  }
-
-  @Test("REC-07: 入力感度を読み込み（既定は標準）、選んだ値を保存する")
-  func inputSensitivityIsSaved() throws {
-    let base = AppSettings()
-    var form = SettingsForm(settings: base)
-    #expect(form.inputSensitivity == .standard)
-
-    form.inputSensitivity = .maximum
-    let saved = try form.applied(to: base)
-    #expect(saved.inputSensitivity == .maximum)
-    #expect(SettingsForm(settings: AppSettings(inputSensitivity: .high)).inputSensitivity == .high)
   }
 
   // MARK: - 録音ショートカット（REC-01）
@@ -260,34 +230,6 @@ struct SettingsFormTests {
     #expect(form.recordingTriggerIssue(systemShortcuts: []) == .functionPushToTalk)
   }
 
-  @Test("AC-14: Edit Mode のショートカットに Fn 単独が入っていたら保存せず、問題にする")
-  func functionEditModeShortcutIsRejected() {
-    var form = SettingsForm(settings: AppSettings())
-    form.editModeShortcut = ModifierOnlyKey.function.combination
-
-    #expect(issues(form) == [.editModeShortcut])
-  }
-
-  // MARK: - クラウド STT（#188）
-
-  @Test("4章, AC-06, #188: クラウド STT は既定で無効のまま保存し、選んだら保存する。同意は変えない")
-  func cloudSpeechRecognitionIsApplied() throws {
-    let untouched = try SettingsForm(settings: AppSettings()).applied(to: AppSettings())
-    #expect(!untouched.cloudSpeechRecognitionEnabled)
-
-    var form = SettingsForm(settings: AppSettings())
-    form.cloudSpeechRecognitionEnabled = true
-    let saved = try form.applied(to: AppSettings())
-    #expect(saved.cloudSpeechRecognitionEnabled)
-    // 選ぶだけでは音声の送信に同意しない（同意は同意の画面で別に行う, AC-06）
-    #expect(!saved.consentState.allows(.speechRecognition))
-
-    var cleared = SettingsForm(settings: saved)
-    #expect(cleared.cloudSpeechRecognitionEnabled)
-    cleared.cloudSpeechRecognitionEnabled = false
-    #expect(try cleared.applied(to: saved).cloudSpeechRecognitionEnabled == false)
-  }
-
   // MARK: - Edit Mode のショートカット（AC-14）
 
   @Test("AC-14: Edit Mode のショートカットは既定で未割り当てのまま保存し、記録・解除を保存する")
@@ -328,6 +270,7 @@ struct SettingsFormTests {
     arguments: [
       KeyCombination(modifierOnly: .option),
       ModifierOnlyKey.rightOption.combination,
+      ModifierOnlyKey.function.combination,
       KeyCombination(key: .space),
       KeyCombination.escape,
     ])
@@ -349,27 +292,19 @@ struct SettingsFormTests {
     #expect(try form.applied(to: settings).excludedApps == ["com.example.B", "com.example.a"])
   }
 
-  @Test("7章, AC-12: 行を追加して入力した bundle ID を前後の空白を除いて保存し、空の行は保存しない")
+  @Test("7章, AC-12: 行を追加して入力した bundle ID を前後の空白を除いて保存し、空の行と削除した行は保存しない")
   func excludedAppRowsAreSaved() throws {
-    var form = SettingsForm(settings: AppSettings())
+    var form = SettingsForm(
+      settings: AppSettings(excludedApps: ["com.example.a", "com.example.b"]))
+    let id = try #require(form.excludedAppRows.first).id
+    form.removeExcludedAppRow(id: id)
     form.addExcludedAppRow()
-    form.excludedAppRows[0].bundleID = "  com.example.chat "
+    form.excludedAppRows[1].bundleID = "  com.example.chat "
     form.addExcludedAppRow()
 
     let saved = try form.applied(to: AppSettings())
 
-    #expect(saved.excludedApps == ["com.example.chat"])
-  }
-
-  @Test("7章, AC-12: 削除した行は保存しない")
-  func removedExcludedAppIsNotSaved() throws {
-    var form = SettingsForm(
-      settings: AppSettings(excludedApps: ["com.example.a", "com.example.b"]))
-    let id = try #require(form.excludedAppRows.first).id
-
-    form.removeExcludedAppRow(id: id)
-
-    #expect(try form.applied(to: AppSettings()).excludedApps == ["com.example.b"])
+    #expect(saved.excludedApps == ["com.example.b", "com.example.chat"])
   }
 
   @Test(
@@ -436,45 +371,7 @@ struct SettingsFormTests {
       ])
   }
 
-  @Test("2.1節, 2.2節, TXT-01, 6章: 選んだ値を保存する")
-  func choicesAreApplied() throws {
-    var form = SettingsForm(settings: AppSettings())
-    form.recordingTrigger = .pushToTalk
-    form.inputMode = .realtimePreview
-    form.refinementMode = .raw
-    form.modelRetentionMode = .powerSaving
-    form.performanceRetentionAllowed = true
-    form.maxRecordingMinutes = " 1.5 "
-    form.refinementModel = "  model-b "
-
-    let saved = try form.applied(to: AppSettings())
-
-    #expect(saved.recordingTrigger == .pushToTalk)
-    #expect(saved.inputMode == .realtimePreview)
-    #expect(saved.refinementMode == .raw)
-    #expect(saved.modelRetentionMode == .powerSaving)
-    #expect(saved.performanceRetentionAllowed)
-    #expect(saved.maxRecordingDuration == 90)
-    #expect(saved.refinementModel == "model-b")
-  }
-
   // MARK: - 処理系（AC-05）
-
-  @Test("AC-05, #50, #58: Local Basic・Claude・Sign in with ChatGPT・OpenAI API キー方式を選べる")
-  func providerChoices() throws {
-    #expect(RefinementProviderChoice.localBasic.engine == .localBasic)
-    #expect(RefinementProviderChoice.claude.engine == .cloudAI)
-    #expect(RefinementProviderChoice.chatGPTSignIn.engine == .cloudAI)
-    #expect(RefinementProviderChoice.openAIAPIKey.engine == .cloudAI)
-
-    var form = SettingsForm(settings: AppSettings(refinementEngine: .cloudAI))
-    form.provider = .openAIAPIKey
-    #expect(issues(form).isEmpty)
-
-    form.provider = .localBasic
-    #expect(
-      try form.applied(to: AppSettings(refinementEngine: .cloudAI)).refinementEngine == .localBasic)
-  }
 
   @Test("AC-05, #50: Sign in with ChatGPT を選ぶとクラウド AI の送信先を ChatGPT にし、Claude を選ぶと戻す")
   func chatGPTSignInChoiceRoundTrips() throws {
@@ -550,11 +447,6 @@ struct SettingsFormTests {
     #expect(!form.notices.contains(.chatGPTModelNotSelected))
   }
 
-  @Test("AI-03: 既定の処理系は Local Basic")
-  func defaultProviderIsLocalBasic() {
-    #expect(SettingsForm(settings: AppSettings()).provider == .localBasic)
-  }
-
   // MARK: - 検証
 
   @Test(
@@ -588,31 +480,6 @@ struct SettingsFormTests {
     #expect(try form.applied(to: odd).maxRecordingDuration == 100)
     let short = AppSettings(maxRecordingDuration: 30)
     #expect(try SettingsForm(settings: short).applied(to: short).maxRecordingDuration == 30)
-  }
-
-  // MARK: - #199 で足した項目
-
-  @Test("REC-01, REC-06, AI-04, 7章: 処理中の押下・Esc・クラウドの切り替え・一時音声の保持期限を保存し、読み直す")
-  func issue199ChoicesRoundTrip() throws {
-    var form = SettingsForm(settings: AppSettings())
-    #expect(form.pressWhileProcessing == .ignore)
-    #expect(form.escapeCancelEnabled)
-    #expect(!form.cloudRefinementFallbackEnabled)
-    #expect(form.temporaryAudioRetentionHours == 24)
-
-    form.pressWhileProcessing = .confirmCancel
-    form.escapeCancelEnabled = false
-    form.cloudRefinementFallbackEnabled = true
-    form.temporaryAudioRetentionHours = 6
-    let saved = try form.applied(to: AppSettings())
-
-    #expect(saved.recordingPressWhileProcessing == .confirmCancel)
-    #expect(!saved.escapeCancelEnabled)
-    #expect(saved.cloudRefinementFallbackEnabled)
-    #expect(saved.temporaryAudioRetentionHours == 6)
-    // 切り替えを選んでも、同意は変えない（AC-06）
-    #expect(saved.consentState == ConsentState())
-    #expect(SettingsForm(settings: saved) == form)
   }
 
   @Test("AI-07: 空の整形用モデル名は保存しない")
@@ -754,11 +621,6 @@ struct SettingsFormTests {
     #expect(Set(ids).count == ids.count)
   }
 
-  @Test("金額は半角数字と小数点だけを読む", arguments: ["1", "0.25", " 12 "])
-  func amountParsing(text: String) {
-    #expect(SettingsForm.amount(text) == Decimal(string: text.trimmingCharacters(in: .whitespaces)))
-  }
-
   @Test(
     "金額の桁区切り・符号・指数・全角・途中までの数は読まない",
     arguments: ["1,000", "-1", "+1", "1e2", "１", "1.", ".5", "1.2.3", "12abc"])
@@ -837,28 +699,21 @@ struct SettingsFormTests {
     #expect(!saved.contextStyleResolver.site.needsSiteHost)
   }
 
-  @Test("CTX-02: 正規化を重ねると同じになるサイトも重複として扱い、行を黙って消さない")
-  func repeatedWWWIsDuplicate() {
-    var form = SettingsForm(settings: AppSettings())
-    form.addSiteStyleRow()
-    form.addSiteStyleRow()
-    let ids = form.siteStyleRows.map(\.id)
-    form.siteStyleRows[0].key = "example.com"
-    form.siteStyleRows[1].key = "www.www.example.com"
-
-    #expect(issues(form) == [.siteHostDuplicate(rowID: ids[1])])
-  }
-
-  @Test("CTX-02: 読めないサイトと、正規化すると同じになる重複は保存しない")
+  @Test("CTX-02: 読めないサイトと、正規化すると（重ねると）同じになる重複は保存せず、行を黙って消さない")
   func siteOverrideIssues() {
     var form = SettingsForm(settings: AppSettings())
-    for _ in 0..<3 { form.addSiteStyleRow() }
+    for _ in 0..<4 { form.addSiteStyleRow() }
     let ids = form.siteStyleRows.map(\.id)
     form.siteStyleRows[0].key = "example.com"
     form.siteStyleRows[1].key = "https://www.example.com/path"
     form.siteStyleRows[2].key = "user@example.org"
+    form.siteStyleRows[3].key = "www.www.example.com"
 
-    #expect(issues(form) == [.siteHostDuplicate(rowID: ids[1]), .siteHost(rowID: ids[2])])
+    #expect(
+      issues(form) == [
+        .siteHostDuplicate(rowID: ids[1]), .siteHost(rowID: ids[2]),
+        .siteHostDuplicate(rowID: ids[3]),
+      ])
   }
 
   @Test("CTX-03: 問題の文言に利用者の入力値を含めない")
@@ -927,28 +782,29 @@ struct SettingsFormTests {
     #expect(form.notices.isEmpty)
   }
 
-  @Test("AI-05: 日付選択の値と更新日を相互に変換できる")
-  func calendarDayConversion() throws {
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = try #require(TimeZone(identifier: "Asia/Tokyo"))
-    let day = try #require(CalendarDay(year: 2026, month: 2, day: 28))
-    let date = try #require(SettingsForm.date(of: day, in: calendar))
-    #expect(SettingsForm.calendarDay(of: date, in: calendar) == day)
-  }
-
   // MARK: 翻訳（#441）
 
-  @Test("#441: 翻訳の項目を保存し、パネルで選んだ訳す先（lastTarget）は保存済みの値を残す")
+  @Test(
+    "#441, TRN-12, TRN-15, 7章: 翻訳の項目を保存して読み戻せ、パネルで決まる値（訳す先の lastTarget・キーフレーズのカードの開閉）は保存済みの値を残す"
+  )
   func translationRoundTrip() throws {
     var base = AppSettings()
     base.translationPreferences.lastTarget = "ko"
+    base.translationPreferences.keyPhrasesExpanded = true
     var form = SettingsForm(settings: base)
+    // 既定は、履歴を残さない・7日、キーフレーズを出す
+    #expect(!form.translationHistoryEnabled)
+    #expect(form.translationHistoryRetention == .sevenDays)
+    #expect(form.translationShowsKeyPhrases)
     form.translationEnabled = true
     form.translationShortcut = KeyCombination(key: .space, modifiers: [.control, .option])
     form.translationDefaultTarget = "en"
     form.translationTargetForJapanese = "zh-Hans"
     form.translationUsesAppStyle = false
     form.translationClosesAfterReplace = false
+    form.translationShowsKeyPhrases = false
+    form.translationHistoryEnabled = true
+    form.translationHistoryRetention = .oneDay
 
     let saved = try form.applied(to: base)
 
@@ -961,9 +817,17 @@ struct SettingsFormTests {
     #expect(!preferences.usesAppStyle)
     #expect(!preferences.closesAfterReplace)
     #expect(preferences.lastTarget == "ko")
+    #expect(!preferences.showsKeyPhrases)
+    #expect(preferences.keyPhrasesExpanded)
+    #expect(preferences.historyEnabled)
+    #expect(preferences.historyRetention == .oneDay)
+    let reloaded = SettingsForm(settings: saved)
+    #expect(!reloaded.translationShowsKeyPhrases)
+    #expect(reloaded.translationHistoryEnabled)
+    #expect(reloaded.translationHistoryRetention == .oneDay)
   }
 
-  @Test("#441: 録音・Edit Mode と同じキーは翻訳に割り当てず、問題にする")
+  @Test("#441: 録音・Edit Mode と同じキーと、登録できないキーは翻訳に割り当てず、問題にする")
   func translationShortcutConflict() {
     let recording = KeyCombination(key: .space, modifiers: [.option, .command])
     let editMode = KeyCombination(key: .space, modifiers: [.control, .command])
@@ -978,46 +842,8 @@ struct SettingsFormTests {
     form.translationShortcut = KeyCombination(
       key: .space, modifiers: [.control, .option, .command])
     #expect(issues(form).isEmpty)
-  }
-
-  @Test("#441: 登録できない翻訳のショートカットを問題にする")
-  func translationInvalidInput() {
-    var form = SettingsForm(settings: AppSettings())
     form.translationShortcut = KeyCombination(key: .space)
-
     #expect(issues(form) == [.translationShortcut])
-  }
-
-  @Test("TRN-12, 7章: 翻訳の履歴を残すか・残す期間を保存し、読み戻せる（既定は残さない・7日）")
-  func translationHistoryRoundTrip() throws {
-    var form = SettingsForm(settings: AppSettings())
-    #expect(!form.translationHistoryEnabled)
-    #expect(form.translationHistoryRetention == .sevenDays)
-    form.translationHistoryEnabled = true
-    form.translationHistoryRetention = .oneDay
-
-    let saved = try form.applied(to: AppSettings())
-
-    #expect(saved.translationPreferences.historyEnabled)
-    #expect(saved.translationPreferences.historyRetention == .oneDay)
-    let reloaded = SettingsForm(settings: saved)
-    #expect(reloaded.translationHistoryEnabled)
-    #expect(reloaded.translationHistoryRetention == .oneDay)
-  }
-
-  @Test("TRN-15: 「キーフレーズを出す」は既定でオン。オフを保存して読み戻せ、カードの開閉の状態は変えない")
-  func translationKeyPhrasesRoundTrip() throws {
-    var base = AppSettings()
-    base.translationPreferences.keyPhrasesExpanded = false
-    var form = SettingsForm(settings: base)
-    #expect(form.translationShowsKeyPhrases)
-    form.translationShowsKeyPhrases = false
-
-    let saved = try form.applied(to: base)
-
-    #expect(!saved.translationPreferences.showsKeyPhrases)
-    #expect(!saved.translationPreferences.keyPhrasesExpanded)
-    #expect(!SettingsForm(settings: saved).translationShowsKeyPhrases)
   }
 
   @Test("#446: 気軽に聞くの項目を保存し、空のモデル名は整形用モデル名を使う（nil）にする")

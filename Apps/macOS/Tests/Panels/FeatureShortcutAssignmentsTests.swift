@@ -43,16 +43,6 @@ struct FeatureShortcutAssignmentsTests {
         askEnabled: askEnabled, askShortcut: ask))
   }
 
-  @Test("TRN-01, ASK-01: 既定（オフ・未割り当て）では何も登録せず、メニューにも出さない")
-  func defaultsRegisterNothing() {
-    assignments.update(from: AppSettings())
-    #expect(translation.status == .unassigned)
-    #expect(ask.status == .unassigned)
-    #expect(translation.statusText == nil)
-    #expect(ask.statusText == nil)
-    #expect(registrar.registered.isEmpty)
-  }
-
   @Test("TRN-01, ASK-01: 機能をオフにしている間は、割り当てていてもショートカットを登録しない")
   func disabledFeaturesAreNotRegistered() throws {
     let t = try Self.combination("ctrl+shift+t")
@@ -60,6 +50,9 @@ struct FeatureShortcutAssignmentsTests {
     save(translation: t, translationEnabled: false, ask: a, askEnabled: false)
     #expect(translation.status == .unassigned)
     #expect(ask.status == .unassigned)
+    // 未割り当ての扱いの間は、メニューにも出さない
+    #expect(translation.statusText == nil)
+    #expect(ask.statusText == nil)
     #expect(registrar.registered.isEmpty)
 
     save(translation: t, ask: a)

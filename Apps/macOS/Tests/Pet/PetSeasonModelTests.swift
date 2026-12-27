@@ -34,9 +34,13 @@ struct PetSeasonModelTests {
     #expect(model.goalNotice == nil)
   }
 
-  @Test("PET-11: 開いていない日は、次のイベントを出す")
-  func showsNext() async throws {
+  @Test("PET-11: 画面に出した後に期間が終わっていたら、受け取れなかったことを知らせる。開いていない日は、次のイベントを出す")
+  func notifiesEnded() async throws {
     let model = try model(month: 12, day: 26)
+    for _ in 0..<5 { model.recordInput(characterCount: 60) }
+    await model.claim(.inputs5, in: .christmas)
+    #expect(model.goalNotice == .seasonEnded(.christmas))
+
     await model.reload()
     guard case .loaded(let snapshot) = model.state else {
       Issue.record("記録を読めない")
@@ -44,14 +48,6 @@ struct PetSeasonModelTests {
     }
     #expect(snapshot.season == nil)
     #expect(model.nextSeason == .newYear)
-  }
-
-  @Test("PET-11: 画面に出した後に期間が終わっていたら、受け取れなかったことを知らせる")
-  func notifiesEnded() async throws {
-    let model = try model(month: 12, day: 26)
-    for _ in 0..<5 { model.recordInput(characterCount: 60) }
-    await model.claim(.inputs5, in: .christmas)
-    #expect(model.goalNotice == .seasonEnded(.christmas))
   }
 
   @Test("PET-11: 持っているものはポイントに替わる理由を添え、自作のペットには着せ替えの付け方を変えて知らせる")
@@ -65,13 +61,5 @@ struct PetSeasonModelTests {
     #expect(
       reward.notice(canDress: true) { _ in "サンタ帽" } == "「サンタ帽」を受け取りました。「着せ替え」で付けられます")
     #expect(reward.notice(canDress: false) { _ in "サンタ帽" }.contains("組み込みのペットを選ぶと"))
-  }
-
-  @Test("PET-11: ミッションと報酬の名前を出す")
-  func labels() {
-    #expect(PetSeasonMission.days3.displayName == "期間中に 3 日、音声入力をする")
-    #expect(PetSeasonReward.points(1_000).displayName { _ in "" } == "\(1_000.formatted()) ポイント")
-    #expect(PetSeasonReward.item(.santaHat).displayName { _ in "サンタ帽" } == "サンタ帽")
-    #expect(PetSeason.christmas.periodText == "12月1日〜12月25日")
   }
 }

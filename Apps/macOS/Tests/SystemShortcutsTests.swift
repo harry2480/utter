@@ -21,7 +21,7 @@ struct SystemShortcutsTests {
       ])
   }
 
-  @Test("REC-02: NSEvent 形式の一覧では 0x20000 を Shift にする")
+  @Test("REC-02: NSEvent 形式の一覧では 0x20000 を Shift にし、Fn（0x800000）も変換する")
   func nsEventFormat() {
     let entries: [SystemShortcuts.Entry] = [
       .init(keyCode: kVK_Space, rawModifiers: 0x10_0000, enabled: true),
@@ -33,6 +33,8 @@ struct SystemShortcutsTests {
       SystemShortcuts.modifiers(fromRaw: 0x1C_0000, format: .nsEvent) == [
         .command, .option, .control,
       ])
+    #expect(
+      SystemShortcuts.modifiers(fromRaw: 0x84_0000, format: .nsEvent) == [.control, .function])
   }
 
   @Test("REC-02: 形式を決められない一覧は判別不能として呼び出し側で Carbon 形式にする")
@@ -64,11 +66,5 @@ struct SystemShortcutsTests {
     ]
     let combinations = SystemShortcuts.enabledBindings(from: entries).map(\.combination.modifiers)
     #expect(combinations == [.control, [], [.command, .function]])
-  }
-
-  @Test("REC-02: NSEvent 形式の Fn（0x800000）を変換する")
-  func nsEventFunction() {
-    #expect(
-      SystemShortcuts.modifiers(fromRaw: 0x84_0000, format: .nsEvent) == [.control, .function])
   }
 }

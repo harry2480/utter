@@ -72,18 +72,27 @@ struct TranslationPanelModelTests {
     #expect(model.takeKeptDraft() == nil)
   }
 
-  @Test("TRN-14: 打ちかけの文はモデルに持ち（画面を移しても残る）、閉じて空にすると消す")
+  @Test("TRN-14: 打ちかけの文はモデルに持ち（画面を移しても残る）、閉じて空にすると消す。コピーの知らせ・中断の確認・「文体を管理」も持ち越さない")
   func keepsDraftsInModel() {
     let model = TranslationPanelModel()
     model.composeDraft = "打ちかけ"
     model.situationDraft = "取引先へのメール"
     model.sourceDraft = "直しかけ"
+    model.conversationReplyDraft = "了解です"
+    model.isManagingWritingStyles = true
+    model.announceCopied()
+    #expect(!model.pressEscapeToCancel())
+    #expect(model.isCancelArmed)
 
     model.reset()
 
     #expect(model.composeDraft.isEmpty)
     #expect(model.situationDraft.isEmpty)
     #expect(model.sourceDraft.isEmpty)
+    #expect(model.conversationReplyDraft.isEmpty)
+    #expect(!model.isManagingWritingStyles)
+    #expect(!model.showsCopied)
+    #expect(!model.isCancelArmed)
   }
 
   @Test("コピーしたら「コピーしました」を出し、しばらくすると消す")
@@ -105,14 +114,6 @@ struct TranslationPanelModelTests {
     #expect(model.copiedCount == 2)
   }
 
-  @Test("閉じて開き直したら、前のコピーの知らせを残さない")
-  func resetClearsCopied() {
-    let model = TranslationPanelModel()
-    model.announceCopied()
-    model.reset()
-    #expect(!model.showsCopied)
-  }
-
   @Test("TRN-14: 訳している途中の Esc は、1回目で確認、確認の間の2回目で中断する。間をあけると確認からやり直す")
   func escapeTwiceCancels() async throws {
     let model = TranslationPanelModel()
@@ -125,15 +126,6 @@ struct TranslationPanelModelTests {
     try await Task.sleep(for: TranslationPanelModel.cancelConfirmDuration + .milliseconds(400))
     #expect(!model.isCancelArmed)
     #expect(!model.pressEscapeToCancel())
-  }
-
-  @Test("TRN-14: 閉じたら中断の確認をやめ、次の翻訳に持ち越さない")
-  func resetDisarmsCancel() {
-    let model = TranslationPanelModel()
-    #expect(!model.pressEscapeToCancel())
-    #expect(model.isCancelArmed)
-    model.reset()
-    #expect(!model.isCancelArmed)
   }
 
   @Test("TRN-14: 入力画面の「@」の候補を開いている間の Esc は、候補を閉じるだけでウィンドウを閉じない")
@@ -214,14 +206,6 @@ struct TranslationPanelModelTests {
         "上司"))
   }
 
-  @Test("TRN-14: ウィンドウを閉じたら「文体を管理」も閉じる")
-  func resetClosesWritingStyleManager() {
-    let model = TranslationPanelModel()
-    model.isManagingWritingStyles = true
-    model.reset()
-    #expect(!model.isManagingWritingStyles)
-  }
-
   @Test("TRN-14: 設定画面へ移るときは、会話として訳す文だったことも預けて戻す")
   func keepsConversationModeForSettings() {
     let model = TranslationPanelModel()
@@ -231,14 +215,6 @@ struct TranslationPanelModelTests {
     #expect(!model.isConversationComposing)
     #expect(model.takeKeptDraft() == "Alice: Hi")
     #expect(model.isConversationComposing)
-  }
-
-  @Test("TRN-14: 返信の下書きはモデルに持ち、ウィンドウを閉じると消す")
-  func resetClearsConversationReplyDraft() {
-    let model = TranslationPanelModel()
-    model.conversationReplyDraft = "了解です"
-    model.reset()
-    #expect(model.conversationReplyDraft.isEmpty)
   }
 
   @Test("TRN-14: 設定画面へ移るときは、開いていた独自の指示も預けて戻す")

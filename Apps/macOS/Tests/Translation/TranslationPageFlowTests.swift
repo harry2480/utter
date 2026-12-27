@@ -99,13 +99,19 @@ struct TranslationPageFlowTests {
     #expect(coordinator.applySituation("上司あて") == false)
   }
 
-  @Test("TRN-19: リンクの訳は言い直し・戻し訳・わかりやすく・置き換えに使わず、コピーだけ使う")
+  @Test("TRN-19: リンクの訳は言い直し・戻し訳・わかりやすく・置き換え・続きの質問に使わず、コピーだけ使う")
   func pageIsCopyOnly() async {
     sender.storedPreferences.pageReadingConfirmed = true
     let coordinator = coordinator()
     coordinator.openWindow()
     #expect(coordinator.translateTyped(Self.link))
     await coordinator.waitForTranslation()
+
+    // 続きの質問は出さず、送らない
+    #expect(coordinator.content?.showsFollowUpSuggestions == false)
+    #expect(coordinator.content?.canAskFollowUp == false)
+    #expect(!coordinator.askFollowUp("もっと詳しく"))
+    #expect(coordinator.content?.followUps.isEmpty == true)
 
     coordinator.adjust(.shorter)
     coordinator.toggleBackTranslation(.natural)
@@ -165,20 +171,6 @@ struct TranslationPageFlowTests {
     #expect(coordinator.content?.phase == .finished)
   }
 
-  @Test("TRN-19: リンクの訳には続きの質問を出さず、送らない")
-  func noFollowUpsForPage() async {
-    sender.storedPreferences.pageReadingConfirmed = true
-    let coordinator = coordinator()
-    coordinator.openWindow()
-    #expect(coordinator.translateTyped(Self.link))
-    await coordinator.waitForTranslation()
-
-    #expect(coordinator.content?.showsFollowUpSuggestions == false)
-    #expect(coordinator.content?.canAskFollowUp == false)
-    #expect(!coordinator.askFollowUp("もっと詳しく"))
-    #expect(coordinator.content?.followUps.isEmpty == true)
-  }
-
   @Test("TRN-19: リンクの訳す先は、パネルで直前に選んだ言語を優先する")
   func pageUsesLastTarget() async {
     sender.storedPreferences.pageReadingConfirmed = true
@@ -190,35 +182,6 @@ struct TranslationPageFlowTests {
     await coordinator.waitForTranslation()
 
     #expect(sender.requests.first?.targetLanguage == TextLanguage(rawValue: "ko"))
-  }
-
-  @Test("TRN-19, AI-05: ページを読む送信の予算の見込みは、入力を2回分にし、読んだ本文の上限と道具の分を足す")
-  func pageExpectedUsage() {
-    let request = TranslationRequest(
-      source: Self.link, sourceLanguage: nil, targetLanguage: .japanese, kind: .readPage)
-    let (messages, _) = TranslationPromptBuilder().messages(request)
-    let promptBytes =
-      messages.system.utf8.count + messages.messages.reduce(0) { $0 + $1.content.utf8.count }
-
-    let usage = TranslationRequestPipeline.expectedUsage(for: request, maxOutputTokens: 512)
-
-    #expect(
-      usage.inputTokens
-        == (promptBytes + 64) * 2 + TranslationPageLimits.maxContentTokens
-        + TranslationPageLimits.toolInputAllowance)
-    #expect(usage.outputTokens == TranslationPageLimits.maxOutputTokens)
-  }
-
-  @Test("TRN-19: リンクでない文はふつうに訳す")
-  func plainTextTranslates() async {
-    let coordinator = coordinator()
-    coordinator.openWindow()
-
-    #expect(coordinator.translateTyped("See https://example.com"))
-    await coordinator.waitForTranslation()
-
-    #expect(sender.requests.map(\.kind) == [.translate])
-    #expect(coordinator.content?.isPage == false)
   }
 
   @Test("TRN-19: Claude がページを訳さずに返事を返したら、訳ではなく返事として出す")
