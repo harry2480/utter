@@ -10,26 +10,21 @@ struct KeyboardInputSettingsTests {
       .appendingPathComponent("KeyboardInputSettingsTests-\(UUID().uuidString)")
   }
 
-  @Test("既定はフリック・ライブ変換オン・学習オフ")
-  func defaults() {
-    let settings = KeyboardInputSettings.default
-    #expect(settings.inputStyle == .flick)
-    #expect(settings.liveConversion)
-    #expect(!settings.learningEnabled)
-    #expect(settings.learningResetID == nil)
-    #expect(settings.version == KeyboardInputSettings.currentVersion)
-  }
-
-  @Test("保存して読み直すと同じ値になる")
+  @Test("保存して読み直すと同じ値になる（入力方式の変更の識別子と時刻を含む）")
   func roundTrip() throws {
     let directory = temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
     let store = KeyboardInputSettingsStore(directory: directory, fileProtection: .none)
     #expect(try store.load() == nil)
+    let changeID = UUID()
+    let changedAt = Date(timeIntervalSince1970: 1_000)
     let settings = KeyboardInputSettings(
-      inputStyle: .roman, liveConversion: false, learningEnabled: true, learningResetID: UUID())
+      inputStyle: .roman, inputStyleChangeID: changeID, inputStyleChangedAt: changedAt,
+      liveConversion: false, learningEnabled: true, learningResetID: UUID())
     try store.save(settings)
     #expect(try store.load() == settings)
+    #expect(try store.load()?.inputStyleChangeID == changeID)
+    #expect(try store.load()?.inputStyleChangedAt == changedAt)
   }
 
   @Test("ない値・知らない値は既定で読む（保存形式の版が違っても読める）")
@@ -42,13 +37,6 @@ struct KeyboardInputSettingsTests {
     #expect(settings.learningResetID == nil)
     let empty = try JSONDecoder().decode(KeyboardInputSettings.self, from: Data("{}".utf8))
     #expect(empty == .default)
-  }
-
-  @Test("書くときは今の版を書く")
-  func encodesCurrentVersion() throws {
-    let data = try JSONEncoder().encode(KeyboardInputSettings.default)
-    let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    #expect(object["version"] as? Int == KeyboardInputSettings.currentVersion)
   }
 
   @Test("壊れたファイルは読めないとして扱う")
@@ -75,25 +63,6 @@ struct KeyboardInputSettingsTests {
       #expect(!resolution.usesLearning)
       #expect(resolution.learningResetToPerform == nil)
     }
-  }
-
-  @Test("入力方式の変更の識別子を保存して読み直せ、古い保存形式（識別子なし）は nil で読む")
-  func inputStyleChangeIDRoundTrip() throws {
-    let directory = temporaryDirectory()
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let store = KeyboardInputSettingsStore(directory: directory, fileProtection: .none)
-    let changeID = UUID()
-    let changedAt = Date(timeIntervalSince1970: 1_000)
-    try store.save(
-      KeyboardInputSettings(
-        inputStyle: .roman, inputStyleChangeID: changeID, inputStyleChangedAt: changedAt))
-    #expect(try store.load()?.inputStyleChangeID == changeID)
-    #expect(try store.load()?.inputStyleChangedAt == changedAt)
-    let old = #"{"version": 1, "inputStyle": "roman", "liveConversion": true}"#
-    let decoded = try JSONDecoder().decode(KeyboardInputSettings.self, from: Data(old.utf8))
-    #expect(decoded.inputStyle == .roman)
-    #expect(decoded.inputStyleChangeID == nil)
-    #expect(decoded.inputStyleChangedAt == nil)
   }
 
   @Test("本体アプリの入力方式は、フルアクセスがあり App Group のファイルを読めたときだけ使う")

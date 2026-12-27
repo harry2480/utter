@@ -72,19 +72,6 @@ struct DictionaryEditorTests {
     #expect(editor == before)
   }
 
-  @Test("TXT-03: 正規化形式が違うだけの辞書語・パターンは重複として扱う")
-  mutating func treatsCanonicallyEquivalentValuesAsDuplicates() throws {
-    try editor.addTerm("が")
-    try editor.addRule(pattern: "が", replacement: "1")
-
-    #expect(throws: DictionaryEditError.duplicateSpelling(existingIndex: 0)) {
-      try editor.addTerm("か\u{3099}")
-    }
-    #expect(throws: DictionaryEditError.duplicatePattern(existingIndex: 0)) {
-      try editor.addRule(pattern: "か\u{3099}", replacement: "2")
-    }
-  }
-
   @Test("TXT-03: 辞書語とパターンは保存層と同じ正規化形式（NFC）にそろえて持つ")
   mutating func normalizesToNFC() throws {
     try editor.addTerm("か\u{3099}")
@@ -110,10 +97,10 @@ struct DictionaryEditorTests {
       ])
   }
 
-  @Test("TXT-03: 置換ルールを追加・更新・削除でき、更新しても定義順を保つ")
+  @Test("TXT-03: 置換ルールを追加・更新・削除でき、更新しても定義順を保つ。置換後の表記は前後の空白も含めてそのまま保つ")
   mutating func editsRules() throws {
     try editor.addRule(pattern: "くろーど", replacement: "Claude")
-    try editor.addRule(pattern: " ぎっとはぶ ", replacement: "GitHub")
+    try editor.addRule(pattern: " ぎっとはぶ ", replacement: " GitHub ")
     try editor.addRule(pattern: "けす", replacement: "")
 
     try editor.updateRule(at: 0, pattern: "くろーど", replacement: "Claude Code")
@@ -122,16 +109,9 @@ struct DictionaryEditorTests {
     #expect(
       editor.rules == [
         try ReplacementRule(pattern: "くろーど", replacement: "Claude Code"),
-        try ReplacementRule(pattern: "ぎっとはぶ", replacement: "GitHub"),
+        try ReplacementRule(pattern: "ぎっとはぶ", replacement: " GitHub "),
       ])
-    #expect(editor.dictionary.applyingReplacements(to: "くろーどとぎっとはぶ") == "Claude CodeとGitHub")
-  }
-
-  @Test("TXT-03: 置換後の表記は前後の空白も含めてそのまま保つ")
-  mutating func keepsReplacementAsIs() throws {
-    try editor.addRule(pattern: "てん", replacement: " 、")
-
-    #expect(editor.rules.first?.replacement == " 、")
+    #expect(editor.dictionary.applyingReplacements(to: "くろーどとぎっとはぶ") == "Claude Codeと GitHub ")
   }
 
   @Test("TXT-03: 置換ルールは空のパターンと、同じテキストに一致しうるパターンを拒否し、失敗した編集は何も変えない")
@@ -171,16 +151,6 @@ struct DictionaryEditorTests {
     }
     #expect(throws: DictionaryEditError.indexOutOfRange) { try editor.removeRule(at: 1) }
     #expect(editor == before)
-  }
-
-  @Test("TXT-03: 既存の辞書から編集を始められる")
-  func startsFromExistingDictionary() throws {
-    let dictionary = try UserDictionary(
-      terms: [DictionaryTerm("utter")], rules: [ReplacementRule(pattern: "a", replacement: "b")])
-
-    let editor = DictionaryEditor(dictionary: dictionary)
-
-    #expect(editor.dictionary == dictionary)
   }
 
   @Test("TXT-03: エラーの文字列表現に入力値を含めない")

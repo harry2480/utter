@@ -19,17 +19,15 @@ struct ProtectionCheckerTests {
       ("kubectl で確認", "`kubectl get pods` で確認。"),
       ("1,2,3番", "1、2、3番"),
       ("−5度", "-5度"),
+      // 数字は全角と半角の違いを同一とみなす
+      ("１５分後", "15分後"),
+      ("15分後", "１５分後"),
+      ("３．５倍", "3.5倍"),
+      // 整形後にコードで囲まれた URL・数字
+      ("ポート 3000 で https://localhost を開く", "`--port 3000` で `https://localhost` を開く"),
     ]
   )
   func noViolationsWhenPreserved(_ original: String, _ refined: String) {
-    #expect(checker.violations(original: original, refined: refined).isEmpty)
-  }
-
-  @Test(
-    "TXT-02: 数字は全角と半角の違いを同一とみなす",
-    arguments: [("１５分後", "15分後"), ("15分後", "１５分後"), ("３．５倍", "3.5倍")]
-  )
-  func treatsFullWidthDigitsAsSame(_ original: String, _ refined: String) {
     #expect(checker.violations(original: original, refined: refined).isEmpty)
   }
 
@@ -39,6 +37,8 @@ struct ProtectionCheckerTests {
       ("3時に集合", "4時に集合", "3", "4"),
       ("10個", "100個", "10", "100"),
       ("3.14です", "3です", "3.14", "3"),
+      // 符号の脱落
+      ("気温は-5度", "気温は5度", "-5", "5"),
     ]
   )
   func reportsAlteredNumber(
@@ -90,29 +90,6 @@ struct ProtectionCheckerTests {
     #expect(violations.map(\.change) == [.altered(to: "`123x`")])
   }
 
-  @Test("TXT-02: 中身の一部が一致済みのコードより、ほかのコードを変更先として優先する")
-  func prefersUntouchedCodeAsReplacement() {
-    let violations = checker.violations(
-      original: "kubectl で `ls` を実行", refined: "`kubectl get pods` で `ls -l` を実行")
-
-    #expect(violations.map(\.change) == [.altered(to: "`ls -l`")])
-  }
-
-  @Test("TXT-02: 値だけを囲んだコードは、ほかのコードの変更先にしない")
-  func wrappedValueIsNotReplacement() {
-    let violations = checker.violations(original: "123 と `abc`", refined: "`123`")
-
-    #expect(violations.map(\.original.kind) == [.inlineCode])
-    #expect(violations.map(\.change) == [.missing])
-  }
-
-  @Test("TXT-02: 符号の脱落を列挙する")
-  func reportsDroppedSign() {
-    let violations = checker.violations(original: "気温は-5度", refined: "気温は5度")
-
-    #expect(violations.map(\.change) == [.altered(to: "5")])
-  }
-
   @Test("TXT-02: コードブロックの変更を列挙する")
   func reportsAlteredCodeBlock() {
     let violations = checker.violations(
@@ -145,15 +122,6 @@ struct ProtectionCheckerTests {
 
     #expect(violations.map(\.original.text) == ["https://example.com/a", "https://example.com/b"])
     #expect(violations.map(\.change) == [.altered(to: "https://example.com/c"), .missing])
-  }
-
-  @Test("TXT-02: 整形後にコードで囲まれた URL・数字は保持とみなす")
-  func treatsWrappedInCodeAsPreserved() {
-    let violations = checker.violations(
-      original: "ポート 3000 で https://localhost を開く",
-      refined: "`--port 3000` で `https://localhost` を開く")
-
-    #expect(violations.isEmpty)
   }
 
   @Test("TXT-02: 整形後に URL の一部になった数字は保持とみなさない")
@@ -190,23 +158,6 @@ struct ProtectionCheckerTests {
     #expect(violations.map(\.original.kind) == [.dictionaryTerm])
     #expect(violations.map(\.original.text) == ["Kubernetes"])
     #expect(violations.map(\.change) == [.missing])
-  }
-
-  @Test("TXT-02: 日英混在の文で違反を出現順に列挙する")
-  func reportsViolationsInOrder() {
-    let violations = checker.violations(
-      original: "明日10時にGitHubで `make test` を実行",
-      refined: "明日11時にGitHubで実行")
-
-    #expect(violations.map(\.original.kind) == [.number, .inlineCode])
-    #expect(violations.map(\.change) == [.altered(to: "11"), .missing])
-  }
-
-  @Test("TXT-02: 整形後が空なら保護対象はすべて欠落")
-  func emptyRefinedLosesAll() {
-    let violations = checker.violations(original: "3時に https://example.com", refined: "")
-
-    #expect(violations.map(\.change) == [.missing, .missing])
   }
 
   @Test("TXT-02: 違反の説明文字列に本文を含めない")

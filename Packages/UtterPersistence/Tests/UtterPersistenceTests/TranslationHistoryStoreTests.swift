@@ -169,24 +169,37 @@ struct TranslationHistoryStoreTests {
     }
   }
 
-  @Test("TRN-12: 履歴の設定は既定で残さない（オプトイン）・7日。保存していない値は既定に戻す")
+  @Test(
+    """
+    TRN-12, TRN-15: 履歴の設定は既定で残さない（オプトイン）・7日。キーフレーズを出す設定は既定でオン、カードは既定で閉じる。\
+    保存していない・読めない値は既定に戻し、保存した値は読み戻せる
+    """)
   func preferencesDefaults() throws {
     let defaults = TranslationPreferences()
     #expect(!defaults.historyEnabled)
     #expect(defaults.historyRetention == .sevenDays)
+    #expect(defaults.showsKeyPhrases)
+    #expect(!defaults.keyPhrasesExpanded)
 
     let old = try JSONDecoder().decode(
-      TranslationPreferences.self, from: Data(#"{"defaultTarget":"ja"}"#.utf8))
+      TranslationPreferences.self, from: Data(#"{"defaultTarget":"ja","showsKeyPhrases":"x"}"#.utf8)
+    )
     #expect(!old.historyEnabled)
     #expect(old.historyRetention == .sevenDays)
+    #expect(old.showsKeyPhrases)
+    #expect(!old.keyPhrasesExpanded)
 
     var changed = TranslationPreferences()
     changed.historyEnabled = true
     changed.historyRetention = .thirtyDays
+    changed.showsKeyPhrases = false
+    changed.keyPhrasesExpanded = true
     let decoded = try JSONDecoder().decode(
       TranslationPreferences.self, from: try JSONEncoder().encode(changed))
     #expect(decoded.historyEnabled)
     #expect(decoded.historyRetention == .thirtyDays)
+    #expect(!decoded.showsKeyPhrases)
+    #expect(decoded.keyPhrasesExpanded)
   }
 
   // MARK: キーフレーズ（TRN-15）
@@ -219,7 +232,11 @@ struct TranslationHistoryStoreTests {
     #expect(stored == nil)
   }
 
-  @Test("TRN-15: v7 で保存した翻訳の履歴は、v8 に移したあともキーフレーズなしで読める。読めないキーフレーズは空にして訳案は読む")
+  @Test(
+    """
+    TRN-15, TRN-17: v7 で保存した翻訳の履歴は、v8・v9 に移したあともキーフレーズ・続きの質問なしで読める。\
+    読めないキーフレーズ・続きの質問は空にして訳案は読む
+    """)
   func migratesFromV7() throws {
     let url = temporary.url.appendingPathComponent("v7.sqlite")
     let queue = try DatabaseQueue(path: url.path)
@@ -243,14 +260,17 @@ struct TranslationHistoryStoreTests {
     let entries = try migrated.entries()
     #expect(entries.map(\.id) == [id])
     #expect(entries.first?.keyPhrases == [])
+    #expect(entries.first?.followUps == [])
     #expect(entries.first?.candidates == [.init(tone: "natural", text: "こんにちは。")])
 
-    // 壊れたキーフレーズの JSON でも、訳案は読める
+    // 壊れたキーフレーズ・続きの質問の JSON でも、訳案は読める
     try UtterDatabase.open(at: url).writer.write { db in
-      try db.execute(sql: "UPDATE translationHistory SET keyPhrases = '{broken'")
+      try db.execute(
+        sql: "UPDATE translationHistory SET keyPhrases = '{broken', followUps = '{broken'")
     }
     #expect(try migrated.entries().first?.candidates.count == 1)
     #expect(try migrated.entries().first?.keyPhrases == [])
+    #expect(try migrated.entries().first?.followUps == [])
   }
 
   @Test("TRN-17: 続きの質問と回答も保存し、開き直すと聞いた順に読める。回答が空のやり取りは残さない")
@@ -288,40 +308,6 @@ struct TranslationHistoryStoreTests {
     #expect(!String(describing: withFollowUps.followUps[0]).contains("詳しく"))
   }
 
-  @Test("TRN-17: v8 で保存した翻訳の履歴は、v9 に移したあとも続きの質問なしで読める。読めない続きの質問は空にして訳案は読む")
-  func migratesFromV8() throws {
-    let url = temporary.url.appendingPathComponent("v8.sqlite")
-    let queue = try DatabaseQueue(path: url.path)
-    try UtterDatabase.migrator.migrate(queue, upTo: "v8")
-    let id = UUID()
-    try queue.write { db in
-      try db.execute(
-        sql: """
-          INSERT INTO translationHistory
-            (entryID, createdAt, updatedAt, source, sourceLanguage, target, candidates, note,
-             keyPhrases)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-          """,
-        arguments: [
-          id.uuidString, createdAt.timeIntervalSince1970, createdAt.timeIntervalSince1970,
-          "Hello.", "en", "ja", #"[{"tone":"natural","text":"こんにちは。"}]"#, nil, nil,
-        ])
-    }
-    try queue.close()
-
-    let migrated = TranslationHistoryStore(database: try UtterDatabase.open(at: url))
-    let entries = try migrated.entries()
-    #expect(entries.map(\.id) == [id])
-    #expect(entries.first?.followUps == [])
-    #expect(entries.first?.candidates == [.init(tone: "natural", text: "こんにちは。")])
-
-    try UtterDatabase.open(at: url).writer.write { db in
-      try db.execute(sql: "UPDATE translationHistory SET followUps = '{broken'")
-    }
-    #expect(try migrated.entries().first?.candidates.count == 1)
-    #expect(try migrated.entries().first?.followUps == [])
-  }
-
   @Test("TRN-11: キーフレーズとその意味・例文の文字列表現に本文を出さない")
   func keyPhraseDescriptionHidesText() throws {
     let meaning = try #require(Self.keyPhrase.meanings.first)
@@ -338,26 +324,5 @@ struct TranslationHistoryStoreTests {
       #expect(!text.contains("見る"))
       #expect(!text.contains("見てみます"))
     }
-  }
-
-  @Test("TRN-15: キーフレーズを出す設定は既定でオン、カードは既定で閉じる。保存していない値は既定に戻し、保存した値は読み戻せる")
-  func keyPhrasePreferences() throws {
-    let defaults = TranslationPreferences()
-    #expect(defaults.showsKeyPhrases)
-    #expect(!defaults.keyPhrasesExpanded)
-
-    let old = try JSONDecoder().decode(
-      TranslationPreferences.self, from: Data(#"{"defaultTarget":"ja","showsKeyPhrases":"x"}"#.utf8)
-    )
-    #expect(old.showsKeyPhrases)
-    #expect(!old.keyPhrasesExpanded)
-
-    var changed = TranslationPreferences()
-    changed.showsKeyPhrases = false
-    changed.keyPhrasesExpanded = true
-    let decoded = try JSONDecoder().decode(
-      TranslationPreferences.self, from: try JSONEncoder().encode(changed))
-    #expect(!decoded.showsKeyPhrases)
-    #expect(decoded.keyPhrasesExpanded)
   }
 }

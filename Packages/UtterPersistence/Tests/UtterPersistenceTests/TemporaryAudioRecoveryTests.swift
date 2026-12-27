@@ -155,7 +155,7 @@ struct TemporaryAudioRecoveryTests {
     #expect(try recovery.store.list() == [other])
   }
 
-  @Test("AC-10: 認識をやり直せたら、そのセッションの音声をまとめて削除し、ほかのセッションは残す")
+  @Test("AC-10: 認識のやり直しには元のセッションID を渡し、やり直せたらそのセッションの音声をまとめて削除し、ほかのセッションは残す")
   func removesSessionAfterSuccess() async throws {
     let recovery = try recovery(clock: .init(start.addingTimeInterval(60)))
     let session = SessionID()
@@ -163,29 +163,18 @@ struct TemporaryAudioRecoveryTests {
     try place(Data([0x01]), for: session, secondsAfterStart: 0)
     let newest = try place(Data([0x02]), for: session, secondsAfterStart: 10)
     let candidate = try #require(try recovery.candidates().first { $0.sessionID == session })
+    let received = Mutex<[SessionID]>([])
 
     let result = await recovery.recover(
-      candidate, decode: Self.decode, process: { _, _ in "認識結果" })
+      candidate, decode: Self.decode,
+      process: { _, sessionID in
+        received.withLock { $0.append(sessionID) }
+        return "認識結果"
+      })
 
     #expect(result == .recovered("認識結果", from: newest, removed: true))
+    #expect(received.withLock { $0 } == [session])
     #expect(try recovery.store.list() == [other])
-  }
-
-  @Test("AC-10: 認識のやり直しには元のセッションID をそのまま渡す")
-  func reusesSessionID() async throws {
-    let recovery = try recovery(clock: .init(start.addingTimeInterval(60)))
-    let session = SessionID()
-    try place(Data([0x01]), for: session, secondsAfterStart: 0)
-    let candidate = try #require(try recovery.candidates().first)
-
-    let result = await recovery.recover(
-      candidate, decode: Self.decode, process: { _, received in received })
-
-    guard case .recovered(let received, _, _) = result else {
-      Issue.record("復旧できなかった: \(result)")
-      return
-    }
-    #expect(received == session)
   }
 
   @Test("AC-10: 認識のやり直しに失敗したら、やり直せるよう音声を残す")
