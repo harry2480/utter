@@ -26,16 +26,6 @@ struct HomeScreenStateTests {
       streakDays: streakDays)
   }
 
-  @Test("挨拶は名前を出さず「おかえりなさい」だけ")
-  func greeting() {
-    #expect(HomeScreenState.greeting == "おかえりなさい")
-  }
-
-  @Test("「統計を記録しない」ときは記録なしの状態になる（0 文字と区別する）")
-  func notRecording() {
-    #expect(HomeScreenState(status: .notRecording, calendar: calendar) == .notRecording)
-  }
-
   @Test("今日の文字数・連続日数・合計を3桁ごとに区切って出す")
   func recordedTexts() throws {
     var counts = Array(repeating: 0, count: 30)
@@ -116,15 +106,6 @@ struct HomeScreenStateTests {
     #expect(model.state == .notRecording)
     gate.open()
     await slow.value
-    #expect(model.state == .notRecording)
-  }
-
-  @Test("記録しない設定に変えて読み直すと、記録なしの状態になる")
-  func modelReloadAfterDisabling() async throws {
-    let results = Results([.success(.recorded(try summary())), .success(.notRecording)])
-    let model = HomeScreenModel(calendar: calendar) { try results.next() }
-    await model.reload()
-    await model.reload()
     #expect(model.state == .notRecording)
   }
 

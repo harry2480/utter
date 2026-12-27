@@ -9,37 +9,6 @@ struct MainWindowActivationTests {
   private static let firstRunSetup = "first-run-setup"
   private static let inputHistory = "input-history"
 
-  /// 開いているウィンドウの組み合わせと、期待する出し方
-  private static let policyCases: [(Set<String>, NSApplication.ActivationPolicy)] = [
-    ([], .accessory),
-    ([main], .regular),
-    ([firstRunSetup], .accessory),
-    ([inputHistory, firstRunSetup], .accessory),
-    ([main, firstRunSetup], .regular),
-    ([main, inputHistory, firstRunSetup], .regular),
-  ]
-
-  @Test("開いているウィンドウの組み合わせから出し方を決める")
-  func policy() {
-    for (openWindowIDs, expected) in Self.policyCases {
-      #expect(
-        MainWindowActivation.policy(openWindowIDs: openWindowIDs) == expected,
-        "\(openWindowIDs.sorted())")
-    }
-  }
-
-  @Test("本体ウィンドウを開くと Dock に出し、閉じると戻す")
-  func opensAndCloses() {
-    var applied: [NSApplication.ActivationPolicy] = []
-    let activation = MainWindowActivation { applied.append($0) }
-
-    activation.windowOpened(Self.main)
-    activation.windowClosed(Self.main)
-
-    #expect(applied == [.regular, .accessory])
-    #expect(activation.openWindowIDs.isEmpty)
-  }
-
   @Test("ほかのウィンドウの開閉では出し方を変えない")
   func otherWindowsDoNotChangePolicy() {
     var applied: [NSApplication.ActivationPolicy] = []

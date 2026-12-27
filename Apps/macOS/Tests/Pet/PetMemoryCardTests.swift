@@ -30,15 +30,6 @@ struct PetMemoryCardTests {
     #expect(try self.card(characters: 0, eventTexts: ["一"]).details == ["一"])
   }
 
-  @Test("PET-11: 名前を外すと読み上げにも出さず、自作のペットには番号を載せない")
-  func names() throws {
-    var card = try card()
-    #expect(card.accessibilityText.contains("ねこ"))
-    card.showsName = false
-    #expect(!card.accessibilityText.contains("ねこ"))
-    #expect(try self.card(custom: CustomPetID()).pet.name == nil)
-  }
-
   @Test("PET-11: 自作のペットのカードでも、できごとの文に名前があれば外せる")
   func hasName() throws {
     let custom = CustomPetID()

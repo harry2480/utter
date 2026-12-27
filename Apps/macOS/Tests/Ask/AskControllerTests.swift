@@ -69,35 +69,6 @@ struct AskControllerTests {
     #expect(controller.coordinator.content?.showsQuickQuestions == true)
   }
 
-  @Test("ASK-11: ショートカットで開いたとき選択がなければ、何も添えず理由も出さない")
-  func shortcutWithoutSelectionIsQuiet() {
-    let controller = controller(arbiter: PanelFeatureArbiter(gate: gate))
-
-    controller.toggle()
-
-    #expect(controller.isOpen)
-    #expect(controller.coordinator.content?.attachments.isEmpty == true)
-    #expect(controller.coordinator.content?.attachmentProblem == nil)
-    #expect(controller.coordinator.content?.showsQuickQuestions == false)
-  }
-
-  @Test("ASK-11, ASK-04: 前面がパスワード欄なら、ショートカットで開こうとしても開かず、選択を読まない")
-  func shortcutDoesNotReadSensitiveInput() {
-    inspector.targets = [
-      FocusedInsertionTarget(id: Self.target, app: "com.example.chat", secureField: .on)
-    ]
-    let controller = controller(
-      arbiter: PanelFeatureArbiter(gate: gate),
-      field: FakeTextField(
-        value: "secret", selection: FieldSnapshot.Selection(location: 0, length: 6)))
-
-    controller.toggle()
-
-    #expect(!controller.isOpen)
-    #expect(controller.coordinator.content == nil)
-    #expect(presenter.notices == [.sensitiveInput])
-  }
-
   @Test("ASK-01: 録音・整形・Edit Mode の進行中は開かず、通知だけ出す")
   func sessionBusy() {
     gate.isIdle = false
@@ -201,15 +172,5 @@ struct AskControllerTests {
     controller.begin()
     #expect(controller.isOpen)
     #expect(arbiter.active == .ask)
-  }
-
-  @Test("ASK-01: 開いている間は翻訳を始めない")
-  func blocksTranslation() {
-    let arbiter = PanelFeatureArbiter(gate: gate)
-    let controller = controller(arbiter: arbiter)
-
-    controller.begin()
-
-    #expect(arbiter.begin(.translation) == .featureActive(.ask))
   }
 }

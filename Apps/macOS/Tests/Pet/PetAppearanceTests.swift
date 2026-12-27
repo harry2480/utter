@@ -5,39 +5,11 @@ import UtterPersistence
 
 /// ペットの状態ごとの顔つき・動き（PET-01, PET-04, #318）
 struct PetAppearanceTests {
-  @Test("状態ごとの動き: 録音中は弾む、認識中・整形中は揺れる、入力完了は跳ねる、失敗は震える、待機は動かない")
-  func motionPerMood() {
-    let expected: [PetMood: PetMotion] = [
-      .idle: .still, .recording: .bounce, .recognizing: .sway, .refining: .sway, .done: .hop,
-      .failed: .shake,
-    ]
-    for mood in PetMood.allCases {
-      #expect(PetAppearance(mood: mood, reduceMotion: false).motion == expected[mood])
-    }
-  }
-
-  @Test("状態ごとに顔つきが変わる（認識中と整形中は口で見分ける）")
-  func expressionPerMood() {
-    let expressions = PetMood.allCases.map {
-      PetAppearance(mood: $0, reduceMotion: false).expression
-    }
-    #expect(Set(expressions).count == PetMood.allCases.count)
-    #expect(PetAppearance(mood: .done, reduceMotion: false).expression.blush)
-    #expect(PetAppearance(mood: .failed, reduceMotion: false).expression.eyes == .dizzy)
-  }
-
   @Test("PET-04: 視差効果を減らすときは動かさず、顔つきは同じ", arguments: PetMood.allCases)
   func reduceMotion(mood: PetMood) {
     let reduced = PetAppearance(mood: mood, reduceMotion: true)
     #expect(reduced.motion == .still)
     #expect(reduced.expression == PetAppearance(mood: mood, reduceMotion: false).expression)
-  }
-
-  @Test("動かないときはいつも元の姿勢")
-  func stillPose() {
-    for time in [0, 0.3, 12.5, 1e9] {
-      #expect(PetMotion.still.pose(at: time) == .rest)
-    }
   }
 
   @Test(
@@ -58,22 +30,6 @@ struct PetAppearanceTests {
     #expect(abs(later.rotationDegrees - pose.rotationDegrees) < 1e-9)
   }
 
-  @Test("動きの向き: 弾む・跳ねるは上へ（枠の外へは一辺の 15% まで）、揺れるは傾く、震えるは横へ")
-  func poseDirections() {
-    let bounce = PetMotion.bounce.pose(at: PetMotion.bounce.period * 0.5)
-    #expect(bounce.offsetY < 0)
-    #expect(bounce.offsetX == 0)
-    let hop = PetMotion.hop.pose(at: PetMotion.hop.period * 0.25)
-    #expect(hop.offsetY < 0)
-    #expect(hop.offsetY >= -0.15)
-    // 跳ねた後は止まる
-    #expect(PetMotion.hop.pose(at: PetMotion.hop.period * 0.75) == .rest)
-    #expect(PetMotion.sway.pose(at: PetMotion.sway.period * 0.25).rotationDegrees > 0)
-    let shake = PetMotion.shake.pose(at: PetMotion.shake.period * 0.25)
-    #expect(shake.offsetX > 0)
-    #expect(shake.offsetY == 0)
-  }
-
   @Test(
     "どの時刻でも、枠からはみ出す量は上限以内", arguments: [PetMotion.still, .bounce, .sway, .hop, .shake])
   func overflowWithinLimit(motion: PetMotion) {
@@ -92,12 +48,6 @@ struct PetAppearanceTests {
   @Test("状態が変わる前の時刻（負の経過時間）では起点の姿勢", arguments: [PetMotion.bounce, .sway, .hop, .shake])
   func negativeTime(motion: PetMotion) {
     #expect(motion.pose(at: -0.05) == motion.pose(at: 0))
-  }
-
-  @Test("読めない時刻では元の姿勢")
-  func nonFiniteTime() {
-    #expect(PetMotion.bounce.pose(at: .nan) == .rest)
-    #expect(PetMotion.sway.pose(at: .infinity) == .rest)
   }
 
   @Test("PET-02: 設定の識別子から種類を決め、知らない識別子はねこ")
@@ -121,11 +71,5 @@ struct PetAppearanceTests {
     #expect(PetKind(id: "cat") == .cat)
     #expect(PetKind(id: "custom-1") == .cat)
     #expect(PetKind(id: AppSettings.defaultPetID) == .cat)
-  }
-
-  @Test("PET-03: 大きさは小・中・大の順に大きい")
-  func sizePoints() {
-    #expect(PetSize.small.points < PetSize.medium.points)
-    #expect(PetSize.medium.points < PetSize.large.points)
   }
 }

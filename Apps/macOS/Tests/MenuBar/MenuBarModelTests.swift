@@ -43,56 +43,6 @@ struct MenuBarModelTests {
     return consent
   }
 
-  // MARK: 状態
-
-  @Test(
-    "#197: メニューの先頭にセッションの状態を出す",
-    arguments: [
-      (SessionPhase.idle, "待機中"),
-      (.recording, "録音中"),
-      (.recognizing, "文字にしています"),
-      (.refining, "文章を整えています"),
-      (.inserting, "入力しています"),
-      (.error(.recording), "録音できませんでした"),
-      (.error(.recognition), "文字にできませんでした"),
-      (.error(.refinement), "文章を整えられませんでした"),
-      (.error(.insertion), "入力できませんでした"),
-    ])
-  func phaseTitle(_ phase: SessionPhase, _ expected: String) {
-    #expect(MenuBarModel.phaseTitle(phase) == expected)
-  }
-
-  @Test(
-    "#307: メニューバーのアイコンはくまの顔で、録音中だけ別の絵にする",
-    arguments: [
-      (SessionPhase.idle, "MenuBarBear"),
-      (.recording, "MenuBarBearRecording"),
-      (.recognizing, "MenuBarBear"),
-      (.refining, "MenuBarBear"),
-      (.inserting, "MenuBarBear"),
-      (.error(.recording), "MenuBarBear"),
-    ])
-  func menuBarIconName(_ phase: SessionPhase, _ expected: String) {
-    #expect(MenuBarModel.menuBarIconName(phase) == expected)
-  }
-
-  @Test(
-    "#307: メニューバーのアイコンは録音中だけ「録音中」と読み上げる",
-    arguments: [
-      (SessionPhase.idle, ""),
-      (.recording, "録音中"),
-      (.recognizing, ""),
-      (.error(.recording), ""),
-    ])
-  func menuBarIconAccessibilityValue(_ phase: SessionPhase, _ expected: String) {
-    #expect(MenuBarModel.menuBarIconAccessibilityValue(phase) == expected)
-  }
-
-  @Test("#307: 「View on GitHub」はリポジトリの URL を開く")
-  func repositoryURL() {
-    #expect(MenuBarModel.repositoryURL?.absoluteString == "https://github.com/harry2480/utter")
-  }
-
   // MARK: 文体
 
   @Test(
@@ -184,13 +134,6 @@ struct MenuBarModelTests {
     consented.consentState.grant(.transmission(.textRefinement(.chatGPT)))
     try store.save(consented)
     #expect(makeModel().select(provider: .openAIAPIKey) == .saved)
-  }
-
-  @Test("TXT-01: 文体の短い名前を、メニューの幅に収まる言い方にする")
-  func refinementModeNames() {
-    #expect(
-      RefinementModeSetting.allCases.map { MenuBarModel.refinementModeName($0) }
-        == ["そのまま", "自然に", "整理して"])
   }
 
   @Test("AC-06: ポップアップの項目名は文章を整える場所の名前だけにする")

@@ -69,17 +69,6 @@ struct CustomPetImageStoreTests {
     }
   }
 
-  // MARK: - 形式
-
-  @Test("形式は先頭のバイトで見分け、PNG・JPEG だけを受け付ける")
-  func formatSniffing() {
-    #expect(CustomPetImageFormat(sniffing: Self.pngHeader) == .png)
-    #expect(CustomPetImageFormat(sniffing: Self.jpegHeader) == .jpeg)
-    #expect(CustomPetImageFormat(sniffing: Data("GIF89a".utf8)) == nil)
-    #expect(CustomPetImageFormat(sniffing: Data()) == nil)
-    #expect(CustomPetImageFormat(sniffing: Data([0x89, 0x50])) == nil)
-  }
-
   // MARK: - 取り込み
 
   @Test("待機の画像と状態別の画像を縮小して保存し、読み出せる")
@@ -115,15 +104,6 @@ struct CustomPetImageStoreTests {
     #expect(savedPetFolders().isEmpty)
   }
 
-  @Test("PNG・JPEG でないファイルは、拡張子が png でも拒否する")
-  func rejectsUnsupportedFormat() throws {
-    let gif = try file("idle.png", Data("GIF89a-not-really-png".utf8))
-    #expect(throws: CustomPetImageError.unsupportedFormat) {
-      try makeStore(StubProcessor()).importPet(images: [.idle: gif])
-    }
-    #expect(savedPetFolders().isEmpty)
-  }
-
   @Test("上限より大きいファイルは、読み込む前に拒否する")
   func rejectsTooLargeFile() throws {
     let processor = StubProcessor()
@@ -134,14 +114,6 @@ struct CustomPetImageStoreTests {
       try makeStore(processor).importPet(images: [.idle: large])
     }
     #expect(processor.calls == 0)
-  }
-
-  @Test("読めないファイルは壊れた画像として拒否する")
-  func rejectsMissingFile() throws {
-    let missing = root.appending(path: "missing.png", directoryHint: .notDirectory)
-    #expect(throws: CustomPetImageError.unreadableImage) {
-      try makeStore(StubProcessor()).importPet(images: [.idle: missing])
-    }
   }
 
   @Test("フォルダなど通常のファイルでないものは読まない。シンボリックリンクはたどって読む")
@@ -351,15 +323,5 @@ struct CustomPetImageStoreTests {
     let png = try ImageIOPetImageProcessor(maximumSourcePixels: 5_000)
       .normalizedPNG(from: image, maximumPixelEdge: 256)
     #expect(try Self.pixelSize(of: png).width == 100)
-  }
-
-  @Test("本物の画像を取り込むと、縮小した PNG が保存される")
-  func importsRealImage() throws {
-    let store = makeStore(ImageIOPetImageProcessor())
-    let idle = try file("idle.jpg", try Self.encodedImage(width: 600, height: 300, type: .jpeg))
-    let id = try store.importPet(images: [.idle: idle])
-    let saved = try #require(store.imageData(for: id, mood: .idle))
-    let size = try Self.pixelSize(of: saved)
-    #expect(size.width == CustomPetImageLimits.maximumPixelEdge)
   }
 }

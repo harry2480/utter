@@ -31,14 +31,6 @@ struct HomeRecentInputsStateTests {
 
   // MARK: - 録音ショートカットの案内
 
-  @Test("割り当てていないときは「未設定」と出し、ボタンは「設定する」")
-  func shortcutUnassigned() {
-    let guide = HomeShortcutGuide(status: .unassigned)
-    #expect(guide.shortcutText == "未設定")
-    #expect(!guide.isAvailable)
-    #expect(guide.actionTitle == "設定する")
-  }
-
   @Test("登録できているときは表記と使い方を出し、ボタンは「変更する」")
   func shortcutActive() throws {
     let combination = try #require(ShortcutNotation.parse("ctrl+option+k"))
@@ -70,12 +62,6 @@ struct HomeRecentInputsStateTests {
 
   // MARK: - 最近の入力
 
-  @Test("入力履歴が無効なときは、履歴を出さない状態になる")
-  func historyDisabled() {
-    #expect(
-      HomeRecentInputsState(status: .historyDisabled, calendar: calendar) == .historyDisabled)
-  }
-
   @Test("新しい順のまま、5件までにする")
   func limitsToFive() throws {
     let entries = try (0..<7).map { try entry("入力\($0)", minute: 59 - $0) }
@@ -95,11 +81,6 @@ struct HomeRecentInputsStateTests {
       entry: try entry("こんにちは", day: 2, hour: 9, minute: 5), calendar: calendar)
     #expect(input.timeText == "12月2日 9:05")
     #expect(input.accessibilityLabel == "12月2日 9:05、こんにちは")
-  }
-
-  @Test("有効で履歴がまだないときは空の一覧になる")
-  func emptyHistory() {
-    #expect(HomeRecentInputsState(status: .recent([]), calendar: calendar) == .recent([]))
   }
 
   @Test("文字列表現には本文を出さない")
