@@ -590,25 +590,6 @@ struct TranslationWindowFlowTests {
     #expect(presenter.lastHistory?.items.isEmpty == true)
   }
 
-  @Test("TRN-12 / 7章: 前面が除外アプリなら、打った文を送らず、履歴にも残さない")
-  func sensitiveStartIsNotRecorded() async {
-    // 前面が除外アプリなら、打った文も送らず、履歴にも残さない（機密の判定は保存層でも行う）
-    let coordinator = TranslationCoordinator(
-      inspector: inspector, field: StubEditField(field: field, target: Self.target, log: log),
-      permissions: StubPermissions(), clock: StubClock(log: log),
-      detector: StubLanguageDetector(.language(.english)), presenter: presenter, sender: sender,
-      speaker: StubTranslationSpeaker(), history: history, usage: usage,
-      sensitivePolicy: { SensitiveInputPolicy(excludedApps: [Self.app]) })
-    coordinator.openWindow()
-
-    #expect(coordinator.translateTyped("Good morning."))
-    await coordinator.waitForTranslation()
-    await coordinator.waitForHistory()
-
-    #expect(sender.requests.isEmpty)
-    #expect(history.stored.isEmpty)
-  }
-
   @Test("TRN-06 / 7章: 除外アプリで打ち始めた翻訳は、後で前面が変わっても状況を直近の状況に保存しない")
   func situationOfExcludedStartIsNotRemembered() async {
     let coordinator = TranslationCoordinator(

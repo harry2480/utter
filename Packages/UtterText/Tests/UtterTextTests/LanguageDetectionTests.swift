@@ -10,6 +10,8 @@ struct LanguageDetectionTests {
     "TRN-03: 日本語・英語・韓国語・中国語（簡体字）・スペイン語を判定する",
     arguments: [
       ("明日の会議は10時からに変更になりました。資料は前日までに共有します。", TextLanguage.japanese),
+      // 短い日本語
+      ("ありがとうございます", .japanese),
       (
         "The meeting tomorrow has been moved to ten o'clock. I will share the slides beforehand.",
         .english
@@ -23,11 +25,6 @@ struct LanguageDetectionTests {
     ])
   func detectsLanguages(_ text: String, _ expected: TextLanguage) {
     #expect(detector.detect(text) == .language(expected))
-  }
-
-  @Test("TRN-03: 短い日本語も判定する")
-  func detectsShortJapanese() {
-    #expect(detector.detect("ありがとうございます") == .language(.japanese))
   }
 
   @Test(
@@ -50,14 +47,11 @@ struct LanguageDetectionTests {
     #expect(strict.detect("Muy bien, gracias") == .unknown)
   }
 
-  @Test("TRN-03: 日本語の文に短い英字が混ざっていても日本語と判定する")
-  func japaneseWithSomeLatin() {
-    #expect(detector.detect("この PR をマージしておいてください。よろしくお願いします。") == .language(.japanese))
-  }
-
   @Test(
     "TRN-03: 開発の文章のように英字の識別子・用語が多い日本語の文も、仮名が十分にあれば日本語と判定する",
     arguments: [
+      // 短い英字が混ざるだけの文
+      "この PR をマージしておいてください。よろしくお願いします。",
       "minor (翻訳の予約が他機能の予算チェックをブロックする): ここでは変更していない。UsageStoreBudgetSource の共通設計であり、refinement と rewrite でも使われる",
       "PR #514 の TranslationWindowView で closeButton を上の段に置き、sourceText を1行に畳むように変更しました",
       "PR #514 の translation_window_view で close-button を上の段に置き、source.text を1行に畳むように変更しました",
@@ -85,16 +79,11 @@ struct LanguageDetectionTests {
       "Please translate ありがとうございます",
       "Please translate \"こんにちは\" and \"さようなら\".",
       "こんにちは means hello and さようなら means goodbye in English.",
+      // 英語の文に日本語の語が少し混ざっているだけ
+      "Please review the translation board change (翻訳の板) before we merge it today.",
     ])
   func mixedJapaneseRejectsOtherScriptsAndQuotes(_ text: String) {
     #expect(detector.detect(text) != .language(.japanese))
-  }
-
-  @Test("TRN-03: 英語の文に日本語の語が少し混ざっているだけなら日本語としない")
-  func englishWithFewJapanese() {
-    #expect(
-      detector.detect("Please review the translation board change (翻訳の板) before we merge it today.")
-        != .language(.japanese))
   }
 
   @Test("TRN-03: URL・コードは手がかりにせず、本文の言語で判定する")
@@ -159,12 +148,5 @@ struct LanguageDetectionTests {
     #expect(TextLanguage(rawValue: "de-DE-1996").script == nil)
     #expect(TextLanguage(rawValue: "en-x-abcd").script == nil)
     #expect(TextLanguage(rawValue: "sr-Latn-RS").script == "latn")
-  }
-
-  @Test("TRN-03: Stub は決めた結果を返す")
-  func stub() {
-    #expect(StubLanguageDetector(.language(.korean)).detect("x") == .language(.korean))
-    #expect(
-      StubLanguageDetector { $0.isEmpty ? .unknown : .language(.english) }.detect("") == .unknown)
   }
 }

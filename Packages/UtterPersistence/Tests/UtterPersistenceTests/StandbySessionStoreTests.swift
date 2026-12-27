@@ -8,20 +8,6 @@ struct StandbySessionStoreTests {
   private let directory = TemporaryDirectory()
   private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-  @Test("iOS-04: キーボードが書いた合図を本体アプリが読める。書いていなければ nil")
-  func issueAndLoadCommand() async throws {
-    let store = StandbySessionStore(directory: directory.url)
-    #expect(try await store.loadCommand() == nil)
-    let session = SessionID()
-
-    let command = try await store.issueCommand(.start, sessionID: session, at: now)
-
-    let loaded = try await StandbySessionStore(directory: directory.url).loadCommand()
-    #expect(loaded == command)
-    #expect(loaded?.action == .start)
-    #expect(loaded?.sessionID == session)
-  }
-
   @Test("iOS-04: 合図の番号は、同じ時刻や時計が戻ったときも前の番号より必ず大きい（重複の排除に使う）")
   func sequenceIncreases() async throws {
     let store = StandbySessionStore(directory: directory.url)

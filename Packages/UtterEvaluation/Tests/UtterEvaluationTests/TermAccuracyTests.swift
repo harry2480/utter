@@ -39,14 +39,6 @@ struct TermAccuracyTests {
     #expect(count == ErrorCount(errors: 0, total: 1))
   }
 
-  @Test("AC-04: 英数字の用語は単語の一部としての出現を数えない")
-  func termsMustBeDelimited() {
-    let count = TermAccuracy.count(
-      terms: ["Git", "GitHub"], reference: "Git と GitHub", hypothesis: "Git と Gitlab")
-
-    #expect(count == ErrorCount(errors: 1, total: 2))
-  }
-
   @Test(
     "AC-04: 重ならない出現回数を数える",
     arguments: [

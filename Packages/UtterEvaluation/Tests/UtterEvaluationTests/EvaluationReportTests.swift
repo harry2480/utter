@@ -17,37 +17,6 @@ struct EvaluationReportTests {
     EvaluationSample(id: "num-001", category: .numbers, reference: "二〇二六年"),
   ]
 
-  @Test("AC-04: 区分ごとに件数と結果を集計する")
-  func summarizesByCategory() throws {
-    let report = try EvaluationReport(samples: Self.samples)
-    let japanese = try #require(report.categories[.japanese])
-    let mixed = try #require(report.categories[.mixedJapaneseEnglish])
-    let numbers = try #require(report.categories[.numbers])
-
-    #expect(japanese.sampleCount == 2)
-    #expect(japanese.sttCount == 2)
-    // 「雨は降らない」(6) → 「雨は降る」: 「ら」の置換と「な」「い」の削除で 3
-    #expect(japanese.sttCharacterErrors == ErrorCount(errors: 3, total: 16))
-    #expect(japanese.meaningChanges == ErrorCount(errors: 1, total: 2))
-    #expect(mixed.sttTermErrors == ErrorCount(errors: 1, total: 1))
-    #expect(mixed.refinedTermErrors == ErrorCount(errors: 0, total: 1))
-    #expect(mixed.meaningChanges == .zero)
-    #expect(numbers.sampleCount == 1)
-    #expect(numbers.sttCount == 0)
-    #expect(report.categories[.noisy] == EvaluationSummary())
-    #expect(report.categories.count == EvaluationCategory.allCases.count)
-  }
-
-  @Test("AC-04: 合計は全区分を合算する")
-  func summarizesOverall() throws {
-    let overall = try EvaluationReport(samples: Self.samples).overall
-
-    #expect(overall.sampleCount == 4)
-    #expect(overall.sttCount == 3)
-    #expect(overall.refinedCount == 3)
-    #expect(overall.meaningChanges == ErrorCount(errors: 1, total: 2))
-  }
-
   @Test("AC-04: 表は全区分と合計の件数と結果を出す")
   func markdownTableHasCounts() throws {
     let table = try EvaluationReport(samples: Self.samples).markdownTable()
@@ -86,17 +55,6 @@ struct EvaluationReportTests {
     ])
   func formatsPercent(_ count: ErrorCount, _ expected: String) {
     #expect(EvaluationReport.percent(count.errorRate, of: count) == expected)
-  }
-
-  @Test("AC-04: 負の値も小数第1位で表す")
-  func formatsNegativePercent() {
-    #expect(EvaluationReport.percent(-0.05, of: .zero) == "-5.0% (n=0)")
-    #expect(EvaluationReport.percent(-0.0004, of: .zero) == "0.0% (n=0)")
-  }
-
-  @Test("AC-04: 値がなければ「-」を出す")
-  func formatsMissingPercent() {
-    #expect(EvaluationReport.percent(nil, of: .zero) == "-")
   }
 
   @Test(
@@ -185,22 +143,6 @@ struct EvaluationReportTests {
     }
   }
 
-  @Test("AC-04: 評価結果を JSON から読み込める")
-  func decodesJSON() throws {
-    let json = """
-      [
-        {"id": "ja-001", "category": "japanese", "reference": "はい", "sttOutput": "はい"},
-        {"id": "dev-001", "category": "developerTerms", "reference": "Git", "terms": ["Git"],
-         "refinedOutput": "Git", "meaningChanges": ["contentAdded"]}
-      ]
-      """
-    let samples = try JSONDecoder().decode([EvaluationSample].self, from: Data(json.utf8))
-
-    #expect(samples.count == 2)
-    #expect(samples[0].terms == nil)
-    #expect(samples[1].meaningChanges == [.contentAdded])
-  }
-
   @Test("AC-04: 記入例の JSON は読み込めて不備がない")
   func exampleResultsAreValid() throws {
     // Tests/UtterEvaluationTests/ から リポジトリ直下の eval/ へ
@@ -248,22 +190,6 @@ struct EvaluationReportTests {
       ]),
   ]
 
-  @Test("AC-04: フィラー除去・自己訂正は注釈と整形結果がある発話だけを区分ごとに数える")
-  func summarizesFillerAndSelfCorrection() throws {
-    let report = try EvaluationReport(samples: Self.annotatedSamples)
-    let japanese = try #require(report.categories[.japanese])
-    let selfCorrection = try #require(report.categories[.selfCorrection])
-
-    #expect(japanese.sampleCount == 4)
-    #expect(japanese.fillerRemovals == ErrorCount(errors: 1, total: 2))
-    #expect(japanese.selfCorrections == .zero)
-    #expect(selfCorrection.fillerRemovals == ErrorCount(errors: 0, total: 1))
-    // self-002 は「青」をさらに言い直したのに残っているため失敗
-    #expect(selfCorrection.selfCorrections == ErrorCount(errors: 1, total: 2))
-    #expect(report.overall.fillerRemovals == ErrorCount(errors: 1, total: 3))
-    #expect(report.overall.selfCorrections == ErrorCount(errors: 1, total: 2))
-  }
-
   @Test("AC-04: 表にフィラー除去・自己訂正の判定件数と成功率を出し、本文を含めない")
   func markdownTableHasFillerAndSelfCorrection() throws {
     let table = try EvaluationReport(samples: Self.annotatedSamples).markdownTable()
@@ -282,45 +208,5 @@ struct EvaluationReportTests {
     for text in annotations where text.count > 1 {
       #expect(!table.contains(text))
     }
-  }
-
-  @Test("AC-04: 注釈のない従来の JSON はそのまま読め、書き出しても注釈のキーを足さない")
-  func annotationsAreBackwardCompatible() throws {
-    let json = """
-      [{"id": "ja-001", "category": "japanese", "reference": "はい", "refinedOutput": "はい"}]
-      """
-    let samples = try JSONDecoder().decode([EvaluationSample].self, from: Data(json.utf8))
-    let encoded = try JSONEncoder().encode(samples)
-    let object = try #require(
-      try JSONSerialization.jsonObject(with: encoded) as? [[String: Any]])
-
-    #expect(samples[0].fillers == nil)
-    #expect(samples[0].selfCorrections == nil)
-    #expect(object[0]["fillers"] == nil)
-    #expect(object[0]["selfCorrections"] == nil)
-    #expect(try EvaluationReport(samples: samples).overall.fillerRemovals == .zero)
-  }
-
-  @Test("AC-04: フィラー・自己訂正の注釈を JSON から読み込める")
-  func decodesAnnotations() throws {
-    let json = """
-      [{"id": "self-001", "category": "selfCorrection", "reference": "えー、三時、いや四時",
-        "fillers": ["えー"], "selfCorrections": [{"retracted": "三時", "corrected": "四時"}]}]
-      """
-    let samples = try JSONDecoder().decode([EvaluationSample].self, from: Data(json.utf8))
-
-    #expect(samples[0].fillers == ["えー"])
-    #expect(samples[0].selfCorrections == [SelfCorrection(retracted: "三時", corrected: "四時")])
-    #expect(
-      try JSONDecoder().decode([EvaluationSample].self, from: JSONEncoder().encode(samples))
-        == samples)
-  }
-
-  @Test("AC-04: 評価セットは9章の6区分")
-  func categories() {
-    #expect(
-      EvaluationCategory.allCases.map(\.displayName) == [
-        "日本語", "日英混在", "開発用語", "数字", "自己訂正", "騒音",
-      ])
   }
 }

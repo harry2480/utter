@@ -303,7 +303,9 @@ struct KeyboardStandbyKeepRecordingTests {
     func loadHostState() async throws -> StandbyHostState? { try await base.loadHostState() }
   }
 
-  @Test("iOS-06・#267: 開始の合図を書いている間に取り消した録音も、本体アプリが録音中と知らせていても引き継がない")
+  @Test(
+    "iOS-05・iOS-06・#267: 開始の合図を書いている間は録音を始めているとみなす。その間に取り消した録音は、本体アプリが録音中と知らせていても引き継がない"
+  )
   func cancelledWhileStartingIsNotResumed() async throws {
     let clock = Clock(base)
     let gate = StopGate()
@@ -313,12 +315,16 @@ struct KeyboardStandbyKeepRecordingTests {
       now: { clock.now })
     try await store.saveHostState(host(.standby, at: clock.now))
     await dictation.tick()
+    #expect(!dictation.isStartingRecording)
 
     let starting = Task { await dictation.toggle() }
     while !gate.hasEntered { await Task.yield() }
+    // 開始の合図を書いている間は録音を始めているとみなし（前の結果を自動で入れない）、書き終えたら外す
+    #expect(dictation.isStartingRecording)
     await dictation.cancel()
     gate.open()
     await starting.value
+    #expect(!dictation.isStartingRecording)
     #expect(dictation.state == .ready)
     let cancelled = try await store.loadCommand()
     #expect(cancelled?.action == .cancel)
@@ -477,26 +483,6 @@ struct KeyboardStandbyKeepRecordingTests {
       try await base.saveHeartbeat(heartbeat)
     }
     func loadHostState() async throws -> StandbyHostState? { try await base.loadHostState() }
-  }
-
-  @Test("iOS-09・#267: 制限のある入力欄での取り消しを書けなければ、次にその欄で表示されたときに送り直す")
-  func restrictedCancelRetriesAfterWriteFailure() async throws {
-    let clock = Clock(base)
-    let store = StandbySessionStore(directory: directory.url)
-    let dictation = KeyboardStandbyDictation(
-      signals: FailingCancelSignals(base: store, failures: 1), inserter: CountingInserter(),
-      now: { clock.now })
-    let id = SessionID()
-    try await store.saveHostState(host(.recording, session: id, detached: true, at: clock.now))
-
-    await dictation.keyboardClosed(reason: .restricted)
-    #expect(try await store.loadCommand() == nil)
-
-    clock.advance(1)
-    await dictation.keyboardClosed(reason: .restricted)
-    let command = try await store.loadCommand()
-    #expect(command?.action == .cancel)
-    #expect(command?.sessionID == id)
   }
 
   @Test("iOS-09・#267: 制限のある入力欄での取り消しを書けなくても、普通の入力欄に戻ったときに引き継がず、送り直す")

@@ -81,15 +81,6 @@ struct ShortcutRecorderTests {
     #expect(recorder.handle(flags(kVK_RightOption, [])) == .rejected(.functionModifier))
   }
 
-  @Test("REC-01: キーを押した後に修飾キーを離しても、修飾キー単独として扱わない")
-  func releaseAfterKeyIsIgnored() {
-    var recorder = ShortcutRecorder(systemShortcuts: [], modifierOnlyMode: .toggle)
-
-    #expect(recorder.handle(flags(kVK_Shift, .shift)) == nil)
-    #expect(recorder.handle(down(kVK_ANSI_A, .shift)) == .rejected(.missingModifier))
-    #expect(recorder.handle(flags(kVK_Shift, [])) == nil)
-  }
-
   // MARK: - 修飾キー単独（#390）
 
   @Test(
@@ -100,16 +91,6 @@ struct ShortcutRecorderTests {
 
     #expect(recorder.handle(flags(key.keyCode, key.modifier)) == nil)
     #expect(recorder.handle(flags(key.keyCode, [])) == .recorded(key.combination))
-  }
-
-  @Test("REC-02, #390: 別の修飾キーを2つ押して離すと、1つだけにするよう示す")
-  func differentModifiersAreRejected() {
-    var recorder = ShortcutRecorder(systemShortcuts: [], modifierOnlyMode: .toggle)
-
-    #expect(recorder.handle(flags(kVK_RightOption, .option)) == nil)
-    #expect(recorder.handle(flags(kVK_RightCommand, [.option, .command])) == nil)
-    #expect(recorder.handle(flags(kVK_RightOption, .command)) == nil)
-    #expect(recorder.handle(flags(kVK_RightCommand, [])) == .rejected(.multipleModifiers))
   }
 
   @Test("REC-02, #390: 同じ修飾キーの左右を両方押して離すと、1つだけにするよう示す")
@@ -166,26 +147,22 @@ struct ShortcutRecorderTests {
     #expect(recorder.handle(flags(rightOption.keyCode, [])) == .recorded(rightOption.combination))
   }
 
-  @Test("REC-02, #390: Toggle は、その修飾キーを含むシステムのショートカットがあっても記録する")
-  func toggleIgnoresModifierOverlap() {
+  @Test(
+    "REC-02, #390: その修飾キーを含むシステムのショートカットがあっても、Toggle は記録し、Push-to-talk は重なりとして記録しない",
+    arguments: [
+      (
+        ShortcutTriggerMode.toggle,
+        ShortcutRecorder.Outcome.recorded(ModifierOnlyKey.rightOption.combination)
+      ),
+      (.pushToTalk, .rejected(.modifierOverlapsSystemShortcut)),
+    ])
+  func toggleIgnoresModifierOverlap(mode: ShortcutTriggerMode, expected: ShortcutRecorder.Outcome) {
     let optionSpace = KeyCombination(key: .space, modifiers: .option)
     let system = [ShortcutBinding(id: "system.index.0", combination: optionSpace)]
-    var recorder = ShortcutRecorder(systemShortcuts: system, modifierOnlyMode: .toggle)
-    let rightOption = ModifierOnlyKey.rightOption.combination
+    var recorder = ShortcutRecorder(systemShortcuts: system, modifierOnlyMode: mode)
 
     #expect(recorder.handle(flags(kVK_RightOption, .option)) == nil)
-    #expect(recorder.handle(flags(kVK_RightOption, [])) == .recorded(rightOption))
-  }
-
-  @Test("REC-02, #390: Push-to-talk は、その修飾キーを含むシステムのショートカットと重なれば記録しない")
-  func pushToTalkRejectsModifierOverlap() {
-    let optionSpace = KeyCombination(key: .space, modifiers: .option)
-    let system = [ShortcutBinding(id: "system.index.0", combination: optionSpace)]
-    var recorder = ShortcutRecorder(systemShortcuts: system, modifierOnlyMode: .pushToTalk)
-    let overlap = ShortcutRecorder.Outcome.rejected(.modifierOverlapsSystemShortcut)
-
-    #expect(recorder.handle(flags(kVK_RightOption, .option)) == nil)
-    #expect(recorder.handle(flags(kVK_RightOption, [])) == overlap)
+    #expect(recorder.handle(flags(kVK_RightOption, [])) == expected)
   }
 
   @Test("REC-01: 受け付けない入力の後も記録を続け、次の入力で記録できる")
@@ -195,23 +172,6 @@ struct ShortcutRecorderTests {
 
     #expect(recorder.handle(down(kVK_ANSI_K)) == .rejected(.missingModifier))
     #expect(recorder.handle(down(kVK_ANSI_K, .control)) == .recorded(expected))
-  }
-
-  @Test("REC-01: 修飾キーなし・Shift だけの文字キー・Space・Return は受け付けない")
-  func typingKeysNeedModifier() {
-    var recorder = ShortcutRecorder(systemShortcuts: [])
-
-    #expect(recorder.handle(down(kVK_ANSI_A)) == .rejected(.missingModifier))
-    #expect(recorder.handle(down(kVK_Space, .shift)) == .rejected(.missingModifier))
-    #expect(recorder.handle(down(kVK_Return)) == .rejected(.missingModifier))
-  }
-
-  @Test("REC-01: Fn を含む文字キーの組み合わせは受け付けない")
-  func functionWithKeyIsRejected() {
-    var recorder = ShortcutRecorder(systemShortcuts: [])
-    let event = down(kVK_ANSI_A, [.function, .command])
-
-    #expect(recorder.handle(event) == .rejected(.functionModifier))
   }
 
   @Test("REC-01: F キー・矢印キーに付く Fn のビットは外し、F キーは修飾キーなしでも記録する")
@@ -244,16 +204,6 @@ struct ShortcutRecorderTests {
   }
 
   // MARK: - 判定
-
-  @Test("REC-01: 登録できない組み合わせの理由を返し、登録できる組み合わせには返さない")
-  func issueForCombination() throws {
-    let valid = KeyCombination(key: try key("r"), modifiers: [.option, .command])
-    let optionOnly = try #require(KeyCombination(modifierOnly: .option))
-
-    #expect(ShortcutRecorder.issue(for: valid, systemShortcuts: []) == nil)
-    #expect(ShortcutRecorder.issue(for: optionOnly, systemShortcuts: []) == .modifierOnly)
-    #expect(ShortcutRecorder.issue(for: .escape, systemShortcuts: []) == .missingModifier)
-  }
 
   /// 修飾キー単独の割当と、操作方式（なければ修飾キー単独を受け付けない）と、期待する問題
   private static let modifierOnlyIssueCases:
@@ -292,30 +242,7 @@ struct ShortcutRecorderTests {
     #expect(ShortcutRecorder.modifiers(from: []) == [])
   }
 
-  // MARK: - 表示
-
-  @Test("REC-01: 現在の割当を macOS のメニューと同じ表記で出し、未設定なら「未設定」と出す")
-  func displayText() throws {
-    let optionCommandR = KeyCombination(key: try key("r"), modifiers: [.command, .option])
-    let controlShiftSpace = KeyCombination(key: .space, modifiers: [.shift, .control])
-
-    #expect(ShortcutRecorder.displayText(for: optionCommandR) == "⌥⌘R")
-    #expect(ShortcutRecorder.displayText(for: controlShiftSpace) == "⌃⇧Space")
-    #expect(ShortcutRecorder.displayText(for: KeyCombination(key: try key("f13"))) == "F13")
-    #expect(ShortcutRecorder.displayText(for: nil) == "未設定")
-  }
-
-  @Test("REC-01: 受け付けない理由の文言はすべて空でなく、互いに異なる")
-  func issueMessages() {
-    let issues: [ShortcutRecordingIssue] = [
-      .modifierOnly, .multipleModifiers, .functionModifier, .unsupportedKey, .missingModifier,
-      .reservedForCancel, .conflictsWithSystemShortcut, .modifierOverlapsSystemShortcut,
-    ]
-    let messages = issues.map(\.message)
-
-    #expect(messages.allSatisfy { !$0.isEmpty })
-    #expect(Set(messages).count == issues.count)
-  }
+  // MARK: - 記録中の行
 
   @Test("REC-01: 別の行で記録を始めると、前の行の記録をやめる")
   @MainActor

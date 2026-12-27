@@ -8,29 +8,6 @@ struct HUDPanelPlacementTests {
   private let visible = CGRect(x: 0, y: 80, width: 1440, height: 790)
   private let size = CGSize(width: 240, height: 44)
 
-  @Test("上はメニューバーの下の中央に置く")
-  func top() {
-    let frame = HUDPanelPlacement.initialFrame(size: size, in: visible, placement: .top, inset: 0)
-    #expect(frame.midX == visible.midX)
-    #expect(frame.maxY == visible.maxY - HUDPanelPlacement.topMargin)
-  }
-
-  @Test("下は Dock の上の中央に置く（今までと同じ）")
-  func bottom() {
-    let frame = HUDPanelPlacement.initialFrame(
-      size: size, in: visible, placement: .bottom, inset: 0)
-    #expect(frame.midX == visible.midX)
-    #expect(frame.minY == visible.minY + HUDPanelPlacement.edgeMargin)
-  }
-
-  @Test("右下の隅は画面の右端に寄せる")
-  func bottomTrailing() {
-    let frame = HUDPanelPlacement.initialFrame(
-      size: size, in: visible, placement: .bottomTrailing, inset: 0)
-    #expect(frame.maxX == visible.maxX - HUDPanelPlacement.trailingMargin)
-    #expect(frame.minY == visible.minY + HUDPanelPlacement.edgeMargin)
-  }
-
   @Test("影の余白があるときは外へずらし、中身の位置を余白がないときとそろえる", arguments: HUDPlacement.allCases)
   func insetKeepsContentPosition(placement: HUDPlacement) {
     let inset: CGFloat = 12

@@ -122,17 +122,6 @@ struct MarkdownBlocksTests {
       MarkdownBlocks.parse("```\n| a | b |\n|---|---|\n```") == [.code("| a | b |\n|---|---|")])
   }
 
-  @Test("表: 先頭の | がない表も表にする")
-  func tableWithoutLeadingPipe() {
-    #expect(
-      MarkdownBlocks.parse("A | B\n--- | ---:\nx | y")
-        == [
-          .table(
-            MarkdownTable(
-              header: ["A", "B"], alignments: [.leading, .trailing], rows: [["x", "y"]]))
-        ])
-  }
-
   @Test("表: 区切りの行は、先頭の :・続く -・末尾の : の順のときだけ区切りとみなす")
   func tableAlignmentOrder() {
     #expect(

@@ -405,6 +405,12 @@ if runs ios; then
   fi
 fi
 
+# 3日以上使っていないビルド結果を、手元では1日に1回だけ片付ける。片付けに失敗しても検証の結果は変えない
+if [[ "${CI:-}" != "true" ]]; then
+  echo "==> 使っていないビルドの片付け"
+  python3 -B scripts/clean-builds.py --daily || echo "ビルドの片付けに失敗しました（品質チェックの結果には影響しません）。" >&2
+fi
+
 if [[ "$part" == all ]]; then
   echo "すべての品質チェックに成功しました。"
 else

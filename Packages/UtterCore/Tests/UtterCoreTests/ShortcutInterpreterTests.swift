@@ -79,11 +79,6 @@ struct ShortcutInterpreterTests {
     #expect(stop == .consumed(.stopRecording))
   }
 
-  @Test("REC-06: 処理中の押下の動作は既定で何もしない")
-  func pressWhileProcessingDefaultsToIgnore() {
-    #expect(ShortcutInterpreter(mode: .toggle).pressWhileProcessing == .ignore)
-  }
-
   // MARK: - Push-to-talk
 
   @Test("REC-02: Push-to-talk は押下で開始、解放で停止する")

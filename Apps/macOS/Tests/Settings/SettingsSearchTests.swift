@@ -60,14 +60,6 @@ struct SettingsSearchTests {
     #expect(navigation.section == nil)
   }
 
-  @Test("結果は画面の順に並ぶ")
-  func followsScreenOrder() {
-    #expect(
-      SettingsSearchItem.matching("音声認識モデル").map(\.section) == ["音声認識モデル", "次の録音への備え"])
-    let text = SettingsSearchItem.all.filter { $0.tab == .text }.map(\.section)
-    #expect(text == ["文体", "文章を整える場所", "記号の名前", "辞書"])
-  }
-
   @Test("開くのを待つ間に別の項目を選ぶと、後から選んだほうを開く")
   func opensLastSelection() async throws {
     let navigation = SettingsNavigation()

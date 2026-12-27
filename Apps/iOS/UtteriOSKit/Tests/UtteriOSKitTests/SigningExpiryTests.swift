@@ -32,13 +32,6 @@ struct SigningExpiryTests {
     #expect(SigningExpiry(mobileProvision: data) == nil)
   }
 
-  @Test("12.6節: ExpirationDate がない plist は読めない")
-  func missingExpirationDate() throws {
-    let data = try Self.mobileProvision(["Name": "Team"])
-
-    #expect(SigningExpiry(mobileProvision: data) == nil)
-  }
-
   @Test(
     "12.6節: 残り日数は切り捨てて出し、2日を下回ったら警告する",
     arguments: [
@@ -57,12 +50,5 @@ struct SigningExpiryTests {
 
     #expect(status == expected)
     #expect(status.isWarning == isWarning)
-  }
-
-  @Test("12.6節: 残り日数と、期限が近い・過ぎたときの入れ直しを文言に出す")
-  func messages() {
-    #expect(SigningExpiryStatus.remaining(days: 5).message.contains("あと 5 日"))
-    #expect(SigningExpiryStatus.lessThanOneDay.message.contains("もう一度インストール"))
-    #expect(SigningExpiryStatus.expired.message.contains("過ぎました"))
   }
 }

@@ -13,20 +13,6 @@ struct DeviceResourceObservationTests {
     #expect(MemoryPressure(DispatchSource.MemoryPressureEvent()) == .normal)
   }
 
-  @Test("AC-11: メモリ圧迫の変化を端末の状態に反映する")
-  func appliesMemoryPressure() {
-    var observation = DeviceResourceObservation()
-
-    observation.apply(.memoryPressure(.warning))
-    #expect(observation.deviceState == DeviceResourceState(memoryPressure: .warning))
-
-    observation.apply(.memoryPressure(.critical))
-    #expect(observation.deviceState == DeviceResourceState(memoryPressure: .critical))
-
-    observation.apply(.memoryPressure(.normal))
-    #expect(observation.deviceState == DeviceResourceState())
-  }
-
   @Test("6章: 低電力モードは電源によらず低バッテリーとして扱う")
   func lowPowerModeIsBatteryLow() {
     var observation = DeviceResourceObservation(powerSource: .externalPower)

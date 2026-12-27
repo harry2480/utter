@@ -29,13 +29,6 @@ struct SpokenLetterConverterTests {
     #expect(Set(readings).count == readings.count)
   }
 
-  @Test("TXT-05: すべての読みを英字に分解できる", arguments: SpokenLetterTable.readings.keys.sorted())
-  func everyReadingDecomposes(_ letter: Character) throws {
-    for reading in try #require(SpokenLetterTable.readings[letter]) {
-      #expect(SpokenLetterTable.letters(in: Array(reading)[...]) == [letter])
-    }
-  }
-
   @Test(
     "TXT-05: 長い読みから順に試して、かたまり全体を分解する",
     arguments: [
@@ -46,11 +39,6 @@ struct SpokenLetterConverterTests {
     ])
   func decomposesWithBacktracking(_ reading: String, _ expected: String) {
     #expect(SpokenLetterTable.letters(in: Array(reading)[...]).map { String($0) } == expected)
-  }
-
-  @Test("TXT-05: 読みに分解できない並びは nil", arguments: ["エース", "エイト", "ビール", "", "エ"])
-  func failsToDecompose(_ reading: String) {
-    #expect(SpokenLetterTable.letters(in: Array(reading)[...]) == nil)
   }
 
   // MARK: - 段階1（ドットの直後）
@@ -83,12 +71,6 @@ struct SpokenLetterConverterTests {
     ])
   func convertsSingleLetterAfterAlphanumeric(_ text: String, _ expected: String) {
     #expect(convert(text) == expected)
-  }
-
-  @Test("TXT-05: 英字の変換だけでは「ドット」を変えず、記号の変換に任せる")
-  func leavesDotToSymbolConverter() {
-    #expect(letters("ドットジーエス") == "ドットgs")
-    #expect(letters("main ドットシー") == "main ドットc")
   }
 
   // MARK: - 段階2（単独の略語）
@@ -128,14 +110,11 @@ struct SpokenLetterConverterTests {
       "・ドットジーエス", "・ドット エーダブリューエス",
       // 読みに分解できない部分が残るかたまり
       "エーダブリューエスコンソール", "ドットジーエスファイル",
+      // 中黒で区切った読みはかたまりとみなさない
+      "エー・ビー・シー",
     ])
   func keepsOrdinaryWords(_ text: String) {
     #expect(convert(text) == text)
-  }
-
-  @Test("TXT-05: 中黒で区切った読みはかたまりとみなさない")
-  func keepsNakaguro() {
-    #expect(convert("エー・ビー・シー") == "エー・ビー・シー")
   }
 
   // MARK: - 変えない範囲・設定

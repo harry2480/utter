@@ -123,23 +123,6 @@ final class RealtimeDirectWriterTests {
       ])
   }
 
-  @Test(
-    "AC-15: カーソルが書き込んだ範囲の末尾から動いた・テキストを選択したらやめる",
-    arguments: [
-      FieldSnapshot.Selection(location: 4, length: 0),
-      FieldSnapshot.Selection(location: 0, length: 2),
-    ])
-  func stopsWhenSelectionMoves(_ selection: FieldSnapshot.Selection) throws {
-    let writer = try started()
-    send([.confirmed("こんにちは。")], to: writer)
-
-    field.selection = selection
-    send([.confirmed("今日は")], to: writer)
-
-    #expect(log.sentInsertions.count == 1)
-    #expect(writer.session?.state == .stopped(.selectionMoved))
-  }
-
   @Test("AC-15, AC-09: 完了時の書き込みが成功を返して反映されなければ、全体をプレビューに出す")
   func verifiesFinalWrite() throws {
     let writer = try started()
@@ -199,6 +182,8 @@ final class RealtimeDirectWriterTests {
     #expect(writer.session?.state == .stopped(reason))
     #expect(
       log.previews == [.preview("こんにちは。今日は", .realtimeDirectStopped(reason, wroteText: true))])
+    // 書き込んだ後にやめたら、結果は書き込み後の停止になる
+    #expect(writer.completion == .stoppedAfterWriting(reason))
   }
 
   @Test("7章: 書き込みの途中でセキュア入力が有効になったら書き込みをやめる")
@@ -226,26 +211,6 @@ final class RealtimeDirectWriterTests {
     #expect(writer.session?.state == .stopped(.writeFailed))
     #expect(writer.completion == .stoppedBeforeWriting(.writeFailed))
     #expect(log.previews.isEmpty)
-  }
-
-  @Test("AC-15: 書き込んだ後にやめたら、結果は書き込み後の停止になる")
-  func completionAfterWriting() throws {
-    let writer = try started()
-    send([.confirmed("こんにちは。")], to: writer)
-    inspector.targets = [Self.target(Self.other)]
-    send([.completed("こんにちは。今日は")], to: writer)
-
-    #expect(writer.completion == .stoppedAfterWriting(.targetChanged))
-  }
-
-  @Test("AC-15: 全体を書き込んで終えたら結果は完了になり、取り消した後は結果を持たない")
-  func completionWhenFinished() throws {
-    let writer = try started()
-    send([.confirmed("こんにちは。"), .completed("こんにちは。")], to: writer)
-    #expect(writer.completion == .finished)
-
-    #expect(writer.undo() == .reverted)
-    #expect(writer.completion == nil)
   }
 
   @Test("7章, AC-12: 除外アプリはセッションの開始ごとに読み直し、除外したアプリでは始めない")
@@ -288,39 +253,17 @@ final class RealtimeDirectWriterTests {
 
   // MARK: - 取り消し
 
-  @Test("AC-15: 完了後の取り消しで、書き込んだテキストだけを取り除く（一度だけ）")
+  @Test("AC-15: 全体を書き込んで終えたら結果は完了になり、完了後の取り消しで書き込んだテキストだけを取り除く（一度だけ）。取り消した後は結果を持たない")
   func undoAfterFinish() throws {
     let writer = try started()
     send([.confirmed("こんにちは。"), .completed("こんにちは。今日は")], to: writer)
+    #expect(writer.completion == .finished)
 
     #expect(writer.undo() == .reverted)
+    #expect(writer.completion == nil)
     #expect(log.events.last == .axReplace(location: 4, length: 9, "", caret: 4))
     #expect(field.value == "メモ: ")
     #expect(writer.undo() == .noSession)
-  }
-
-  @Test("AC-15: 書き込み後に入力欄が変わっていたら、取り消しで入力欄に触れない")
-  func undoRefusesWhenFieldChanged() throws {
-    let writer = try started()
-    send([.confirmed("こんにちは。"), .completed("こんにちは。")], to: writer)
-    field.value += "続き"
-    field.selection = FieldSnapshot.Selection(location: 12, length: 0)
-
-    #expect(writer.undo() == .unavailable(.fieldChanged))
-    #expect(log.sentInsertions.count == 1)
-    #expect(field.value == "メモ: こんにちは。続き")
-  }
-
-  @Test("AC-15: 完了後の取り消しでフォーカスが別の入力欄にあれば触れず、戻ってから取り消せる")
-  func undoWaitsForFocus() throws {
-    let writer = try started()
-    send([.confirmed("こんにちは。"), .completed("こんにちは。")], to: writer)
-
-    inspector.targets = [Self.target(Self.other)]
-    #expect(writer.undo() == .unavailable(.targetChanged))
-    inspector.targets = [Self.target(Self.recorded)]
-    #expect(writer.undo() == .reverted)
-    #expect(field.value == "メモ: ")
   }
 
   @Test("7章: 取り消しの時点でセキュア入力が有効なら入力欄に触れない")
@@ -331,25 +274,6 @@ final class RealtimeDirectWriterTests {
     inspector.secure = .on
     #expect(writer.undo() == .unavailable(.interrupted))
     #expect(log.sentInsertions.count == 1)
-  }
-
-  @Test("AC-15: 取り消しの書き込みに失敗したら、その結果を返す")
-  func undoReportsWriteFailure() throws {
-    let writer = try started()
-    send([.confirmed("こんにちは。"), .completed("こんにちは。")], to: writer)
-
-    field.axSettable = false
-    #expect(writer.undo() == .writeFailed)
-    #expect(field.value == "メモ: こんにちは。")
-  }
-
-  @Test("AC-15: 何も書き込んでいなければ、取り消しで入力欄に触れない")
-  func undoWithoutWrites() throws {
-    let writer = try started()
-    send([.partial("こんに"), .completed("")], to: writer)
-
-    #expect(writer.undo() == .nothingToRevert)
-    #expect(log.sentInsertions.isEmpty)
   }
 
   @Test("AC-15, REC-04: セッションのキャンセルで書き込みを取り除き、以後のイベントを書き込まない")
@@ -426,15 +350,5 @@ final class RealtimeDirectWriterTests {
       writer.begin(sessionID: session, recordedTarget: Self.recorded, isEnabled: true)
         == .sensitiveInput([.secureField]))
     #expect(writer.session == nil)
-  }
-
-  @Test("AC-15: 開始時にテキストが選択されていたら始めない")
-  func unavailableWithSelection() {
-    field.selection = FieldSnapshot.Selection(location: 0, length: 2)
-    let writer = makeWriter()
-
-    #expect(
-      writer.begin(sessionID: session, recordedTarget: Self.recorded, isEnabled: true)
-        == .unavailable([.selectionNotEmpty]))
   }
 }

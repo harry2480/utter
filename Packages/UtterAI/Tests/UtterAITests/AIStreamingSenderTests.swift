@@ -128,16 +128,6 @@ struct AIStreamingSenderTests {
     try await waitUntil { stub.stoppedCount == 1 }
   }
 
-  @Test("TRN-03, ASK-05: 取り消さなければ、溜まった要素をすべて返す")
-  func stoppableStreamKeepsBuffered() async {
-    let (base, continuation) = AsyncStream.makeStream(of: Int.self)
-    for value in 1...3 { continuation.yield(value) }
-    continuation.finish()
-    var received: [Int] = []
-    for await value in StoppableAsyncStream(base) { received.append(value) }
-    #expect(received == [1, 2, 3])
-  }
-
   @Test("7章: パスワード欄・機密アプリでは送らない")
   func suppressesSensitiveInput() async throws {
     let stub = StubAIStreamingProvider.chunks(["a"])
@@ -282,17 +272,7 @@ struct AIStreamingSenderTests {
     #expect(events.last == .failed(.provider(.networkUnavailable)))
     // 入力 12 + 出力は見込みの 30
     #expect(await budgetGuard.ledger.spent(in: october) == 42)
-  }
-
-  @Test("AI-04: 失敗しても送り直さない")
-  func doesNotRetry() async throws {
-    let stub = StubAIStreamingProvider.failing(after: [], with: .provider(.networkUnavailable))
-
-    _ = await collect(
-      AIStreamingSender(provider: stub).send(
-        request, as: transmission, consent: { [granted] in granted }, budget: nil,
-        sensitivity: { .allowedInput }))
-
+    // 失敗しても送り直さない（AI-04）
     #expect(stub.callCount == 1)
   }
 

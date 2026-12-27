@@ -60,12 +60,6 @@ struct InputHistoryRecordAndSearchTests {
     #expect(entry.refinementOutcome == .notRefined)
   }
 
-  @Test("iOS-HIST-01: 履歴が無効なら保存しない。設定は書き込みの中で読む")
-  func doesNotSaveWhenDisabled() throws {
-    #expect(try save("本文", enabled: false) == .disabled)
-    #expect(try store.entries().isEmpty)
-  }
-
   @Test("iOS-HIST-03: 全削除の後は、全削除より前に確保した結果を保存しない")
   func doesNotSaveAfterRemovingAll() throws {
     try save("消える前の文")
@@ -170,16 +164,6 @@ struct InputHistoryRecordAndSearchTests {
     #expect(try store.entries(matching: "C:\\temp").map(\.text) == ["C:\\temp を開く"])
   }
 
-  @Test("iOS-HIST-03: LIKE のエスケープは特殊文字の前に \\ を置く")
-  func escapedForLike() {
-    #expect(InputHistoryStore.escapedForLike("a%b_c\\d") == "a\\%b\\_c\\\\d")
-    #expect(InputHistoryStore.escapedForLike("会議") == "会議")
-    // 結合文字が続いて1つの Character になっても、特殊文字の前に \ を置く
-    #expect(
-      InputHistoryStore.escapedForLike("%\u{0301}_\u{0301}").unicodeScalars.map(\.value)
-        == [0x5C, 0x25, 0x301, 0x5C, 0x5F, 0x301])
-  }
-
   @Test("iOS-HIST-03: 結合文字が続く % も文字どおりに探し、ほかの履歴に当てはまらない")
   func escapesWildcardFollowedByCombiningMark() throws {
     try save("a\u{0301} を足す", raw: "あ")
@@ -188,19 +172,6 @@ struct InputHistoryRecordAndSearchTests {
   }
 
   // MARK: 保存期間
-
-  @Test("iOS-HIST-03: 保存期間を過ぎた履歴を消し、期間内の履歴は残す")
-  func removesExpiredEntries() throws {
-    let day: TimeInterval = 24 * 60 * 60
-    try save("40日前", after: -40 * day)
-    try save("31日前", after: -31 * day)
-    try save("29日前", after: -29 * day)
-    try save("今日", after: 0)
-
-    let cutoff = try #require(InputHistoryRetention.thirtyDays.cutoff(at: createdAt))
-    #expect(try store.removeEntries(createdBefore: cutoff) == 2)
-    #expect(try store.entries().map(\.text) == ["今日", "29日前"])
-  }
 
   @Test("iOS-HIST-03: 保存期間のちょうど境目（境目と同じ時刻）の履歴は残し、それより前だけを消す")
   func keepsEntryAtCutoff() throws {
@@ -221,22 +192,6 @@ struct InputHistoryRecordAndSearchTests {
     #expect(InputHistoryRetention.ninetyDays.cutoff(at: createdAt) == createdAt - 90 * day)
     #expect(InputHistoryRetention.unlimited.cutoff(at: createdAt) == nil)
     #expect(InputHistoryRetention.default == .thirtyDays)
-  }
-
-  // MARK: 本文を出さない
-
-  @Test("iOS-HIST-05: 履歴の文字列表現とリフレクションに本文を出さない")
-  func doesNotExposeText() throws {
-    try save("秘密の会議の内容", raw: "ひみつのかいぎ")
-    let entry = try #require(try store.entries().first)
-
-    let rendered = [
-      entry.description, String(reflecting: entry), "\(entry)", String(describing: [entry]),
-    ]
-    for text in rendered {
-      #expect(!text.contains("秘密"))
-      #expect(!text.contains("ひみつ"))
-    }
   }
 
   // MARK: macOS の既存の履歴

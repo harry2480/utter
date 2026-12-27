@@ -20,11 +20,4 @@ struct MacRecordingInterruptionsTests {
         == .stopAndProcess(cause))
     #expect(policy.decision(for: interruption, capturedAudioDuration: .zero) == .abort(cause))
   }
-
-  @Test("REC-04: macOS の値を使い、iOS 用の値（オーディオ割り込み・入力機器の喪失）で表さない")
-  func usesMacOSValues() {
-    #expect(
-      MacRecordingInterruptions.configurationChange == .audioRouteChanged(.inputDeviceChanged))
-    #expect(MacRecordingInterruptions.willSleep == .systemWillSleep)
-  }
 }

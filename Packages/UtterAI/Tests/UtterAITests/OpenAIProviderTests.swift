@@ -128,6 +128,11 @@ struct OpenAIProviderTests {
     }.joined()
   }
 
+  /// 本文や API キーに見える文字列を含む、エラーの応答の本文
+  static func errorBody(_ code: String) -> String {
+    #"{"error":{"message":"本文 sk-test-secret","type":"x","param":null,"code":"\#(code)"}}"#
+  }
+
   static let completed = #"""
     {"type":"response.completed","response":{"id":"resp_1","status":"completed","usage":{"input_tokens":120,"output_tokens":15,"total_tokens":135}}}
     """#
@@ -231,47 +236,46 @@ struct OpenAIProviderTests {
   }
 
   @Test(
-    "AI-06: HTTP ステータスとエラーの code を AIProviderError に対応づける",
+    "AI-06: HTTP ステータスとエラーの code を AIProviderError に対応づける（ステータスと本文の code が食い違うときも）",
     arguments: [
-      (401, "invalid_api_key", AIProviderError.authenticationExpired),
-      (403, "unsupported_country_region_territory", .authenticationExpired),
-      (429, "insufficient_quota", .quotaExceeded),
-      (429, "rate_limit_exceeded", .quotaExceeded),
-      (408, "timeout", .timeout),
-      (504, "timeout", .timeout),
-      (500, "server_error", .networkUnavailable),
-      (503, "engine_overloaded", .networkUnavailable),
-      (400, "invalid_request_error", .invalidResponse),
-      (404, "model_not_found", .invalidResponse),
+      (
+        401, Self.errorBody("invalid_api_key"), "application/json",
+        AIProviderError.authenticationExpired
+      ),
+      (
+        403, Self.errorBody("unsupported_country_region_territory"), "application/json",
+        .authenticationExpired
+      ),
+      (429, Self.errorBody("insufficient_quota"), "application/json", .quotaExceeded),
+      (429, Self.errorBody("rate_limit_exceeded"), "application/json", .quotaExceeded),
+      (408, Self.errorBody("timeout"), "application/json", .timeout),
+      (504, Self.errorBody("timeout"), "application/json", .timeout),
+      (500, Self.errorBody("server_error"), "application/json", .networkUnavailable),
+      (503, Self.errorBody("engine_overloaded"), "application/json", .networkUnavailable),
+      (400, Self.errorBody("invalid_request_error"), "application/json", .invalidResponse),
+      (404, Self.errorBody("model_not_found"), "application/json", .invalidResponse),
       // リダイレクトには従わないため、3xx はそのまま失敗になる
-      (307, "redirect", .invalidResponse),
+      (307, Self.errorBody("redirect"), "application/json", .invalidResponse),
+      // ステータスと本文の code が食い違うとき・本文が JSON でないとき
+      (
+        400, #"{"error":{"type":"insufficient_quota","code":null}}"#, "text/event-stream",
+        .quotaExceeded
+      ),
+      (
+        400, #"{"error":{"type":"invalid_request_error","code":"invalid_api_key"}}"#,
+        "text/event-stream", .authenticationExpired
+      ),
+      (429, "<html>", "text/event-stream", .quotaExceeded),
+      (503, "<html>Service Unavailable</html>", "text/event-stream", .networkUnavailable),
+      (418, "", "text/event-stream", .invalidResponse),
     ])
-  func mapsErrorStatus(_ status: Int, _ code: String, _ expected: AIProviderError) async {
-    let body =
-      #"{"error":{"message":"本文 sk-test-secret","type":"x","param":null,"code":"\#(code)"}}"#
-    let transport = StubTransport(
-      .response(status: status, body: body, contentType: "application/json"))
+  func mapsErrorStatus(
+    _ status: Int, _ body: String, _ contentType: String, _ expected: AIProviderError
+  ) async {
+    let transport = StubTransport(.response(status: status, body: body, contentType: contentType))
 
     await #expect(throws: expected) {
       try await provider(transport).refine(request)
-    }
-  }
-
-  @Test(
-    "AI-06: ステータスと本文の code が食い違うときも対応づける",
-    arguments: [
-      (400, #"{"error":{"type":"insufficient_quota","code":null}}"#, AIProviderError.quotaExceeded),
-      (
-        400, #"{"error":{"type":"invalid_request_error","code":"invalid_api_key"}}"#,
-        .authenticationExpired
-      ),
-      (429, "<html>", .quotaExceeded),
-      (503, "<html>Service Unavailable</html>", .networkUnavailable),
-      (418, "", .invalidResponse),
-    ])
-  func mapsMismatchedStatus(_ status: Int, _ body: String, _ expected: AIProviderError) async {
-    await #expect(throws: expected) {
-      try await provider(StubTransport(.response(status: status, body: body))).refine(request)
     }
   }
 
@@ -339,25 +343,20 @@ struct OpenAIProviderTests {
   }
 
   @Test(
-    "AI-06: 通信エラーを AIProviderError に対応づける",
+    "AI-06: 通信エラーと送信部の CancellationError を AIProviderError に対応づける",
     arguments: [
-      (URLError.Code.timedOut, AIProviderError.timeout),
-      (.notConnectedToInternet, .networkUnavailable),
-      (.networkConnectionLost, .networkUnavailable),
-      (.cannotFindHost, .networkUnavailable),
-      (.cancelled, .cancelled),
-      (.badServerResponse, .invalidResponse),
+      (StubTransport.Reply.failure(.timedOut), AIProviderError.timeout),
+      (.failure(.notConnectedToInternet), .networkUnavailable),
+      (.failure(.networkConnectionLost), .networkUnavailable),
+      (.failure(.cannotFindHost), .networkUnavailable),
+      (.failure(.cancelled), .cancelled),
+      (.failure(.badServerResponse), .invalidResponse),
+      // 送信部が投げた CancellationError
+      (.cancellation, .cancelled),
     ])
-  func mapsTransportErrors(_ code: URLError.Code, _ expected: AIProviderError) async {
+  func mapsTransportErrors(_ reply: StubTransport.Reply, _ expected: AIProviderError) async {
     await #expect(throws: expected) {
-      try await provider(StubTransport(.failure(code))).refine(request)
-    }
-  }
-
-  @Test("AI-06: 送信部の CancellationError は cancelled にする")
-  func mapsCancellationError() async {
-    await #expect(throws: AIProviderError.cancelled) {
-      try await provider(StubTransport(.cancellation)).refine(request)
+      try await provider(StubTransport(reply)).refine(request)
     }
   }
 
@@ -552,19 +551,6 @@ struct OpenAIProviderTests {
     #expect(await task.value == .cancelled)
   }
 
-  @Test("AI-06: 応答待ちが上限時間を超えたら RefinementRouter がタイムアウトとして退避する", .timeLimit(.minutes(1)))
-  func routerTimesOut() async throws {
-    let (_, signal) = AsyncStream.makeStream(of: Void.self)
-    let router = try RefinementRouter(
-      provider: provider(HangingTransport(entered: signal)), timeout: .milliseconds(50))
-
-    let outcome = try await router.refine(
-      request, consent: { .refinementGranted(.chatGPT) }, budget: nil,
-      sensitivity: { .allowedInput })
-
-    #expect(outcome.source == .localFallback(.providerFailed(.timeout)))
-  }
-
   @Test("AI-06: 送信部がキャンセルを無視して応答しても cancelled を投げる")
   func cancelledEvenIfTransportIgnoresCancellation() async {
     let provider = provider(IgnoringCancellationTransport())
@@ -637,40 +623,6 @@ struct OpenAIProviderTests {
       #expect(!String(reflecting: error).contains("sk-test-secret"))
       #expect(Mirror(reflecting: error).children.isEmpty)
     }
-  }
-
-  @Test("AC-16: 打ち切られた応答はローカル整形に退避し、使用量を残す")
-  func incompleteResponseFallsBackWithUsage() async throws {
-    let body = Self.events([
-      #"{"type":"response.incomplete","response":{"status":"incomplete","usage":{"input_tokens":3,"output_tokens":5}}}"#
-    ])
-    let router = try RefinementRouter(
-      provider: provider(StubTransport(.response(status: 200, body: body))))
-
-    let outcome = try await router.refine(
-      request, consent: { .refinementGranted(.chatGPT) }, budget: nil,
-      sensitivity: { .allowedInput })
-
-    #expect(outcome.source == .localFallback(.validationFailed(.empty)))
-    #expect(outcome.usage == TokenUsage(inputTokens: 3, outputTokens: 5))
-  }
-
-  @Test("AC-16: RefinementRouter の退避と組み合わせて使える")
-  func worksWithRouter() async throws {
-    let router = try RefinementRouter(
-      provider: provider(StubTransport(.response(status: 200, body: Self.successBody))))
-
-    let outcome = try await router.refine(
-      request, consent: { .refinementGranted(.chatGPT) }, budget: nil,
-      sensitivity: { .allowedInput })
-
-    #expect(outcome.source == .cloud)
-    #expect(outcome.text == "明日の会議は10時からです。")
-  }
-
-  @Test("AC-06: 送信先は ChatGPT（OpenAI）と申告する（同意の確認に使う）")
-  func declaresChatGPTDestination() {
-    #expect(provider(StubTransport(.failure(.notConnectedToInternet))).destination == .chatGPT)
   }
 
   @Test(

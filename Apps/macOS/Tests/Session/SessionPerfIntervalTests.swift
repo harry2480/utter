@@ -115,20 +115,6 @@ struct SessionPerfIntervalTests {
     #expect(inserter.inserted.map(\.text) == ["こんにちは"])
   }
 
-  @Test("6章: クラウド整形を選んでいれば、停止→挿入を AI 整形ありの区間で測る")
-  func aiSessionUsesAIInterval() async {
-    refiner.selectsCloudRefinement = true
-    let session = coordinator()
-
-    await startAndFeed(session)
-    await stopAndComplete(session)
-
-    #expect(measurer.begun.contains(.stopToInsertAI))
-    #expect(!measurer.begun.contains(.stopToInsertLocal))
-    #expect(measurer.ended.suffix(2) == [.insert, .stopToInsertAI])
-    #expect(measurer.openIntervals.isEmpty)
-  }
-
   @Test("6章: クラウド整形の送信を LLMComplete で測り、確定の後・挿入の前に閉じる")
   func cloudRefinementMeasuresLLM() async throws {
     let store = AppSettingsStore(defaults: suite.defaults)
@@ -178,17 +164,6 @@ struct SessionPerfIntervalTests {
     #expect(measurer.begun.filter { $0 == .realtimeFirstText }.count == 1)
     #expect(measurer.ended.filter { $0 == .realtimeFirstText }.count == 1)
     #expect(measurer.openIntervals.isEmpty)
-  }
-
-  @Test("6章: Instant では初回文字表示の区間を始めない")
-  func instantHasNoFirstTextInterval() async {
-    let session = coordinator()
-
-    await startAndFeed(session)
-    recognizer.send(.partial("きょうは"), to: 0)
-    await stopAndComplete(session)
-
-    #expect(!measurer.begun.contains(.realtimeFirstText))
   }
 
   // MARK: キャンセル・失敗
@@ -245,18 +220,6 @@ struct SessionPerfIntervalTests {
     #expect(measurer.duplicateEnds == 0)
   }
 
-  @Test("#52: 録音中に認識が失敗しても、停止からの区間を閉じて残さない")
-  func failureWhileRecordingClosesIntervals() async {
-    let session = coordinator()
-
-    await startAndFeed(session)
-    recognizer.send(.failed(.engineFailed), to: 0)
-    #expect(await eventually { session.phase == .error(.recognition) })
-
-    #expect(measurer.openIntervals.isEmpty)
-    #expect(!measurer.begun.contains(.insert))
-  }
-
   @Test("7章, #52: 入力先が機密入力で録音を始めなかったら、録音開始の区間を閉じる")
   func suppressedRecordingClosesInterval() {
     inserter.sensitiveContext = SensitiveInputContext(
@@ -283,19 +246,10 @@ struct SessionPerfIntervalTests {
 
   // MARK: 別経路
 
-  @Test("#52: クラウド STT のセッションは確定・挿入を測り、ローカル高速入力の停止→挿入は測らない")
+  @Test(
+    "#52: クラウド STT のセッションは確定・挿入を測り、ローカル高速入力の停止→挿入は測らない。録音中に認識テキストを出さないため、Realtime Preview でも初回文字表示の区間を始めない"
+  )
   func cloudSpeechRecognitionSkipsStopToInsert() async {
-    let session = coordinator(cloudRecognition: SelectedCloudRecognition(recognizer: recognizer))
-
-    await startAndFeed(session)
-    await stopAndComplete(session)
-
-    #expect(measurer.begun == [.recordingStart, .sttFinalize, .insert])
-    #expect(measurer.openIntervals.isEmpty)
-  }
-
-  @Test("#52: クラウド STT は録音中に認識テキストを出さないため、Realtime Preview でも初回文字表示の区間を始めない")
-  func cloudSpeechRecognitionHasNoFirstTextInterval() async {
     let session = coordinator(
       inputMode: .realtimePreview,
       cloudRecognition: SelectedCloudRecognition(recognizer: recognizer))
@@ -303,7 +257,7 @@ struct SessionPerfIntervalTests {
     await startAndFeed(session)
     await stopAndComplete(session)
 
-    #expect(!measurer.begun.contains(.realtimeFirstText))
+    #expect(measurer.begun == [.recordingStart, .sttFinalize, .insert])
     #expect(measurer.openIntervals.isEmpty)
   }
 

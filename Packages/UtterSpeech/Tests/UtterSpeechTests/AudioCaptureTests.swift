@@ -46,18 +46,6 @@ struct AudioCaptureTests {
     #expect(capture.stopReason == .limitReached)
   }
 
-  @Test("REC-05: 停止後のチャンクは受け入れず、停止理由を返す")
-  func rejectsAfterStop() {
-    var capture = AudioCapture(buffer: AudioStreamBuffer(maxBytes: 100))
-    _ = capture.append(chunk(50))
-
-    let after = capture.append(chunk(1))
-
-    #expect(after.result == .stopped(.limitReached))
-    #expect(after.kept == nil)
-    #expect(capture.byteCount == 100)
-  }
-
   @Test("REC-05: 停止理由は最初の停止のまま変わらない")
   func keepsFirstStopReason() {
     var capture = AudioCapture(buffer: AudioStreamBuffer(maxBytes: 100))

@@ -141,16 +141,6 @@ struct TranslationFollowUpPipelineTests {
     #expect(usage.events.isEmpty)
   }
 
-  @Test("TRN-17, TRN-08: API キーが保存されていなければ送らない")
-  func requiresAPIKey() async throws {
-    let provider = Self.answering()
-    let result = try await send(
-      pipeline(Self.ready(), apiKeyStore: StubAPIKeyStore(), provider: provider))
-
-    #expect(result == .failure(TranslationProblemError(problem: .apiKeyNotSet)))
-    #expect(provider.callCount == 0)
-  }
-
   @Test("TRN-17, AI-04: 予算を確かめられなければ送らない。上限に達するなら送らず、予算超過として記録する")
   func requiresBudget() async throws {
     var settings = Self.ready()

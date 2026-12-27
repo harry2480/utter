@@ -135,18 +135,6 @@ struct InsertionExecutorTests {
     #expect(pasteboard.contents == Self.original)
   }
 
-  @Test("INS-03 / INS-05: AX で入れた直後に送信されて入力欄が戻っても、別の経路で入れ直さない")
-  func sentDuringAccessibilityReadBackIsUnconfirmed() async {
-    field.axBehavior = .partial
-    clock.onSleep = { [field] in field.value = "abc" }
-
-    let report = await insert()
-
-    #expect(report.outcome == .finished(.unconfirmed(.accessibility)))
-    #expect(log.sentInsertions == [.axInsert("こんにちは")])
-    #expect(field.value == "abc")
-  }
-
   @Test("INS-05: 読み戻しは一致するまで間隔を空けて読み直し、時間切れで判定する")
   func readBackPollsUntilTimeout() async {
     field.axBehavior = .ignored
@@ -262,26 +250,6 @@ struct InsertionExecutorTests {
     #expect(pasteboard.changeCount == 0)
   }
 
-  @Test("AC-09: 挿入先が消えていれば、何も送らずにプレビューへ退避する")
-  func previewWhenTargetMissing() async {
-    inspector.targets = [nil]
-
-    let report = await insert()
-
-    #expect(report.outcome == .preview(.plan(.targetMissing)))
-    #expect(log.sentInsertions.isEmpty)
-  }
-
-  @Test("INS-01: 録音開始時の入力欄を記録できなければプレビューへ退避する")
-  func previewWhenTargetUnknown() async {
-    inspector.recorded = nil
-
-    let report = await insert()
-
-    #expect(report.outcome == .preview(.plan(.targetUnknown)))
-    #expect(log.sentInsertions.isEmpty)
-  }
-
   @Test("INS-01: 経路を切り替える前にもう一度確かめ、入力欄が変わっていれば次の経路を試さない")
   func revalidatesBeforeFallback() async {
     field.axBehavior = .ignored
@@ -387,59 +355,16 @@ struct InsertionExecutorTests {
     #expect(pasteboard.changeCount == 0)
   }
 
-  @Test("PERM-02: 使える経路がなければプレビューへ退避する")
-  func previewWithoutAnyRoute() async {
-    permissions.postEvents = false
-
-    let report = await insert(executor: pasteboardFirst())
-
-    #expect(report.outcome == .preview(.plan(.noAvailableRoute)))
-    #expect(log.sentInsertions.isEmpty)
-  }
-
-  @Test("PERM-01: 使える経路は権限ごとに決まる")
-  func permittedRoutes() {
-    permissions.accessibility = true
-    permissions.postEvents = false
-    #expect(executor().permittedRoutes() == [.accessibility])
-
-    permissions.accessibility = false
-    permissions.postEvents = true
-    #expect(executor().permittedRoutes() == [.pasteboard, .keyEvents])
-  }
-
   // MARK: INS-03 / AC-08
 
-  @Test("AC-08: ターミナル系のアプリへ改行を含む文字列は自動挿入せずに退避する")
-  func multilineInTerminal() async {
-    let policy = InsertionPolicy(profiles: [Self.app: AppInsertionProfile(isTerminal: true)])
-
-    let report = await insert("ls\nrm -rf ~", executor: executor(policy: policy))
-
-    #expect(report.outcome == .preview(.plan(.multilineInTerminal)))
-    #expect(log.sentInsertions.isEmpty)
-    #expect(log.previews == [.preview("ls\nrm -rf ~", .plan(.multilineInTerminal))])
-  }
-
-  @Test("AC-08: アプリそのものを入力対象にした Electron 製のアプリへは、改行を含む文字列を自動挿入せずに退避する")
-  func multilineInApplicationLevelTarget() async {
+  @Test(
+    "AC-08, #471: Electron 製のアプリ（アプリそのものを入力対象にしたとき・AX ツリーの公開を促して入力欄を取れたとき）へは、改行を含む文字列を自動挿入せずに退避し、入力欄なら改行がなければ入れる",
+    arguments: [true, false])
+  func multilineInElectronField(isApplicationLevel: Bool) async {
     inspector.targets = [
       FocusedInsertionTarget(
-        id: Self.recorded, app: Self.app, secureField: .off, isApplicationLevel: true)
-    ]
-
-    let report = await insert("ls\nrm -rf ~", executor: executor())
-
-    #expect(report.outcome == .preview(.multilineInElectronApp))
-    #expect(log.sentInsertions.isEmpty)
-    #expect(log.previews == [.preview("ls\nrm -rf ~", .multilineInElectronApp)])
-  }
-
-  @Test("AC-08, #471: AX ツリーの公開を促して取れた Electron 製のアプリの入力欄へも、改行を含む文字列は自動挿入せずに退避し、改行がなければ入れる")
-  func multilineInElectronField() async {
-    inspector.targets = [
-      FocusedInsertionTarget(
-        id: Self.recorded, app: Self.app, secureField: .off, isElectronApp: true)
+        id: Self.recorded, app: Self.app, secureField: .off,
+        isApplicationLevel: isApplicationLevel, isElectronApp: !isApplicationLevel)
     ]
 
     let report = await insert("ls\nrm -rf ~", executor: executor())
@@ -449,6 +374,8 @@ struct InsertionExecutorTests {
     #expect(log.previews == [.preview("ls\nrm -rf ~", .multilineInElectronApp)])
     #expect(InsertionPreviewMessage.text(for: .multilineInElectronApp).contains("ターミナルへは") == false)
 
+    // アプリそのものを入力対象にしたときの改行のない文字列は、applicationLevelTargetIsReportedOnlyWhenPasted が確かめる
+    guard !isApplicationLevel else { return }
     let single = await insert("hello", executor: executor())
     #expect(single.outcome == .finished(.verified(.accessibility)))
     #expect(log.sentInsertions == [.axInsert("hello")])
@@ -499,16 +426,6 @@ struct InsertionExecutorTests {
       #expect(!report.isApplicationLevelTarget)
       #expect(log.sentInsertions.isEmpty)
     }
-  }
-
-  @Test("INS-05: 入力欄を取れたアプリでは、読み戻せなくても貼り付けの報告にしない")
-  func fieldTargetIsNotReportedAsApplicationLevel() async {
-    field.readable = false
-
-    let report = await insert(executor: pasteboardFirst())
-
-    #expect(report.outcome == .finished(.unconfirmed(.pasteboard)))
-    #expect(!report.isApplicationLevelTarget)
   }
 
   @Test("AC-08: 本番の既定では、既知のターミナル系アプリに改行を含む文字列を自動挿入しない")

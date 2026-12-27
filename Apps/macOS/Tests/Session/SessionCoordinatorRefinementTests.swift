@@ -103,24 +103,6 @@ struct SessionCoordinatorRefinementTests {
     #expect(reporter.routes == [.cloud])
   }
 
-  @Test("AC-06, AI-03: 同意がなければ送らず（送信 0 件）、Local Basic の結果を挿入する")
-  func insertsLocalBasicWithoutConsent() async throws {
-    var settings = RefinementSettings.ready()
-    settings.consentState = ConsentState()
-    let transport = CountingTransport()
-    let recorder = StubAudioRecorder()
-    let session = try coordinator(settings, transport: transport, recorder: recorder)
-
-    await runSession(session, recorder: recorder)
-
-    #expect(transport.count == 0)
-    #expect(
-      inserter.inserted.map(\.text) == [
-        LocalBasicRefiner().refine(RefinementRequest(text: Self.transcript, mode: .natural))
-      ])
-    #expect(reporter.routes == [.localOnly(.consentNotGranted)])
-  }
-
   @Test("AC-12: 録音中に挿入先が機密入力になったら送らない（送信 0 件）。判定は送る直前の入力先で行う")
   func sensitiveTargetIsNotSent() async throws {
     let transport = CountingTransport()

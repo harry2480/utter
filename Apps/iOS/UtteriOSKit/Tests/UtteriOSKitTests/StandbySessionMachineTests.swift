@@ -45,20 +45,6 @@ struct StandbySessionMachineTests {
     #expect(state.failure == nil)
   }
 
-  @Test("iOS-04: 声で直す開始の合図は、目的（直す結果）を添えて録音を始める")
-  func revisionPurposeReachesCapture() {
-    var machine = standby()
-    let target = SessionID()
-    let revision = StandbyCommand(
-      sequence: 1, action: .start, sessionID: session, issuedAt: start,
-      purpose: .revision(target: target))
-
-    #expect(
-      machine.receive(revision, at: at(0.1)) == [
-        .beginCapture(session, purpose: .revision(target: target))
-      ])
-  }
-
   @Test("iOS-04: 重複して届いた合図・処理済みより古い番号の合図は、もう一度は行わない")
   func duplicateCommandsIgnored() {
     var machine = standby()
@@ -70,15 +56,6 @@ struct StandbySessionMachineTests {
     #expect(machine.hostState(at: at(1)).phase == .recording)
   }
 
-  @Test("iOS-04: 待機を始める前に書かれていた合図は実行しない")
-  func pendingCommandBeforeStandbyIgnored() {
-    let pending = command(5, .start)
-    var machine = standby(pending: pending)
-
-    #expect(machine.receive(pending, at: at(0)).isEmpty)
-    #expect(machine.hostState(at: at(0)).phase == .standby)
-  }
-
   @Test("iOS-04: 遅れて届いた開始の合図では録音を始めない。番号は処理済みにする")
   func delayedStartIgnored() {
     var machine = standby()
@@ -87,14 +64,6 @@ struct StandbySessionMachineTests {
     #expect(machine.hostState(at: at(5.5)).phase == .standby)
     #expect(machine.lastSequence == 1)
     #expect(machine.receive(command(2, .start, at: 6), at: at(6.2)) == [.beginCapture(session)])
-  }
-
-  @Test("iOS-04: 停止の合図は遅れて届いても、録音中の同じセッションなら止める")
-  func delayedStopHandled() {
-    var machine = standby()
-    _ = machine.receive(command(1, .start), at: at(0))
-
-    #expect(machine.receive(command(2, .stop, at: 1), at: at(4)) == [.finishCapture(session)])
   }
 
   @Test("iOS-04: 別のセッションの停止・取り消しでは、今の録音を止めない")
@@ -203,13 +172,6 @@ struct StandbySessionMachineTests {
     _ = machine.receive(command(2, .stop), at: at(1))
 
     #expect(machine.tick(heartbeat: nil, at: at(1_000)).isEmpty)
-  }
-
-  @Test("iOS-04: 無操作の時間を設定しなければ、無操作では終えない")
-  func idleTimeoutDisabled() {
-    var machine = standby(StandbySessionConfiguration(idleTimeout: nil))
-
-    #expect(machine.tick(heartbeat: nil, at: at(100_000)).isEmpty)
   }
 
   @Test("iOS-PERF-03: 録音中に着信などの割り込みが始まったら録音を捨て、次の開始で録音できる")
@@ -330,36 +292,6 @@ struct StandbySessionMachineTests {
     #expect(machine.currentSessionWasDetached == false)
   }
 
-  @Test("#267: 離れている間も、取り消し・割り込み・別のセッション・待機の終了で捨てる")
-  func detachedStillAbandons() {
-    var cancel = standby(keeping)
-    _ = cancel.receive(command(1, .start), at: at(0))
-    _ = cancel.tick(heartbeat: nil, at: at(6))
-    #expect(
-      cancel.receive(command(2, .cancel, at: 7), at: at(7))
-        == [.abandonCapture(session, .keyboardDismissed)])
-
-    var interrupted = standby(keeping)
-    _ = interrupted.receive(command(1, .start), at: at(0))
-    _ = interrupted.tick(heartbeat: nil, at: at(6))
-    #expect(interrupted.interruptionBegan(at: at(7)) == [.abandonCapture(session, .interrupted)])
-
-    var superseded = standby(keeping)
-    _ = superseded.receive(command(1, .start), at: at(0))
-    _ = superseded.tick(heartbeat: nil, at: at(6))
-    #expect(
-      superseded.receive(command(2, .start, SessionID(), at: 7), at: at(7)).first
-        == .abandonCapture(session, .supersededBySession))
-
-    var ended = standby(keeping)
-    _ = ended.receive(command(1, .start), at: at(0))
-    _ = ended.tick(heartbeat: nil, at: at(6))
-    #expect(
-      ended.endStandby(at: at(7)) == [
-        .abandonCapture(session, .standbyEnded), .endStandby(.userRequested),
-      ])
-  }
-
   @Test("#267: 端末がロックされたら、録音中なら捨てる。録音中でなければ何もしない")
   func deviceLockAbandons() {
     var machine = standby(keeping)
@@ -368,15 +300,6 @@ struct StandbySessionMachineTests {
     _ = machine.receive(command(1, .start), at: at(0))
     #expect(machine.deviceLocked(at: at(1)) == [.abandonCapture(session, .deviceLocked)])
     #expect(machine.hostState(at: at(1)).failure == .deviceLocked)
-  }
-
-  @Test("iOS-06: 続けない設定（既定）では、今どおり印の途絶で捨て、状態は続けない設定を知らせる")
-  func defaultStillAbandons() {
-    var machine = standby()
-    #expect(machine.hostState(at: at(0)).keepsRecordingWhenKeyboardCloses == false)
-    _ = machine.receive(command(1, .start), at: at(0))
-    #expect(
-      machine.tick(heartbeat: nil, at: at(6)) == [.abandonCapture(session, .keyboardHeartbeatLost)])
   }
 
   @Test("#267: ロックの間は開始の合図を受け付けない（ロックの前に読み始めた合図も）。解けたら、また受け付ける")

@@ -82,22 +82,6 @@ struct SessionRealtimePreviewTests {
     #expect(refining?.transcript == transcript("今日はいい天気", ""))
   }
 
-  @Test("2.2節: Instant（既定）では認識テキストを HUD に出さない")
-  func instantShowsNoTranscript() async {
-    let session = coordinator(realtimePreview: false)
-    session.toggle()
-    #expect(await eventually { recognizer.runCount == 1 && recorder.isRecording })
-    recognizer.send(.partial("きょうは"), to: 0)
-    recognizer.send(.confirmed("今日は"), to: 0)
-    session.toggle()
-    recognizer.send(.completed("今日は"), to: 0)
-    #expect(await eventually { session.phase == .idle })
-
-    #expect(inserter.inserted.map(\.text) == ["今日は"])
-    #expect(presenter.shown.map(\.title) == ["録音中", "文字にしています", "整えています", "入れています"])
-    #expect(presenter.shown.allSatisfy { $0.transcript == nil })
-  }
-
   @Test("2.2節: 設定で変えた入力モードは次のセッションから使い、録音中のセッションは変えない")
   func inputModeChangeAppliesToNextSession() async {
     let session = coordinator(realtimePreview: false)

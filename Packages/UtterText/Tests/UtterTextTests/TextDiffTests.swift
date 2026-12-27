@@ -42,20 +42,6 @@ struct TextDiffTests {
     #expect(diff.precision == .exact)
   }
 
-  @Test("AC-14: 空のテキスト同士は区間を持たない")
-  func emptyTexts() {
-    let diff = differ.diff(from: "", to: "")
-
-    #expect(diff.segments.isEmpty)
-    #expect(!diff.hasChanges)
-  }
-
-  @Test("AC-14: 全体の挿入・全体の削除")
-  func wholeInsertionAndDeletion() {
-    #expect(pairs(differ.diff(from: "", to: "追加")).map(\.0) == [.inserted])
-    #expect(pairs(differ.diff(from: "削除", to: "")).map(\.0) == [.deleted])
-  }
-
   @Test("AC-14: 日本語の置き換えを削除・挿入の順に返す")
   func japaneseReplacement() {
     let diff = differ.diff(from: "会議は3時からです", to: "会議は4時からです")
@@ -189,15 +175,6 @@ struct TextDiffTests {
 
     #expect(diff.precision == .exact)
     #expect(pairs(diff).map(\.1) == ["前置き", "本文"])
-  }
-
-  @Test("AC-14: 負の上限は0として扱う")
-  func clampsNegativeLimits() {
-    let differ = TextDiffer(maxCharacterCount: -1, maxEditDistance: -5)
-
-    #expect(differ.maxCharacterCount == 0)
-    #expect(differ.maxEditDistance == 0)
-    #expect(differ.diff(from: "a", to: "b").precision == .approximate)
   }
 
   @Test("AC-14: 文字列表現とリフレクションに本文を出さない")

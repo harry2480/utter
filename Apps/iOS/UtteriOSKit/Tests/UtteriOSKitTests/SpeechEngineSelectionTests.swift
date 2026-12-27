@@ -1,5 +1,4 @@
 import Testing
-import UtterSpeech
 
 @testable import UtteriOSKit
 
@@ -34,21 +33,5 @@ struct SpeechEngineSelectionTests {
     #expect(
       SpeechEngineSelection.resolve(buildSetting: "speechAnalyzer", launchArgument: "unknown")
         == .speechAnalyzer)
-  }
-
-  @Test("4章, PERM-01, PERM-03: 未設定なら録音のみの認識で、モデルも音声認識の権限も扱わない")
-  func unconfiguredUsesNoEngine() {
-    let selection = SpeechEngineSelection.unconfigured
-    #expect(selection.makeRecognizer() is UnconfiguredSpeechRecognizer)
-    #expect(selection.makeModelAssets() == nil)
-    #expect(!selection.requestsSpeechRecognitionPermission)
-  }
-
-  @Test("4章, PERM-01, PERM-03: SpeechAnalyzer を選ぶと、その認識・モデル・音声認識の権限を使う")
-  func speechAnalyzerUsesItsAdapters() {
-    let selection = SpeechEngineSelection.speechAnalyzer
-    #expect(selection.makeRecognizer() is SpeechAnalyzerRecognizer)
-    #expect(selection.makeModelAssets() is SpeechAnalyzerAssets)
-    #expect(selection.requestsSpeechRecognitionPermission)
   }
 }

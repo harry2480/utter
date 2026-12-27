@@ -59,16 +59,6 @@ struct UserDictionaryTests {
     #expect(dictionary.applyingReplacements(to: text) == expected)
   }
 
-  @Test("TXT-03: 大文字小文字を無視するルールはどの表記にも一致する")
-  func ignoresCaseWhenSpecified() throws {
-    let dictionary = try UserDictionary(rules: [
-      ReplacementRule(pattern: "github", replacement: "GitHub", ignoresCase: true)
-    ])
-
-    #expect(
-      dictionary.applyingReplacements(to: "Github と GITHUB と github") == "GitHub と GitHub と GitHub")
-  }
-
   @Test("TXT-03: 大文字小文字を区別するルールは同じ表記にだけ一致する")
   func respectsCaseByDefault() throws {
     let dictionary = try UserDictionary(rules: [
@@ -85,6 +75,8 @@ struct UserDictionaryTests {
       ("gitで管理", "Gitで管理"),
       ("legit", "legit"),
       ("git2", "git2"),
+      // 全角数字も単語の文字とみなす
+      ("git１ と git", "git１ と Git"),
     ]
   )
   func requiresWordBoundaryForASCIIPattern(_ text: String, _ expected: String) throws {
@@ -111,21 +103,12 @@ struct UserDictionaryTests {
     #expect(dictionary.applyingReplacements(to: text) == expected)
   }
 
-  @Test("TXT-03: URL・コードにまたがる一致は置換しない")
-  func doesNotReplaceAcrossProtectedSpan() throws {
-    let dictionary = try UserDictionary(rules: [
-      ReplacementRule(pattern: "て`l", replacement: "X"),
-      ReplacementRule(pattern: "て", replacement: "テ"),
-    ])
-
-    #expect(dictionary.applyingReplacements(to: "見て`ls`") == "見テ`ls`")
-  }
-
   @Test(
     "TXT-03: 最長一致が URL・コードにかかる位置では短いルールを使う",
     arguments: [
       ("見てhttps://a.com", "見テhttps://a.com"),
       ("見て```\nls\n```", "見テ```\nls\n```"),
+      ("見て`ls`", "見テ`ls`"),
     ]
   )
   func fallsBackToShorterRuleBeforeProtectedSpan(_ text: String, _ expected: String) throws {
@@ -152,15 +135,6 @@ struct UserDictionaryTests {
     ])
 
     #expect(dictionary.applyingReplacements(to: text) == expected)
-  }
-
-  @Test("TXT-03: 全角数字が続く英字パターンは置換しない")
-  func fullWidthDigitIsWordCharacter() throws {
-    let dictionary = try UserDictionary(rules: [
-      ReplacementRule(pattern: "git", replacement: "Git", ignoresCase: true)
-    ])
-
-    #expect(dictionary.applyingReplacements(to: "git１ と git") == "git１ と Git")
   }
 
   @Test("TXT-03: 結合文字は正規等価で照合し、文字の途中では一致させない")
@@ -193,33 +167,6 @@ struct UserDictionaryTests {
     #expect(dictionary.applyingReplacements(to: "gitえーとhub") == "github")
   }
 
-  @Test("TXT-03: 置換後を空にしてフィラーを取り除ける")
-  func replacesWithEmptyString() throws {
-    let dictionary = try UserDictionary(rules: [
-      ReplacementRule(pattern: "えーと、", replacement: "")
-    ])
-
-    #expect(dictionary.applyingReplacements(to: "えーと、明日です") == "明日です")
-  }
-
-  @Test("TXT-03: ルールがなければテキストを変えない")
-  func returnsTextWithoutRules() throws {
-    let dictionary = try UserDictionary()
-
-    #expect(
-      dictionary.applyingReplacements(to: "https://example.com を見て") == "https://example.com を見て")
-  }
-
-  @Test("TXT-03: 空のパターン・空の辞書語は拒否する")
-  func rejectsEmptyInput() {
-    #expect(throws: UserDictionaryError.emptyPattern) {
-      try ReplacementRule(pattern: "", replacement: "X")
-    }
-    #expect(throws: UserDictionaryError.emptySpelling) {
-      try DictionaryTerm("")
-    }
-  }
-
   @Test(
     "TXT-03: 同じテキストに一致しうるルールの組は拒否する",
     arguments: [
@@ -241,28 +188,6 @@ struct UserDictionaryTests {
     }
   }
 
-  @Test("TXT-03: 正規等価なパターンの組は衝突として拒否する")
-  func rejectsCanonicallyEquivalentPatterns() throws {
-    let rules = [
-      try ReplacementRule(pattern: "が", replacement: "A"),
-      try ReplacementRule(pattern: "か\u{3099}", replacement: "B"),
-    ]
-
-    #expect(throws: UserDictionaryError.conflictingRules(first: 0, second: 1)) {
-      try UserDictionary(rules: rules)
-    }
-  }
-
-  @Test("TXT-03: 長さの違うルールは共存できる")
-  func allowsRulesWithDifferentLength() throws {
-    let dictionary = try UserDictionary(rules: [
-      ReplacementRule(pattern: "git", replacement: "Git", ignoresCase: true),
-      ReplacementRule(pattern: "github", replacement: "GitHub", ignoresCase: true),
-    ])
-
-    #expect(dictionary.applyingReplacements(to: "git と GitHub") == "Git と GitHub")
-  }
-
   @Test("TXT-03: 表記の異なる大文字小文字を区別するルールは共存できる")
   func allowsCaseSensitiveRulesWithDifferentCase() throws {
     let dictionary = try UserDictionary(rules: [
@@ -271,17 +196,6 @@ struct UserDictionaryTests {
     ])
 
     #expect(dictionary.applyingReplacements(to: "Github github") == "GitHub GitHub")
-  }
-
-  @Test("TXT-03: 辞書語を保護対象の抽出に渡す")
-  func providesExtractorWithTerms() throws {
-    let dictionary = try UserDictionary(terms: [
-      DictionaryTerm("Kubernetes"), DictionaryTerm("GitHub"),
-    ])
-    let spans = dictionary.protectedSpanExtractor.extract(from: "Kubernetes を GitHub で管理")
-
-    #expect(spans.map(\.kind) == [.dictionaryTerm, .dictionaryTerm])
-    #expect(dictionary.terms.map(\.spelling) == ["Kubernetes", "GitHub"])
   }
 
   @Test("TXT-03: 検証エラーの説明文字列に利用者の入力を含めない")

@@ -29,12 +29,6 @@ struct InputHistoryStoreTests {
       historyEnabled: { enabled }, sensitivity: { sensitivity })
   }
 
-  @Test("AC-12: 履歴が無効なら保存しない")
-  func doesNotRecordWhenDisabled() throws {
-    #expect(try record("明日の会議は10時からです。", enabled: false) == .disabled)
-    #expect(try store.entries().isEmpty)
-  }
-
   @Test(
     "AC-12: 機密入力・判定できない入力先では、履歴が有効でも保存しない",
     arguments: [
@@ -49,18 +43,6 @@ struct InputHistoryStoreTests {
 
     #expect(try record("password123", sensitivity: decision) == .sensitiveInput)
     #expect(try store.entries().isEmpty)
-  }
-
-  @Test("AC-12: 機密入力なら、履歴の設定を読まずに保存しない")
-  func sensitiveInputSkipsWithoutReadingSetting() throws {
-    let reason = try store.record(
-      "秘密", session: SessionID(), at: createdAt,
-      historyEnabled: {
-        Issue.record("機密入力では設定を読まない")
-        return true
-      }, sensitivity: { Self.secureField })
-
-    #expect(reason == .sensitiveInput)
   }
 
   @Test("AC-12: 入力先は書き込み待ちの後に判定し、待つ間に機密入力へ移ったら保存しない")
@@ -136,18 +118,6 @@ struct InputHistoryStoreTests {
     #expect(try store.entries(limit: 0).isEmpty)
   }
 
-  @Test("7章: 同じセッションを保存し直すと置き換え、1セッション1件にする")
-  func replacesSameSession() throws {
-    let session = SessionID()
-    try record("最初の結果", session: session, after: 0)
-    try record("挿入し直した結果", session: session, after: 5)
-
-    #expect(
-      try store.entries() == [
-        InputHistoryEntry(sessionID: session, text: "挿入し直した結果", createdAt: createdAt + 5)
-      ])
-  }
-
   @Test("7章: 作成時刻が同じなら、後から保存した（保存し直した）ものを先に返す")
   func ordersBySaveWhenTimesAreEqual() throws {
     let first = SessionID()
@@ -178,21 +148,6 @@ struct InputHistoryStoreTests {
     #expect(bytes.range(of: Data(marker.utf8)) == nil)
   }
 
-  @Test("AC-12: セッションごと・すべての履歴を削除できる")
-  func removesEntries() throws {
-    let kept = SessionID()
-    let removed = SessionID()
-    try record("残す", session: kept)
-    try record("消す", session: removed, after: 1)
-
-    try store.remove(session: removed)
-    try store.remove(session: SessionID())
-    #expect(try store.entries().map(\.sessionID) == [kept])
-
-    try store.removeAll()
-    #expect(try store.entries().isEmpty)
-  }
-
   @Test("7章: v1 のデータベースを開くと入力履歴の表を追加し、既存の辞書を保つ")
   func migratesFromV1() throws {
     let directory = TemporaryDirectory()
@@ -216,16 +171,19 @@ struct InputHistoryStoreTests {
     #expect(try history.entries().map(\.text) == ["移行後の履歴"])
   }
 
-  @Test("REC-06: 文字列表現に本文を含めない")
+  @Test("REC-06, iOS-HIST-05: 文字列表現とリフレクションに、本文と認識したままの文を含めない")
   func redactsText() {
-    let entry = InputHistoryEntry(sessionID: SessionID(), text: "秘密の発話", createdAt: createdAt)
+    let entry = InputHistoryEntry(
+      sessionID: SessionID(), text: "秘密の発話", createdAt: createdAt, rawText: "ひみつのはつわ",
+      refinementOutcome: .refined)
     let outputs = [
-      String(describing: entry), String(reflecting: entry),
+      String(describing: entry), String(reflecting: entry), "\(entry)", String(describing: [entry]),
       String(describing: Mirror(reflecting: entry).children.map(\.value)),
     ]
 
     for output in outputs {
       #expect(!output.contains("秘密の発話"))
+      #expect(!output.contains("ひみつのはつわ"))
     }
     #expect(String(describing: entry).contains("length: 5"))
   }

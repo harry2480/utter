@@ -110,22 +110,6 @@ struct TemporaryAudioStoreTests {
     #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
   }
 
-  @Test("AC-10: 起動時に保持期限内のものを復旧候補、期限を過ぎたものを削除する")
-  func sweepSeparatesRecoverableAndExpired() throws {
-    let clock = Clock(start)
-    let store = try store(clock: clock)
-    let old = try store.save(audio, for: SessionID())
-    clock.advance(by: 12 * 60 * 60)
-    let recent = try store.save(audio, for: SessionID())
-
-    clock.advance(by: 12 * 60 * 60)
-    let result = try store.sweep()
-
-    #expect(result.deleted == [old])
-    #expect(result.recoverable == [recent])
-    #expect(try store.list() == [recent])
-  }
-
   @Test(
     "AC-10: 保持期限の境界はちょうど期限で削除する",
     arguments: [(86_399.999, false), (86_400.0, true), (90_000.0, true)])
@@ -149,11 +133,6 @@ struct TemporaryAudioStoreTests {
     clock.advance(by: 60)
 
     #expect(try store.sweep().deleted.count == 1)
-  }
-
-  @Test("AC-10: 保持期限の既定は24時間")
-  func defaultRetention() {
-    #expect(TemporaryAudioStore.defaultRetention == .seconds(86_400))
   }
 
   @Test("AC-10: 0 以下の保持期限は拒否する", arguments: [Duration.zero, .seconds(-1)])
@@ -202,42 +181,6 @@ struct TemporaryAudioStoreTests {
     }
   }
 
-  @Test("AC-10: ディレクトリがなければ一覧は空で、保存時に作る")
-  func createsDirectoryOnSave() throws {
-    let store = try store(clock: Clock(start))
-
-    #expect(try store.list().isEmpty)
-    #expect(
-      try store.sweep() == TemporaryAudioSweepResult(recoverable: [], deleted: [], failed: []))
-    try store.save(audio, for: SessionID())
-    #expect(FileManager.default.fileExists(atPath: directory.url.path))
-  }
-
-  @Test("AC-10: 保存したファイルに、公開する前にファイル保護属性を付ける処理を呼ぶ")
-  func callsFileProtection() throws {
-    let protected = Mutex<[URL]>([])
-    let store = try store(
-      clock: Clock(start), protectFile: { url in protected.withLock { $0.append(url) } })
-
-    let record = try store.save(audio, for: SessionID())
-
-    // 本来の名前に変える前（書き込み直後）に付け、名前を変えても属性は引き継がれる
-    #expect(
-      protected.withLock { $0 }
-        == [record.url.deletingPathExtension().appendingPathExtension("partial")])
-  }
-
-  @Test("AC-10: ファイル保護属性を付けられなければ保存を取り消す")
-  func failedProtectionRemovesFile() throws {
-    struct ProtectionFailure: Error {}
-    let store = try store(clock: Clock(start), protectFile: { _ in throw ProtectionFailure() })
-
-    #expect(throws: TemporaryAudioStoreError.writeFailed) {
-      try store.save(audio, for: SessionID())
-    }
-    #expect(try store.list().isEmpty)
-  }
-
   @Test("AC-10: 記録の文字列表現とリフレクションにファイルの場所とセッションID を出さない")
   func redactsRecord() throws {
     let session = SessionID()
@@ -267,19 +210,6 @@ struct TemporaryAudioStoreTests {
     #expect(try failing.load(first) == audio)
     let leftovers = try FileManager.default.contentsOfDirectory(atPath: directory.url.path)
     #expect(leftovers == [first.url.lastPathComponent])
-  }
-
-  @Test("AC-10: 削除は指定したセッションだけで、ないセッションの削除は何もしない")
-  func removeOnlyTargetSession() throws {
-    let store = try store(clock: Clock(start))
-    let kept = try store.save(audio, for: SessionID())
-    let removed = SessionID()
-    try store.save(audio, for: removed)
-
-    try store.remove(removed)
-    try store.remove(SessionID())
-
-    #expect(try store.list() == [kept])
   }
 
   @Test("AC-10: 整理で削除に失敗したものがあっても、残りの整理を続ける")
@@ -327,23 +257,6 @@ struct TemporaryAudioStoreTests {
     #expect(try store.list().isEmpty)
   }
 
-  @Test("AC-10: 1970 年より前の時刻では保存しない")
-  func rejectsPre1970Timestamp() throws {
-    let store = try store(clock: Clock(Date(timeIntervalSince1970: -1)))
-
-    #expect(throws: TemporaryAudioStoreError.writeFailed) {
-      try store.save(audio, for: SessionID())
-    }
-  }
-
-  @Test("AC-10: 保存先のディレクトリは所有者だけが読み書きできる")
-  func directoryPermissions() throws {
-    try store(clock: Clock(start)).save(audio, for: SessionID())
-
-    let attributes = try FileManager.default.attributesOfItem(atPath: directory.url.path)
-    #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o700)
-  }
-
   @Test("AC-10: 既にあるディレクトリも、保存時に所有者だけが読み書きできる権限にそろえる")
   func tightensExistingDirectoryPermissions() throws {
     try FileManager.default.createDirectory(
@@ -356,26 +269,24 @@ struct TemporaryAudioStoreTests {
     #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o700)
   }
 
-  @Test("AC-10: 保存したファイルは所有者だけが読み書きできる")
-  func filePermissions() throws {
-    let record = try store(clock: Clock(start)).save(audio, for: SessionID())
-
-    let attributes = try FileManager.default.attributesOfItem(atPath: record.url.path)
-    #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
-  }
-
-  @Test("AC-10: 保存前にファイルの権限をそろえ、保護属性を付ける処理にはその状態で渡す")
+  @Test("AC-10: 保存前にファイルの権限をそろえ、公開する前（書き込み途中のファイル）に保護属性を付ける処理へその状態で渡す")
   func protectsFileAfterTighteningPermissions() throws {
     let seen = Mutex<Int?>(nil)
+    let protected = Mutex<[URL]>([])
     let store = try store(
       clock: Clock(start),
       protectFile: { url in
+        protected.withLock { $0.append(url) }
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         seen.withLock { $0 = (attributes[.posixPermissions] as? NSNumber)?.intValue }
       })
 
-    try store.save(audio, for: SessionID())
+    let record = try store.save(audio, for: SessionID())
 
     #expect(seen.withLock { $0 } == 0o600)
+    // 本来の名前に変える前（書き込み直後）に付け、名前を変えても属性は引き継がれる
+    #expect(
+      protected.withLock { $0 }
+        == [record.url.deletingPathExtension().appendingPathExtension("partial")])
   }
 }

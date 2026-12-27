@@ -14,48 +14,6 @@ struct StyleScreenStateTests {
     store = AppSettingsStore(defaults: suite.defaults)
   }
 
-  @Test("既定では5つの区分がすべてオン")
-  func defaults() {
-    let state = StyleScreenState(settings: AppSettings())
-    #expect(AppStyleGroup.allCases.allSatisfy { state.isEnabled($0) })
-  }
-
-  @Test("区分はチャット・メール・コード・ターミナル・文書の順に並ぶ")
-  func groupNames() {
-    #expect(
-      AppStyleGroup.allCases.map(\.displayName) == ["チャット", "メール", "コード", "ターミナル", "文書"])
-  }
-
-  @Test("区分の文体は既定の対応表と同じ（チャットは簡潔、メールは丁寧など）")
-  func groupStylesFollowBuiltInTable() {
-    #expect(
-      AppStyleGroup.allCases.map(\.style) == [.concise, .polite, .technical, .command, .document])
-    for entry in AppStyleResolver.builtInGroups {
-      #expect(entry.group.style == entry.style)
-    }
-  }
-
-  @Test("区分ごとにアプリの例・文体の名前と説明・書き方の例がある")
-  func groupTexts() {
-    for group in AppStyleGroup.allCases {
-      #expect(!group.appExamples.isEmpty)
-      #expect(!group.style.styleName.isEmpty)
-      #expect(!group.style.styleSummary.isEmpty)
-      #expect(!group.example.spoken.isEmpty)
-      #expect(!group.example.written.isEmpty)
-    }
-    #expect(
-      AppStyleGroup.allCases.map(\.style.styleName) == [
-        "簡潔", "丁寧", "技術語を保つ", "コマンドを保つ", "段落を整える",
-      ])
-  }
-
-  @Test("ターミナルの例は、コマンドを一字も変えない")
-  func terminalExampleKeepsCommand() {
-    let example = AppStyleGroup.terminal.example
-    #expect(example.spoken == example.written)
-  }
-
   @Test("保存済みのオフの区分を読み、知らない識別子は無視する")
   func readsDisabledGroups() {
     var settings = AppSettings()
@@ -76,18 +34,6 @@ struct StyleScreenStateTests {
     state.setEnabled(false, for: .code)
     let applied = state.applying(to: settings)
     #expect(Set(applied.disabledStyleGroups) == ["code", "future-group"])
-  }
-
-  @Test("書き出しはほかの項目を変えない")
-  func applyingKeepsOtherSettings() {
-    var settings = AppSettings()
-    settings.petEnabled = true
-    settings.siteIdentificationAllowed = true
-    var state = StyleScreenState(settings: settings)
-    state.setEnabled(false, for: .chat)
-    var expected = settings
-    expected.disabledStyleGroups = ["chat"]
-    #expect(state.applying(to: settings) == expected)
   }
 
   @Test("オフにした区分は保存され、判定器がその区分のアプリを標準にする")

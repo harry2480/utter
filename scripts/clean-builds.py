@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""使っていない worktree のビルド結果（build/ と Swift Package の .build/）と、実体のないアプリの登録を片付ける。
+"""使っていないビルド結果（build/ と Swift Package の .build/）と、実体のないアプリの登録を片付ける。
 
 使い方:
   python3 scripts/clean-builds.py            # 消す対象を表示する（消さない）
   python3 scripts/clean-builds.py --delete   # 完全に削除する（ゴミ箱に入らない）
   python3 scripts/clean-builds.py --daily    # --delete と同じ。その日に実行済みなら何もしない（自動の実行用）
 
-消すのは、3日以上ビルドしていない worktree のビルド結果だけ。コード・コミット・worktree 自体は消さない。
-元のフォルダと local/device-build の分は、署名の期限の確認と実機用のビルドに使うため残す。
+消すのは、3日以上ビルドしていない場所（元のフォルダと各 worktree）のビルド結果だけ。コード・コミット・worktree 自体は消さない。
+iOS の署名の失効日を読むファイル（KEPT_FILES）は、消さずに残す。
 確かめられないとき（git・lsof の失敗、読めないファイル）は、消さずに残す。
 """
 
@@ -22,7 +22,8 @@ from datetime import date
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-KEPT_BRANCH = "refs/heads/local/device-build"
+# 消さずに残すファイル。scripts/resign-all.sh が、iOS の署名の失効日をここから読む
+KEPT_FILES = ("build/device/Build/Products/Debug-iphoneos/utter.app/embedded.mobileprovision",)
 BUILD_PATTERNS = ("build", ".build", "Packages/*/.build", "Apps/*/*/.build", "Verification/*/.build")
 APP_NAME = "utter.app"
 LSREGISTER = ("/System/Library/Frameworks/CoreServices.framework/Frameworks/"
@@ -67,19 +68,47 @@ def open_paths():
     return paths
 
 
-def newest_and_size(directory):
-    """中で最も新しい更新時刻と、使っている容量。読めないものがあれば例外にする"""
+def kept_files(root):
+    """残すファイルのうち、実際にあるもの（リンクは残さない）"""
+    return {str(root / name) for name in KEPT_FILES if (root / name).is_file() and not (root / name).is_symlink()}
+
+
+def newest_and_size(directory, kept=()):
+    """消すものの中で最も新しい更新時刻と、その容量。読めないものがあれば例外にする。
+
+    残すファイルは数えない。前の片付けで残ったフォルダは更新時刻が新しくなるため、時刻はファイルだけで見る"""
     def fail(error):
         raise error
 
-    status = os.lstat(directory)
-    newest, size = status.st_mtime, 0
+    newest = size = 0
     for parent, directories, files in os.walk(directory, onerror=fail):
         for name in directories + files:
-            status = os.lstat(os.path.join(parent, name))
-            newest = max(newest, status.st_mtime)
+            path = os.path.join(parent, name)
+            if path in kept:
+                continue
+            status = os.lstat(path)
             size += status.st_blocks * 512
+            if name in files:
+                newest = max(newest, status.st_mtime)
     return newest, size
+
+
+def remove_tree(directory, kept):
+    """フォルダを消す。残すファイルが中にあれば、そのファイルと、そこまでのフォルダだけを残す"""
+    inside = [path for path in kept if path.startswith(f"{directory}/")]
+    if not inside:
+        shutil.rmtree(directory)
+        return
+    for parent, directories, files in os.walk(directory, topdown=False):
+        for name in files:
+            if os.path.join(parent, name) not in inside:
+                os.unlink(os.path.join(parent, name))
+        for name in directories:
+            path = os.path.join(parent, name)
+            if os.path.islink(path):
+                os.unlink(path)
+            elif not any(kept_path.startswith(f"{path}/") for kept_path in inside):
+                os.rmdir(path)
 
 
 def build_directories(root):
@@ -87,13 +116,9 @@ def build_directories(root):
     return sorted(path for pattern in BUILD_PATTERNS for path in root.glob(pattern))
 
 
-def reason_to_keep(worktree, directories, is_main, opened, limit):
-    """(残す理由, 容量)。消してよければ理由は None"""
+def reason_to_keep(worktree, directories, kept, opened, limit):
+    """(残す理由, 容量)。消してよければ理由は None。消すものがなければ理由は空文字"""
     root = worktree["path"]
-    if is_main:
-        return "元のフォルダ", 0
-    if worktree.get("branch") == KEPT_BRANCH or root.name == "device-build":
-        return "実機用のビルド", 0
     if "locked" in worktree:
         return "worktree がロックされている", 0
     # 途中のフォルダがリンクのときも、worktree の外を消さないように残す
@@ -104,10 +129,12 @@ def reason_to_keep(worktree, directories, is_main, opened, limit):
         if run("git", "-C", str(root), "ls-files", "--", *(str(path.relative_to(root)) for path in directories)):
             return "git で管理しているファイルがある", 0
         for path in directories:
-            path_newest, path_size = newest_and_size(path)
+            path_newest, path_size = newest_and_size(path, kept)
             newest, size = max(newest, path_newest), size + path_size
     except (OSError, subprocess.CalledProcessError) as error:
         return f"確かめられない（{type(error).__name__}）", 0
+    if not newest:
+        return "", 0
     if newest > limit:
         return "最近使った", size
     prefixes = tuple(f"{path.resolve()}/" for path in directories)
@@ -117,22 +144,23 @@ def reason_to_keep(worktree, directories, is_main, opened, limit):
 
 
 def clean_builds(worktrees, opened, limit, delete):
-    """消した（消す）容量の合計と、失敗の数を返す。1つでも最近使っていれば、その worktree の分は全部残す"""
+    """消した（消す）容量の合計と、失敗の数を返す。1つでも最近使っていれば、その場所の分は全部残す"""
     total = failures = 0
-    for index, worktree in enumerate(worktrees):
+    for worktree in worktrees:
         root = worktree["path"]
         directories = build_directories(root)
         if not directories:
             continue
-        # git worktree list の先頭は、必ず元のフォルダ
-        reason, size = reason_to_keep(worktree, directories, index == 0, opened, limit)
-        if reason:
-            print(f"残す: {root}（{reason}）")
+        kept = kept_files(root)
+        reason, size = reason_to_keep(worktree, directories, kept, opened, limit)
+        if reason is not None:
+            if reason:
+                print(f"残す: {root}（{reason}）")
             continue
         if delete:
             try:
                 for path in directories:
-                    shutil.rmtree(path)
+                    remove_tree(str(path), kept)
             except OSError as error:
                 print(f"失敗: {root}（{type(error).__name__}）", file=sys.stderr)
                 failures += 1
@@ -208,7 +236,7 @@ def positive_int(text):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="使っていない worktree のビルド結果と、実体のないアプリの登録を片付ける")
+    parser = argparse.ArgumentParser(description="使っていないビルド結果と、実体のないアプリの登録を片付ける")
     parser.add_argument("--days", type=positive_int, default=3, help="この日数ビルドしていなければ消す（既定は3）")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--delete", action="store_true", help="完全に削除する（付けなければ表示だけ）")

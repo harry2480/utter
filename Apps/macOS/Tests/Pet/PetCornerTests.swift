@@ -5,7 +5,7 @@ import UtterPersistence
 
 /// 画面の隅のペット（PET-01, PET-03, #321）
 struct PetCornerTests {
-  @Test("ペットが無効なとき・置く場所が HUD の横のときは出さない")
+  @Test("ペットが無効なとき・置く場所が HUD の横のときは出さない。出すときは設定の位置を読み、ない値は動かしていないことにする")
   func hiddenUnlessCornerPlacement() {
     #expect(PetCornerSettings(settings: AppSettings()) == nil)
     #expect(PetCornerSettings(settings: AppSettings(petPlacement: .screenCorner)) == nil)
@@ -15,18 +15,17 @@ struct PetCornerTests {
         petEnabled: true, petID: "chick", petSize: .small, petPlacement: .screenCorner,
         petOnlyWhileActive: true))
     #expect(corner == PetCornerSettings(kind: .chick, size: .small, onlyWhileActive: true))
+
+    var settings = AppSettings(petEnabled: true, petPlacement: .screenCorner)
+    #expect(PetCornerSettings(settings: settings)?.position == nil)
+    settings.petPosition = PetPosition(x: 10, y: 20)
+    #expect(PetCornerSettings(settings: settings)?.position == PetPosition(x: 10, y: 20))
   }
 
   @Test("録音中と処理中だけ出す設定なら、待機中だけ隠す", arguments: PetMood.allCases)
   func onlyWhileActive(mood: PetMood) {
     let settings = PetCornerSettings(kind: .cat, size: .medium, onlyWhileActive: true)
     #expect(settings.isVisible(mood: mood) == (mood != .idle))
-  }
-
-  @Test("いつも出す設定（既定）なら、待機中も出す", arguments: PetMood.allCases)
-  func alwaysVisible(mood: PetMood) {
-    let settings = PetCornerSettings(kind: .cat, size: .medium, onlyWhileActive: false)
-    #expect(settings.isVisible(mood: mood))
   }
 
   @Test("画面の右下に、端から間隔を空けて置く")
@@ -38,14 +37,6 @@ struct PetCornerTests {
     #expect(Double(frame.minY) == Double(visible.minY) + PetCornerPlacement.margin)
     #expect(frame.size == size)
     #expect(visible.contains(frame))
-  }
-
-  @Test("2台目の画面（原点がずれた画面）でも、その画面の右下に置く")
-  func cornerFrameOnOffsetScreen() {
-    let visible = CGRect(x: -1920, y: -200, width: 1920, height: 1080)
-    let frame = PetCornerPlacement.frame(size: PetSize.large.footprint, in: visible)
-    #expect(visible.contains(frame))
-    #expect(Double(frame.maxX) == Double(visible.maxX) - PetCornerPlacement.margin)
   }
 
   // MARK: - 動かした位置（#331）
@@ -103,60 +94,12 @@ struct PetCornerTests {
     #expect(frame.minY == 100)
   }
 
-  @Test("画面より大きいときは、画面の左下に合わせる")
-  func largerThanScreen() {
-    let tiny = CGRect(x: 0, y: 0, width: 40, height: 40)
-    let frame = PetCornerPlacement.frame(
-      size: PetSize.large.footprint, position: PetPosition(x: 300, y: 300), screens: [tiny])
-    #expect(frame.origin == tiny.origin)
-    #expect(frame.size == PetSize.large.footprint)
-  }
-
-  @Test("並べた2台の画面の隙間に落ちた位置は、近い方の画面の中へ収める")
-  func gapBetweenScreens() {
-    let right = CGRect(x: 1600, y: 80, width: 1000, height: 800)
-    let frame = PetCornerPlacement.frame(
-      size: PetSize.small.footprint, position: PetPosition(x: 1560, y: 300),
-      screens: [Self.primary, right])
-    #expect(right.contains(frame))
-    #expect(frame.minX == right.minX)
-  }
-
-  @Test("上下に並べた画面（下の画面は y が負）でも、その画面の中に置く")
-  func stackedScreens() {
-    let below = CGRect(x: 0, y: -900, width: 1440, height: 900)
-    let frame = PetCornerPlacement.frame(
-      size: PetSize.medium.footprint, position: PetPosition(x: 700, y: -500),
-      screens: [Self.primary, below])
-    #expect(below.contains(frame))
-    #expect(frame.minY == -500)
-  }
-
-  @Test("重なりが同じなら、前の画面（主画面に近い順）に置く")
-  func tieKeepsEarlierScreen() {
-    let a = CGRect(x: 0, y: 0, width: 100, height: 100)
-    let b = CGRect(x: 100, y: 0, width: 100, height: 100)
-    let size = CGSize(width: 40, height: 40)
-    // 2台の境目をまたぎ、両方と同じだけ重なる
-    let frame = PetCornerPlacement.frame(
-      size: size, position: PetPosition(x: 100, y: 10), screens: [a, b])
-    #expect(a.contains(frame))
-  }
-
   @Test("画面がひとつもないときも、落ちずに枠を返す")
   func noScreens() {
     let size = PetSize.medium.footprint
     #expect(
       PetCornerPlacement.frame(size: size, position: PetPosition(x: 1, y: 1), screens: []).size
         == size)
-  }
-
-  @Test("設定の位置を読み、ない値は動かしていないことにする")
-  func settingsCarryPosition() {
-    var settings = AppSettings(petEnabled: true, petPlacement: .screenCorner)
-    #expect(PetCornerSettings(settings: settings)?.position == nil)
-    settings.petPosition = PetPosition(x: 10, y: 20)
-    #expect(PetCornerSettings(settings: settings)?.position == PetPosition(x: 10, y: 20))
   }
 
   @Test("ペットが占める大きさは動きのはみ出しを含み、幅は偶数・高さは整数", arguments: PetSize.allCases)

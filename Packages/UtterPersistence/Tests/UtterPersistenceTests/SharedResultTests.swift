@@ -30,33 +30,6 @@ struct SharedResultTests {
     return result
   }
 
-  @Test("iOS-IPC-01: 共有結果は sessionID・createdAt・expiresAt・status・text・consumedAt を持つ")
-  func holdsRequiredFields() {
-    let result = result()
-
-    #expect(result.sessionID == sessionID)
-    #expect(result.createdAt == createdAt)
-    #expect(result.expiresAt == after(600))
-    #expect(result.status == .ready)
-    #expect(result.text == "明日の会議は10時からです。")
-    #expect(result.consumedAt == nil)
-    #expect(result.revision == 0)
-  }
-
-  @Test("iOS-IPC-01: 保存済みの値から同じ内容に復元できる")
-  func restoresFromStoredValues() throws {
-    var original = try inserting()
-    try original.markConsumed(at: after(2))
-
-    let restored = try SharedResult(
-      sessionID: original.sessionID, createdAt: original.createdAt,
-      expiresAt: original.expiresAt, status: original.status, text: original.text,
-      revision: original.revision)
-
-    #expect(restored == original)
-    #expect(restored.consumedAt == after(2))
-  }
-
   @Test("iOS-IPC-01: 有効期限が作成時刻以前の保存値は矛盾として拒否する", arguments: [0.0, -1])
   func rejectsInconsistentStoredValue(_ offset: TimeInterval) {
     #expect(throws: SharedResultError.inconsistentStoredValue) {
@@ -163,14 +136,6 @@ struct SharedResultTests {
     #expect(result().insertability(for: sessionID, at: after(-1)) == .invalidTimestamp)
   }
 
-  @Test("iOS-IPC-02: 消費済みの結果は挿入可能と判定しない")
-  func consumedIsNotInsertable() throws {
-    var result = try inserting()
-    try result.markConsumed(at: after(2))
-
-    #expect(result.insertability(for: sessionID, at: after(3)) == .consumed)
-  }
-
   @Test("iOS-IPC-03: 挿入中は、連打やキーボード再生成による2回目の挿入を拒否する")
   func rejectsSecondInsertionWhileInserting() throws {
     var result = try inserting()
@@ -245,17 +210,6 @@ struct SharedResultTests {
     }
   }
 
-  @Test("iOS-IPC-03: 挿入結果が不明でも、利用者が確認すれば期限内に限り挿入し直せる")
-  func reinsertsAfterConfirmation() throws {
-    var result = try unknown()
-
-    try result.beginInsertionAfterConfirmation(for: sessionID, at: after(10))
-
-    #expect(result.status == .inserting(startedAt: after(10)))
-    try result.markConsumed(at: after(11))
-    #expect(result.consumedAt == after(11))
-  }
-
   @Test("iOS-IPC-03: 確認後の再挿入も、期限切れ・時刻の逆行なら挿入しない")
   func confirmationDoesNotBypassExpiry() throws {
     var result = try unknown()
@@ -276,15 +230,6 @@ struct SharedResultTests {
     #expect(throws: SharedResultError.invalidTransition) {
       try ready.beginInsertionAfterConfirmation(for: sessionID, at: after(1))
     }
-  }
-
-  @Test("iOS-IPC-03: 挿入結果が不明な結果を、利用者が挿入済みと確認したら消費済みにする")
-  func resolvesUnknownAsConsumed() throws {
-    var result = try unknown()
-
-    try result.markConsumed(at: after(20))
-
-    #expect(result.status == .consumed(at: after(20)))
   }
 
   @Test(

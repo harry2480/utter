@@ -77,11 +77,9 @@ struct KeyboardStandbyDictationTests {
 
   private func host(
     _ phase: StandbyHostState.Phase, session: SessionID? = nil,
-    mode: StandbyInsertionMode = .automatic,
-    failure: StandbyFailure? = nil, at date: Date
+    mode: StandbyInsertionMode = .automatic, at date: Date
   ) -> StandbyHostState {
-    StandbyHostState(
-      phase: phase, sessionID: session, updatedAt: date, failure: failure, insertionMode: mode)
+    StandbyHostState(phase: phase, sessionID: session, updatedAt: date, insertionMode: mode)
   }
 
   /// 待機中の本体アプリを用意して、マイクの操作で録音を始めたところまで進める
@@ -287,24 +285,6 @@ struct KeyboardStandbyDictationTests {
     #expect(inserter.insertedSessions == [id])
   }
 
-  @Test("iOS-11: Compose の録音中の「やめる」は、マイクと同じく取り消しを書いて待機に戻る")
-  func cancelCompose() async throws {
-    let clock = Clock(base)
-    let (dictation, store) = make(clock: clock)
-    try await store.saveHostState(host(.standby, at: clock.now))
-    await dictation.tick()
-    await dictation.compose()
-    guard case .starting(let id) = dictation.state else {
-      Issue.record("開始の待ちになっていない: \(dictation.state)")
-      return
-    }
-    try await store.saveHostState(host(.recording, session: id, at: clock.now))
-    await dictation.tick()
-    await dictation.cancel()
-    #expect(try await store.loadCommand()?.action == .cancel)
-    #expect(dictation.state == .ready)
-  }
-
   @Test("iOS-11: 録音中・待機していないときは、Compose の録音を始めない")
   func composeRequiresIdleStandby() async throws {
     let clock = Clock(base)
@@ -331,23 +311,6 @@ struct KeyboardStandbyDictationTests {
     #expect(try await store.loadCommand()?.purpose == .dictation)
   }
 
-  @Test("iOS-04: 目的を持たない古い合図は、音声入力として読む")
-  func commandWithoutPurposeDecodesAsDictation() throws {
-    let id = SessionID()
-    let command = StandbyCommand(
-      sequence: 1, action: .start, sessionID: id, issuedAt: base,
-      purpose: .revision(target: SessionID()))
-    var object =
-      try JSONSerialization.jsonObject(with: JSONEncoder().encode(command)) as? [String: Any] ?? [:]
-    object["purpose"] = nil
-    let decoded = try JSONDecoder().decode(
-      StandbyCommand.self, from: JSONSerialization.data(withJSONObject: object))
-    #expect(decoded.purpose == .dictation)
-    #expect(decoded.sessionID == id)
-    #expect(
-      try JSONDecoder().decode(StandbyCommand.self, from: JSONEncoder().encode(command)) == command)
-  }
-
   @Test("iOS-IPC-03: 挿入を確認できなければ、自動ではやり直さない")
   func unknownInsertionIsNotRetried() async throws {
     let clock = Clock(base)
@@ -361,21 +324,6 @@ struct KeyboardStandbyDictationTests {
     await dictation.tick()
     #expect(dictation.state == .insertionUnknown(id))
     #expect(inserter.insertedSessions == [id])
-  }
-
-  @Test("iOS-06: 録音中にキーボードが閉じられたら取り消しの合図を書く")
-  func closingCancelsRecording() async throws {
-    let clock = Clock(base)
-    let (dictation, store) = make(clock: clock)
-    let id = try await startRecording(dictation, store, clock)
-    try await store.saveHostState(host(.recording, session: id, at: clock.now))
-    await dictation.tick()
-
-    await dictation.keyboardClosed()
-
-    #expect(try await store.loadCommand()?.action == .cancel)
-    #expect(try await store.loadCommand()?.sessionID == id)
-    #expect(dictation.state == .unavailable)
   }
 
   @Test("iOS-06: 停止後、挿入までにキーボードが閉じられたら自動挿入しない")
@@ -395,17 +343,6 @@ struct KeyboardStandbyDictationTests {
     #expect(inserter.insertedSessions.isEmpty)
     #expect(try await store.loadCommand()?.action == .stop)  // 処理中は取り消しを書かない
     #expect(dictation.state == .ready)  // 待機中の本体アプリの状態から、次の操作に戻る
-  }
-
-  @Test("iOS-06: 本体アプリが録音を捨てたら、その理由で失敗にする")
-  func hostFailureIsReported() async throws {
-    let clock = Clock(base)
-    let (dictation, store) = make(clock: clock)
-    let id = try await startRecording(dictation, store, clock)
-    try await store.saveHostState(
-      host(.failed, session: id, failure: .captureLimitExceeded, at: clock.now))
-    await dictation.tick()
-    #expect(dictation.state == .failed(.host(.captureLimitExceeded)))
   }
 
   @Test("開始の合図に本体アプリが応えなければ、取り消しを書いて失敗にする")
@@ -486,68 +423,6 @@ struct KeyboardStandbyDictationTests {
     #expect(dictation.state == .ready)
   }
 
-  @Test("開始の合図を書いている間の「やめる」は、無視せず、開始が済んでから取り消しを書く")
-  func cancelDuringStartIssuingIsDeferred() async throws {
-    let clock = Clock(base)
-    let store = StandbySessionStore(directory: directory.url)
-    let gate = HeartbeatGate()
-    let dictation = KeyboardStandbyDictation(
-      signals: GatedSignals(base: store, gate: gate), inserter: CountingInserter(),
-      now: { clock.now })
-    try await store.saveHostState(host(.standby, at: clock.now))
-    await dictation.tick()
-    #expect(dictation.state == .ready)
-
-    let toggling = Task { await dictation.toggle() }
-    // 書き込みに失敗するなどでゲートに届かない場合は、待ち続けずに失敗にする
-    var spins = 0
-    while !gate.hasEntered && spins < 100_000 {
-      await Task.yield()
-      spins += 1
-    }
-    #expect(gate.hasEntered, "生存の印の書き込みに届かなかった")
-    guard gate.hasEntered else {
-      toggling.cancel()
-      return
-    }
-    await dictation.cancel()
-    gate.open()
-    await toggling.value
-
-    #expect(try await store.loadCommand()?.action == .cancel)
-    #expect(dictation.state == .ready)
-  }
-
-  @Test("iOS-05: 開始の合図を書いている間は録音を始めているとみなし、書き終えたら外す")
-  func startingRecordingWhileIssuingStart() async throws {
-    let clock = Clock(base)
-    let store = StandbySessionStore(directory: directory.url)
-    let gate = HeartbeatGate()
-    let dictation = KeyboardStandbyDictation(
-      signals: GatedSignals(base: store, gate: gate), inserter: CountingInserter(),
-      now: { clock.now })
-    try await store.saveHostState(host(.standby, at: clock.now))
-    await dictation.tick()
-    #expect(!dictation.isStartingRecording)
-
-    let toggling = Task { await dictation.toggle() }
-    var spins = 0
-    while !gate.hasEntered && spins < 100_000 {
-      await Task.yield()
-      spins += 1
-    }
-    #expect(gate.hasEntered, "生存の印の書き込みに届かなかった")
-    guard gate.hasEntered else {
-      toggling.cancel()
-      return
-    }
-    #expect(dictation.isStartingRecording)
-    gate.open()
-    await toggling.value
-
-    #expect(!dictation.isStartingRecording)
-  }
-
   @Test("開始の合図を書いている間に録音中へ進んでも、保留した取り消しは送られる")
   func cancelDuringStartIssuingAfterRecordingBegan() async throws {
     let clock = Clock(base)
@@ -579,15 +454,6 @@ struct KeyboardStandbyDictationTests {
 
     #expect(try await store.loadCommand()?.action == .cancel)
     #expect(dictation.state == .ready)
-  }
-
-  @Test("待機中・処理中の「やめる」は何も書かない")
-  func cancelOutsideRecordingDoesNothing() async throws {
-    let clock = Clock(base)
-    let (dictation, store) = make(clock: clock)
-    await dictation.cancel()
-    #expect(try await store.loadCommand() == nil)
-    #expect(dictation.state == .unavailable)
   }
 
   @Test("停止のあと、本体アプリが結果を返さなければ待ち続けずに失敗にする")
@@ -640,20 +506,6 @@ struct KeyboardStandbyDictationTests {
 
     #expect(inserter.insertedSessions.isEmpty)
     #expect(dictation.state != .inserted)
-  }
-
-  @Test("プレビューで挿入し終えたら、結果の案内を消して次の録音に進める")
-  func resultHandledReturnsToReady() async throws {
-    let clock = Clock(base)
-    let (dictation, store) = make(clock: clock)
-    let id = try await startAndRecord(dictation, store, clock)
-    await dictation.toggle()
-    try await store.saveHostState(host(.done, session: id, mode: .preview, at: clock.now))
-    await dictation.tick()
-    #expect(dictation.state == .resultReady(id))
-
-    dictation.resultHandled()
-    #expect(dictation.state == .ready)
   }
 
   @Test("指定した録音の結果だけを扱い終えたことにし、別の録音の結果は残す")

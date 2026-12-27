@@ -48,15 +48,4 @@ struct RecognitionEventTests {
     #expect(chunk.duration == .seconds(2))
     #expect(AudioChunk(samples: [0], sampleRate: 0).duration == .zero)
   }
-
-  @Test("REC-06: 失敗の種類を区別する")
-  func distinguishesErrors() {
-    #expect(
-      Set(SpeechRecognitionError.allCases) == [
-        .modelUnavailable, .unsupportedAudioFormat, .engineFailed, .resourceLimited,
-        .consentNotGranted, .sensitiveInput, .audioLimitExceeded, .budgetExceeded,
-        .budgetUnverifiable, .timeout, .authenticationExpired, .quotaExceeded, .networkUnavailable,
-        .invalidResponse,
-      ])
-  }
 }

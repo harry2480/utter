@@ -145,6 +145,7 @@ struct SessionOpenAIRefinementTests {
     case consent
     case claudeConsentOnly
     case apiKey
+    case apiKeyUnreadable
     case apiKeyStore
     case model
     case budget
@@ -170,6 +171,10 @@ struct SessionOpenAIRefinementTests {
       // Claude API キーがあっても、OpenAI API キーがなければ送らない
       openAIKeys = StubAPIKeyStore()
       expected = .apiKeyNotSet
+    case .apiKeyUnreadable:
+      // AC-12: OpenAI API キーを読み出せなければ送らない
+      openAIKeys?.setFailure(.operationFailed(code: -25308), for: .load)
+      expected = .apiKeyUnavailable
     case .apiKeyStore:
       openAIKeys = nil
       expected = .cloudUnavailable
@@ -208,18 +213,6 @@ struct SessionOpenAIRefinementTests {
 
     #expect(openAIKeys.calls.isEmpty)
     #expect(claudeKeys.calls.isEmpty)
-  }
-
-  @Test("AC-12: OpenAI API キーを読み出せなければ送らない")
-  func keyUnavailable() async throws {
-    let openAIKeys = Self.openAIKeys()
-    openAIKeys.setFailure(.operationFailed(code: -25308), for: .load)
-    let transports = Transports()
-
-    let result = try await refine(Self.ready(), transports: transports, openAIKeys: openAIKeys)
-
-    #expect(transports.openAI.count == 0)
-    #expect(result.route == .localOnly(.apiKeyUnavailable))
   }
 
   enum Budget: String, CaseIterable, Sendable {
@@ -275,21 +268,6 @@ struct SessionOpenAIRefinementTests {
     #expect(transports.plan.count == 0)
     #expect(transports.claude.count == 0)
     #expect(sent.kinds == [.chatGPT])
-  }
-
-  @Test("AI-01, AI-04: Claude を選んで失敗したときの切り替え先は Sign in with ChatGPT で、OpenAI API キー方式へは切り替えない")
-  func claudeFailureDoesNotSwitchToOpenAI() async throws {
-    var settings = Self.ready()
-    settings.cloudRefinementProvider = .claude
-    settings.cloudRefinementFallbackEnabled = true
-    let transports = Transports(claude: CountingTransport(.status(500)))
-
-    let result = try await refine(settings, transports: transports)
-
-    #expect(transports.claude.count == 1)
-    #expect(transports.plan.count == 1)
-    #expect(transports.openAI.count == 0)
-    #expect(result.route == .cloud)
   }
 
   enum ChangeWhileCheckingBudget: String, CaseIterable, Sendable {

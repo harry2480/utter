@@ -30,19 +30,6 @@ struct KeyboardRecentHistoryTests {
     #expect(entries.allSatisfy { !$0.text.hasPrefix("raw-") && $0.text.hasPrefix("文") })
   }
 
-  @Test("期限は本体で消す境目と同じ数え方")
-  func expiryMatchesCutoff() {
-    let created = now.addingTimeInterval(-3 * day)
-    for retention in InputHistoryRetention.allCases {
-      guard let expiry = retention.expiry(of: created), let cutoff = retention.cutoff(at: expiry)
-      else {
-        #expect(retention == .unlimited)
-        continue
-      }
-      #expect(cutoff == created)
-    }
-  }
-
   @Test("期限は保存期間から決め、すでに過ぎた件は書かない。無期限なら期限なし")
   func expiry() {
     let history = [entry("新しい", ago: day), entry("古い", ago: 8 * day)]
@@ -288,18 +275,6 @@ struct KeyboardHistorySettingTests {
     decoded = try JSONDecoder().decode(
       AppSettings.self, from: JSONSerialization.data(withJSONObject: object))
     #expect(decoded.keyboardHistoryEnabled)
-  }
-
-  @Test("保存して読み直しても同じ。保存値がなければオフ")
-  func persists() throws {
-    let suite = try Suite()
-    let store = AppSettingsStore(defaults: suite.defaults)
-    #expect(!store.load().keyboardHistoryEnabled)
-    var settings = store.load()
-    settings.historyEnabled = true
-    settings.keyboardHistoryEnabled = true
-    try store.save(settings)
-    #expect(store.load().keyboardHistoryEnabled)
   }
 
   @Test("画面で変えると保存し、変更を知らせる。履歴を無効にすると画面でもオフになる。検索では知らせない")

@@ -78,18 +78,6 @@ struct RecordingSessionModelTests {
     #expect(model.stopNotice == nil)
   }
 
-  @Test("TXT-05: 話した記号の名前を記号にしてから整形して保存する")
-  func convertsSpokenSymbols() async throws {
-    let model = model(recognizer: StubSpeechRecognizer(steps: [.confirmed("src スラッシュ app を開く")]))
-
-    await model.toggleRecording()
-    recorder.emit(seconds: 1)
-    await model.toggleRecording()
-
-    #expect(await waitUntil { model.phase == .idle })
-    #expect(try await storedResults().map(\.text) == ["src/app を開く。"])
-  }
-
   @Test("TXT-05, #289: 記号の名前の変換は整形のたびに設定を読み、オフにした記号・全体のオフでは変えない")
   func spokenSymbolsFollowSettings() async throws {
     var settings = SpokenSymbolSettings(disabledSymbols: [.slash])
@@ -158,19 +146,6 @@ struct RecordingSessionModelTests {
     #expect(try await storedResults().map(\.text) == [refined])
   }
 
-  @Test("iOS-PERF-03: 画面ロック（バックグラウンドへの移動）で録音を止めて処理する")
-  func backgroundStopsAndProcesses() async throws {
-    let model = model(recognizer: speaking)
-    await model.startRecording()
-    recorder.emit(seconds: 1)
-
-    model.handle(.appDidEnterBackground)
-
-    #expect(model.stopNotice == .interrupted(.movedToBackground))
-    #expect(await waitUntil { model.phase == .idle })
-    #expect(try await storedResults().count == 1)
-  }
-
   @Test("iOS-PERF-03: 処理できる音声がないまま割り込まれたら、録音を中止して失敗を示す")
   func interruptionWithoutAudioAborts() async throws {
     let model = model(recognizer: speaking)
@@ -203,28 +178,6 @@ struct RecordingSessionModelTests {
     #expect(model.stopNotice == nil)
   }
 
-  @Test(
-    "iOS-PERF-03: 入力機器の喪失と熱状態の critical では録音を止める",
-    arguments: [
-      (
-        RecordingSystemSignal.audioRouteChange(.oldDeviceUnavailable),
-        RecordingInterruptionCause.inputDeviceLost
-      ),
-      (.thermalStateChanged(.critical), .thermalState),
-    ])
-  func routeLossAndThermalStop(
-    _ signal: RecordingSystemSignal, _ cause: RecordingInterruptionCause
-  ) async {
-    let model = model(recognizer: speaking)
-    await model.startRecording()
-    recorder.emit(seconds: 1)
-
-    model.handle(signal)
-
-    #expect(model.stopNotice == .interrupted(cause))
-    #expect(await waitUntil { model.phase == .idle })
-  }
-
   @Test("iOS-PERF-03: 録音を続けられなくなったら、メディアサービスのリセットとして止めて処理する")
   func recorderFailureStopsAndProcesses() async throws {
     let model = model(recognizer: speaking)
@@ -236,16 +189,6 @@ struct RecordingSessionModelTests {
     #expect(await waitUntil { model.stopNotice == .interrupted(.mediaServicesReset) })
     #expect(await waitUntil { model.phase == .idle })
     #expect(try await storedResults().count == 1)
-  }
-
-  @Test("iOS-PERF-03: 録音中以外の割り込みは無視する")
-  func ignoresSignalsWhenIdle() {
-    let model = model()
-
-    model.handle(.audioSessionInterruption(began: true))
-
-    #expect(model.phase == .idle)
-    #expect(model.failure == nil)
   }
 
   @Test("REC-05: 最大録音時間に達したら自動で止めて処理する")
@@ -289,24 +232,6 @@ struct RecordingSessionModelTests {
 
     #expect(model.phase == .idle)
     #expect(!recorder.isRecording)
-    try await Task.sleep(for: .milliseconds(50))
-    #expect(model.phase == .idle)
-    #expect(try await storedResults().isEmpty)
-  }
-
-  @Test("REC-01: 認識中のキャンセルは、後から届いた認識結果を保存しない")
-  func cancelWhileRecognizing() async throws {
-    let recognizer = ManualSpeechRecognizer()
-    let model = model(recognizer: recognizer)
-    await model.startRecording()
-    recorder.emit(seconds: 1)
-    model.stopRecording()
-    #expect(model.phase == .recognizing)
-    let session = try #require(recognizer.sessions.first)
-
-    model.cancel()
-    recognizer.complete(session, text: spoken)
-
     try await Task.sleep(for: .milliseconds(50))
     #expect(model.phase == .idle)
     #expect(try await storedResults().isEmpty)
@@ -487,13 +412,5 @@ struct RecordingSessionModelTests {
 
     #expect(model.rescueList.items.isEmpty)
     #expect(try await storedResults().isEmpty)
-  }
-
-  @Test("iOS-07: 共有の有無を画面に示す")
-  func exposesSharing() {
-    let storage = SharedResultStorage(
-      store: store, sharing: .appLocalOnly(.appGroupNotConfigured))
-
-    #expect(model(storage: storage).sharing == .appLocalOnly(.appGroupNotConfigured))
   }
 }

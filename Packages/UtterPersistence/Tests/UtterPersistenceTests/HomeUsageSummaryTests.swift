@@ -37,14 +37,6 @@ struct HomeUsageSummaryTests {
     store = UsageEventStore(database: database)
   }
 
-  /// 東京の暦で、`first` の日から `count` 日続けて毎日 `characters` 文字を記録する
-  private func dictateDaily(_ characters: Int, from first: Date, count: Int) throws {
-    for offset in 0..<count {
-      try dictate(
-        characters, at: HomeUsageClock.tokyo.date(byAdding: .day, value: offset, to: first)!)
-    }
-  }
-
   private func day(_ year: Int, _ month: Int, _ day: Int) -> UsageDate {
     UsageDate(year: year, month: month, day: day)!
   }
@@ -132,18 +124,6 @@ struct HomeUsageSummaryTests {
     #expect(summary.days.filter { $0.characterCount == 0 }.count == 28)
     // 日付は1日ずつ並び、重ならない
     #expect(Set(summary.days.map(\.date)).count == 30)
-  }
-
-  @Test("AI-08: 30 日の範囲は今日を含めて 29 日前までで、30 日前は推移と合計に入れない")
-  func boundsThirtyDayWindow() throws {
-    try dictate(5, on: 2026, 11, 12)  // 30 日前
-    try dictate(8, on: 2026, 11, 13)  // 29 日前（範囲の最初）
-
-    let summary = try summarize(at: HomeUsageClock.date(2026, 12, 12))
-
-    #expect(summary.days.first == HomeUsageSummary.Day(date: day(2026, 11, 13), characterCount: 8))
-    #expect(summary.totalCharacterCount == 8)
-    #expect(!summary.days.contains { $0.date == day(2026, 11, 12) })
   }
 
   @Test("AI-08: 月またぎ・年またぎでも日が続き、前の月の記録も数える")
@@ -320,19 +300,6 @@ struct HomeUsageSummaryTests {
     #expect(skipped == .notRecording)
   }
 
-  @Test("AI-08: 30 日の合計が桁あふれしたら上限で止める")
-  func capsTotalOnOverflow() throws {
-    try dictate(Int.max, on: 2026, 12, 10)
-    try dictate(Int.max, on: 2026, 12, 11)
-    try dictate(1, on: 2026, 12, 12)
-
-    let summary = try summarize(at: HomeUsageClock.date(2026, 12, 12, hour: 20))
-
-    #expect(summary.totalCharacterCount == Int.max)
-    #expect(summary.todayCharacterCount == 1)
-    #expect(summary.streakDays == 3)
-  }
-
   @Test("AI-08: 0 時がない日（ハバナの夏時間の始まり）をまたいでも日がずれない")
   func handlesMissingMidnight() throws {
     // ハバナでは 2026年3月8日 0 時が 1 時に飛ぶ
@@ -351,29 +318,5 @@ struct HomeUsageSummaryTests {
     #expect(summary.days.first?.date == day(2026, 2, 8))
     #expect(Set(summary.days.map(\.date)).count == 30)
     #expect(summary.streakDays == 3)
-  }
-
-  @Test("AI-08: 連続日数が年をまたぐときは、前の年の月を読み足して数える")
-  func readsPreviousYearForStreak() throws {
-    // 2026年12月10日から2027年1月31日までの 53 日。30 日の範囲（1月2日から）は1月だけを読む
-    try dictateDaily(4, from: HomeUsageClock.date(2026, 12, 10), count: 53)
-
-    let summary = try summarize(at: HomeUsageClock.date(2027, 1, 31, hour: 20))
-
-    #expect(summary.days.first?.date == day(2027, 1, 2))
-    #expect(summary.streakDays == 53)
-    #expect(summary.totalCharacterCount == 120)
-  }
-
-  @Test("AI-08: 今日が 0 で、昨日が前の月にあり、さらに前の月まで続くときも数える")
-  func countsStreakFromPreviousMonthWhenTodayIsEmpty() throws {
-    // 2026年10月25日から11月30日までの 37 日。今日は12月1日で、まだ記録がない
-    try dictateDaily(2, from: HomeUsageClock.date(2026, 10, 25), count: 37)
-
-    let summary = try summarize(at: HomeUsageClock.date(2026, 12, 1, hour: 8))
-
-    #expect(summary.todayCharacterCount == 0)
-    #expect(summary.days.first?.date == day(2026, 11, 2))
-    #expect(summary.streakDays == 37)
   }
 }

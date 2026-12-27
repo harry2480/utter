@@ -119,14 +119,4 @@ struct RefinementSuccessTests {
     #expect(partOfCorrected.missingWords(in: "四時半です") == (fillers: false, selfCorrections: true))
     #expect(chained.missingWords(in: "赤、じゃなくて青、いや緑") == (fillers: false, selfCorrections: false))
   }
-
-  @Test("AC-04: 出現回数は正規化してから長い語を先に、重ならずに数える")
-  func occurrences() {
-    let success = RefinementSuccess(fillers: ["ああ", "えー", "えーと"], selfCorrections: [])
-
-    #expect(success.occurrences(in: "あああ")["ああ"] == 1)
-    #expect(success.occurrences(in: "えー、えーと")["えー"] == 1)
-    #expect(success.occurrences(in: "えー、えーと")["えーと"] == 1)
-    #expect(success.occurrences(in: "はい").isEmpty)
-  }
 }

@@ -87,21 +87,23 @@ struct TranslationHistoryDeleteTests {
     #expect(sender.requests.isEmpty)
   }
 
-  @Test("TRN-12: 保存層から消せなければ、一覧に戻してもう一度消せるようにする")
+  @Test("TRN-12: 保存層から消せなければ、一覧に戻してもう一度消せるようにする。戻した件には「元に戻す」を出さない")
   func failedDeleteReturnsToList() async {
     let entry = Self.entry("Cannot remove.")
     history.seed(entry)
     history.removeSucceeds = false
-    let coordinator = coordinator()
+    let coordinator = coordinator(undoDelay: .seconds(60))
     coordinator.openWindow()
     await coordinator.waitForHistory()
 
     coordinator.deleteHistory(entry.id)
     #expect(lastList?.items.isEmpty == true)
+    #expect(lastList?.canUndoDeletion == true)
     await coordinator.waitForHistory()
 
     #expect(history.removedIDs == [entry.id])
     #expect(lastList?.items.map(\.id) == [entry.id])
+    #expect(lastList?.canUndoDeletion == false)
 
     history.removeSucceeds = true
     coordinator.deleteHistory(entry.id)
@@ -381,22 +383,6 @@ struct TranslationHistoryDeleteTests {
     #expect(lastList?.items.isEmpty == true)
     await coordinator.waitForHistory()
     #expect(history.stored.isEmpty)
-  }
-
-  @Test("TRN-12: 消せずに一覧へ戻した件には「元に戻す」を出さない")
-  func failedDeleteHidesUndo() async {
-    let entry = Self.entry("Cannot remove.")
-    history.seed(entry)
-    let coordinator = coordinator(undoDelay: .seconds(60))
-    coordinator.openWindow()
-    await coordinator.waitForHistory()
-
-    history.removeSucceeds = false
-    coordinator.deleteHistory(entry.id)
-    #expect(lastList?.canUndoDeletion == true)
-    await coordinator.waitForHistory()
-    #expect(lastList?.items.map(\.id) == [entry.id])
-    #expect(lastList?.canUndoDeletion == false)
   }
 
   @Test("TRN-12: 別の件を消す・閉じると、前に消した件は元に戻せなくなる。消した後に全部消していれば書き直さない")

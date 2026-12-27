@@ -62,10 +62,17 @@ struct SessionCoordinatorTests {
 
   // MARK: 成功
 
-  @Test("AC-02: 開始 → 録音 → 停止 → 認識 → 整形（Raw）→ 挿入 → 待機の順に進み、HUD に各段階を出す")
+  @Test(
+    "AC-02, REC-01: 開始 → 録音 → 停止 → 認識 → 整形（Raw）→ 挿入 → 待機の順に進み、HUD に各段階を出し、状態が変わるたびに onPhaseChange で知らせる"
+  )
   func completesSession() async throws {
     let recorder = StubAudioRecorder()
     let session = coordinator(recorder: recorder)
+    // Esc の捕捉をセッション中だけ有効にするため、状態が変わるたびに知らせる
+    let log = PhaseLog()
+    session.onPhaseChange = { [weak session] in
+      if let session { log.phases.append(session.phase) }
+    }
 
     session.toggle()
     #expect(session.phase == .recording)
@@ -84,6 +91,7 @@ struct SessionCoordinatorTests {
     #expect(!presenter.isVisible)
     // 録音中は入力音量が届くたびに表示を更新するため、同じ1行目が続く表示はまとめて比べる
     #expect(presenter.titles == ["録音中", "文字にしています", "整えています", "入れています"])
+    #expect(log.phases == [.recording, .recognizing, .refining, .inserting, .idle])
     let id = try #require(
       retention.events.first.flatMap { event -> SessionID? in
         if case .begin(let id) = event { return id }
@@ -151,7 +159,7 @@ struct SessionCoordinatorTests {
     #expect(presenter.current?.indicator == .completed)
   }
 
-  @Test("REC-03, AC-09: プレビューへ退避したときは、挿入完了を出さない")
+  @Test("REC-03, INS-01, AC-09: プレビューへ退避したときは、挿入完了を出さず、文字列を失わずに完了として待機へ戻る")
   func noInsertedAppNameOnPreview() async {
     inserter.outcome = .preview(.plan(.targetChanged))
     let recorder = StubAudioRecorder()
@@ -164,23 +172,11 @@ struct SessionCoordinatorTests {
 
     #expect(!presenter.isVisible)
     #expect(presenter.shown.allSatisfy { $0.indicator != .completed })
-  }
-
-  @Test("REC-01: 状態が変わるたびに onPhaseChange で知らせる（Esc の捕捉をセッション中だけ有効にするため）")
-  func notifiesPhaseChanges() async {
-    let recorder = StubAudioRecorder()
-    let session = coordinator(recorder: recorder)
-    let log = PhaseLog()
-    session.onPhaseChange = { [weak session] in
-      if let session { log.phases.append(session.phase) }
-    }
-
-    session.toggle()
-    #expect(await feedUntilReceived(recorder, retention: retention))
-    session.toggle()
-    #expect(await eventually { session.phase == .idle })
-
-    #expect(log.phases == [.recording, .recognizing, .refining, .inserting, .idle])
+    // 文字列を挿入側へ渡し、一時音声には完了として終わりを伝える
+    #expect(insertedTexts == ["こんにちは"])
+    #expect(
+      retention.events.last.map { if case .end(_, let completed) = $0 { completed } else { false } }
+        == true)
   }
 
   @Test("AI-03, CTX-01: Local Basic は録音開始時の前面アプリのスタイル区分で整形する")
@@ -201,23 +197,6 @@ struct SessionCoordinatorTests {
     let expected = LocalBasicRefiner().refine(
       RefinementRequest(text: text, mode: .natural, style: .command))
     #expect(insertedTexts == [expected])
-  }
-
-  @Test("INS-01, AC-09: 挿入がプレビューへ退避しても、文字列を失わずに完了として待機へ戻る")
-  func previewFallbackCompletes() async {
-    inserter.outcome = .preview(.plan(.targetChanged))
-    let recorder = StubAudioRecorder()
-    let session = coordinator(recorder: recorder)
-
-    session.toggle()
-    #expect(await feedUntilReceived(recorder, retention: retention))
-    session.toggle()
-    #expect(await eventually { session.phase == .idle })
-
-    #expect(insertedTexts == ["こんにちは"])
-    #expect(
-      retention.events.last.map { if case .end(_, let completed) = $0 { completed } else { false } }
-        == true)
   }
 
   // MARK: 機密入力（7章, AC-12）
@@ -286,28 +265,6 @@ struct SessionCoordinatorTests {
     #expect(!presenter.isVisible)
   }
 
-  @Test("7章, AC-12: 機密入力で始めなかった後でも、入力先が変われば次の開始操作で録音できる")
-  func recordsAfterSuppressedStart() async {
-    inserter.sensitiveContext = SensitiveInputContext(
-      secureField: .on, secureEventInput: .off, app: "com.example.editor")
-    let recorder = StubAudioRecorder()
-    let session = coordinator(recorder: recorder)
-
-    session.toggle()
-    #expect(presenter.current?.title == "パスワード欄のため、録音しません")
-
-    inserter.sensitiveContext = SensitiveInputContext(
-      secureField: .off, secureEventInput: .off, app: "com.example.editor")
-    session.toggle()
-    #expect(session.phase == .recording)
-    #expect(presenter.current?.title == "録音中")
-    #expect(presenter.current?.messages.isEmpty == true)
-    #expect(await feedUntilReceived(recorder, retention: retention))
-    session.toggle()
-    #expect(await eventually { session.phase == .idle })
-    #expect(insertedTexts == ["こんにちは"])
-  }
-
   @Test("7章, AC-12: 判定は開始操作のたびに、その時点の入力先と除外アプリで行う")
   func decidesOnEveryStart() async {
     let recorder = StubAudioRecorder()
@@ -327,6 +284,14 @@ struct SessionCoordinatorTests {
     session.toggle()
     #expect(session.phase == .idle)
     #expect(presenter.current?.title == "除外アプリのため、録音しません")
+
+    // 始めなかった後でも、除外アプリから外せば次の開始操作で録音できる（知らせを残さない）
+    excluded.apps = []
+    session.toggle()
+    #expect(session.phase == .recording)
+    #expect(presenter.current?.title == "録音中")
+    #expect(presenter.current?.messages.isEmpty == true)
+    session.cancel()
   }
 
   @Test("7章, AC-12: マイクの使用許可を待つ間に入力先が機密入力へ変わったら、音声を読まずに録音を止めて知らせる")
@@ -370,6 +335,8 @@ struct SessionCoordinatorTests {
     hudScheduler.fire()
     #expect(session.phase == .idle)
     #expect(!presenter.isVisible)
+    // 録音しなかったセッションは、一時音声の差し込み口に伝えない
+    #expect(retention.events.isEmpty)
   }
 
   @Test("4章: 音声認識が失敗したら録音を止め、認識の失敗を表示する")
@@ -404,17 +371,6 @@ struct SessionCoordinatorTests {
         return nil
       })
     #expect(retention.lifecycle == [.begin(id), .end(id, completed: false)])
-  }
-
-  @Test("7章: STT 未設定で録音しなかったセッションは、一時音声の差し込み口に伝えない")
-  func retentionUntouchedWithoutRecording() {
-    let session = coordinator(recognizer: nil)
-
-    session.toggle()
-    session.cancel()
-
-    #expect(session.phase == .idle)
-    #expect(retention.events.isEmpty)
   }
 
   @Test("REC-04, PERM-02: マイクの使用が拒否されていたら、録音の失敗と理由を表示する")

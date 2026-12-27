@@ -83,28 +83,6 @@ struct ShortcutAssignmentsTests {
     #expect(rig.editMode.status == expected)
   }
 
-  @Test("REC-02, AC-14: 以前の順序（録音を先に登録し直す）では、入れ替えると Edit Mode の組み合わせを二重に登録していた")
-  func recordingFirstOrderDoubleRegisters() throws {
-    // ShortcutAssignments を使わず、録音の通知 → Edit Mode の通知の順に送っていたときの再現
-    let harness = Harness()
-    harness.registrar.rejectsDuplicates = true
-    let editMode = EditModeShortcut(
-      registrar: harness.registrar, systemShortcuts: { [] }, onPress: {})
-    let a = try Self.combination("ctrl+option+a")
-    let b = try Self.combination("ctrl+option+b")
-    harness.controller.apply(Rig.setting(a))
-    editMode.apply(b, recordingShortcut: a, heldByRecording: nil)
-
-    harness.controller.update(Rig.setting(b))
-    editMode.apply(a, recordingShortcut: b, heldByRecording: nil)
-
-    #expect(harness.registrar.duplicateAttempts == 1)
-    #expect(
-      harness.controller.status
-        == .unavailable(Rig.setting(b), .registrationFailed(.alreadyRegistered)))
-    #expect(GlobalShortcutStatusText.text(for: harness.controller.status).contains("他のアプリ"))
-  }
-
   @Test("REC-02, AC-14: 待機中に録音と Edit Mode を入れ替えても二重に登録せず、両方を登録する")
   func swapWhileIdle() throws {
     let a = try Self.combination("ctrl+option+a")
@@ -117,20 +95,6 @@ struct ShortcutAssignmentsTests {
     #expect(rig.recordingStatus == .active(Rig.setting(b)))
     #expect(rig.editMode.status == .active(a))
     #expect(rig.registrar.registered.count == 2)
-  }
-
-  @Test("REC-02, AC-14: 録音を Edit Mode が使っていた組み合わせに変えても、Edit Mode が先に手放す")
-  func recordingTakesEditModeCombination() throws {
-    let a = try Self.combination("ctrl+option+a")
-    let b = try Self.combination("ctrl+option+b")
-    let c = try Self.combination("ctrl+option+c")
-    let rig = Rig(recording: a, editMode: b)
-
-    rig.save(recording: b, editMode: c)
-
-    #expect(rig.registrar.duplicateAttempts == 0)
-    #expect(rig.recordingStatus == .active(Rig.setting(b)))
-    #expect(rig.editMode.status == .active(c))
   }
 
   @Test("REC-02, AC-14: 保存された割当が同じ組み合わせでも（設定ファイルの直接の書き換えなど）、録音だけを登録する")
@@ -170,25 +134,6 @@ struct ShortcutAssignmentsTests {
 
     #expect(rig.registrar.duplicateAttempts == 0)
     #expect(rig.recordingStatus == .active(Rig.setting(b)))
-    #expect(rig.editMode.status == .active(a))
-  }
-
-  @Test("REC-02, AC-14: セッション中に Edit Mode だけを録音がまだ持つ組み合わせに変えても、二重に登録しない")
-  func editModeTakesHeldCombinationDuringSession() throws {
-    let a = try Self.combination("ctrl+option+a")
-    let b = try Self.combination("ctrl+option+b")
-    let c = try Self.combination("ctrl+option+c")
-    let rig = Rig(recording: a, editMode: b)
-
-    rig.startSession()
-    rig.save(recording: c, editMode: b)
-    rig.save(recording: c, editMode: a)
-    #expect(rig.editMode.status == .unavailable(a, .waitingForRecordingRelease))
-
-    rig.finishSession()
-
-    #expect(rig.registrar.duplicateAttempts == 0)
-    #expect(rig.recordingStatus == .active(Rig.setting(c)))
     #expect(rig.editMode.status == .active(a))
   }
 

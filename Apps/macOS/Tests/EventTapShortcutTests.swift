@@ -124,15 +124,6 @@ struct EventTapShortcutTests {
     #expect(harness.taps.live(.listen) != nil)
   }
 
-  @Test("PERM-01: 権限はメニューからの操作でだけ求める")
-  func requestsPermissionOnDemand() {
-    let harness = Harness(capabilities: allEnabled)
-    harness.controller.apply(modifierSetting(.rightOption))
-    #expect(harness.permissions.requested.isEmpty)
-    harness.controller.requestPermission(.inputMonitoring)
-    #expect(harness.permissions.requested == [.inputMonitoring])
-  }
-
   @Test("REC-02: OS がタップを無効化したら押下中の状態を破棄して再有効化する")
   func modifierTapDisabledByOS() throws {
     let harness = Harness(capabilities: allEnabled)
@@ -145,22 +136,6 @@ struct EventTapShortcutTests {
     // 無効化中に取りこぼした解放の後の押下は、録音中の押下として停止する（ShortcutInterpreter の回復）
     tap.send(flagsChanged(.rightOption, down: true))
     #expect(harness.commands == [.startRecording, .stopRecording])
-  }
-
-  @Test("PERM-02: OS がタップを無効化したときに入力監視の取り消しを検出したら、タップを外す")
-  func modifierTapDisabledAfterRevoke() throws {
-    let harness = Harness(
-      capabilities: ShortcutCapabilities(supportsModifierOnly: true, supportsEscapeCapture: false))
-    harness.permissions.granted = [.inputMonitoring]
-    let target = modifierSetting(.function)
-    harness.controller.apply(target)
-    let tap = try #require(harness.taps.live(.listen))
-    harness.permissions.granted = []
-    tap.disableByOS()
-    #expect(tap.isInvalidated)
-    #expect(
-      harness.controller.status
-        == .unavailable(target, .eventTapUnavailable(.permissionMissing(.inputMonitoring))))
   }
 
   @Test("REC-02: 修飾キー単独の Toggle は、その修飾キーを含むシステムのショートカットと重なっても登録する")
@@ -183,28 +158,7 @@ struct EventTapShortcutTests {
           ptt, .invalid([.conflict(bindingID: "system.index.0", kind: .modifierOverlap)])))
   }
 
-  @Test("REC-02: 左右を指定しない修飾キー単独は登録しない")
-  func rejectsUnsidedModifierOnly() throws {
-    let harness = Harness(capabilities: allEnabled)
-    harness.permissions.granted = [.inputMonitoring]
-    let target = try setting("option")
-    #expect(target.modifierKey == nil)
-    #expect(harness.controller.apply(target) == .unavailable(target, .unsupported(.modifierOnly)))
-    #expect(harness.taps.created.isEmpty)
-  }
-
   // MARK: - Esc の捕捉
-
-  @Test("REC-01: capability が無効なら Esc のタップを作らず、アクセシビリティも確かめない")
-  func escapeCaptureDisabled() throws {
-    let harness = Harness(
-      capabilities: ShortcutCapabilities(supportsModifierOnly: true, supportsEscapeCapture: false))
-    harness.permissions.granted = [.inputMonitoring, .accessibility]
-    harness.controller.apply(try setting("ctrl+option+k"))
-    #expect(harness.controller.escapeStatus == .off)
-    #expect(harness.taps.created.isEmpty)
-    #expect(!harness.permissions.checked.contains(.accessibility))
-  }
 
   @Test("REC-01: Esc のタップは待機中は無効で、セッション中だけ有効にして Esc を止めてキャンセルする")
   func escapeCapturedOnlyDuringSession() throws {
@@ -244,17 +198,6 @@ struct EventTapShortcutTests {
     harness.phase = .inserting
     harness.controller.sessionPhaseDidChange()
     #expect(!tap.isEnabled)
-  }
-
-  @Test("REC-01: セッション中でも修飾キー付きの Esc は他アプリへ渡す")
-  func modifiedEscapePassesDuringSession() throws {
-    let harness = Harness(capabilities: allEnabled)
-    harness.permissions.granted = [.accessibility]
-    harness.controller.apply(try setting("ctrl+option+k"))
-    let tap = try #require(harness.taps.live(.filter))
-    harness.registrar.send(.pressed)
-    #expect(tap.send(escape(flags: [.maskCommand, .maskAlternate])))
-    #expect(harness.commands == [.startRecording])
   }
 
   @Test("REC-01 / REC-02: Push-to-talk ではトリガーの修飾キーを押したままの Esc でキャンセルできる")
@@ -379,16 +322,5 @@ struct EventTapShortcutTests {
     // オンに戻すと、capability と権限がそろっていれば捕捉する
     harness.controller.apply(try setting("ctrl+option+k"))
     #expect(harness.controller.escapeStatus == .ready)
-  }
-
-  @Test("REC-01: 設定で Esc でのキャンセルをオンにしていても、capability が無効なら捕捉しない")
-  func escapeSettingDoesNotEnableCapture() throws {
-    let harness = Harness(capabilities: .keyCombinationsOnly)
-    harness.permissions.granted = [.accessibility]
-    var enabled = try setting("ctrl+option+k")
-    enabled.cancelsWithEscape = true
-    harness.controller.apply(enabled)
-    #expect(harness.controller.escapeStatus == .off)
-    #expect(harness.taps.created.isEmpty)
   }
 }

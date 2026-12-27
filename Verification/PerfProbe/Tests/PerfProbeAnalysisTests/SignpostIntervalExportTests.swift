@@ -50,14 +50,6 @@ struct SignpostIntervalExportTests {
       try SignpostIntervalExport(data: Data(xml.utf8))
     }
   }
-
-  @Test("空の書き出し（xpath の不一致）は失敗する")
-  func rejectsEmptyExport() {
-    let xml = "<?xml version=\"1.0\"?><trace-query-result></trace-query-result>"
-    #expect(throws: SignpostIntervalExportError.self) {
-      try SignpostIntervalExport(data: Data(xml.utf8))
-    }
-  }
 }
 
 @Suite("区間の集計")

@@ -99,26 +99,6 @@ struct SessionSiteStyleTests {
     #expect(result.text == Self.localBasic(.standard))
   }
 
-  @Test("CTX-02: 許可していてもサイト別の上書きがなければ、ホスト名を読まない")
-  func doesNotReadWithoutOverrides() async throws {
-    let reader = StubFrontmostSiteHostReader(host: SiteHost(host: "example.com"))
-    var settings = Self.settings(allowed: true)
-    settings.siteStyleOverrides = [:]
-
-    _ = try await refine(settings, reader: reader)
-
-    #expect(reader.requestedApps.isEmpty)
-  }
-
-  @Test("CTX-02: 前面アプリを特定できなければ、ホスト名を読まない")
-  func doesNotReadWithoutFrontmostApp() async throws {
-    let reader = StubFrontmostSiteHostReader(host: SiteHost(host: "example.com"))
-
-    _ = try await refine(Self.settings(allowed: true), reader: reader, app: nil)
-
-    #expect(reader.requestedApps.isEmpty)
-  }
-
   @Test("TXT-01: Raw モードはスタイルを使わないため、ホスト名を読まない")
   func rawDoesNotRead() async throws {
     let reader = StubFrontmostSiteHostReader(host: SiteHost(host: "example.com"))

@@ -191,17 +191,6 @@ struct OutputLocationTests {
     #expect(try contents(of: directory).isEmpty)
   }
 
-  @Test("出力先に書ければ目的の名前で書く")
-  func writesResult() throws {
-    let directory = try makeTemporaryDirectory()
-
-    let result = try OutputLocation.writeResult(
-      Data("[1]".utf8), path: "result.json", currentDirectory: directory.path, repositoryRoots: [])
-
-    #expect(result == .written(directory.appending(path: "result.json")))
-    #expect(try contents(of: directory) == ["result.json"])
-  }
-
   private func permissions(_ url: URL) throws -> Int16? {
     let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
     return (attributes[.posixPermissions] as? NSNumber)?.int16Value

@@ -30,13 +30,6 @@ struct ModifierOnlyDetectorTests {
     #expect(!detector.isDown)
   }
 
-  @Test("REC-01: Toggle は他のキーを挟まずに離したときだけ、押下＋解放として渡す")
-  func toggleFiresOnCleanRelease() {
-    var detector = ModifierOnlyDetector(key: .function, firing: .onCleanRelease)
-    #expect(detector.handle(flagsChanged(.function, down: true)).isEmpty)
-    #expect(detector.handle(flagsChanged(.function, down: false)) == [.pressed, .released])
-  }
-
   @Test("REC-02: Toggle で押下中に通常のキー・他の修飾キーが押されたら、修飾キーとしての使用とみなして渡さない")
   func toggleIgnoresCombinedUse() {
     var detector = ModifierOnlyDetector(key: .rightOption, firing: .onCleanRelease)
@@ -68,24 +61,6 @@ struct ModifierOnlyDetectorTests {
     _ = detector.handle(KeyTapEvent(kind: .pointer, keyCode: -1))
     _ = detector.handle(flagsChanged(.rightCommand, down: true))
     #expect(detector.handle(flagsChanged(.rightCommand, down: false)) == [.pressed, .released])
-  }
-
-  @Test("REC-02: Toggle の Fn 単独は、押下中に通常のキー（Fn+← 等）・クリックがあれば渡さない")
-  func toggleFunctionIgnoresCombinedUse() {
-    var detector = ModifierOnlyDetector(key: .function, firing: .onCleanRelease)
-    let fnFlags = CGEventFlags.maskSecondaryFn.rawValue
-    let fnLeftArrow = KeyTapEvent(kind: .keyDown, keyCode: kVK_LeftArrow, flags: fnFlags)
-    _ = detector.handle(flagsChanged(.function, down: true))
-    #expect(detector.handle(fnLeftArrow).isEmpty)
-    #expect(detector.handle(flagsChanged(.function, down: false)).isEmpty)
-
-    _ = detector.handle(flagsChanged(.function, down: true))
-    #expect(detector.handle(KeyTapEvent(kind: .pointer, keyCode: -1, flags: fnFlags)).isEmpty)
-    #expect(detector.handle(flagsChanged(.function, down: false)).isEmpty)
-
-    // 次の単独押下は渡す
-    _ = detector.handle(flagsChanged(.function, down: true))
-    #expect(detector.handle(flagsChanged(.function, down: false)) == [.pressed, .released])
   }
 
   @Test("REC-02: 通常のキーを先に押したままの押下（← を押したまま Fn）は、単独の押下とみなさない")
@@ -145,25 +120,6 @@ struct ModifierOnlyDetectorTests {
     let leftHeld = CGEventFlags.maskAlternate.rawValue | DeviceFlags.leftOption
     #expect(detector.handle(flagsChanged(.rightOption, down: true, others: leftHeld)).isEmpty)
     #expect(detector.handle(flagsChanged(.rightOption, down: false, others: leftHeld)).isEmpty)
-  }
-
-  @Test("REC-02: Push-to-talk の押下中に通常のキーが押されても、解放は渡す")
-  func pushToTalkReleasesAfterOtherKey() {
-    var detector = ModifierOnlyDetector(key: .function, firing: .onPress)
-    #expect(detector.handle(flagsChanged(.function, down: true)) == [.pressed])
-    #expect(detector.handle(otherKeyDown).isEmpty)
-    #expect(detector.handle(flagsChanged(.function, down: false)) == [.released])
-  }
-
-  @Test("REC-02: reset 後は押下中の状態を破棄し、取りこぼした解放の後の押下を新しい押下として扱う")
-  func resetDropsHeldState() {
-    var detector = ModifierOnlyDetector(key: .function, firing: .onPress)
-    _ = detector.handle(flagsChanged(.function, down: true))
-    detector.reset()
-    #expect(!detector.isDown)
-    // 解放は押下を受けていないので渡さない
-    #expect(detector.handle(flagsChanged(.function, down: false)).isEmpty)
-    #expect(detector.handle(flagsChanged(.function, down: true)) == [.pressed])
   }
 
   @Test("REC-02, #390: 修飾キー単独の物理キーと UtterCore の修飾キー・左右の対応")

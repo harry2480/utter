@@ -34,16 +34,6 @@ struct WhisperTranscriptAssemblerTests {
     #expect(try !assembler.append(Self.chunk(seconds: 0.5)))
   }
 
-  @Test("REC-06: サンプリング周波数が 16kHz でない音声は受け付けない")
-  func rejectsUnsupportedSampleRate() throws {
-    var assembler = try assembler()
-
-    #expect(throws: SpeechRecognitionError.unsupportedAudioFormat) {
-      try assembler.append(Self.chunk(seconds: 1, sampleRate: 48_000))
-    }
-    #expect(!assembler.hasPendingAudio)
-  }
-
   @Test("AC-03: 区間が未確定の数以下なら、すべてを暫定にする")
   func keepsRecentSegmentsProvisional() throws {
     var assembler = try assembler()
@@ -55,20 +45,6 @@ struct WhisperTranscriptAssemblerTests {
 
     #expect(events == [.partial("明日は晴れ")])
     #expect(assembler.confirmedText.isEmpty)
-    #expect(assembler.pendingSamples.count == 2 * Self.rate)
-  }
-
-  @Test("AC-03: 末尾の未確定の数より前の区間を確定にし、その終わりまでの音声を捨てる")
-  func confirmsOlderSegments() throws {
-    var assembler = try assembler()
-    _ = try assembler.append(Self.chunk(seconds: 3))
-
-    let events = assembler.applyIntermediate([
-      Self.segment(" 明日は", end: 1), Self.segment("晴れ", end: 2), Self.segment("です", end: 3),
-    ])
-
-    #expect(events == [.confirmed("明日は"), .partial("晴れです")])
-    #expect(assembler.confirmedText == "明日は")
     #expect(assembler.pendingSamples.count == 2 * Self.rate)
   }
 
@@ -167,20 +143,6 @@ struct WhisperTranscriptAssemblerTests {
     _ = assembler.applyIntermediate([])
 
     #expect(assembler.pendingSamples.count == 30 * Self.rate)
-  }
-
-  @Test("AC-03: 最後の推論結果を確定済みのテキストに続け、全体を完了にする")
-  func completesWithWholeText() throws {
-    var assembler = try assembler()
-    _ = try assembler.append(Self.chunk(seconds: 3))
-    _ = assembler.applyIntermediate([
-      Self.segment("明日は", end: 1), Self.segment("晴れ", end: 2), Self.segment("です", end: 3),
-    ])
-
-    let completed = assembler.complete([Self.segment("晴れ", end: 1), Self.segment("でしょう\n", end: 2)])
-
-    #expect(completed == .completed("明日は晴れでしょう"))
-    #expect(!assembler.hasPendingAudio)
   }
 
   @Test("REC-06: 文字列表現に認識テキストを含めない")

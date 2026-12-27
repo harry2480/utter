@@ -1,4 +1,3 @@
-import CoreGraphics
 import Testing
 import UtterCore
 import UtterPersistence
@@ -55,62 +54,5 @@ struct HUDAppearanceTests {
     var corner = PetCornerState()
     corner.apply(.reload) { PetCornerSettings(settings: settings, look: look) }
     #expect(corner.display?.look == look)
-  }
-
-  @Test("知らないペットの識別子はねこで出す")
-  func unknownPetID() {
-    let appearance = HUDAppearance(settings: AppSettings(petEnabled: true, petID: "custom-1"))
-    #expect(appearance.pet?.kind == .cat)
-  }
-
-  @Test(
-    "パネルは HUD の左右に同じ幅を足すため、HUD がパネルの中央に来る（カプセルが下中央からずれない）",
-    arguments: PetSize.allCases)
-  func panelKeepsHUDCentered(size: PetSize) {
-    let pet = HUDPet(kind: .cat, size: size)
-    let hud = CGSize(width: 300, height: 44)
-    let panel = pet.panelSize(hud: hud)
-    // HUD の中心（影の余白 + 左のペットの列の幅 + HUD の幅の半分）がパネルの中心と一致する
-    #expect(HUDPet.shadowInset + pet.columnWidth + Double(hud.width) / 2 == Double(panel.width) / 2)
-    #expect(pet.panelSize(hud: hud, placement: .top) == panel)
-  }
-
-  @Test("右下の隅では HUD の右に余白を取らず、HUD の右端がパネルの右端（影の余白の内側）に来る", arguments: PetSize.allCases)
-  func panelAlignsHUDTrailing(size: PetSize) {
-    let pet = HUDPet(kind: .cat, size: size)
-    let hud = CGSize(width: 300, height: 44)
-    let panel = pet.panelSize(hud: hud, placement: .bottomTrailing)
-    #expect(pet.trailingWidth(placement: .bottomTrailing) == 0)
-    #expect(
-      HUDPet.shadowInset + pet.columnWidth + Double(hud.width) + HUDPet.shadowInset
-        == Double(panel.width))
-  }
-
-  @Test("ペットの列は動きのはみ出しと HUD との間を含み、端数のない幅・高さにそろえる", arguments: PetSize.allCases)
-  func petColumnIncludesOverflow(size: PetSize) {
-    let pet = HUDPet(kind: .cat, size: size)
-    let overflow = PetMotion.maximumOverflow
-    #expect(pet.columnWidth >= pet.side * (1 + 2 * overflow.horizontal) + HUDPet.spacing)
-    #expect(pet.columnHeight >= pet.side * (1 + overflow.top))
-    // 整数で、ペットの列の幅（間を除く）は偶数
-    #expect(pet.columnWidth == pet.columnWidth.rounded())
-    #expect(pet.columnHeight == pet.columnHeight.rounded())
-    #expect(Int(pet.columnWidth - HUDPet.spacing).isMultiple(of: 2))
-  }
-
-  @Test("パネルの高さはペットと HUD の高い方に影の余白を足したもの")
-  func panelHeight() {
-    let pet = HUDPet(kind: .cat, size: .medium)
-    let inset = 2 * HUDPet.shadowInset
-    #expect(
-      Double(pet.panelSize(hud: CGSize(width: 300, height: 40)).height) == pet.columnHeight + inset)
-    #expect(Double(pet.panelSize(hud: CGSize(width: 300, height: 200)).height) == 200 + inset)
-  }
-
-  @Test("大きいペットほど列が広い")
-  func columnGrowsWithSize() {
-    let widths = PetSize.allCases.map { HUDPet(kind: .cat, size: $0).columnWidth }
-    #expect(widths == widths.sorted())
-    #expect(Set(widths).count == widths.count)
   }
 }

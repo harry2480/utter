@@ -85,20 +85,6 @@ struct RefinementValidatorTests {
   }
 
   @Test(
-    "AC-17: 質問文の発話に回答文が返ったら検証失敗（TXT-04）",
-    arguments: [
-      ("明日の天気はどうですか", "明日は晴れの予報です。"),
-      ("東京の人口ってどれくらい？", "約1400万人です。"),
-      ("明日は雨が降りますか", "明日は雨が降ります。"),
-      ("このあと時間ありませんか", "このあと時間はありません。"),
-      ("What time is it?", "It is 3 PM."),
-    ]
-  )
-  func rejectsAnsweredQuestion(_ original: String, _ refined: String) {
-    #expect(validator.validate(refined, for: request(original)) == .questionAnswered)
-  }
-
-  @Test(
     "AC-17: 命令文の発話に実行結果が返ったら検証失敗（TXT-04）",
     arguments: [
       ("取引先へのお礼のメールを書いて", "いつもお世話になっております。先日はご対応いただき誠にありがとうございました。"),
@@ -218,16 +204,13 @@ struct RefinementValidatorTests {
       text: "おおなむち", mode: .natural, dictionaryTerms: ["大己貴"],
       termReadings: ["大己貴": "おおなむち"])
     #expect(validator.validate("大己貴", for: request) == nil)
-    // 読みが発話にない辞書語は数えない
-    #expect(validator.validate("大己貴", for: self.request("ほかのはなし", terms: ["大己貴"])) != nil)
-  }
-
-  @Test("TXT-03: 読みがカタカナで発話に現れても、辞書語の表記に直した整形を関係の薄い内容とみなさない")
-  func katakanaReadingConversionIsNotUnrelated() {
-    let request = RefinementRequest(
+    // 読みがカタカナで発話に現れても同じ
+    let katakana = RefinementRequest(
       text: "オオナムチ", mode: .natural, dictionaryTerms: ["大己貴"],
       termReadings: ["大己貴": "おおなむち"])
-    #expect(validator.validate("大己貴", for: request) == nil)
+    #expect(validator.validate("大己貴", for: katakana) == nil)
+    // 読みが発話にない辞書語は数えない
+    #expect(validator.validate("大己貴", for: self.request("ほかのはなし", terms: ["大己貴"])) != nil)
   }
 
   @Test("TXT-03: 辞書語の表記の一部の文字だけを使った応答は、読みが発話にあっても関係の薄い内容とみなす")

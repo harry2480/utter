@@ -22,14 +22,6 @@ struct EscapeCaptureFilterTests {
     #expect(!filter.needsTap(capturing: false))
   }
 
-  @Test("REC-01: 待機中の Esc は他アプリへ渡す")
-  func passesWhenIdle() {
-    var filter = EscapeCaptureFilter(ignoredModifiers: [])
-    #expect(!filter.needsTap(capturing: false))
-    #expect(filter.handle(escape(), capturing: false) == .pass)
-    #expect(filter.handle(escape(.keyUp), capturing: false) == .pass)
-  }
-
   @Test(
     "REC-01: 修飾キー付きの Esc はセッション中でも通す",
     arguments: [

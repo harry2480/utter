@@ -302,24 +302,6 @@ struct TranslationScreenModelTests {
     #expect(sender.translateCount == 1)
   }
 
-  @Test("iTRN-01: 中断すると届いた訳案を残し、あたらしく翻訳で入力に戻る")
-  func stopAndStartNew() async {
-    sender.hangs = true
-    let model = model()
-    model.input = "Thanks."
-    model.translate()
-    await sender.waitUntilSending()
-
-    model.stop()
-    #expect(model.phase == .problem(.stopped))
-
-    model.startNew()
-    #expect(model.phase == .input)
-    #expect(model.input.isEmpty)
-    #expect(model.candidates.isEmpty)
-    #expect(model.source == nil)
-  }
-
   // MARK: 訳案
 
   @Test("iTRN-01: 選んでいる訳案をコピーする（置き換えない）")

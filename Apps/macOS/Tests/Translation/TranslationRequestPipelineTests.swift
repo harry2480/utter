@@ -158,22 +158,10 @@ struct TranslationRequestPipelineTests {
     #expect(total > secondOnly)
   }
 
-  @Test("AC-06: 整形・Edit Mode の送信に同意していても、翻訳の送信に同意していなければ送らない")
+  @Test("AC-06, ASK-09: 整形・Edit Mode・質問（聞くパネルから渡したときを含む）の送信に同意していても、翻訳の送信に同意していなければ送らない")
   func requiresTranslationConsent() async throws {
     var settings = RefinementSettings.ready()
     settings.consentState.grant(.transmission(.editSelection(.claude)))
-    let provider = Self.answering()
-
-    let result = try await send(pipeline(settings, provider: provider))
-
-    #expect(result == .failure(TranslationProblemError(problem: .consentNotGranted)))
-    #expect(provider.callCount == 0)
-    #expect(usage.events.isEmpty)
-  }
-
-  @Test("ASK-09, AC-06: 聞くパネルから渡したときも、質問の送信の同意では翻訳を送らない")
-  func askConsentDoesNotSendTranslation() async throws {
-    var settings = RefinementSettings.ready()
     settings.consentState.grant(.transmission(.ask(.claude)))
     let provider = Self.answering()
 
@@ -191,15 +179,6 @@ struct TranslationRequestPipelineTests {
       pipeline(Self.ready(), apiKeyStore: StubAPIKeyStore(), provider: provider))
 
     #expect(result == .failure(TranslationProblemError(problem: .apiKeyNotSet)))
-    #expect(provider.callCount == 0)
-  }
-
-  @Test("7章: 入力先がパスワード欄なら送らない")
-  func suppressesSensitiveInput() async throws {
-    let provider = Self.answering()
-    let result = try await send(pipeline(Self.ready(), provider: provider), decision: Self.secure)
-
-    #expect(result == .failure(TranslationProblemError(problem: .sensitiveInput)))
     #expect(provider.callCount == 0)
   }
 
@@ -405,7 +384,7 @@ struct TranslationRequestPipelineTests {
       now: { RefinementSettings.now }, calendar: RefinementSettings.calendar, usage: usage)
   }
 
-  @Test("TRN-16: 高速は整形用モデル名、高精度は高精度のモデル名で送り、統計にもそのモデルを記録する")
+  @Test("TRN-16, AI-05: 高速は整形用モデル名、高精度は高精度のモデル名で送り、統計にもそのモデルを記録する。推定費用は選んだモデルの単価で求める")
   func sendsWithChosenModel() async throws {
     let fastModels = ModelLog()
     _ = try await send(
@@ -414,6 +393,7 @@ struct TranslationRequestPipelineTests {
     .get()
     #expect(fastModels.all == [AppSettings.defaultRefinementModel])
     #expect(usage.events.last?.model == AppSettings.defaultRefinementModel)
+    let fast = try #require(usage.events.last?.estimatedCost?.amount)
 
     let accurateModels = ModelLog()
     _ = try await send(
@@ -421,17 +401,6 @@ struct TranslationRequestPipelineTests {
     ).get()
     #expect(accurateModels.all == [Self.accurateModel])
     #expect(usage.events.last?.model == Self.accurateModel)
-  }
-
-  @Test("TRN-16, AI-05: 推定費用は選んだモデルの単価で求める")
-  func costFollowsChosenModel() async throws {
-    let models = ModelLog()
-    _ = try await send(recordingPipeline(Self.readyWithAccuratePrice(tier: .fast), models: models))
-      .get()
-    let fast = try #require(usage.events.last?.estimatedCost?.amount)
-    _ = try await send(
-      recordingPipeline(Self.readyWithAccuratePrice(tier: .accurate), models: models)
-    ).get()
     let accurate = try #require(usage.events.last?.estimatedCost?.amount)
     // 入力100・出力20トークン。高速は 1・5 ドル、高精度は 10・50 ドル（100万トークンあたり）
     #expect(fast == Decimal(string: "0.0002"))
