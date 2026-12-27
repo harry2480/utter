@@ -25,7 +25,7 @@ struct PetMemoryCardSheet: View {
         .frame(width: size.width * scale, height: size.height * scale)
         .frame(maxWidth: .infinity, minHeight: Self.previewSide)
       UtterCard {
-        if card.pet.name != nil {
+        if card.hasName {
           UtterToggleRow(title: "ペットの名前", isOn: $card.showsName)
           UtterCardDivider()
         }
