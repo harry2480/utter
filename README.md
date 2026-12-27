@@ -1,28 +1,49 @@
 # utter
 
-話した言葉を自然な文章に整えて、いま使っているアプリの入力欄へ挿入する macOS ネイティブの音声入力アプリ（OSS）。
-共通基盤を使った iOS 個人利用版（カスタムキーボード）も開発する。
+話した言葉を自然な文章に整えて、いま使っているアプリの入力欄へ挿入する、macOS ネイティブの音声入力アプリ（OSS）。
+同じ基盤を使った iPhone 版（カスタムキーボード）もあります。
 
-> **開発状況:** Phase 0 / i0（技術検証）。まだ利用できるアプリはありません。
+> **開発状況:** 技術検証中（Phase 0 / i0）。公式バイナリはまだ配布していません。自分でビルドすれば macOS・iPhone とも試せますが、音声認識のエンジンは既定で未選択のため、[ビルドの設定](#音声認識を有効にする)で選ぶまで文字になりません。
 
-- 製品要件: [docs/要件定義.md](docs/要件定義.md)
-- コンセプト: [docs/サービスコンセプト.md](docs/サービスコンセプト.md)
-- 挿入互換性表（macOS、アプリ別の挿入経路・Undo・既知の制限）: [docs/挿入互換性表.md](docs/挿入互換性表.md)
-- 既知の制限（使えない・既定で無効な機能と、判定待ちの Issue。AC-19）: [docs/既知の制限.md](docs/既知の制限.md)
+## できること
 
-## 特徴（目標）
+### macOS
 
-- グローバルショートカットで録音 → ローカル音声認識 → 整形 → 入力欄へ挿入
-- Raw / Natural / Structured の整形モード、アプリ別の文体、ユーザー辞書
-- ローカル STT 優先（SpeechAnalyzer / WhisperKit）。クラウドへの送信は明示的な同意制
-- AI 整形は Claude API・Sign in with ChatGPT・Local Basic から選択。API キーは各自で設定
-- テレメトリなし。本文・音声をログに残さない
-- 待機中はマイク・STT を止め、Mac 全体を重くしない
+メニューバーに常駐し、どのアプリの上からでもショートカットで使います。ショートカットの既定の割り当てはないので、設定の「一般」タブで決めます。
 
-## 動作環境（暫定）
+| 機能 | 内容 |
+|---|---|
+| 音声入力 | 録音 → 端末内の音声認識 → 整形 → 入力欄へ挿入。録音中は小さな HUD に音量の波形を出す |
+| 文体 | 「そのまま」「自然に」「整理して」の3つ。アプリ別にも選べる |
+| 辞書 | 固有名詞や専門用語の登録と、語の置き換え |
+| 翻訳 | 選んだ文を訳して置き換える。翻訳ウィンドウで、打った文も訳せる |
+| 気軽に聞く | 小さなパネルから、選んだ文などについて Claude に質問する |
+| Edit Mode | 選んだ文を、声の指示で書き換える |
+| ペット | 録音や整形の状態に合わせて動く小さなペット（既定はオフ）。音声入力をすると育つ |
+
+### iPhone
+
+- **キーボード**: マイクで話した結果を、確かめてから入力欄に入れる。文字入力は、azooKey の変換エンジンによるフリックとローマ字の日本語入力
+- **本体アプリ**: ホーム・辞書・スタイル・翻訳・設定の5つのタブ。翻訳は、画像から読み取った文と、メールや DM のやり取りにも使える
+- **共有メニュー**: ほかのアプリの文や画像を「utter で翻訳」へ渡す
+
+キーボードと本体アプリの連携・共有メニューには、App Group の設定が要ります。
+
+使えない機能・既定で無効な機能・未計測の項目は [既知の制限](docs/既知の制限.md) にまとめています。
+
+## プライバシー
+
+- 音声認識は端末内が既定です。クラウドへは、機能ごとに同意したときだけ送ります
+- クラウドの整形・翻訳・質問には Claude を使います。macOS の整形では ChatGPT（ChatGPT のプランか OpenAI API キー）も選べます。API キーは各自で用意し、Keychain に保存します
+- 整形で送る文脈は、文体の区分と辞書の語だけです。ウィンドウのタイトル・入力欄の既存の文・URL は送りません
+- テレメトリはありません。本文と音声をログに残しません
+- パスワード欄では録音も送信もしません。ただし、一部のアプリの独自のパスワード欄は見分けられないことがあります（[既知の制限](docs/既知の制限.md)）
+- iPhone のキーボードは通信しません
+
+## 動作環境
 
 - macOS 26 以降 / Apple Silicon
-- iOS 版は本人所有の iPhone への Xcode 実機インストールのみ（App Store 非公開）。最低対応バージョンは Phase i0 で確定（現在のビルド設定は仮置きの iOS 26）
+- iOS 26 以降（仮置き。検証の結果で変わることがあります）。App Store では公開せず、自分の iPhone に Xcode で入れて使います
 
 ## 開発
 
@@ -35,45 +56,65 @@
 
 | コマンド | 内容 |
 |---|---|
-| `scripts/verify.sh [all\|macos\|ios]` | 品質チェック（swift format lint → Swift Package build/test → アプリの署名なし xcodebuild（macOS は build/test、iOS Simulator はアプリとキーボード拡張の build）→ Release の署名設定の検査 → shellcheck → actionlint）。`macos` / `ios` でどちらかだけを実行する（CI は並列に両方） |
-| `scripts/build-local.sh` | 自前ビルド（各自の Apple ID の開発用署名。秘密情報は不要） |
+| `scripts/verify.sh` | 品質チェック（lint・テスト・署名なしのビルド）。`macos` / `ios` を付けると片方だけ |
 | `scripts/format.sh` | swift format で自動整形 |
 | `scripts/coverage.sh` | カバレッジ計測（`coverage/*.lcov` を出力） |
+| `scripts/show-logs.sh` | アプリのログを読む（本文・音声・キーは含まない） |
+| `python3 scripts/clean-builds.py` | 使っていないビルド結果を調べる（`--delete` で消す） |
 | `scripts/merge-pr.sh [PR]` | PR をマージコミットでマージしてブランチ削除（squash 禁止） |
 | `scripts/loop-once.sh` / `scripts/loop.sh` | Loop Engineering の実行（[運用ガイド](docs/loop-engineering.md)） |
 
 ### ビルド
 
-macOS アプリ（メニューバー常駐。ショートカットでの録音・音声認識・整形・挿入と、設定・入力履歴の画面まで。音声認識のエンジンは既定で未選択で、`Config/Local.xcconfig` の `UTTER_MAC_STT_ENGINE = speechAnalyzer` で SpeechAnalyzer を選んで試せる）と iOS アプリ（現在は録音と結果の確認・コピー、整形の処理系（Local Basic / Claude）・月次予算・単価表、クラウド送信の同意と Claude API キーの設定画面まで。音声認識は既定で未設定で、SpeechAnalyzer を選んで試せる。カスタムキーボード拡張を同じプロジェクトでビルドする）は、xcodegen でプロジェクトを生成してビルドします。
-手順と開発用署名（`Config/Local.xcconfig`。Team ID・Bundle ID の接頭辞・STT エンジン・iOS の App Group）の設定方法は [docs/ビルド・配布規約.md](docs/ビルド・配布規約.md) の「ビルド手順」を参照してください。
-
-自前ビルドに開発者の秘密情報は要りません。自分の Apple ID（無料の Personal Team でよい）の開発用署名でビルドします。
+開発者の秘密情報は要りません。自分の Apple ID（無料の Personal Team でよい）の開発用署名でビルドします。
 
 ```sh
 cp Config/Local.xcconfig.example Config/Local.xcconfig   # DEVELOPMENT_TEAM と UTTER_BUNDLE_ID_PREFIX を自分の値にする
-scripts/build-local.sh                                    # build/local/DerivedData/Build/Products/Release/utter.app
-scripts/build-local.sh --install                          # ビルドして ~/Applications/utter.app にも入れる（普段使うアプリはここから起動する）
+scripts/build-local.sh --install                          # macOS: ビルドして ~/Applications/utter.app に入れる
+scripts/install-ios-device.sh                             # iOS: ビルドして、ペアリング済みの iPhone に入れる
 ```
 
-同じ Team ID・Bundle ID・証明書でビルドし続ければ、Accessibility やマイクの許可は再ビルドで外れません。ビルドフォルダの中のアプリを起動したままフォルダを消すと許可が「許可済み」にならなくなるため、普段使うアプリは `--install` でビルドフォルダの外に入れてください（[自前ビルド（固定の開発用署名）](docs/ビルド・配布規約.md#自前ビルド固定の開発用署名ac-13)）。
-公式バイナリ（Developer ID 署名・公証つきの dmg か pkg）は GitHub Releases で配布する予定です。App Store には出しません（[#47 の決定](docs/ライセンス・依存関係.md)）。
+- macOS のアプリは `~/Applications` から起動してください。ビルドフォルダの中のアプリを起動したままフォルダを消すと、アクセシビリティなどの許可が効かなくなります
+- 同じ Team ID・Bundle ID・証明書でビルドし続ければ、許可は再ビルドで外れません
+- 無料の Personal Team の署名は約7日で切れます。`scripts/resign-all.sh --renew` で、macOS と iPhone のアプリをまとめて署名し直せます
+
+くわしい手順は [ビルド・配布規約](docs/ビルド・配布規約.md) を参照してください。
+
+#### 音声認識を有効にする
+
+`Config/Local.xcconfig` で次の行を有効にしてからビルドし、アプリの設定から認識モデルを取得します。
+
+```text
+UTTER_MAC_STT_ENGINE = speechAnalyzer
+UTTER_IOS_STT_ENGINE = speechAnalyzer
+```
+
+iPhone のキーボードに結果を渡すには、同じファイルの `UTTER_APP_GROUP_ENABLED` と `UTTER_APP_GROUP_ID` も設定します。
+
+### 配布
+
+公式バイナリ（Developer ID 署名・公証つき）は GitHub Releases で配布する予定です。App Store には出しません（[決定の記録](docs/ライセンス・依存関係.md)）。
 
 ## プロジェクト構成
 
 ```text
 utter/
-├── .claude/              # Claude Code の Skills / Commands
-├── .github/workflows/    # CI（macOS ランナーで scripts/verify.sh）と Loop 用ワークフロー
-├── docs/                 # 要件定義・設計規約・検証結果
-├── scripts/              # verify / format / Loop
-├── Config/               # アプリ共通の xcconfig（署名・識別子の既定値、Local.xcconfig の雛形）
-├── Packages/             # 共通 Swift Package（UtterCore / UtterSpeech / UtterSpeechWhisperKit / UtterAI / UtterText / UtterPersistence）
-├── Apps/                 # macOS / iOS アプリ（iOS は録音と結果保存まで）
-├── Extensions/           # iOS カスタムキーボード（文字入力・共有結果のプレビューと挿入。Apps/iOS/project.yml でビルド）
-└── Workers/              # macOS XPC STT Worker
+├── Apps/          # macOS アプリ・iOS アプリ
+├── Extensions/    # iOS のキーボード拡張・共有拡張
+├── Workers/       # macOS の音声認識を別プロセスで動かす XPC Worker
+├── Packages/      # 共通の Swift Package（Core / Speech / SpeechWhisperKit / AI / Text / Persistence / Evaluation）
+├── Vendor/        # 取り込んだ azooKey のコード
+├── Verification/  # 技術検証用の小さなアプリ・ツール
+├── Config/        # アプリ共通の xcconfig（署名・識別子の既定値と Local.xcconfig の雛形）
+├── scripts/       # 品質チェック・ビルド・配布・運用
+├── docs/          # 要件定義・設計・検証結果
+└── .claude/       # Claude Code の Skills / Commands
 ```
 
-設計は [docs/アーキテクチャ.md](docs/アーキテクチャ.md) を参照してください。
+- 製品要件: [要件定義](docs/要件定義.md)
+- 何を作り、何を作らないか: [サービスコンセプト](docs/サービスコンセプト.md)
+- 設計: [アーキテクチャ](docs/アーキテクチャ.md)
+- アプリ別の挿入経路と制限（計測前）: [挿入互換性表](docs/挿入互換性表.md)
 
 ## AI エージェントでの開発
 
