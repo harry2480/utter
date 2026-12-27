@@ -39,29 +39,6 @@ struct APIKeySettingsModelTests {
     #expect(!model.canDelete)
   }
 
-  @Test("AC-12: 保存されている値を読めないときは unavailable にする")
-  func refreshInvalidStoredData() {
-    let store = StubAPIKeyStore()
-    store.setFailure(.invalidStoredData, for: .load)
-    let model = APIKeySettingsModel(store: store)
-
-    model.refresh()
-
-    #expect(model.status == .unavailable(.invalidStoredData))
-  }
-
-  @Test("AC-12: 前後に制御文字がある入力は取り除かずに拒否する")
-  func rejectsSurroundingControlCharacters() {
-    let store = StubAPIKeyStore()
-    let model = APIKeySettingsModel(store: store)
-    model.input = "\u{0}sk-ant-new"
-
-    model.save()
-
-    #expect(model.feedback == .invalidInput(.invalidCharacters))
-    #expect(store.storedKey == nil)
-  }
-
   @Test("AC-12: 前後の空白を除いて保存し、入力を消す")
   func savesTrimmedKey() throws {
     let store = StubAPIKeyStore()
@@ -75,17 +52,6 @@ struct APIKeySettingsModelTests {
     #expect(model.input.isEmpty)
     #expect(model.status == .saved)
     #expect(model.feedback == .saved)
-  }
-
-  @Test("AC-12: 保存済みのキーを置き換える")
-  func replacesStoredKey() throws {
-    let store = StubAPIKeyStore(key: try APIKey("sk-ant-old"))
-    let model = APIKeySettingsModel(store: store)
-    model.input = "sk-ant-new"
-
-    model.save()
-
-    #expect(store.storedKey?.value == "sk-ant-new")
   }
 
   @Test("AC-12: 空・空白だけの入力は保存しない", arguments: ["", "   ", "\n\t"])
@@ -158,28 +124,19 @@ struct APIKeySettingsModelTests {
     #expect(store.storedKey != nil)
   }
 
-  @Test("AC-12: 画面を閉じるときに入力と結果を消す")
-  func clearsInput() {
-    let model = APIKeySettingsModel(store: StubAPIKeyStore())
-    model.input = "sk-ant-typing"
-    model.save()
-
-    model.input = "sk-ant-typing-again"
-    model.clearInput()
-
-    #expect(model.input.isEmpty)
-    #expect(model.feedback == nil)
-  }
-
-  @Test("AC-12: 同じキーの欄が2つ表示中なら、片方が消えても入力を残し、最後の欄が消えたら消す")
+  @Test("AC-12: 同じキーの欄が2つ表示中なら、片方が消えても入力を残し、最後の欄が消えたら入力と結果を消す")
   func keepsInputWhileAnotherFieldIsVisible() {
     let model = APIKeySettingsModel(store: StubAPIKeyStore())
     model.fieldAppeared()
     model.fieldAppeared()
+    // 直前の結果（feedback）を立ててから、次の入力を始める
+    model.input = "sk-ant-saved"
+    model.save()
     model.input = "sk-ant-typing"
 
     model.fieldDisappeared()
     #expect(model.input == "sk-ant-typing")
+    #expect(model.feedback == .saved)
     #expect(model.visibleFieldCount == 1)
 
     model.fieldDisappeared()

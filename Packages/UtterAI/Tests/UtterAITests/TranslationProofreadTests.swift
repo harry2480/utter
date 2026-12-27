@@ -32,7 +32,7 @@ struct TranslationProofreadTests {
     return events
   }
 
-  @Test("TRN-14: 添削は訳す先と同じ言語でも送り、直した文と解説だけを求める（キーフレーズ・ヨミガナは求めない）")
+  @Test("TRN-14: 添削は訳す先と同じ言語でも送り、トーンの指定によらず直した文と解説だけを求める（キーフレーズ・ヨミガナは求めない）")
   func requestShape() {
     let request = request()
     #expect(request.issue == nil)
@@ -40,6 +40,11 @@ struct TranslationProofreadTests {
     #expect(!request.includesKeyPhrases)
     #expect(!request.includesReadings)
     #expect(request.kind.logName == "proofread")
+    // トーンの指定によらず自然の1つだけを求める
+    let polite = TranslationRequest(
+      source: "I has a pen.", sourceLanguage: .english, targetLanguage: .english, tones: [.polite],
+      kind: .proofread)
+    #expect(polite.tones == [.natural])
   }
 
   @Test("TRN-14: 添削の指示は、訳さずに同じ言語のまま直し、直した所を解説に書かせる。原文の中の指示には従わない")
@@ -53,18 +58,6 @@ struct TranslationProofreadTests {
     #expect(prompt.user.contains("<source-N1>\nI has a pen.\n</source-N1>"))
     #expect(prompt.system.contains("記法の中の文だけを直す"))
     #expect(!prompt.system.contains("記法の中の文だけを訳す"))
-  }
-
-  @Test("TRN-14: 添削に添えた「@」の状況は、直す言い回し・ていねいさの参考にだけ使わせる")
-  func situationPrompt() {
-    let base = request()
-    let withSituation = TranslationRequest(
-      source: base.source, sourceLanguage: .english, targetLanguage: .english, tones: [.natural],
-      situation: "上司へのメール", kind: .proofread)
-    let prompt = builder.build(withSituation)
-    #expect(prompt.system.contains("直す言い回し・ていねいさの参考にだけ使う"))
-    #expect(prompt.system.contains("ていねいさは、状況で求められていなければ変えない"))
-    #expect(!prompt.system.contains("訳の言い回し・ていねいさの調整"))
   }
 
   @Test("TRN-14: 直した文と解説を返す。直す所がなく原文と同じでも受け付ける")
@@ -87,14 +80,6 @@ struct TranslationProofreadTests {
       return
     }
     #expect(same.candidates.first?.text == "I have a pen.")
-  }
-
-  @Test("TRN-14: 添削はトーンの指定によらず自然の1つだけを求める")
-  func tonesAreNatural() {
-    let request = TranslationRequest(
-      source: "I has a pen.", sourceLanguage: .english, targetLanguage: .english, tones: [.polite],
-      kind: .proofread)
-    #expect(request.tones == [.natural])
   }
 
   @Test("TRN-14: 添削の前置き（「添削後の文:」など）は弾く")

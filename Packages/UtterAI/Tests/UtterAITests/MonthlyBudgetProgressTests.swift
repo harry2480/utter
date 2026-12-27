@@ -36,9 +36,14 @@ struct MonthlyBudgetProgressTests {
     let progress = MonthlyBudgetProgress(
       summary: try summary(spent: 300), breakdownTotal: 120, dayOfMonth: 10, daysInMonth: 30)
     #expect(progress.unattributed == 180)
+
+    // 内訳の合計のほうが多いときは出さない（負の額にしない）
+    let exceeded = MonthlyBudgetProgress(
+      summary: try summary(spent: 100), breakdownTotal: 150, dayOfMonth: 10, daysInMonth: 30)
+    #expect(exceeded.unattributed == nil)
   }
 
-  @Test("月末の見込みは3日目から（今月の使用額 ÷ 経過日数 × 月の日数）")
+  @Test("月末の見込みは3日目から（今月の使用額 ÷ 経過日数 × 渡した月の日数）")
   func projection() throws {
     let s = try summary(spent: 300)
     #expect(
@@ -57,20 +62,11 @@ struct MonthlyBudgetProgressTests {
       MonthlyBudgetProgress(summary: s, breakdownTotal: 300, dayOfMonth: 30, daysInMonth: 30)
         .projectedMonthEnd
         == 300)
-  }
-
-  @Test("内訳の合計のほうが多いときは、内訳に含まれない分を出さない")
-  func breakdownExceedsSpent() throws {
-    let progress = MonthlyBudgetProgress(
-      summary: try summary(spent: 100), breakdownTotal: 150, dayOfMonth: 10, daysInMonth: 30)
-    #expect(progress.unattributed == nil)
-  }
-
-  @Test("月の日数は渡した値で数える（端末の暦の年に左右されない）")
-  func usesGivenDayCount() throws {
-    let progress = MonthlyBudgetProgress(
-      summary: try summary(spent: 280, month: 2), breakdownTotal: 280, dayOfMonth: 14,
-      daysInMonth: 28)
-    #expect(progress.projectedMonthEnd == 560)
+    // 月の日数は渡した値で数える（端末の暦の年に左右されない）
+    #expect(
+      MonthlyBudgetProgress(
+        summary: try summary(spent: 280, month: 2), breakdownTotal: 280, dayOfMonth: 14,
+        daysInMonth: 28
+      ).projectedMonthEnd == 560)
   }
 }

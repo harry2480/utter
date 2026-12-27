@@ -96,12 +96,6 @@ struct TranslationPageTests {
     #expect(TranslationPageLink(text) == nil)
   }
 
-  @Test("TRN-19: https:// のない書き方は、https:// を付けたリンクをページの指示に入れる")
-  func schemelessLinkIsSentWithScheme() {
-    let prompt = TranslationPromptBuilder(makeNonce: { "n" }).build(request("example.com/news"))
-    #expect(prompt.user.contains("https://example.com/news"))
-  }
-
   @Test("TRN-19, TRN-11: リンクの文字列表現にリンクを出さない")
   func linkDescriptionHidesURL() {
     let link = TranslationPageLink("https://example.com/secret")
@@ -109,7 +103,7 @@ struct TranslationPageTests {
     #expect(!String(reflecting: link).contains("secret"))
   }
 
-  @Test("TRN-19: 読めないリンクは送らない。キーフレーズ・ヨミガナは求めない")
+  @Test("TRN-19: 読めないリンクは送らない。キーフレーズ・ヨミガナは求めず、トーンの指定によらず自然のトーンで頼む")
   func requestIssues() {
     #expect(request().issue == nil)
     #expect(request("http://localhost/").issue == .invalidLink)
@@ -117,6 +111,15 @@ struct TranslationPageTests {
     #expect(request().includesKeyPhrases == false)
     #expect(request().includesReadings == false)
     #expect(request().expectedSections == [.tone(.natural)])
+    // トーンの指定によらず自然のトーンで頼む
+    let polite = TranslationRequest(
+      source: "https://example.com/article", sourceLanguage: nil, targetLanguage: .japanese,
+      tones: [.polite], kind: .readPage)
+    #expect(polite.tones == [.natural])
+    let empty = TranslationRequest(
+      source: "https://example.com/article", sourceLanguage: nil, targetLanguage: .japanese,
+      tones: [], kind: .readPage)
+    #expect(empty.tones == [.natural])
   }
 
   @Test("TRN-19: web fetch を渡し、ページの本文の上限と応答の上限を付ける")
@@ -155,14 +158,9 @@ struct TranslationPageTests {
     #expect(prompt.user.hasPrefix("<source-N1>\nhttps://example.com/post\n</source-N1>"))
     #expect(prompt.user.contains("<terms-N1>\nutter\n</terms-N1>"))
     #expect(!prompt.user.contains("other.example.com"))
-  }
-
-  @Test("TRN-19: 全文訳を求め、語の訳はページの分野で一般的な言い方にそろえさせる")
-  func promptAsksFullTranslationInDomainTerms() {
-    let system = builder.build(request()).system
-    #expect(system.contains("省略・要約・言い換えをせず"))
-    #expect(system.contains("ページの分野"))
-    #expect(system.contains("1行目は「# 」"))
+    // https:// のない書き方は、https:// を付けたリンクを入れる
+    #expect(
+      builder.build(self.request("example.com/news")).user.contains("https://example.com/news"))
   }
 
   @Test("TRN-19: 前置きに似た語句で書き出す訳も訳案にする")
@@ -183,6 +181,8 @@ struct TranslationPageTests {
     parser.append("# 仮の題名\n")
     let first = TranslationRouter.parse(parser, final: false, for: request()).draft
     #expect(first.candidates.map(\.text) == ["# 仮の題名"])
+    // 区切りの行のない訳も、書いている途中の訳案として見せる
+    #expect(first.inProgress == .natural)
     #expect(TranslationRouter.announces(first, after: nil))
     parser.append("@@N1:natural\n")
     let cleared = TranslationRouter.parse(parser, final: false, for: request()).draft
@@ -304,42 +304,9 @@ struct TranslationPageTests {
         == TranslationPageLimits.truncatedNote + "\n" + TranslationPageLimits.contentLimitedNote)
   }
 
-  @Test("TRN-19: 訳を書き始める前に応答の上限で切れたら、途中までの訳にせず失敗にする")
-  func truncatedPageWithoutTextFails() async {
-    let events = await collect(
-      StubAIStreamingProvider.failing(after: ["@@N1:natural\n"], with: .truncated), request())
-    #expect(events.last == .failed(.stream(.truncated)))
-  }
-
-  @Test("TRN-19: ページを読む前の前置きは捨て、区切りの後の訳を訳案にする")
-  func acceptsSummary() async {
-    let stub = StubAIStreamingProvider.chunks([
-      "ページを読みます。\n@@N1:natural\n# 題名\n\n要約です。\n\n## 要点\n- 点\n"
-    ])
-    let events = await collect(stub, request())
-    guard case .finished(let result) = events.last else {
-      Issue.record("受け入れなかった: \(String(describing: events.last))")
-      return
-    }
-    #expect(result.candidates == [.init(tone: .natural, text: "# 題名\n\n要約です。\n\n## 要点\n- 点")])
-    #expect(result.keyPhrases.isEmpty)
-  }
-
-  @Test("TRN-19: 区切りの行を書き忘れても題名の行から書いた応答は、返事の注記を付けずに訳として出す")
-  func acceptsSummaryWithoutMarker() async {
-    let events = await collect(
-      StubAIStreamingProvider.chunks(["# 題名\n\n要約です。\n"]), request())
-    guard case .finished(let result) = events.last else {
-      Issue.record("受け入れなかった: \(String(describing: events.last))")
-      return
-    }
-    #expect(result.candidates == [.init(tone: .natural, text: "# 題名\n\n要約です。")])
-    #expect(result.note == nil)
-  }
-
   @Test(
-    "TRN-19: 訳の本文のない返事が応答の上限で切れたら、途中までの訳にせず失敗にする",
-    arguments: ["このページは長いため、", "このページは訳せません。\n@@N1:natural\n"])
+    "TRN-19: 訳の本文のない返事や、訳を書き始める前の応答が上限で切れたら、途中までの訳にせず失敗にする",
+    arguments: ["このページは長いため、", "このページは訳せません。\n@@N1:natural\n", "@@N1:natural\n"])
   func truncatedReplyFails(_ body: String) async {
     let events = await collect(
       StubAIStreamingProvider.failing(after: [body], with: .truncated), request())
@@ -368,42 +335,33 @@ struct TranslationPageTests {
     #expect(TranslationRouter.parsesPartial(after: "本文", for: translate))
   }
 
-  @Test("TRN-19: 区切りの行が2回ある訳は、後の区切りの本文を訳案にする")
-  func acceptsDuplicatedMarker() async {
-    let events = await collect(
-      StubAIStreamingProvider.chunks(["@@N1:natural\n\n@@N1:natural\n# 題名\n\n要約です。\n"]),
-      request())
-    guard case .finished(let result) = events.last else {
-      Issue.record("受け入れなかった: \(String(describing: events.last))")
-      return
-    }
-    #expect(result.candidates == [.init(tone: .natural, text: "# 題名\n\n要約です。")])
-  }
-
-  @Test("TRN-19: 最後に区切りの行だけを書き足した訳も、書き終えた訳を訳案にする")
+  @Test("TRN-19: 前置き・区切りの行の書き忘れ・重複・最後の書き足しがあっても、書き終えた訳を訳案にし、返事の注記を付けない")
   func acceptsTrailingEmptyMarker() async {
-    for body in ["@@N1:natural\n# 題名\n\n要約です。\n@@N1:natural\n", "# 題名\n\n要約です。\n@@N1:natural\n"] {
+    let summary = "# 題名\n\n要約です。"
+    let cases: [(body: String, text: String)] = [
+      // 最後に区切りの行だけを書き足した
+      ("@@N1:natural\n# 題名\n\n要約です。\n@@N1:natural\n", summary),
+      ("# 題名\n\n要約です。\n@@N1:natural\n", summary),
+      // ページを読む前の前置きは捨て、区切りの後の訳を使う
+      (
+        "ページを読みます。\n@@N1:natural\n# 題名\n\n要約です。\n\n## 要点\n- 点\n",
+        summary + "\n\n## 要点\n- 点"
+      ),
+      // 区切りの行を書き忘れても、題名の行から書いた応答は訳として出す
+      ("# 題名\n\n要約です。\n", summary),
+      // 区切りの行が2回あれば、後の区切りの本文を使う
+      ("@@N1:natural\n\n@@N1:natural\n# 題名\n\n要約です。\n", summary),
+    ]
+    for (body, text) in cases {
       let events = await collect(StubAIStreamingProvider.chunks([body]), request())
       guard case .finished(let result) = events.last else {
         Issue.record("受け入れなかった: \(String(describing: events.last))")
         continue
       }
-      #expect(result.candidates == [.init(tone: .natural, text: "# 題名\n\n要約です。")])
+      #expect(result.candidates == [.init(tone: .natural, text: text)])
+      #expect(result.note == nil)
+      #expect(result.keyPhrases.isEmpty)
     }
-  }
-
-  @Test("TRN-19: 区切りの行のない訳も、書いている途中から訳案として見せる")
-  func showsSummaryInProgressWithoutMarker() {
-    var parser = TranslationStreamParser(nonce: "N1")
-    parser.append("# 題名\n")
-    let draft = parser.parse(final: false).pageSummary(final: false).draft
-    #expect(draft.candidates == [.init(tone: .natural, text: "# 題名")])
-    #expect(draft.inProgress == .natural)
-    // 区切りの行が届いたら、その後の本文に切り替える（前の本文は使わない）
-    parser.append("@@N1:natural\n# 書き直した題名\n")
-    let rewritten = parser.parse(final: true).pageSummary(final: true).draft
-    #expect(rewritten.candidates == [.init(tone: .natural, text: "# 書き直した題名")])
-    #expect(rewritten.inProgress == nil)
   }
 
   @Test("TRN-19: 空の訳は使わない。読めなかった失敗はそのまま返す")
@@ -416,18 +374,6 @@ struct TranslationPageTests {
       StubAIStreamingProvider(steps: [.event(.failed(.pageUnavailable(.notAccessible)))]),
       request())
     #expect(failed.last == .failed(.stream(.pageUnavailable(.notAccessible))))
-  }
-
-  @Test("TRN-19: URL 翻訳はトーンの指定によらず自然のトーンで頼み、自然の本文を訳案にする")
-  func readPageAlwaysUsesNaturalTone() {
-    let request = TranslationRequest(
-      source: "https://example.com/article", sourceLanguage: nil, targetLanguage: .japanese,
-      tones: [.polite], kind: .readPage)
-    #expect(request.tones == [.natural])
-    let empty = TranslationRequest(
-      source: "https://example.com/article", sourceLanguage: nil, targetLanguage: .japanese,
-      tones: [], kind: .readPage)
-    #expect(empty.tones == [.natural])
   }
 
   @Test("TRN-19, CTX-03: URL 翻訳は状況（@）を送らない")

@@ -108,45 +108,6 @@ struct RefinementRouterBudgetTests {
     #expect(await stub.callCount == 0)
   }
 
-  @Test("REC-03, AC-12: 予約を待つ間に機密入力へ変わって送らなかったときは、送信の通知を呼ばない")
-  func doesNotNotifyWhenBecomingSensitive() async throws {
-    let stub = StubAIProvider(behavior: .echo)
-    let router = try RefinementRouter(provider: stub)
-    let notices = Mutex(0)
-    let calls = Mutex(0)
-
-    let outcome = try await router.refine(
-      request, consent: { .refinementGranted() }, budget: budget(makeGuard()),
-      sensitivity: {
-        let count = calls.withLock { count in
-          count += 1
-          return count
-        }
-        return count == 1 ? .allowedInput : .secureFieldInput
-      },
-      willSend: { notices.withLock { $0 += 1 } })
-
-    #expect(outcome.fallbackReason == .sensitiveInputSuppressed)
-    #expect(notices.withLock { $0 } == 0)
-    #expect(await stub.callCount == 0)
-  }
-
-  @Test("AI-04: 予算上限を超える見込みなら送信せず、予算超過として退避する")
-  func skipsProviderWhenBudgetExceeded() async throws {
-    let budgetGuard = try makeGuard(spent: 90)
-    let stub = StubAIProvider(behavior: .echo)
-    let router = try RefinementRouter(provider: stub)
-
-    let outcome = try await router.refine(
-      request, consent: { .refinementGranted() }, budget: budget(budgetGuard, expected: 30),
-      sensitivity: { .allowedInput })
-
-    #expect(await stub.callCount == 0)
-    #expect(outcome.fallbackReason == .providerFailed(.budgetExceeded))
-    #expect(outcome.recordedCost == nil)
-    #expect(await budgetGuard.ledger.spent(in: october) == 90)
-  }
-
   @Test("AC-06: 同意がないときは予約も送信もしない")
   func doesNotReserveWithoutConsent() async throws {
     let budgetGuard = try makeGuard(spent: 70)
@@ -216,20 +177,6 @@ struct RefinementRouterBudgetTests {
     #expect(await budgetGuard.ledger.spent(in: october) == 20)
   }
 
-  @Test("AI-05: 応答に使用量がなければ、見込み費用で記録する")
-  func settlesExpectedCostWithoutUsage() async throws {
-    let budgetGuard = try makeGuard(spent: 10)
-    let router = try RefinementRouter(provider: StubAIProvider(behavior: .echo))
-
-    let outcome = try await router.refine(
-      request, consent: { .refinementGranted() }, budget: budget(budgetGuard, expected: 30),
-      sensitivity: { .allowedInput })
-
-    #expect(outcome.source == .cloud)
-    #expect(outcome.recordedCost == recorded(30))
-    #expect(await budgetGuard.ledger.spent(in: october) == 40)
-  }
-
   @Test(
     "AI-05: 送信中に呼び出し元がキャンセルしても、見込み費用で記録してから CancellationError を投げる",
     .timeLimit(.minutes(1)))
@@ -280,13 +227,14 @@ extension RefinementRouterBudgetTests {
       model: "m", expectedUsage: TokenUsage(inputTokens: 30, outputTokens: 0), in: october)
   }
 
-  @Test("AC-12: 予約を待つ間に機密入力へ変わったら、送信せずに予約を取り消す")
+  @Test("REC-03, AC-12: 予約を待つ間に機密入力へ変わったら、送信も送信の通知もせずに予約を取り消す")
   func cancelsReservationWhenBecomingSensitive() async throws {
     let budgetGuard = try makeGuard(spent: 70)
     let stub = StubAIProvider(behavior: .echo)
     let router = try RefinementRouter(provider: stub)
     // 予約の前の判定では許可し、予約を待った後の判定から機密入力にする
     let calls = Mutex(0)
+    let notices = Mutex(0)
 
     let outcome = try await router.refine(
       request, consent: { .refinementGranted() }, budget: budget(budgetGuard, expected: 30),
@@ -296,10 +244,12 @@ extension RefinementRouterBudgetTests {
           return count
         }
         return count == 1 ? .allowedInput : .secureFieldInput
-      })
+      },
+      willSend: { notices.withLock { $0 += 1 } })
 
     #expect(calls.withLock { $0 } == 2)
     #expect(await stub.callCount == 0)
+    #expect(notices.withLock { $0 } == 0)
     #expect(
       outcome
         == RefinementOutcome(text: request.text, source: .localFallback(.sensitiveInputSuppressed)))

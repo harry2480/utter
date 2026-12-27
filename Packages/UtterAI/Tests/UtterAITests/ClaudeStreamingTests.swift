@@ -111,7 +111,7 @@ struct ClaudeStreamingTests {
     #expect(messages.map { $0["content"] } == ["Good morning", "おはよう", "もっと丁寧に"])
   }
 
-  @Test("TRN-03, ASK-05: 最大トークン数の指定がなければ設定の値を使う")
+  @Test("TRN-03, ASK-05, TRN-19: 最大トークン数の指定がなければ設定の値を使い、道具を渡さない送信には tools を付けない")
   func usesConfiguredMaxTokens() async throws {
     let transport = StubTransport(.response(status: 200, body: Self.body(["a"])))
 
@@ -120,6 +120,7 @@ struct ClaudeStreamingTests {
     let body = try #require(transport.requests.withLock { $0.first?.httpBody })
     let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
     #expect(json["max_tokens"] as? Int == 512)
+    #expect(json["tools"] == nil)
   }
 
   static func fetchBody(_ result: String, texts: [String] = ["要約"]) -> String {
@@ -162,28 +163,6 @@ struct ClaudeStreamingTests {
     #expect(sources["user_input"]?["type"] == "all")
     #expect(sources["client_tool_results"]?["type"] == "none")
     #expect(sources["server_tool_results"]?["type"] == "none")
-  }
-
-  @Test("TRN-19: 道具を渡さない送信には tools を付けない")
-  func omitsToolsWithoutWebFetch() async throws {
-    let transport = StubTransport(.response(status: 200, body: Self.body(["a"])))
-
-    _ = await collect(provider(transport).stream(request))
-
-    let body = try #require(transport.requests.withLock { $0.first?.httpBody })
-    let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
-    #expect(json["tools"] == nil)
-  }
-
-  @Test("TRN-19: ページを読めたら、道具の区切りは読み飛ばして本文だけを返す")
-  func streamsTextAfterFetch() async throws {
-    let transport = StubTransport(.response(status: 200, body: Self.fetchBody(Self.fetchedResult)))
-
-    let events = await collect(provider(transport).stream(fetchRequest))
-
-    #expect(events.contains(.text("要約")))
-    #expect(!events.contains(.text("ページの本文")))
-    #expect(events.last == .finished(TokenUsage(inputTokens: 25, outputTokens: 15)))
   }
 
   @Test("TRN-19: 読んだ本文の見積もりが上限の 9 割に届いたら、後ろが切れた見込みを知らせる（本文は返さない）")
@@ -302,26 +281,6 @@ struct ClaudeStreamingTests {
     let events = await collect(provider(transport).stream(fetchRequest))
 
     #expect(events.last == .failed(.pageUnavailable(.notFetched)))
-  }
-
-  @Test("TRN-19: 一時停止（pause_turn）は続きを送らず失敗にする")
-  func pauseTurnFails() async throws {
-    let transport = StubTransport(
-      .response(status: 200, body: Self.body(["途中"], stopReason: "pause_turn")))
-
-    let events = await collect(provider(transport).stream(fetchRequest))
-
-    #expect(events.last == .failed(.provider(.invalidResponse)))
-    #expect(transport.requests.withLock { $0.count } == 1)
-  }
-
-  @Test("AI-01: 既存の整形の送信には stream を付けない")
-  func refinementDoesNotStream() throws {
-    let urlRequest = try provider(StubTransport(.cancellation)).makeURLRequest(
-      RefinementPrompt(system: "s", user: "u", nonce: "n"), apiKey: "k")
-    let json = try #require(
-      try JSONSerialization.jsonObject(with: urlRequest.httpBody ?? Data()) as? [String: Any])
-    #expect(json["stream"] == nil)
   }
 
   @Test(

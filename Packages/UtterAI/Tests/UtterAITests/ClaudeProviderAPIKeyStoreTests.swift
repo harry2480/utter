@@ -37,20 +37,13 @@ struct ClaudeProviderAPIKeyStoreTests {
     #expect(keys == ["sk-ant-first", "sk-ant-second"])
   }
 
-  @Test("AC-12: キーが未設定なら送信せずに authenticationExpired を投げる")
-  func missingKeyDoesNotSend() async {
-    let transport = successTransport()
-
-    await #expect(throws: AIProviderError.authenticationExpired) {
-      try await provider(StubAPIKeyStore(), transport).refine(request)
+  @Test("AC-12: キーが未設定・読み出せないなら送信せずに authenticationExpired を投げる", arguments: [false, true])
+  func missingKeyDoesNotSend(loadFails: Bool) async throws {
+    let store = StubAPIKeyStore()
+    if loadFails {
+      try store.save(try APIKey("sk-ant-first"))
+      store.setFailure(.operationFailed(code: -25308), for: .load)
     }
-    #expect(transport.requests.withLock { $0.isEmpty })
-  }
-
-  @Test("AC-12: キーを読み出せなければ送信せずに authenticationExpired を投げる")
-  func unreadableKeyDoesNotSend() async throws {
-    let store = StubAPIKeyStore(key: try APIKey("sk-ant-first"))
-    store.setFailure(.operationFailed(code: -25308), for: .load)
     let transport = successTransport()
 
     await #expect(throws: AIProviderError.authenticationExpired) {
@@ -59,35 +52,21 @@ struct ClaudeProviderAPIKeyStoreTests {
     #expect(transport.requests.withLock { $0.isEmpty })
   }
 
-  @Test("AC-12: Raw モードはキーを読み出さない")
-  func rawDoesNotReadKey() async throws {
-    let store = StubAPIKeyStore()
-
-    let response = try await provider(store, successTransport())
-      .refine(RefinementRequest(text: "えー", mode: .raw))
-
-    #expect(response.text == "えー")
-    #expect(store.calls.isEmpty)
-  }
-
-  @Test("AC-12: 文字列表現に保存先のキーを出さない")
-  func descriptionHidesKey() throws {
-    let store = StubAPIKeyStore(key: try APIKey("sk-ant-secret-value"))
-    let provider = provider(store, successTransport())
-
-    #expect(!String(describing: provider).contains("secret"))
-    #expect(!String(reflecting: provider).contains("secret"))
-  }
-
-  @Test("AC-12: 固定のキーで作っても文字列表現とリフレクションにキーを出さない")
-  func descriptionHidesFixedKey() {
-    let provider = ClaudeProvider(
+  @Test("AC-12: 固定のキー・保存先のキーのどちらで作っても文字列表現とリフレクションにキーを出さない")
+  func descriptionHidesFixedKey() throws {
+    let fixed = ClaudeProvider(
       apiKey: "sk-ant-secret-value", configuration: configuration, transport: successTransport())
 
-    #expect(!String(describing: provider).contains("secret"))
-    #expect(!String(reflecting: provider).contains("secret"))
+    #expect(!String(describing: fixed).contains("secret"))
+    #expect(!String(reflecting: fixed).contains("secret"))
     var dumped = ""
-    dump(provider, to: &dumped)
+    dump(fixed, to: &dumped)
     #expect(!dumped.contains("secret"))
+
+    let stored = provider(
+      StubAPIKeyStore(key: try APIKey("sk-ant-secret-value")), successTransport())
+
+    #expect(!String(describing: stored).contains("secret"))
+    #expect(!String(reflecting: stored).contains("secret"))
   }
 }

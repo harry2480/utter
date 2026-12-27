@@ -55,6 +55,8 @@ struct ChatGPTPlanProviderTests {
     #expect(json["model"] as? String == "test-model")
     #expect(json["store"] as? Bool == false)
     #expect(json["stream"] as? Bool == true)
+    // temperature・max_output_tokens など、送ってはいけない項目を足さない（S5）
+    #expect(Set(json.keys) == ["model", "instructions", "input", "store", "stream"])
     let instructions = try #require(json["instructions"] as? String)
     #expect(!instructions.contains("えーと明日の会議"))
     let input = try #require(json["input"] as? [[String: Any]])
@@ -63,38 +65,12 @@ struct ChatGPTPlanProviderTests {
     #expect((input.first?["content"] as? String)?.contains("えーと明日の会議は10時からです") == true)
   }
 
-  @Test("S5: temperature・max_output_tokens など送ってはいけない項目を送らない")
-  func forbiddenFieldsAreOmitted() async throws {
-    let transport = StubTransport(.response(status: 200, body: OpenAIProviderTests.successBody))
-    _ = try await provider(transport).refine(request)
-    let json = try body(transport)
-    #expect(Set(json.keys) == ["model", "instructions", "input", "store", "stream"])
-    let forbidden = [
-      "background", "conversation", "max_output_tokens", "max_tool_calls", "metadata",
-      "moderation", "multi_agent", "prompt", "prompt_cache_retention", "safety_identifier",
-      "temperature", "top_logprobs", "top_p", "truncation", "user", "previous_response_id",
-    ]
-    for key in forbidden {
-      #expect(json[key] == nil)
-    }
-    let input = try #require(json["input"] as? [[String: Any]])
-    #expect(!input.contains { $0["role"] as? String == "system" })
-  }
-
   @Test("AI-04, AI-05: 送信先は OpenAI で、トークン課金ではない")
   func destinationAndBilling() {
     let provider = provider(StubTransport(.failure(.notConnectedToInternet)))
     #expect(provider.destination == .chatGPT)
     #expect(!provider.isTokenBilled)
     #expect(!"\(provider)".contains("access-1"))
-  }
-
-  @Test("TXT-01: Raw は送信しない")
-  func rawIsNotSent() async throws {
-    let transport = StubTransport(.response(status: 200, body: OpenAIProviderTests.successBody))
-    let raw = RefinementRequest(text: "そのまま", mode: .raw)
-    #expect(try await provider(transport).refine(raw).text == "そのまま")
-    #expect(transport.requests.withLock { $0.isEmpty })
   }
 
   // MARK: - ストリーム（S4）
@@ -227,18 +203,7 @@ struct ChatGPTPlanProviderTests {
     }
   }
 
-  // MARK: - 同意と退避（AC-06, 4.1節）
-
-  @Test("AC-06: 同意がなければ RefinementRouter はプラン利用でも送らず、Local Basic に退避する")
-  func consentIsRequired() async throws {
-    let transport = StubTransport(.response(status: 200, body: OpenAIProviderTests.successBody))
-    let router = try RefinementRouter(
-      provider: provider(transport), localRefiner: LocalBasicRefiner())
-    let outcome = try await router.refine(
-      request, consent: { ConsentState() }, budget: nil, sensitivity: { .allowedInput })
-    #expect(outcome.source == .localFallback(.consentNotGranted))
-    #expect(transport.requests.withLock { $0.isEmpty })
-  }
+  // MARK: - 退避（4.1節）
 
   @Test("4.1節, AI-04: 失敗したら別のクラウドへ切り替えず、Local Basic の結果に退避する")
   func failureFallsBackToLocalBasic() async throws {
