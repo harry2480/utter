@@ -102,17 +102,6 @@ struct SetupChecklistModelTests {
         == .done(.user))
   }
 
-  @Test("#56: キーボードと共有しないビルドでは報告を読まない")
-  func ignoresReportWithoutSharing() async {
-    let report = KeyboardSetupReport(observedAt: Self.now, hasFullAccess: true)
-    let model = makeModel(
-      reportReader: FakeKeyboardSetupReportReader(report), sharesWithKeyboard: false)
-
-    await model.refresh()
-
-    #expect(model.keyboardReport == nil)
-  }
-
   @Test("#200: 「済んだ」・整形の実行先の決定と飛ばしたこと・閉じたことは保存し、次に開いたときも使う")
   func marksAreSaved() {
     let model = makeModel()

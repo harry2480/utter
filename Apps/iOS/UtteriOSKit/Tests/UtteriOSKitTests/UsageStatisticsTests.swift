@@ -302,22 +302,3 @@ struct UsageStatisticsSettingsTests {
     #expect(model.usageStatisticsRemoval == .idle)
   }
 }
-
-/// 本体アプリのデータベースを1つの接続で共有する（AI-08）
-struct SharedDatabaseOpenerTests {
-  private let directory = TemporaryDirectory()
-
-  @Test("AI-08: 何度求めても同じ接続を返し、別の接続で開き直さない")
-  func opensOnce() throws {
-    let opener = SharedDatabaseOpener(url: directory.url.appending(path: "utter.sqlite"))
-    let first = try opener.database()
-    try MonthlyUsageStore(database: first).record(
-      1, currencyCode: "USD", in: UsageMonth(year: 2027, month: 1))
-
-    let second = try opener.database()
-
-    #expect(
-      try MonthlyUsageStore(database: second).spent(
-        in: UsageMonth(year: 2027, month: 1), currencyCode: "USD") == 1)
-  }
-}

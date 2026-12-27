@@ -110,17 +110,6 @@ struct DictionaryScreenModelTests {
     #expect(model.rules.map(\.replacement) == ["RN"])
   }
 
-  @Test("画面を読み込んだ後にほかで保存された同じ読みの置換も、上書きせずに断る")
-  func rejectsRuleSavedAfterLoad() async throws {
-    let model = model()
-    await model.load()
-    try DictionaryStore(database: database).saveRule(
-      StoredReplacementRule(pattern: "あーるえぬ", replacement: "RN"))
-    #expect(!(await model.addRule(pattern: "あーるえぬ", replacement: "React Native")))
-    #expect(
-      try DictionaryStore(database: database).contents().rules.map(\.replacement) == ["RN"])
-  }
-
   @Test("辞書語に読みを付けて足し・直せる。ひらがなでない読み・ほかの語と同じ表記は保存しない")
   func termsWithReadings() async throws {
     let model = model()

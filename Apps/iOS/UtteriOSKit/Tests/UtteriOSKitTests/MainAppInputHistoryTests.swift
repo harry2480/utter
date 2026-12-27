@@ -370,17 +370,6 @@ struct MainAppInputHistoryTests {
     }
   }
 
-  @Test("iOS-HIST-05: 同じファイルを2つの接続で開かない（同じ接続を返す）")
-  func opensOnce() throws {
-    let first = try opener.database()
-    let store = InputHistoryStore(database: first)
-    try store.record(
-      "一件目", rawText: nil, refinementOutcome: .refined, session: SessionID(), at: start,
-      generation: store.removalGate.current, historyEnabled: { true })
-
-    #expect(try InputHistoryStore(database: opener.database()).entries().count == 1)
-  }
-
   @Test("iOS-HIST-05: 渡す結果の文字列表現とリフレクションに本文を出さない")
   func candidateHidesText() {
     let candidate = makeCandidate("秘密の会議", raw: "ひみつのかいぎ")

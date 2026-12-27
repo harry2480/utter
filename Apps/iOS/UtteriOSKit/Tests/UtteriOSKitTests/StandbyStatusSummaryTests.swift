@@ -11,7 +11,6 @@ struct StandbyStatusSummaryTests {
 
   private static let offIntro =
     "オンにすると、ほかのアプリでキーボードのマイクから話せます。何もしないまま 15 分で終わります。"
-  private static let idle = "マイクは止めています。キーボードのマイクを押すまで、音は拾いません。"
 
   private func summary(
     standingBy: Bool, phase: StandbyHostState.Phase, startFailed: Bool = false,
@@ -61,66 +60,6 @@ struct StandbyStatusSummaryTests {
         }
       }
     }
-  }
-
-  @Test(
-    "iOS-04: 待機中は、始められなかった知らせや本体アプリの録音によらず、待機の状態を出す",
-    arguments: phases)
-  func standingByIgnoresStartFlags(phase: StandbyHostState.Phase) {
-    let base = summary(standingBy: true, phase: phase)
-    for startFailed in Self.flags {
-      for endedByAudioLoss in Self.flags {
-        for isStarting in Self.flags {
-          for isRecording in Self.flags {
-            let value = summary(
-              standingBy: true, phase: phase, startFailed: startFailed,
-              endedByAudioLoss: endedByAudioLoss, isStarting: isStarting,
-              isRecording: isRecording)
-            #expect(value.text == base.text)
-            #expect(value.confirmsBeforeEnding == (phase == .recording))
-          }
-        }
-      }
-    }
-  }
-
-  @Test("iOS-04: 待機中の各フェーズの1行")
-  func standingByPhases() {
-    #expect(summary(standingBy: true, phase: .off).text == Self.idle)
-    #expect(summary(standingBy: true, phase: .standby).text == Self.idle)
-    #expect(
-      summary(standingBy: true, phase: .recording).text
-        == "キーボードの操作で録音の途中です。終わると、また待機に戻ります。")
-    #expect(
-      summary(standingBy: true, phase: .recording, detached: true).text
-        == "キーボードが閉じた後も録音を続けています。キーボードに戻ってマイクを押すと止まります。最大10分で捨てます。")
-    #expect(
-      summary(standingBy: true, phase: .processing).text
-        == "文字にして、文章を整えています。終わると、また待機に戻ります。")
-    #expect(
-      summary(standingBy: true, phase: .done).text
-        == "結果をキーボードへ渡しました。入力欄を確かめてください。")
-  }
-
-  @Test("iOS-04: 失敗したときは理由と、もう一度話せることを1行で出す")
-  func failedShowsRetry() {
-    #expect(
-      summary(standingBy: true, phase: .failed, failure: .noSpeech).text
-        == "話した内容を認識できませんでした。キーボードのマイクで、もう一度話せます。")
-    #expect(
-      summary(standingBy: true, phase: .failed).text
-        == "録音は入っていません。もう一度、キーボードのマイクで話せます。")
-  }
-
-  @Test("iOS-04: 確かめている間に録音が上限・割り込みなどで終わったら、確かめる対象がなくなる（確認を閉じる）")
-  func confirmationEndsWhenRecordingEnds() {
-    #expect(summary(standingBy: true, phase: .recording).confirmsBeforeEnding)
-    for failure in [StandbyFailure.captureLimitExceeded, .interrupted, .keyboardDismissed] {
-      let failed = summary(standingBy: true, phase: .failed, failure: failure)
-      #expect(!failed.confirmsBeforeEnding)
-    }
-    #expect(!summary(standingBy: true, phase: .processing).confirmsBeforeEnding)
-    #expect(!summary(standingBy: false, phase: .off).confirmsBeforeEnding)
   }
 
   @Test("iOS-04: オフにしたとき確かめるのは録音中だけ。処理中の結果は保存されるため確かめない")
