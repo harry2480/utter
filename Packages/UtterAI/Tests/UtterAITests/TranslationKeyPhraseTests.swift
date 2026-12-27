@@ -20,11 +20,11 @@ struct TranslationKeyPhraseTests {
 
   private func request(
     includesKeyPhrases: Bool = true, kind: TranslationRequest.Kind = .translate,
-    target: TextLanguage = .japanese
+    target: TextLanguage = .japanese, tones: [TranslationTone] = [.natural, .polite]
   ) -> TranslationRequest {
     TranslationRequest(
       source: "Let me take a look at your draft. There is no rush.", sourceLanguage: .english,
-      targetLanguage: target, tones: [.natural, .polite], kind: kind,
+      targetLanguage: target, tones: tones, kind: kind,
       includesKeyPhrases: includesKeyPhrases)
   }
 
@@ -206,6 +206,21 @@ struct TranslationKeyPhraseTests {
     let (events, _) = await translate(
       request(), steps: [.event(.text(text)), .event(.failed(.truncated))])
     #expect(events.last == .failed(.stream(.truncated)))
+  }
+
+  @Test("TRN-15: 訳案の区切りの行だけを書き忘れ、キーフレーズの途中で打ち切られた応答は補う。最後に訳案の区切りがあれば補わない")
+  func recoversMissingMarkerInTruncation() async throws {
+    let text = "下書きを見てみますね。\n\(marker("note"))\n解説\n\(marker("phrases"))\n\(Self.rush)\n"
+    let (events, _) = await translate(
+      request(tones: [.natural]), steps: [.event(.text(text)), .event(.failed(.truncated))])
+    let result = try #require(finished(events))
+    #expect(result.candidates == [.init(tone: .natural, text: "下書きを見てみますね。")])
+    #expect(result.keyPhrases.map(\.phrase) == ["rush"])
+
+    let (failed, _) = await translate(
+      request(tones: [.natural]),
+      steps: [.event(.text(text + marker("natural"))), .event(.failed(.truncated))])
+    #expect(failed.last == .failed(.validation(.malformed)))
   }
 
   @Test("TRN-15: 途中経過（partial）にはキーフレーズの本文を訳案・解説として出さない")

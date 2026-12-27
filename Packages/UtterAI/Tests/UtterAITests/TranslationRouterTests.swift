@@ -313,6 +313,8 @@ struct TranslationRouterTests {
       ("A\n@@N1:note\nC", [.natural, .polite], .malformed),
       // 書き損じた区切りの行を訳案に混ぜない
       ("@@N2:natural\nA\n@@N1:note\nC", [.natural], .malformed),
+      ("@@N1:natural@@\nA\n@@N1:note\nC", [.natural], .malformed),
+      ("@@N1:natura\nA\n@@N1:note\nC", [.natural], .malformed),
       ("Here's the translation: See it.\n@@N1:note\nC", [.natural], .preamble),
       ("詳しくは https://example.com/a を見てください。\n@@N1:note\nC", [.natural], .unchanged),
       ("See https://example.com/b.\n@@N1:note\nC", [.natural], .protectedSpanChanged),

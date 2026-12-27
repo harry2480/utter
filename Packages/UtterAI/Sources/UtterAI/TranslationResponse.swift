@@ -81,6 +81,8 @@ struct ParsedTranslation: Hashable, Sendable {
   var hasDuplicateReadings = false
   /// 届き終えていない区切り
   var inProgress: TranslationSection?
+  /// 打ち切られた応答の最後にあり、本文がないため `sections` に入れなかった区切り
+  var droppedMarker: TranslationSection?
 
   static func == (lhs: ParsedTranslation, rhs: ParsedTranslation) -> Bool {
     lhs.sections.map(\.section) == rhs.sections.map(\.section)
@@ -88,7 +90,7 @@ struct ParsedTranslation: Hashable, Sendable {
       && lhs.hasDuplicate == rhs.hasDuplicate
       && lhs.hasDuplicateKeyPhrases == rhs.hasDuplicateKeyPhrases
       && lhs.hasDuplicateReadings == rhs.hasDuplicateReadings
-      && lhs.inProgress == rhs.inProgress
+      && lhs.inProgress == rhs.inProgress && lhs.droppedMarker == rhs.droppedMarker
   }
 
   func hash(into hasher: inout Hasher) {
@@ -140,18 +142,21 @@ struct ParsedTranslation: Hashable, Sendable {
   /// 訳案の区切りの行だけを書き忘れた応答なら、区切りより前の本文をその訳案として補う。ほかの応答では `nil`。
   ///
   /// 求めた訳案が1つで、その区切りがどこにもなく、最初の区切りが解説のときだけ補う（前置きと訳案を取り違えない）。
-  /// 書き損じた区切りの行（NONCE 違いなど）が残っているときは、訳案に混ざるため補わない。
+  /// 書き損じた区切りの行（NONCE やトーン名の違いなど）が残っているときは、訳案に混ざるため補わない。
+  /// 書き損じ方は決まらないため、`@@` で始まる行があれば書き損じとみなす。
   /// 補った後も `TranslationValidator` で確かめる
   func recoveringMissingMarker(for request: TranslationRequest) -> ParsedTranslation? {
-    let tones = request.expectedSections.filter { if case .tone = $0 { true } else { false } }
+    func isTone(_ section: TranslationSection) -> Bool {
+      if case .tone = section { true } else { false }
+    }
+    let tones = request.expectedSections.filter(isTone)
     guard tones.count == 1, let tone = tones.first, request.expectedSections.contains(.note),
       sections.first?.section == .note, !hasDuplicate,
-      !sections.contains(where: { if case .tone = $0.section { true } else { false } })
+      !sections.contains(where: { isTone($0.section) }), droppedMarker.map(isTone) != true
     else { return nil }
     let text = TranslationStreamParser.trimmed(leading)
     let hasBrokenMarker = text.split(whereSeparator: \.isNewline).contains {
-      let line = $0.trimmingCharacters(in: .whitespaces)
-      return line.hasPrefix("@@") && line.hasSuffix(":\(tone.identifier)")
+      $0.trimmingCharacters(in: .whitespaces).hasPrefix("@@")
     }
     guard !text.isEmpty, !hasBrokenMarker else { return nil }
     var result = self
@@ -245,6 +250,7 @@ struct TranslationStreamParser: Sendable {
     }
     flush()
     if let droppedMarker { see(droppedMarker) }
+    result.droppedMarker = droppedMarker
     result.inProgress = final ? nil : current
     return result
   }
