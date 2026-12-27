@@ -25,6 +25,18 @@ public struct KeyboardInsertionUndo: Hashable, Sendable {
     self.contextAfterAfterInsertion = contextAfterAfterInsertion
   }
 
+  /// 入れた直後のままか。同じ入力欄で、カーソルの前後の文脈が変わっていない。
+  /// 話しながら入れる（iOS-13）ときに、続けて入れてよいかの判定にも使う。入力欄・入れた直後の文脈がわからなければ `false`
+  public func isUntouched(
+    currentDocument: UUID?, contextBeforeInput: String?, contextAfterInput: String?
+  ) -> Bool {
+    guard let documentIdentifier, documentIdentifier == currentDocument,
+      let contextBeforeAfterInsertion
+    else { return false }
+    return contextBeforeAfterInsertion == (contextBeforeInput ?? "")
+      && (contextAfterAfterInsertion ?? "") == (contextAfterInput ?? "")
+  }
+
   /// 取り消すときに消す文字数（`deleteBackward()` の回数）。消さないなら `nil`。
   ///
   /// 次のすべてを満たすときだけ消す。
@@ -42,14 +54,10 @@ public struct KeyboardInsertionUndo: Hashable, Sendable {
   public func deletionCount(
     currentDocument: UUID?, contextBeforeInput: String?, contextAfterInput: String?
   ) -> Int? {
-    guard !text.isEmpty, let documentIdentifier, let currentDocument,
-      documentIdentifier == currentDocument
-    else {
-      return nil
-    }
-    guard let contextBeforeAfterInsertion,
-      contextBeforeAfterInsertion == (contextBeforeInput ?? ""),
-      (contextAfterAfterInsertion ?? "") == (contextAfterInput ?? "")
+    guard !text.isEmpty,
+      isUntouched(
+        currentDocument: currentDocument, contextBeforeInput: contextBeforeInput,
+        contextAfterInput: contextAfterInput)
     else {
       return nil
     }

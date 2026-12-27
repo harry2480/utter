@@ -417,7 +417,8 @@ final class KeyboardViewController: UIInputViewController {
     let standby = StandbySessionStore(groupIdentifier: appGroupID).map { standbyStore in
       let dictation = KeyboardStandbyDictation(
         signals: NotifyingKeyboardStandbySignals(store: standbyStore, groupIdentifier: appGroupID),
-        inserter: coordinator, canInsert: { [weak self] in self?.viewIfLoaded?.window != nil })
+        inserter: coordinator, streamingField: textInserter, streamProgress: standbyStore,
+        canInsert: { [weak self] in self?.viewIfLoaded?.window != nil })
       dictation.onChange = { [weak self] in self?.standbyStateChanged() }
       return dictation
     }
@@ -459,7 +460,7 @@ final class KeyboardViewController: UIInputViewController {
     case .unavailable:
       snapshot = SharedSnapshot(container: .unavailable, preview: .cleared)
       render()
-    case .ready(let coordinator, let hostAppStatus, _):
+    case .ready(let coordinator, let hostAppStatus, let standby):
       if case .available = snapshot.container {
         snapshot.preview = .loading
       } else {
@@ -469,7 +470,8 @@ final class KeyboardViewController: UIInputViewController {
       let hasFullAccess = hasFullAccess
       Task {
         let loaded = await Self.load(
-          coordinator: coordinator, hostAppStatus: hostAppStatus, hasFullAccess: hasFullAccess)
+          coordinator: coordinator, hostAppStatus: hostAppStatus, standby: standby,
+          hasFullAccess: hasFullAccess)
         guard generation == loadGeneration else { return }
         snapshot = loaded
         render()
@@ -584,7 +586,7 @@ final class KeyboardViewController: UIInputViewController {
 
   private static func load(
     coordinator: SharedResultInsertionCoordinator, hostAppStatus: HostAppStatusStore,
-    hasFullAccess: Bool
+    standby: KeyboardStandbyDictation?, hasFullAccess: Bool
   ) async -> SharedSnapshot {
     let sessionID: SessionID?
     do {
@@ -603,6 +605,8 @@ final class KeyboardViewController: UIInputViewController {
     let preview: PreviewState
     var kind: SharedResultKind?
     if let sessionID {
+      // 話しながら入れ終えた分は、出す前に結果から除く（iOS-13）。録音・処理の途中は、止めた後の処理に任せる
+      if let standby, !standby.isBusy { await standby.settleStreamedResult(sessionID) }
       // プレビューと種類は同じ1回の読み込みから得る（間に置き換わっても食い違わない）
       if let loaded = try? await coordinator.previewWithKind(sessionID: sessionID) {
         preview = .loaded(loaded.preview)
@@ -870,6 +874,10 @@ final class KeyboardViewController: UIInputViewController {
           bandTranscriptLabel.text = transcript
           bandTranscriptLabel.isHidden = false
         }
+        // 話しながら入れる録音なら、確定した部分のうちまだ入れていない分を入れる（iOS-13）
+        if let text = current?.streamedText {
+          await standby?.receiveStreamedText(text, for: sessionID)
+        }
         try? await Task.sleep(for: .milliseconds(100))
       }
     }
@@ -885,6 +893,7 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func standbyStateChanged() {
+    if standby?.isBusy != true { textInserter.endStreaming() }
     switch standby?.state {
     case .inserted:
       // 挿入した結果は削除済み。次にキーボードを表示するまで別の結果を出さない
@@ -1765,8 +1774,11 @@ final class KeyboardViewController: UIInputViewController {
         style: .pill, symbol: composing ? "pencil" : "stop.fill")
       bandStopButton.isEnabled = !isBusy
       bandStopButton.alpha = 1
-      bandCaptionLabel.text = KeyboardMessages.recordingCaption(
-        keepsRecordingWhenClosed: standby?.keepsRecordingWhenClosed ?? false)
+      bandCaptionLabel.text =
+        standby?.isStreamingStopped == true
+        ? KeyboardMessages.streamingStoppedCaption
+        : KeyboardMessages.recordingCaption(
+          keepsRecordingWhenClosed: standby?.keepsRecordingWhenClosed ?? false)
       updateBandElapsed()
     case .processing:
       showsCard = visible

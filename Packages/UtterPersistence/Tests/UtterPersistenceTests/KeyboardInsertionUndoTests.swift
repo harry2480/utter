@@ -31,6 +31,19 @@ struct KeyboardInsertionUndoTests {
     #expect(unchangedCount("明日の会議。", before: "明日の会議。", after: "後の文。") == 6)
   }
 
+  @Test("iOS-13: 文脈が短く切れていても、同じ入力欄で前後の文脈が変わっていなければ続けて入れる。変わればやめる")
+  func untouchedAllowsContinuing() {
+    let undo = undo("今日は晴れ。明日は", document: document, before: "明日は")
+    let untouched = { (id: UUID?, before: String?, after: String?) in
+      undo.isUntouched(currentDocument: id, contextBeforeInput: before, contextAfterInput: after)
+    }
+    #expect(untouched(document, "明日は", nil))
+    #expect(!untouched(document, "今日は晴れ。", "明日は"))
+    #expect(!untouched(document, "明日は雨", ""))
+    #expect(!untouched(UUID(), "明日は", ""))
+    #expect(!untouched(nil, "明日は", ""))
+  }
+
   @Test("iOS-05: 同じアプリの別の入力欄に移ったら、直前の文字が同じでも消さない")
   func doesNotDeleteInAnotherDocument() {
     let undo = undo("明日の会議。", document: document, before: "明日の会議。")

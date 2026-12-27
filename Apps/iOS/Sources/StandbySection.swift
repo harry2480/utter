@@ -154,8 +154,15 @@ struct StandbySection: View {
       step(2, "utter キーボードの「話す」を押す")
       step(
         3,
-        insertionMode == .preview
-          ? "話し終えたら止める。確かめて「カーソルの位置に入れる」を押す" : "話し終えたら止める。文章が自動で入る")
+        lastStep)
+    }
+  }
+
+  private var lastStep: String {
+    switch insertionMode {
+    case .preview: "話し終えたら止める。確かめて「カーソルの位置に入れる」を押す"
+    case .automatic: "話し終えたら止める。文章が自動で入る"
+    case .streaming: "話すと、間を置くたびに文章が入る。話し終えたら止める"
     }
   }
 
@@ -181,11 +188,12 @@ struct StandbySection: View {
     VStack(alignment: .leading, spacing: 8) {
       VStack(spacing: 0) {
         HStack {
-          Text("止めたら").foregroundStyle(Color.utterText)
+          Text("文章の入れ方").foregroundStyle(Color.utterText)
           Spacer()
-          Picker("止めた後の入れ方", selection: $insertionMode) {
-            Text("自動で入れる").tag(StandbyInsertionMode.automatic)
-            Text("確かめて入れる").tag(StandbyInsertionMode.preview)
+          Picker("文章の入れ方", selection: $insertionMode) {
+            Text("止めたら自動で入れる").tag(StandbyInsertionMode.automatic)
+            Text("止めたら確かめて入れる").tag(StandbyInsertionMode.preview)
+            Text("話しながら入れる").tag(StandbyInsertionMode.streaming)
           }
           .labelsHidden()
           .onChange(of: insertionMode) { _, mode in preferences.insertionMode = mode }
@@ -223,6 +231,15 @@ struct StandbySection: View {
       }
       .font(.system(size: 15))
       .background(Color.utterCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+      if insertionMode == .streaming {
+        Text(
+          "「話しながら入れる」では、Claude で文章を整えません。「えーと」などを除き、辞書の置き換えをして、そのまま入れます。入れた文字は後から変わりません。途中でカーソルを動かすと止まり、残りは確かめてから入れます。"
+        )
+        .font(.system(size: 13))
+        .lineSpacing(3)
+        .foregroundStyle(Color.utterSecondary)
+        .padding(.horizontal, 4)
+      }
       Text("待機中もマイクは使わず（入力はミュート）、録音を始めたときだけ使います。")
         .font(.system(size: 13))
         .foregroundStyle(Color.utterSecondary)
