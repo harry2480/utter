@@ -97,8 +97,8 @@ extension RefinementMode {
   public var styleName: String {
     switch self {
     case .raw: "そのまま"
-    case .natural: "自然な文"
-    case .structured: "箇条書き・段落"
+    case .natural: "自然に"
+    case .structured: "整理して"
     }
   }
 

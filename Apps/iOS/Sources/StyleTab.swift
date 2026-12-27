@@ -54,9 +54,7 @@ struct StyleTab: View {
                 onStyleChanged()
               })
           ) {
-            Text("そのまま").tag(RefinementMode.raw)
-            Text("自然に").tag(RefinementMode.natural)
-            Text("整理して").tag(RefinementMode.structured)
+            ForEach(RefinementMode.allCases, id: \.self) { Text($0.styleName).tag($0) }
           }
           .pickerStyle(.segmented)
           if home.saveFailed {

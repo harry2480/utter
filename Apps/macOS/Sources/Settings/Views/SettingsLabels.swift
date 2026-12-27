@@ -47,8 +47,8 @@ extension RefinementModeSetting {
   var label: String {
     switch self {
     case .raw: "そのまま（話した言葉を変えずに入れる）"
-    case .natural: "自然な文（句読点を補い、フィラーを除く）"
-    case .structured: "箇条書き・段落（列挙を箇条書きにし、話題ごとに段落を分ける）"
+    case .natural: "自然に（句読点を補い、「えーと」などを除く）"
+    case .structured: "整理して（列挙を箇条書きにし、話題ごとに段落を分ける）"
     }
   }
 }
