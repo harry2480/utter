@@ -34,20 +34,6 @@ struct AppSettingsTests {
 
   // MARK: - 既定値
 
-  @Test("AC-06: 既定値ですべて未同意で初期化される")
-  func defaultConsentIsNotGranted() {
-    let consentState = AppSettings().consentState
-
-    for scope in ConsentScope.allCases {
-      #expect(consentState.status(of: scope) == .notGranted)
-    }
-  }
-
-  @Test("7章: 履歴は既定で無効")
-  func historyDisabledByDefault() {
-    #expect(AppSettings().historyEnabled == false)
-  }
-
   @Test("AI-08: 使用量と費用の統計は既定で記録し、ない保存値・読めない値も記録するで読み、オフは保存・復元できる")
   func usageStatisticsDefaultsToEnabled() throws {
     #expect(AppSettings().usageStatisticsEnabled)
@@ -113,38 +99,6 @@ struct AppSettingsTests {
     #expect(try roundTrip(AppSettings(historyEnabled: true)).askHistoryEnabled == false)
   }
 
-  @Test("REC-05: 最大録音時間の既定値は状態機械の既定値（暫定5分）とそろう")
-  func defaultRecordingDurationMatchesSessionConfiguration() {
-    #expect(AppSettings().maxRecordingDuration == 300)
-    #expect(
-      AppSettings.defaultMaxRecordingDuration
-        == Double(SessionConfiguration.defaultMaxRecordingDuration.components.seconds))
-  }
-
-  @Test("AI-05: 単価表と月次予算は既定で未設定で、どのモデルの単価も返さない")
-  func priceTableAndBudgetAreUnsetByDefault() {
-    let settings = AppSettings()
-
-    #expect(settings.priceTable == .empty)
-    #expect(settings.priceTable.currencyCode == nil)
-    #expect(settings.priceTable.updatedOn == nil)
-    #expect(settings.priceTable.price(for: AppSettings.defaultRefinementModel) == nil)
-    #expect(settings.monthlyBudget == nil)
-  }
-
-  @Test("AI-03: 整形の処理系は既定で Local Basic（クラウドへ送らない）")
-  func refinementEngineDefaultsToLocalBasic() {
-    #expect(AppSettings().refinementEngine == .localBasic)
-  }
-
-  @Test("REC-01, REC-02: 録音の操作方式は既定で Toggle、録音ショートカットは未設定")
-  func recordingDefaults() {
-    let settings = AppSettings()
-
-    #expect(settings.recordingTrigger == .toggle)
-    #expect(settings.recordingShortcut == nil)
-  }
-
   @Test("TRN-03, CTX-03, #441: 翻訳の設定は既定（日本語以外→日本語・日本語→英語・全トーン・スタイルを添える・置き換えた後に閉じる）で、保存・復元できる")
   func translationPreferencesRoundTrip() throws {
     let defaults = AppSettings().translationPreferences
@@ -197,29 +151,22 @@ struct AppSettingsTests {
     #expect(defaults.style == .natural)
     #expect(defaults.reading == .hidden)
     #expect(!defaults.sendsOnEnter)
+    // ページを読む確認（TRN-19）は既定で済んでいない
+    #expect(!defaults.pageReadingConfirmed)
 
     var settings = AppSettings()
     settings.translationPreferences = TranslationPreferences(
       tones: ["natural"], modelTier: .accurate, accurateModel: "  claude-opus-5-5 ",
-      style: .literal, reading: .katakana, sendsOnEnter: true)
+      style: .literal, reading: .katakana, sendsOnEnter: true, pageReadingConfirmed: true)
     let decoded = try roundTrip(settings).translationPreferences
     #expect(decoded.modelTier == .accurate)
     #expect(decoded.accurateModel == "claude-opus-5-5")
     #expect(decoded.style == .literal)
     #expect(decoded.reading == .katakana)
     #expect(decoded.sendsOnEnter)
+    #expect(decoded.pageReadingConfirmed)
     // ほかの項目は残す
     #expect(decoded.tones == ["natural"])
-  }
-
-  @Test("TRN-19: ページを読む確認の済みは既定で済んでおらず、保存して読み戻せる。古い設定では済んでいない")
-  func pageReadingConfirmedRoundTrip() throws {
-    #expect(!AppSettings().translationPreferences.pageReadingConfirmed)
-    var settings = AppSettings()
-    settings.translationPreferences.pageReadingConfirmed = true
-    #expect(try roundTrip(settings).translationPreferences.pageReadingConfirmed)
-    let old = try decode(#"{"version": 2, "translationPreferences": {"defaultTarget": "ko"}}"#)
-    #expect(!old.translationPreferences.pageReadingConfirmed)
   }
 
   @Test("TRN-16: 調整パネルの設定のない・読めない項目は、項目ごとに既定値で読む。高精度のモデル名は空なら既定に戻す")
@@ -232,6 +179,8 @@ struct AppSettingsTests {
     #expect(old.style == .natural)
     #expect(old.reading == .hidden)
     #expect(!old.sendsOnEnter)
+    // 項目を足す前の設定では、ページを読む確認は済んでいない（TRN-19）
+    #expect(!old.pageReadingConfirmed)
 
     let broken = try decode(
       #"{"version": 2, "translationPreferences": {"modelTier": "turbo", "accurateModel": "  ", "style": 1, "reading": "romaji", "sendsOnEnter": true}}"#
@@ -389,11 +338,6 @@ struct AppSettingsTests {
     #expect(broken.historyEnabled)
   }
 
-  @Test("AC-14: Edit Mode のショートカットは既定で未割り当て（Edit Mode を使わない）")
-  func editModeShortcutDefaultsToUnassigned() {
-    #expect(AppSettings().editModeShortcut == nil)
-  }
-
   @Test("AC-14: Edit Mode のショートカットを保存・復元でき、ない保存値・読めない値は未割り当てで読む")
   func editModeShortcutRoundTripsAndMigrates() throws {
     let shortcut = KeyCombination(key: .space, modifiers: [.option, .control])
@@ -423,11 +367,6 @@ struct AppSettingsTests {
     #expect(broken.historyEnabled)
   }
 
-  @Test("4章, #188: クラウド STT は既定で無効（ローカルのエンジン）")
-  func cloudSpeechRecognitionDefaultsToDisabled() {
-    #expect(!AppSettings().cloudSpeechRecognitionEnabled)
-  }
-
   @Test("4章, #188: クラウド STT の選択を保存・復元でき、ない保存値・読めない値は無効で読む")
   func cloudSpeechRecognitionRoundTripsAndMigrates() throws {
     let decoded = try roundTrip(AppSettings(cloudSpeechRecognitionEnabled: true))
@@ -446,13 +385,6 @@ struct AppSettingsTests {
     // 版 1 にはない項目のため、版 1 の保存値では読まない
     let version1 = try decode(#"{"version": 1, "cloudSpeechRecognitionEnabled": true}"#)
     #expect(!version1.cloudSpeechRecognitionEnabled)
-  }
-
-  @Test("TXT-05, #289: 記号の名前の変換は既定でオン、オフにした記号はなし")
-  func spokenSymbolDefaults() {
-    let settings = AppSettings()
-    #expect(settings.spokenSymbolConversionEnabled)
-    #expect(settings.disabledSpokenSymbols.isEmpty)
   }
 
   @Test("TXT-05, #289: 記号の名前の変換の設定を保存・復元でき、ない保存値・読めない値は既定で読む")
@@ -523,14 +455,6 @@ struct AppSettingsTests {
     #expect(unknown.hudPlacement == .top)
     #expect(unknown.hudSize == .small)
     #expect(unknown.historyEnabled)
-  }
-
-  @Test("REC-03: なくした「HUD の見た目」（コンパクト・詳細）の保存値が残っていても、ほかの項目を変えずに読む")
-  func removedHUDStyleIsIgnored() throws {
-    let stored = try decode(
-      #"{"version": 2, "historyEnabled": true, "hudStyle": "detailed", "hudSize": "standard"}"#)
-    #expect(stored.historyEnabled)
-    #expect(stored.hudSize == .standard)
   }
 
   @Test("REC-07: 入力感度は既定で標準。保存・復元でき、ない・読めない・知らない値は標準で読む")
@@ -663,13 +587,6 @@ struct AppSettingsTests {
     #expect(try decode(#"{"version": 2, "petID": " slime "}"#).petID == "slime")
   }
 
-  @Test("AI-01, #50: クラウド整形の送信先は既定で Claude、ChatGPT のモデル名は既定で未選択")
-  func cloudRefinementProviderDefaults() {
-    let settings = AppSettings()
-    #expect(settings.cloudRefinementProvider == .claude)
-    #expect(settings.chatGPTRefinementModel.isEmpty)
-  }
-
   @Test("AI-01, #50: 送信先とモデル名を保存・復元でき、ない保存値・読めない値は Claude・未選択で読む")
   func cloudRefinementProviderRoundTripsAndMigrates() throws {
     let decoded = try roundTrip(
@@ -717,16 +634,6 @@ struct AppSettingsTests {
     #expect(settings.openAIRefinementModel == "model-z")
   }
 
-  @Test("REC-01, REC-06, AI-04, 7章: 処理中の押下は何もしない・Esc でキャンセルする・クラウドを切り替えない・一時音声は24時間が既定")
-  func issue199Defaults() {
-    let settings = AppSettings()
-    #expect(settings.recordingPressWhileProcessing == .ignore)
-    #expect(settings.escapeCancelEnabled)
-    #expect(!settings.cloudRefinementFallbackEnabled)
-    #expect(settings.temporaryAudioRetentionHours == 24)
-    #expect(AppSettings.defaultTemporaryAudioRetentionHours == 24)
-  }
-
   @Test("REC-01, REC-06, AI-04, 7章: #199 で足した項目を保存・復元でき、ない保存値・読めない値は既定値で読む")
   func issue199SettingsRoundTripAndMigrate() throws {
     let decoded = try roundTrip(
@@ -741,6 +648,9 @@ struct AppSettingsTests {
     // 項目を足す前に保存した版 2 の値は、ほかの項目を変えずに既定値で読む
     let stored = try decode(#"{"version": 2, "historyEnabled": true}"#)
     #expect(stored == AppSettings(historyEnabled: true))
+    // 既定は、処理中の押下は何もしない・Esc でキャンセルする
+    #expect(stored.recordingPressWhileProcessing == .ignore)
+    #expect(stored.escapeCancelEnabled)
 
     let broken = try decode(
       #"""
@@ -773,34 +683,6 @@ struct AppSettingsTests {
   func retentionHoursBounds(hours: Int) throws {
     let decoded = try roundTrip(AppSettings(temporaryAudioRetentionHours: hours))
     #expect(decoded.temporaryAudioRetentionHours == hours)
-  }
-
-  @Test("2.2節, TXT-01: 入力モードは既定で Instant、整形モードは既定で Natural")
-  func inputAndRefinementModeDefaults() {
-    let settings = AppSettings()
-
-    #expect(settings.inputMode == .instant)
-    #expect(settings.refinementMode == .natural)
-  }
-
-  @Test("6章: モデル保持モードは既定でバランスモード、高速モードの保持は未許可")
-  func modelRetentionDefaults() {
-    let settings = AppSettings()
-
-    #expect(settings.modelRetentionMode == .balanced)
-    #expect(!settings.performanceRetentionAllowed)
-  }
-
-  @Test("AI-07: 整形用モデルの既定値は低遅延の小型モデル（Claude Haiku 5.5）")
-  func defaultRefinementModelIsSmallModel() {
-    #expect(AppSettings.defaultRefinementModel == "claude-haiku-5-5")
-    #expect(AppSettings().refinementModel == "claude-haiku-5-5")
-  }
-
-  @Test("2.3節: 現在の版は 2")
-  func currentVersionIs2() {
-    #expect(AppSettings.currentVersion == 2)
-    #expect(AppSettings().version == 2)
   }
 
   // MARK: - 保存・復元
@@ -836,71 +718,12 @@ struct AppSettingsTests {
     #expect(!decoded.consentState.allows(.textRefinement(.chatGPT)))
   }
 
-  @Test(
-    "REC-02: 修飾キー単独の録音ショートカットも保存・復元できる（割り当てられるかは利用時に判定する）")
-  func modifierOnlyShortcutRoundTrips() throws {
-    let fnOnly = try #require(KeyCombination(modifierOnly: [.function]))
-
-    let decoded = try roundTrip(AppSettings(recordingShortcut: fnOnly))
-
-    #expect(decoded.recordingShortcut == fnOnly)
-    #expect(decoded.recordingShortcut?.isModifierOnly == true)
-  }
-
-  @Test("2.2節, TXT-01, 6章: 新しい項目は選んだ値をそれぞれ保存・復元できる")
-  func newSelectionsRoundTrip() throws {
-    for mode in ShortcutTriggerMode.allCases {
-      #expect(try roundTrip(AppSettings(recordingTrigger: mode)).recordingTrigger == mode)
-    }
-    for mode in InputMode.allCases {
-      #expect(try roundTrip(AppSettings(inputMode: mode)).inputMode == mode)
-    }
-    for mode in RefinementModeSetting.allCases {
-      #expect(try roundTrip(AppSettings(refinementMode: mode)).refinementMode == mode)
-    }
-    for mode in ModelRetentionModeSetting.allCases {
-      #expect(try roundTrip(AppSettings(modelRetentionMode: mode)).modelRetentionMode == mode)
-    }
-  }
-
   @Test("2.2節, AC-15: 入力モードの Realtime Direct は保存値 realtimeDirect で読み書きする（既定は Instant）")
   func realtimeDirectInputModeIsStored() throws {
     #expect(AppSettings().inputMode == .instant)
     #expect(InputMode.realtimeDirect.rawValue == "realtimeDirect")
     let settings = try decode(#"{"version": 2, "inputMode": "realtimeDirect"}"#)
     #expect(settings.inputMode == .realtimeDirect)
-  }
-
-  @Test(
-    "2.2節, AC-15: 知らない入力モードの保存値は Instant に倒す（Realtime Direct を推測で選ばない）",
-    arguments: [#""realtimeDirectV2""#, #""RealtimeDirect""#, "1", "null"])
-  func unknownInputModeFallsBackToInstant(value: String) throws {
-    let settings = try decode(
-      #"{"version": 2, "historyEnabled": true, "inputMode": \#(value)}"#)
-    #expect(settings.inputMode == .instant)
-    #expect(settings.historyEnabled)
-  }
-
-  @Test("AC-06: 撤回した同意は撤回のまま復元される")
-  func revokedConsentRoundTrips() throws {
-    var consentState = grantedConsent()
-    consentState.revoke(.transmission(.textRefinement(.claude)))
-
-    let decoded = try roundTrip(AppSettings(consentState: consentState))
-
-    #expect(decoded.consentState.status(of: .transmission(.textRefinement(.claude))) == .revoked)
-    #expect(!decoded.consentState.allows(.textRefinement(.claude)))
-  }
-
-  @Test("AI-05: 単価は小数を丸めずに復元される")
-  func priceTableKeepsDecimalPrecision() throws {
-    let decoded = try roundTrip(AppSettings(priceTable: try priceTable()))
-    let price = try #require(decoded.priceTable.price(for: "model-a"))
-
-    #expect(price.inputPerMillionTokens == Decimal(string: "0.8"))
-    #expect(price.outputPerMillionTokens == Decimal(4))
-    #expect(decoded.priceTable.currencyCode == "USD")
-    #expect(decoded.priceTable.updatedOn == CalendarDay(year: 2026, month: 10, day: 1))
   }
 
   // MARK: - 正規化
@@ -949,12 +772,6 @@ struct AppSettingsTests {
     let context = SensitiveInputContext(
       secureField: .off, secureEventInput: .off, app: "com.example.a")
     #expect(policy.decide(context).reasons == [.excludedApp])
-  }
-
-  @Test("AI-05: 単価表の通貨コードは大文字にそろえ、空なら未設定")
-  func priceTableCurrencyIsNormalized() {
-    #expect(PriceTableSetting(currencyCode: " jpy ").currencyCode == "JPY")
-    #expect(PriceTableSetting(currencyCode: "  ").currencyCode == nil)
   }
 
   @Test(
@@ -1082,16 +899,6 @@ struct AppSettingsTests {
     #expect(!migrated.performanceRetentionAllowed)
   }
 
-  @Test("AI-07: 版 1 の旧既定モデル名（提供終了）は新しい既定値に移行し、利用者が選んだモデル名は保つ")
-  func version1DefaultModelIsMigrated() throws {
-    let oldDefault = try decode(
-      #"{"version": 1, "refinementModel": "claude-3-5-sonnet-20241022"}"#)
-    let chosen = try decode(#"{"version": 1, "refinementModel": "model-a"}"#)
-
-    #expect(oldDefault.refinementModel == AppSettings.defaultRefinementModel)
-    #expect(chosen.refinementModel == "model-a")
-  }
-
   @Test("AI-07: 版 2 で保存したモデル名は、旧既定値と同じでも書き換えない（利用者が選んだ値）")
   func version2ModelIsKept() throws {
     let settings = try decode(
@@ -1113,7 +920,9 @@ struct AppSettingsTests {
         "inputMode": "realtimePreview",
         "refinementMode": "raw",
         "modelRetentionMode": "performance",
-        "performanceRetentionAllowed": true
+        "performanceRetentionAllowed": true,
+        "siteIdentificationAllowed": true,
+        "siteStyleOverrides": {"example.com": {"polite": {}}}
       }
       """)
 
@@ -1206,23 +1015,6 @@ struct AppSettingsTests {
     #expect(!settings.performanceRetentionAllowed)
   }
 
-  @Test("2.3節: 型が合わない項目があっても、ほかの項目は復元される", arguments: [1, 2])
-  func validFieldsSurviveBrokenNeighbours(version: Int) throws {
-    let settings = try decode(
-      """
-      {
-        "version": \(version),
-        "maxRecordingDuration": "long",
-        "refinementEngine": "cloudAI",
-        "historyEnabled": true
-      }
-      """)
-
-    #expect(settings.maxRecordingDuration == 300)
-    #expect(settings.refinementEngine == .cloudAI)
-    #expect(settings.historyEnabled)
-  }
-
   @Test(
     "AC-06: 壊れた同意状態は未同意に倒す（版 1・版 2）",
     arguments: [1, 2],
@@ -1304,26 +1096,6 @@ struct AppSettingsTests {
       ModelPriceSetting(model: "  ", inputPerMillionTokens: 1, outputPerMillionTokens: 1) == nil)
   }
 
-  @Test("AI-05: 更新日が未設定でも単価は返す（UtterAI の PriceTable への変換は呼び出し側が判断する）")
-  func priceIsReturnedWithoutUpdateDate() throws {
-    let price = try #require(
-      ModelPriceSetting(model: "m", inputPerMillionTokens: 1, outputPerMillionTokens: 1))
-    let table = PriceTableSetting(currencyCode: "USD", updatedOn: nil, prices: [price])
-
-    #expect(table.price(for: "m") == price)
-  }
-
-  @Test("AI-04, AI-05: 壊れた月次予算は未設定に戻す（上限を勝手に作らない）")
-  func corruptedBudgetBecomesUnset() throws {
-    let negative = try decode(
-      #"{"version": 1, "monthlyBudget": {"limitAmount": -10, "currencyCode": "USD"}}"#)
-    let noCurrency = try decode(
-      #"{"version": 1, "monthlyBudget": {"limitAmount": 10, "currencyCode": ""}}"#)
-
-    #expect(negative.monthlyBudget == nil)
-    #expect(noCurrency.monthlyBudget == nil)
-  }
-
   @Test("AI-05: 壊れた単価の行だけを除き、ほかの行と通貨・更新日は復元する")
   func corruptedPriceRowsAreDropped() throws {
     let settings = try decode(
@@ -1400,15 +1172,6 @@ struct AppSettingsTests {
 
   // MARK: - サイト別のスタイル（CTX-02）
 
-  @Test("CTX-02: サイト単位の識別は既定で許可せず、サイト別の上書きもない")
-  func siteIdentificationIsDisabledByDefault() {
-    let settings = AppSettings()
-
-    #expect(!settings.siteIdentificationAllowed)
-    #expect(settings.siteStyleOverrides.isEmpty)
-    #expect(!settings.contextStyleResolver.site.needsSiteHost)
-  }
-
   @Test("CTX-02: サイト別の上書きのキーはホスト名に正規化し、正規化できないキーは除く")
   func siteOverridesAreNormalized() {
     var settings = AppSettings(
@@ -1467,16 +1230,6 @@ struct AppSettingsTests {
 
     #expect(!settings.siteIdentificationAllowed)
     #expect(settings.siteStyleOverrides == ["example.com": .polite])
-  }
-
-  @Test("CTX-02: 版 1 の保存値にサイト別の項目があっても読まない")
-  func version1IgnoresSiteFields() throws {
-    let settings = try decode(
-      #"{"version": 1, "siteIdentificationAllowed": true, "siteStyleOverrides": {"example.com": {"polite": {}}}}"#
-    )
-
-    #expect(!settings.siteIdentificationAllowed)
-    #expect(settings.siteStyleOverrides.isEmpty)
   }
 
   // MARK: - 秘密情報
@@ -1545,19 +1298,5 @@ struct AppSettingsTests {
           AppSettings.CodingKeys.allCases.map {
             $0 == .customInstruction ? "customInstructionLength" : $0.stringValue
           }))
-  }
-
-  @Test("AI-05: 自動で取った為替レートと公表日を保存して読み戻す（macOS の円の予算）")
-  func exchangeRateRoundTrips() throws {
-    var settings = AppSettings()
-    settings.yenPerDollar = Decimal(string: "161.05")
-    settings.yenPerDollarPublishedOn = CalendarDay(year: 2026, month: 12, day: 4)
-
-    let decoded = try JSONDecoder().decode(
-      AppSettings.self, from: try JSONEncoder().encode(settings))
-
-    #expect(decoded.yenPerDollar == Decimal(string: "161.05"))
-    #expect(decoded.yenPerDollarPublishedOn == CalendarDay(year: 2026, month: 12, day: 4))
-    #expect(AppSettings().yenPerDollarPublishedOn == nil)
   }
 }

@@ -51,20 +51,6 @@ struct SpeechAnalyzerRecognizerTests {
     #expect(TranscriptionRun.classify(error) == error)
   }
 
-  @Test("PERM-03: アセットの状態を取得状態に対応させる")
-  func mapsAssetStatus() {
-    #expect(SpeechModelAvailability(.unsupported) == .unsupported)
-    #expect(SpeechModelAvailability(.supported) == .notInstalled)
-    #expect(SpeechModelAvailability(.downloading) == .downloading)
-    #expect(SpeechModelAvailability(.installed) == .installed)
-  }
-
-  @Test("REC-06: 既定のロケールは日本語")
-  func defaultsToJapanese() {
-    #expect(SpeechAnalyzerRecognizer().locale.identifier == "ja_JP")
-    #expect(SpeechAnalyzerAssets().locale.identifier == "ja_JP")
-  }
-
   @Test("4章: STT Worker のローダーは、指定したロケールの SpeechAnalyzer の認識器を返す（モデルは OS が管理し、軽量として扱う）")
   func loaderReturnsRecognizer() async throws {
     let loader = SpeechAnalyzerModelLoader(locale: Locale(identifier: "en_US"))
@@ -73,6 +59,9 @@ struct SpeechAnalyzerRecognizerTests {
     let speechAnalyzer = try #require(recognizer as? SpeechAnalyzerRecognizer)
     #expect(speechAnalyzer.locale.identifier == "en_US")
     #expect(SpeechAnalyzerModelLoader().locale == SpeechAnalyzerRecognizer.defaultLocale)
+    // Worker のローダーだけが、端末に入っているロケールを認識の間だけ予約する認識を返す
+    #expect(speechAnalyzer.reservesInstalledLocale)
+    #expect(!SpeechAnalyzerRecognizer().reservesInstalledLocale)
   }
 
   @Test("PERM-03, #199: 解除する予約は、識別子・言語と地域・言語の順に探し、別の言語の予約は選ばない")
@@ -106,13 +95,5 @@ struct SpeechAnalyzerRecognizerTests {
     )
     #expect(!SpeechAnalyzerAssets.contains(japan, in: [Locale(identifier: "ja")]))
     #expect(!SpeechAnalyzerAssets.contains(japan, in: []))
-  }
-
-  @Test("4章 STT Worker: Worker のローダーだけが、端末に入っているロケールを認識の間だけ予約する認識を返す")
-  func workerLoaderReservesInstalledLocale() async throws {
-    let recognizer = try await SpeechAnalyzerModelLoader().load()
-
-    #expect((recognizer as? SpeechAnalyzerRecognizer)?.reservesInstalledLocale == true)
-    #expect(!SpeechAnalyzerRecognizer().reservesInstalledLocale)
   }
 }

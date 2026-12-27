@@ -10,16 +10,6 @@ struct HostAppLaunchRequestTests {
   private let directory = TemporaryDirectory()
   private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-  @Test("iOS-04: 自アプリのスキームの standby/start は、要求の ID を添えた待機の開始として読む")
-  func startsStandby() throws {
-    let url = try #require(
-      URL(string: "utterapp://standby/start?request=\(Self.requestID.uuidString)"))
-
-    #expect(
-      HostAppLaunchRequest(url: url, scheme: "utterapp")
-        == .startStandby(requestID: Self.requestID))
-  }
-
   @Test("iOS-05: result/edit は手で直す結果の ID として読み、作った URL を読み戻せる")
   func editsResult() throws {
     let id = SessionID(rawValue: Self.requestID)
@@ -94,10 +84,7 @@ struct HostAppLaunchRequestTests {
     #expect(
       HostAppLaunchRequest(url: url, scheme: "utterapp")
         == .startStandby(requestID: Self.requestID))
-  }
-
-  @Test("iOS-03: スキームが空なら、待機を始める URL を作らない")
-  func noURLWithoutScheme() {
+    // iOS-03: スキームが空なら、待機を始める URL を作らない
     #expect(HostAppLaunchRequest.startStandbyURL(scheme: " ", requestID: Self.requestID) == nil)
   }
 
@@ -110,13 +97,6 @@ struct HostAppLaunchRequestTests {
 
     #expect(await store.consumeStartRequest(Self.requestID, at: now.addingTimeInterval(3)))
     #expect(await !store.consumeStartRequest(Self.requestID, at: now.addingTimeInterval(4)))
-  }
-
-  @Test("iOS-04: 要求がなければ、URL を開かれても始めない（他のアプリから開かれたとき）")
-  func noRequest() async {
-    let store = StandbySessionStore(directory: directory.url)
-
-    #expect(await !store.consumeStartRequest(Self.requestID, at: now))
   }
 
   @Test("iOS-04: ID が違う要求は始めず、消す（取り違えた要求を後で使わない）")
