@@ -1,4 +1,4 @@
-/// 翻訳・気軽に聞くのパネルから、設定を開く口（#441）。
+/// 翻訳・気軽に聞くのパネルから、設定・本体ウィンドウのホームを開く口（#441）。
 ///
 /// パネルは AppKit のウィンドウで、SwiftUI のウィンドウを開く操作（`openWindow`）を持たない。
 /// アプリの間ずっと出ている画面（メニューバーのアイコン）が `handler` をつなぎ、パネルはここを呼ぶ。
@@ -7,8 +7,15 @@
 final class PanelSettingsOpener {
   var handler: ((PanelSettingsDestination) -> Void)?
 
+  /// 本体ウィンドウのホームを開く（翻訳ウィンドウの「アプリに戻る」, TRN-14）
+  var homeHandler: (() -> Void)?
+
   func open(_ destination: PanelSettingsDestination) {
     handler?(destination)
+  }
+
+  func openHome() {
+    homeHandler?()
   }
 }
 

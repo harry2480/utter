@@ -259,7 +259,8 @@ final class AppComposition {
       arbiter: panelArbiter, settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore,
       database: openDatabase, usage: usage, preview: preview,
       historyGate: translationHistoryGate,
-      openSettings: { [weak settingsOpener] in settingsOpener?.open($0) })
+      openSettings: { [weak settingsOpener] in settingsOpener?.open($0) },
+      openHome: { [weak settingsOpener] in settingsOpener?.openHome() })
     self.translation = translation
     let translationShortcut = FeatureShortcut(
       registrar: registrar, systemShortcuts: SystemShortcuts.loadEnabledBindings,
@@ -341,7 +342,8 @@ final class AppComposition {
     database: @escaping @MainActor () async throws -> UtterDatabase,
     usage: any UsageEventRecording, preview: InsertionPreviewPanel,
     historyGate: InputHistoryRemovalGate,
-    openSettings: @escaping @MainActor (PanelSettingsDestination) -> Void
+    openSettings: @escaping @MainActor (PanelSettingsDestination) -> Void,
+    openHome: @escaping @MainActor () -> Void
   ) -> TranslationController {
     let target = AccessibilityInsertionTarget()
     let window = TranslationWindow(fallback: preview)
@@ -429,6 +431,10 @@ final class AppComposition {
         // 設定の画面に移るため、パネルを閉じて録音の調停を終える
         coordinator?.close()
         openSettings(destination)
+      },
+      returnToApp: { [weak coordinator] in
+        coordinator?.close()
+        openHome()
       },
       close: { [weak coordinator] in coordinator?.close() })
     followRecentSituations(coordinator)

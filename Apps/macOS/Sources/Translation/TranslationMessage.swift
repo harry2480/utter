@@ -162,6 +162,8 @@ enum TranslationMessage {
     case .situationTooLong:
       "状況が長すぎるため、送信しませんでした（\(TranslationLimits.maxSituationCharacters)文字まで）。"
     case .sensitiveInput: "パスワード欄など、送信しない入力先になったため、送信しませんでした。"
+    case .undeterminedFocus:
+      "いまの入力先を確かめられないため、送信しませんでした。ほかのアプリの入力欄を押してから、「もう一度」を押してください。"
     case .questionTooLong:
       "質問が長すぎるため、送信しませんでした（\(TranslationFollowUpLimits.maxQuestionCharacters)文字まで）。"
     case .followUpLimitReached:
@@ -204,6 +206,8 @@ enum TranslationMessage {
     case .alreadyRestored: "すでに原文に戻っていたため、何もしませんでした。"
     case .selectionChangedSinceAsk:
       "聞くパネルで添えたときと選択が変わっているため（読めないときを含む）、翻訳を始めませんでした。訳すテキストを選び直してから始めてください。"
+    case .openedWithoutSelection:
+      "選択を確かめられなかったため、空の翻訳画面を開きました。訳したい文は、コピーして貼り付けると訳せます。"
     }
   }
 
