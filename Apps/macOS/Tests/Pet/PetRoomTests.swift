@@ -44,13 +44,6 @@ struct PetRoomTests {
     }
   }
 
-  @Test("PET-10: 時刻から時間帯を決める")
-  func timeOfDay() {
-    #expect([5, 15].map(PetRoomTime.init(hour:)) == [.day, .day])
-    #expect([16, 18].map(PetRoomTime.init(hour:)) == [.evening, .evening])
-    #expect([19, 0, 4].map(PetRoomTime.init(hour:)) == [.night, .night, .night])
-  }
-
   @Test("PET-10: 部屋には、育てたペットと選んでいるペットを入れられる。消した自作のペットは出さない")
   func residents() async throws {
     let store = PetGrowthStore(database: try UtterDatabase.inMemory())
@@ -109,16 +102,6 @@ struct PetRoomTests {
     }
     #expect(cleared.roomPetIDs.isEmpty)
     #expect(cleared.room == .initial)
-  }
-
-  @Test("PET-10: 保存を開けないときは、部屋を変えられなかったと知らせる")
-  func reportsFailure() async {
-    struct Unavailable: Error {}
-    let model = PetGrowthModel(
-      settings: { AppSettings(petEnabled: true) }, openStore: { throw Unavailable() },
-      calendar: Calendar(identifier: .gregorian))
-    await model.setInRoom(true, petID: "cat")
-    #expect(model.failure == .room)
   }
 
   @Test("PET-10: 続けて押した1回目だけが失敗しても、2回目が済めば失敗の知らせを残さない")

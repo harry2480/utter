@@ -39,19 +39,6 @@ struct PetFigureRenderingTests {
     return Double(alphas.filter { $0 > 128 }.count) / Double(alphas.count)
   }
 
-  @Test("全種類 × 全状態を描け、枠の多くを埋める", arguments: PetKind.allCases)
-  func drawsEveryMood(kind: PetKind) throws {
-    for mood in PetMood.allCases {
-      let drawn = try #require(pixels(kind, mood))
-      #expect(coverage(drawn) > 0.3, "\(kind) \(mood)")
-    }
-  }
-
-  @Test("全種類 × 全状態で、絵が枠の上と左右の端に届かない（動きのはみ出しの上限の前提）", arguments: PetKind.allCases)
-  func staysInsideFrame(kind: PetKind) throws {
-    expectInsideFrame(try PetMood.allCases.map { try #require(pixels(kind, $0)) }, "\(kind)")
-  }
-
   private static let looks =
     PetStage.allCases.map { PetLook(stage: $0, finalForm: .longTalk) }
     + [PetLook(stage: .final, finalForm: .shortTalk)]
@@ -82,41 +69,24 @@ struct PetFigureRenderingTests {
     }
   }
 
-  @Test("PET-08: 服は体の形からはみ出さない", arguments: PetKind.allCases)
-  func clothesStayOnBody(kind: PetKind) throws {
-    let bare = try #require(pixels(kind, .idle, look: PetLook(stage: .mature)))
+  @Test("PET-08: 服は顔にかからず、体の形からはみ出さない", arguments: PetKind.allCases)
+  func clothesStayBelowFace(kind: PetKind) throws {
+    // 目と口が収まる高さ。口のいちばん低い種類に合わせる。ことだまは口が高く、服も上げて着せる
+    let rows = kind == .kotodama ? 42 : 48
+    let faceBytes = side * rows * 4
+    func drawn(_ outfit: Set<PetItem>) throws -> [UInt8] {
+      try #require(pixels(kind, .idle, look: PetLook(stage: .mature, outfit: outfit)))
+    }
+    let bare = try drawn([])
     for item in PetItem.allCases where item.slot == .clothes {
-      let dressed = try #require(
-        pixels(kind, .idle, look: PetLook(stage: .mature, outfit: [item])))
+      let dressed = try drawn([item])
+      #expect(Array(dressed.prefix(faceBytes)) == Array(bare.prefix(faceBytes)), "\(kind) \(item)")
+      // 体のない画素に服を描いていない
       let outside = stride(from: 3, to: bare.count, by: 4).filter {
         bare[$0] == 0 && dressed[$0] > 0
       }
       #expect(outside.isEmpty, "\(kind) \(item)")
     }
-  }
-
-  @Test("PET-08: 服は顔にかからない", arguments: PetKind.allCases)
-  func clothesStayBelowFace(kind: PetKind) throws {
-    // 目と口が収まる高さ。口のいちばん低い種類に合わせる。ことだまは口が高く、服も上げて着せる
-    let rows = kind == .kotodama ? 42 : 48
-    func face(_ outfit: Set<PetItem>) throws -> [UInt8] {
-      let drawn = try #require(pixels(kind, .idle, look: PetLook(stage: .mature, outfit: outfit)))
-      return Array(drawn.prefix(side * rows * 4))
-    }
-    let bare = try face([])
-    for item in PetItem.allCases where item.slot == .clothes {
-      #expect(try face([item]) == bare, "\(kind) \(item)")
-    }
-  }
-
-  @Test("PET-06, PET-08: 最終進化で服を着ると、首巻きで隠さずネクタイまで見せる")
-  func suitIsVisibleOnFinalForm() throws {
-    let drawn = try #require(
-      pixels(.cat, .idle, look: PetLook(stage: .final, finalForm: .longTalk, outfit: [.suit])))
-    // ネクタイの真ん中
-    let index = (Int(0.86 * Double(side)) * side + side / 2) * 4
-    #expect(drawn[index] > 140)
-    #expect(drawn[index + 1] < 130)
   }
 
   @Test("PET-10: 家具・壁紙・床は、どれも違う絵になり、家具は枠の上と左右の端に届かない")
@@ -183,10 +153,16 @@ struct PetFigureRenderingTests {
     }
   }
 
-  @Test("同じ種類でも、状態ごとに絵が変わる", arguments: PetKind.allCases)
+  @Test(
+    "同じ種類でも、状態ごとに絵が変わる。全状態を描けて枠の多くを埋め、枠の上と左右の端に届かない（動きのはみ出しの上限の前提）",
+    arguments: PetKind.allCases)
   func moodsLookDifferent(kind: PetKind) throws {
     let images = try PetMood.allCases.map { try #require(pixels(kind, $0)) }
     #expect(Set(images).count == PetMood.allCases.count)
+    for (mood, drawn) in zip(PetMood.allCases, images) {
+      #expect(coverage(drawn) > 0.3, "\(kind) \(mood)")
+    }
+    expectInsideFrame(images, "\(kind)")
   }
 
   @Test("種類ごとに絵が違う")

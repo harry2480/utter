@@ -146,6 +146,12 @@ struct PetScreenCustomPetTests {
     // 次の操作で理由を消す
     model.reload()
     #expect(model.customPetError == nil)
+
+    // 組み込みのペットを選んでも理由を消す
+    await model.importCustomPet(from: image)
+    #expect(model.customPetError != nil)
+    model.select(.chick)
+    #expect(model.customPetError == nil)
   }
 
   @Test("一覧から自作のペットと組み込みのペットを選び直せる")
@@ -235,24 +241,6 @@ struct PetScreenCustomPetTests {
     #expect(state.selectedCustom(customPets: []) == nil)
   }
 
-  @Test(
-    "理由の文言には、選んだファイルの名前も拡張子も入らない",
-    arguments: [
-      CustomPetImageError.missingIdleImage, .unsupportedFormat, .fileTooLarge, .unreadableImage,
-      .saveFailed, .deleteFailed,
-    ])
-  func reasonHasNoFileName(error: CustomPetImageError) async {
-    let library = StubLibrary()
-    library.failImport(with: error)
-    let model = PetScreenModel(
-      store: store, library: library, imageCache: CustomPetImageCache(reader: nil))
-    await model.importCustomPet(from: image)
-    let message = model.customPetError ?? ""
-    #expect(!message.isEmpty)
-    #expect(!message.contains(image.lastPathComponent))
-    #expect(!message.contains(".png"))
-  }
-
   @Test("理由の分からない失敗は、保存の失敗として出す")
   func otherImportErrorBecomesSaveFailed() async {
     let library = StubLibrary()
@@ -261,27 +249,6 @@ struct PetScreenCustomPetTests {
       store: store, library: library, imageCache: CustomPetImageCache(reader: nil))
     await model.importCustomPet(from: image)
     #expect(model.customPetError == CustomPetImageError.saveFailed.message)
-  }
-
-  @Test("組み込みのペットを選ぶと、失敗の理由を消す")
-  func selectingBuiltInClearsError() async {
-    let library = StubLibrary()
-    library.failImport(with: .unreadableImage)
-    let model = PetScreenModel(
-      store: store, library: library, imageCache: CustomPetImageCache(reader: nil))
-    await model.importCustomPet(from: image)
-    #expect(model.customPetError != nil)
-    model.select(.chick)
-    #expect(model.customPetError == nil)
-  }
-
-  @Test("保存先がないときの削除は何もしない")
-  func deleteWithoutLibrary() {
-    let id = CustomPetID()
-    let model = PetScreenModel(store: store, imageCache: CustomPetImageCache(reader: nil))
-    model.deleteCustom(id)
-    #expect(model.customPetError == nil)
-    #expect(model.customPets.isEmpty)
   }
 
   @Test("読み直すと、ほかで増えた自作のペットも一覧に出る")

@@ -245,18 +245,4 @@ struct TranslationKeyPhraseFlowTests {
     #expect(coordinator.content?.keyPhrases.first?.meanings.first?.partOfSpeech == .other)
     #expect(sender.requests.isEmpty)
   }
-
-  @Test("TRN-11: 画面の内容の文字列表現にキーフレーズの本文を出さない")
-  func redactsPanelContent() {
-    var content = TranslationPanelContent(
-      source: "秘密の原文", sourceLanguage: .japanese, target: .english)
-    content.keyPhrases = [Self.thanks]
-    let outputs = [
-      String(describing: content), "\(Mirror(reflecting: content).children.map(\.value))",
-    ]
-    for output in outputs {
-      #expect(!output.contains("thanks"))
-      #expect(!output.contains("秘密"))
-    }
-  }
 }

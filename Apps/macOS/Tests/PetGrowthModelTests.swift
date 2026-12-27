@@ -46,6 +46,9 @@ struct PetGrowthModelTests {
     #expect(snapshot?.points == 11)
     #expect(snapshot?.todayCharacters == 660)
     #expect(snapshot?.todayInputs == 2)
+    // 活動記録の今日の量にも入る（PET-11）
+    #expect(snapshot?.activity?.days.last?.characterCount == 660)
+    #expect(snapshot?.activity?.days.last?.inputCount == 2)
 
     // ペットを選び直すと、そのペットの育ち具合になる。ポイントと今日の量は共通
     settings.value.petID = PetKind.cat.rawValue
@@ -60,14 +63,6 @@ struct PetGrowthModelTests {
     model.recordInput(characterCount: 600)
     await model.reload()
     #expect(snapshot == (try emptySnapshot()))
-  }
-
-  @Test("PET-11: 音声入力をすると、活動記録の今日の量に入る")
-  func addsToActivity() async {
-    model.recordInput(characterCount: 600)
-    await model.reload()
-    #expect(snapshot?.activity?.days.last?.characterCount == 600)
-    #expect(snapshot?.activity?.days.last?.inputCount == 1)
   }
 
   @Test("PET-05: 入れ終えた時点で選んでいたペットに足す")
@@ -168,7 +163,7 @@ struct PetGrowthModelTests {
     }
   }
 
-  @Test("PET-05: 記録を開けなければ、読めないことと消せなかったことを出す")
+  @Test("PET-05, PET-09, PET-10: 記録を開けなければ、読めないことと、消せなかった・受け取れなかった・部屋を変えられなかったことを出す")
   func reportsUnavailableStore() async {
     let model = PetGrowthModel(
       settings: { AppSettings(petEnabled: true) }, openStore: { throw CancellationError() },
@@ -179,6 +174,13 @@ struct PetGrowthModelTests {
     await model.reload()
     await model.evolve(petID: PetKind.dog.rawValue, from: .baby)
     #expect(model.failure == .change)
+    await model.reload()
+    await model.claim(.firstInput)
+    #expect(model.failure == .goal)
+    #expect(model.goalNotice == nil)
+    await model.reload()
+    await model.setInRoom(true, petID: "cat")
+    #expect(model.failure == .room)
     await model.reload()
     #expect(model.failure == nil)
   }

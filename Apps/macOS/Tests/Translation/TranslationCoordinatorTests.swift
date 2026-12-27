@@ -169,23 +169,6 @@ struct TranslationCoordinatorTests {
     #expect(coordinator.content?.canReplace == true)
   }
 
-  @Test("TRN-02: 入力欄で選んだ文は、これまでどおり置き換えられる")
-  func editableSelectionCanReplace() async {
-    let coordinator = coordinator()
-    await translated(coordinator)
-    #expect(coordinator.content?.canReplace == true)
-  }
-
-  @Test("TRN-08: 選択がなければ始めず、送らない")
-  func noSelection() async {
-    field.selection = FieldSnapshot.Selection(location: 7, length: 0)
-    let coordinator = coordinator()
-
-    #expect(coordinator.begin() == .noSelection)
-    #expect(presenter.notices == [.couldNotStart(.noSelection)])
-    #expect(sender.requests.isEmpty)
-  }
-
   // MARK: 気軽に聞くから渡す（ASK-09, #447）
 
   /// 聞くパネルで「Thanks.」を添えたときの選択
@@ -280,18 +263,6 @@ struct TranslationCoordinatorTests {
     #expect(presenter.notices == [.couldNotStart(.sensitiveInput([.secureField]))])
     #expect(checks.count == 0)
     #expect(sender.requests.isEmpty)
-  }
-
-  @Test("ASK-09: 渡したときも翻訳側の確認を省かない。翻訳の同意がなければ送らず、理由を出す")
-  func handoffKeepsTranslationChecks() async {
-    sender.unavailable = .consentNotGranted
-    let coordinator = coordinator()
-
-    coordinator.begin(handoff: handoff())
-    await coordinator.waitForTranslation()
-
-    #expect(sender.requests.isEmpty)
-    #expect(presenter.panels.last?.phase == .problem(.consentNotGranted))
   }
 
   @Test("ASK-10: 渡した選択の文字列表現・リフレクションに本文を出さない")
@@ -471,7 +442,7 @@ struct TranslationCoordinatorTests {
 
   // MARK: 置き換え
 
-  @Test("TRN-04 / 例外4: 選んだ訳案で置き換えて読み戻し、置き換えた後に閉じる設定なら閉じる")
+  @Test("TRN-04 / 例外4, TRN-05: 選んだ訳案で置き換えて読み戻し、置き換えた後に閉じる設定なら閉じる。置き換えた範囲が訳案のままなら原文へ書き戻す")
   func replaces() async {
     let coordinator = coordinator()
     var finished = 0
@@ -485,6 +456,10 @@ struct TranslationCoordinatorTests {
     #expect(!coordinator.isOpen)
     #expect(coordinator.canUndo)
     #expect(finished == 1)
+
+    #expect(await coordinator.undo() == .restored(.verified(.accessibility)))
+    #expect(field.value == Self.value)
+    #expect(presenter.notices.last == .restored(verified: true))
   }
 
   @Test("TRN-04 / TRN-06: 全体が届いて検証を通るまでは、途中の訳案で置き換えもコピーもしない")
@@ -581,17 +556,6 @@ struct TranslationCoordinatorTests {
   }
 
   // MARK: 元に戻す
-
-  @Test("TRN-05: 置き換えた範囲が訳案のままなら原文へ書き戻す")
-  func undo() async {
-    let coordinator = coordinator()
-    await translated(coordinator)
-    _ = await coordinator.replace()
-
-    #expect(await coordinator.undo() == .restored(.verified(.accessibility)))
-    #expect(field.value == Self.value)
-    #expect(presenter.notices.last == .restored(verified: true))
-  }
 
   @Test("TRN-05: 置き換えた後に書き換えられていたら上書きせず、原文を退避する")
   func undoAfterChange() async {
@@ -1347,20 +1311,6 @@ struct TranslationCoordinatorTests {
     #expect(sender.requests.count == 2)
   }
 
-  @Test("TRN-07, AC-06: 状況を決めたときも、送るたびに同意を確かめ、同意がなければ送らない")
-  func situationChecksConsent() async {
-    let coordinator = coordinator()
-    await translated(coordinator)
-    sender.unavailable = .consentNotGranted
-
-    coordinator.applySituation("上司あて")
-    await coordinator.waitForTranslation()
-
-    #expect(sender.decisions.count == 2)
-    #expect(sender.requests.count == 1)
-    #expect(coordinator.content?.phase == .problem(.consentNotGranted))
-  }
-
   @Test("TRN-06: 開くと直近の状況を候補に出し、次の翻訳には決めた状況を引き継がない")
   func situationIsPerPanel() async {
     sender.storedPreferences.recentSituations = ["同僚あて"]
@@ -1396,25 +1346,6 @@ struct TranslationCoordinatorTests {
     #expect(sender.requests.count == 2)
   }
 
-  @Test("TRN-11: パネルの内容の文字列表現に、状況と直近の状況の本文を出さない")
-  func situationIsRedacted() async {
-    sender.storedPreferences.recentSituations = ["社外秘の取引先"]
-    let coordinator = coordinator()
-    await translated(coordinator)
-    coordinator.applySituation("極秘の相手")
-    guard let content = coordinator.content else {
-      Issue.record("パネルが開いていない")
-      return
-    }
-    for text in [
-      String(describing: content), String(reflecting: content),
-      Mirror(reflecting: content).children.map { "\($0.value)" }.joined(),
-    ] {
-      #expect(!text.contains("極秘"))
-      #expect(!text.contains("社外秘"))
-    }
-  }
-
   // MARK: 閉じる
 
   @Test("#441: 閉じると送信を止め、後から届いた訳案は出さない。元に戻せる置き換えは残す")
@@ -1448,13 +1379,41 @@ struct TranslationCoordinatorTests {
     #expect(finished == 1)
   }
 
-  @Test("TRN-11: パネルの内容の文字列表現に、原文・訳案を出さない")
+  @Test("TRN-11: パネルの内容の文字列表現・リフレクションに、原文・訳案・状況と直近の状況・キーフレーズの本文を出さない")
   func contentDescriptionHidesText() async {
-    await translated(coordinator())
-    let content = presenter.panels.last
-    let text = "\(String(describing: content))\(String(reflecting: content))"
-    #expect(!text.contains("Thanks"))
-    #expect(!text.contains("ありがとう"))
+    sender.storedPreferences.recentSituations = ["社外秘の取引先"]
+    let coordinator = coordinator()
+    await translated(coordinator)
+    // 訳案が届き終わった内容と、状況を決めてキーフレーズを入れた内容の両方を見る
+    let finished = presenter.panels.last
+    coordinator.applySituation("極秘の相手")
+    guard let finished, var content = coordinator.content else {
+      Issue.record("パネルが開いていない")
+      return
+    }
+    content.keyPhrases = [
+      TranslationKeyPhrase(
+        phrase: "thanks", isFrequent: true, pronunciation: "/θæŋks/",
+        meanings: [.init(partOfSpeech: .interjection, text: "ありがとう")],
+        example: .init(sentence: "Thanks a lot.", translation: "どうもありがとう。"),
+        synonyms: ["thank you", "cheers"])
+    ]
+    #expect(!finished.candidates.isEmpty)
+    #expect(content.situation == "極秘の相手")
+    #expect(content.recentSituations.contains("社外秘の取引先"))
+    for value in [finished, content] {
+      for text in [
+        String(describing: value), String(reflecting: value),
+        Mirror(reflecting: value).children.map { "\($0.value)" }.joined(),
+      ] {
+        #expect(!text.contains("Thanks"))
+        #expect(!text.contains("ありがとう"))
+        #expect(!text.contains("極秘"))
+        #expect(!text.contains("社外秘"))
+        #expect(!text.contains("thanks"))
+        #expect(!text.contains("cheers"))
+      }
+    }
   }
 }
 

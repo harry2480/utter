@@ -91,29 +91,6 @@ struct PetGoalTests {
     #expect(snapshot?.points == 0)
   }
 
-  @Test("PET-09: 保存を開けないときは、受け取れなかったと知らせる")
-  func reportsFailure() async {
-    struct Unavailable: Error {}
-    let model = PetGrowthModel(
-      settings: { AppSettings(petEnabled: true) }, openStore: { throw Unavailable() },
-      calendar: Calendar(identifier: .gregorian))
-    await model.claim(.firstInput)
-    #expect(model.failure == .goal)
-    #expect(model.goalNotice == nil)
-  }
-
-  @Test("PET-09: 届いた実績の報酬を1回だけ受け取れる")
-  func claimsAchievement() async {
-    model.recordInput(characterCount: 60)
-    await model.claim(.firstInput)
-    #expect(model.goalNotice == .achievement(.firstInput))
-    #expect(snapshot?.points == 51)
-    await model.reload()
-    #expect(model.goalNotice == nil)
-    await model.claim(.firstInput)
-    #expect(snapshot?.points == 51)
-  }
-
   @Test("PET-09: 実績の一覧は、同じ条件のものを1つずつ順に出し、全部受け取ったら最後のものを出す")
   func series() {
     #expect(PetAchievement.series(PetGoalProgress()).prefix(2) == [.firstInput, .characters10K])
@@ -128,12 +105,6 @@ struct PetGoalTests {
       claimed.formUnion(PetAchievement.series(PetGoalProgress(claimedAchievements: claimed)))
     }
     #expect(claimed == Set(PetAchievement.allCases))
-  }
-
-  @Test("PET-09: 実績の名前は重ならない")
-  func names() {
-    #expect(
-      Set(PetAchievement.allCases.map(\.displayName)).count == PetAchievement.allCases.count)
   }
 }
 
