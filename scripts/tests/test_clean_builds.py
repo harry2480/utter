@@ -65,6 +65,36 @@ class CleanBuildsTests(unittest.TestCase):
         os.utime(worktree["path"] / "build/Products/utter.app/binary", (NOW, NOW))
         self.assertKept(worktree)
 
+    def add_package(self, worktree, modified):
+        build = worktree["path"] / "Packages/UtterCore/.build"
+        build.mkdir(parents=True)
+        (build.parent / "Package.swift").write_text("code")
+        (build / "object").write_text("object")
+        for item in [build / "object", build]:
+            os.utime(item, (modified, modified))
+        return build
+
+    def test_Package_のビルド結果も消しソースは残す(self):
+        worktree = self.worktree("package")
+        build = self.add_package(worktree, OLD)
+        self.assertIn("2 か所", self.clean(worktree))
+        self.assertFalse(build.exists())
+        self.assertTrue((build.parent / "Package.swift").exists())
+
+    def test_Package_だけ最近使っていても全部残す(self):
+        worktree = self.worktree("package")
+        build = self.add_package(worktree, NOW)
+        self.assertKept(worktree)
+        self.assertTrue((build / "object").exists())
+
+    def test_途中のフォルダがリンクなら先を消さない(self):
+        target = self.worktree("target")
+        build = self.add_package(target, OLD)
+        worktree = self.worktree("link")
+        (worktree["path"] / "Packages").symlink_to(target["path"] / "Packages")
+        self.assertKept(worktree)
+        self.assertTrue((build / "object").exists())
+
     def test_元のフォルダは古くても残す(self):
         main = self.worktree("main")
         with contextlib.redirect_stdout(io.StringIO()):

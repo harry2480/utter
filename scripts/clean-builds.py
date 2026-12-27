@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""使っていない worktree のビルド（build/）と、実体のないアプリの登録を片付ける。
+"""使っていない worktree のビルド結果（build/ と Swift Package の .build/）と、実体のないアプリの登録を片付ける。
 
 使い方:
   python3 scripts/clean-builds.py            # 消す対象を表示する（消さない）
   python3 scripts/clean-builds.py --delete   # 完全に削除する（ゴミ箱に入らない）
   python3 scripts/clean-builds.py --daily    # --delete と同じ。その日に実行済みなら何もしない（自動の実行用）
 
-消すのは、3日以上ビルドしていない worktree の build/ だけ。コード・コミット・worktree 自体は消さない。
-元のフォルダと local/device-build の build/ は、署名の期限の確認と実機用のビルドに使うため残す。
+消すのは、3日以上ビルドしていない worktree のビルド結果だけ。コード・コミット・worktree 自体は消さない。
+元のフォルダと local/device-build の分は、署名の期限の確認と実機用のビルドに使うため残す。
 確かめられないとき（git・lsof の失敗、読めないファイル）は、消さずに残す。
 """
 
@@ -23,6 +23,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 KEPT_BRANCH = "refs/heads/local/device-build"
+BUILD_PATTERNS = ("build", ".build", "Packages/*/.build", "Apps/*/*/.build", "Verification/*/.build")
 APP_NAME = "utter.app"
 LSREGISTER = ("/System/Library/Frameworks/CoreServices.framework/Frameworks/"
               "LaunchServices.framework/Support/lsregister")
@@ -81,51 +82,62 @@ def newest_and_size(directory):
     return newest, size
 
 
-def reason_to_keep(worktree, is_main, opened, limit):
+def build_directories(root):
+    """worktree の中のビルド結果のフォルダ（build/ と、Swift Package の .build/）"""
+    return sorted(path for pattern in BUILD_PATTERNS for path in root.glob(pattern))
+
+
+def reason_to_keep(worktree, directories, is_main, opened, limit):
     """(残す理由, 容量)。消してよければ理由は None"""
-    build = worktree["path"] / "build"
+    root = worktree["path"]
     if is_main:
         return "元のフォルダ", 0
-    if worktree.get("branch") == KEPT_BRANCH or worktree["path"].name == "device-build":
+    if worktree.get("branch") == KEPT_BRANCH or root.name == "device-build":
         return "実機用のビルド", 0
     if "locked" in worktree:
         return "worktree がロックされている", 0
-    if build.is_symlink() or not build.is_dir():
+    # 途中のフォルダがリンクのときも、worktree の外を消さないように残す
+    if any(path.resolve() != root.resolve() / path.relative_to(root) or not path.is_dir() for path in directories):
         return "フォルダではない", 0
+    newest = size = 0
     try:
-        if run("git", "-C", str(worktree["path"]), "ls-files", "--", "build"):
+        if run("git", "-C", str(root), "ls-files", "--", *(str(path.relative_to(root)) for path in directories)):
             return "git で管理しているファイルがある", 0
-        newest, size = newest_and_size(build)
+        for path in directories:
+            path_newest, path_size = newest_and_size(path)
+            newest, size = max(newest, path_newest), size + path_size
     except (OSError, subprocess.CalledProcessError) as error:
         return f"確かめられない（{type(error).__name__}）", 0
     if newest > limit:
         return "最近使った", size
-    prefix = str(build.resolve()) + "/"
-    if any(path.startswith(prefix) for path in opened):
+    prefixes = tuple(f"{path.resolve()}/" for path in directories)
+    if any(path.startswith(prefixes) for path in opened):
         return "使用中", size
     return None, size
 
 
 def clean_builds(worktrees, opened, limit, delete):
-    """消した（消す）容量の合計と、失敗の数を返す"""
+    """消した（消す）容量の合計と、失敗の数を返す。1つでも最近使っていれば、その worktree の分は全部残す"""
     total = failures = 0
     for index, worktree in enumerate(worktrees):
-        build = worktree["path"] / "build"
-        if is_missing(build):
+        root = worktree["path"]
+        directories = build_directories(root)
+        if not directories:
             continue
         # git worktree list の先頭は、必ず元のフォルダ
-        reason, size = reason_to_keep(worktree, index == 0, opened, limit)
+        reason, size = reason_to_keep(worktree, directories, index == 0, opened, limit)
         if reason:
-            print(f"残す: {build}（{reason}）")
+            print(f"残す: {root}（{reason}）")
             continue
         if delete:
             try:
-                shutil.rmtree(build)
+                for path in directories:
+                    shutil.rmtree(path)
             except OSError as error:
-                print(f"失敗: {build}（{type(error).__name__}）", file=sys.stderr)
+                print(f"失敗: {root}（{type(error).__name__}）", file=sys.stderr)
                 failures += 1
                 continue
-        print(f"{'消した' if delete else '消す対象'}: {build}（{size / 1e9:.1f} GB）")
+        print(f"{'消した' if delete else '消す対象'}: {root} のビルド結果 {len(directories)} か所（{size / 1e9:.1f} GB）")
         total += size
     return total, failures
 
@@ -182,7 +194,7 @@ def clean(days, delete):
     total, failed_builds = clean_builds(worktrees, open_paths(), time.time() - days * 86400, delete)
     count, failed_registrations = clean_registrations(delete)
     verb = "片付けた" if delete else "片付ける対象（まだ消していない。消すには --delete）"
-    print(f"{verb}: build {total / 1e9:.1f} GB、実体のない登録 {count - failed_registrations} 件")
+    print(f"{verb}: ビルド結果 {total / 1e9:.1f} GB、実体のない登録 {count - failed_registrations} 件")
     if failed_registrations:
         print(f"外せなかった登録: {failed_registrations} 件", file=sys.stderr)
     return 1 if failed_builds or failed_registrations else 0
@@ -196,7 +208,7 @@ def positive_int(text):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="使っていない worktree の build/ と、実体のないアプリの登録を片付ける")
+    parser = argparse.ArgumentParser(description="使っていない worktree のビルド結果と、実体のないアプリの登録を片付ける")
     parser.add_argument("--days", type=positive_int, default=3, help="この日数ビルドしていなければ消す（既定は3）")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--delete", action="store_true", help="完全に削除する（付けなければ表示だけ）")
