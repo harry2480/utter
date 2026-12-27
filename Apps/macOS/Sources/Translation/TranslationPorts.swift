@@ -185,6 +185,8 @@ enum TranslationProblem: Hashable, Sendable {
   case situationTooLong
   /// 入力先がパスワード欄・機密アプリ・除外アプリになった、または判定できない（7章）
   case sensitiveInput
+  /// 打った文・履歴の翻訳を送るときに、フォーカス中の入力欄が分からず判定できない（7章）。入力欄を押せば送り直せる
+  case undeterminedFocus
   /// 続きの質問が文字数の上限を超える（TRN-17）
   case questionTooLong
   /// 続きの質問の往復数・会話の文字数の上限に達した（TRN-17）
@@ -202,7 +204,7 @@ enum TranslationProblem: Hashable, Sendable {
     case .consentNotGranted: .consent
     case .apiKeyNotSet, .apiKeyUnavailable, .apiKeyRejected: .apiKey
     case .budgetExceeded, .budgetUnavailable, .cloudUnavailable: .cloudCost
-    case .sourceTooLong, .situationTooLong, .sensitiveInput, .questionTooLong,
+    case .sourceTooLong, .situationTooLong, .sensitiveInput, .undeterminedFocus, .questionTooLong,
       .followUpLimitReached, .pageUnavailable, .failed, .cancelled:
       nil
     }
@@ -211,7 +213,7 @@ enum TranslationProblem: Hashable, Sendable {
   /// 「もう一度」を出すか。設定を直さないと同じ結果になる理由と、同じ原文では送れない理由には出さない
   var canRetry: Bool {
     switch self {
-    case .failed, .budgetExceeded, .pageUnavailable, .cancelled: true
+    case .failed, .budgetExceeded, .pageUnavailable, .cancelled, .undeterminedFocus: true
     default: false
     }
   }

@@ -162,6 +162,8 @@ enum TranslationMessage {
     case .situationTooLong:
       "状況が長すぎるため、送信しませんでした（\(TranslationLimits.maxSituationCharacters)文字まで）。"
     case .sensitiveInput: "パスワード欄など、送信しない入力先になったため、送信しませんでした。"
+    case .undeterminedFocus:
+      "いまの入力先を確かめられないため、送信しませんでした。ほかのアプリの入力欄を押してから、「もう一度」を押してください。"
     case .questionTooLong:
       "質問が長すぎるため、送信しませんでした（\(TranslationFollowUpLimits.maxQuestionCharacters)文字まで）。"
     case .followUpLimitReached:

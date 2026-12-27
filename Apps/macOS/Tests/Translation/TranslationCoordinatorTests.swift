@@ -1285,6 +1285,24 @@ struct TranslationCoordinatorTests {
     #expect(sender.requests.count == 2)
   }
 
+  @Test("TRN-13, 7章: 入力先が分からずに打った文を送れなければ、直し方を出し、入力欄を押してからもう一度送れる")
+  func typedTextRetriesAfterUndeterminedFocus() async {
+    let coordinator = coordinator()
+    let focused = inspector.targets
+    inspector.targets = []
+    coordinator.openWindow()
+
+    #expect(coordinator.translateTyped("Thanks so much."))
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.isEmpty)
+    #expect(coordinator.content?.phase == .problem(.undeterminedFocus))
+
+    inspector.targets = focused
+    coordinator.retry()
+    await coordinator.waitForTranslation()
+    #expect(sender.requests.count == 1)
+  }
+
   @Test("TRN-06, 7章: 開始時の前面アプリが除外アプリになっていたら、状況を保存せず、送らない")
   func situationNotRememberedForExcludedApp() async {
     let policy = PolicyBox()

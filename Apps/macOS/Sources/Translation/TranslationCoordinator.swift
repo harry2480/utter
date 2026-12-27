@@ -1106,6 +1106,11 @@ final class TranslationCoordinator {
     guard isCurrent(number) else { return }
     let events: StoppableAsyncStream<TranslationEvent>
     switch start {
+    case .unavailable(.sensitiveInput)
+    where translation.judgedSelection == nil
+      && selection.currentFocus().decision.primaryReason == .undetermined:
+      fail(number, kind, .undeterminedFocus)
+      return
     case .unavailable(let problem):
       fail(number, kind, problem)
       return
