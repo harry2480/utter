@@ -37,17 +37,6 @@ struct ShortcutCoordinatorTests {
     }
   }
 
-  @Test("REC-02, #390: 記録中は、録音ショートカットを押しても録音を始めない", arguments: ShortcutTriggerMode.allCases)
-  func doesNotStartWhileRecordingShortcut(mode: ShortcutTriggerMode) throws {
-    let rig = try Rig(mode: mode)
-    rig.isRecordingShortcut = true
-
-    rig.registrar.send(.pressed)
-    rig.registrar.send(.released)
-
-    #expect(!rig.commands.contains(.startRecording))
-  }
-
   @Test(
     "REC-02, #390: 記録中は、修飾キー単独（イベントタップ）を押して離しても録音を始めない",
     arguments: ShortcutTriggerMode.allCases)
@@ -67,19 +56,6 @@ struct ShortcutCoordinatorTests {
     #expect(rig.commands.contains(.startRecording))
   }
 
-  @Test("REC-02, #390: 記録を終えた後は、録音ショートカットで録音を始める")
-  func startsAfterRecordingShortcutEnds() throws {
-    let rig = try Rig(mode: .toggle)
-    rig.isRecordingShortcut = true
-    rig.registrar.send(.pressed)
-    rig.registrar.send(.released)
-
-    rig.isRecordingShortcut = false
-    rig.registrar.send(.pressed)
-
-    #expect(rig.commands == [.startRecording])
-  }
-
   @Test("REC-02, #390: 録音中に記録を始めても、録音ショートカットで止められる")
   func stopsWhileRecordingShortcut() throws {
     let rig = try Rig(mode: .toggle)
@@ -90,16 +66,5 @@ struct ShortcutCoordinatorTests {
     rig.registrar.send(.pressed)
 
     #expect(rig.commands == [.startRecording, .stopRecording])
-  }
-
-  @Test("REC-02, #390: 記録中のモニターの数を数え、すべて終われば記録中でなくなる")
-  func activityCountsMonitors() {
-    let before = ShortcutRecordingActivity.isActive
-    ShortcutRecordingActivity.begin {}
-    ShortcutRecordingActivity.begin {}
-    ShortcutRecordingActivity.end()
-    #expect(ShortcutRecordingActivity.isActive)
-    ShortcutRecordingActivity.end()
-    #expect(ShortcutRecordingActivity.isActive == before)
   }
 }

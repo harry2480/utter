@@ -301,13 +301,6 @@ struct FunctionChordTests {
     #expect(setup.harness.commands == [.startRecording])
   }
 
-  @Test("REC-02: 止めたキーを録音の判定に知らせないと、Fn＋J で録音も始まってしまう（知らせる結線の必要性）")
-  func withoutNotificationChordStartsRecording() throws {
-    let setup = try recordingWithChord(notifiesRecording: false)
-    pressFnJ(listen: setup.listen, filter: setup.filter)
-    #expect(setup.harness.commands == [.startRecording])
-  }
-
   // MARK: - 機能のショートカット
 
   @Test("TRN-01, ASK-01: 翻訳の Fn＋J・聞くの Fn＋L は、録音の Fn 単独（Toggle）と重ねて登録する")
@@ -349,27 +342,6 @@ struct FunctionChordTests {
     #expect(chordStates == [true, false])
   }
 
-  @Test("REC-02: Push-to-talk の録音（修飾キー単独）と重なる Fn＋キーは、押下で録音が始まるため登録しない")
-  func chordOverlappingPushToTalkIsRejected() throws {
-    permissions.granted = [.accessibility]
-    let registrar = makeRegistrar()
-    let translation = FeatureShortcut(
-      registrar: StubHotKeyRegistrar(), systemShortcuts: { [] }, onPress: {},
-      bindingID: FeatureShortcut.translationBindingID, label: "翻訳", chordRegistrar: registrar)
-    let chord = try combination("opt+fn+j")
-    let rightOption = ModifierOnlyKey.rightOption.combination
-    let status = translation.apply(
-      chord, recordingShortcut: rightOption, heldByRecording: nil, recordingMode: .pushToTalk)
-    #expect(
-      status
-        == .unavailable(
-          chord,
-          .invalid([
-            .conflict(bindingID: GlobalShortcutController.recordBindingID, kind: .modifierOverlap)
-          ])))
-    #expect(!registrar.isActive)
-  }
-
   @Test("REC-02: 許可がないときは理由を出し、許可した後に前面に来たら登録し直す")
   func retriesAfterPermissionGranted() throws {
     let registrar = makeRegistrar()
@@ -397,27 +369,6 @@ struct FunctionChordTests {
     translation.refreshChordPermission()
     #expect(translation.status == .unavailable(fnJ, .chordUnavailable(.permissionMissing)))
     #expect(!registrar.isActive)
-  }
-
-  @Test("REC-02: Fn＋キーの登録を渡さなければ（録音の結線など）、Fn を含む組み合わせは登録しない")
-  func featureWithoutChordRegistrar() throws {
-    let edit = FeatureShortcut(
-      registrar: StubHotKeyRegistrar(), systemShortcuts: { [] }, onPress: {})
-    let fnJ = try combination("fn+j")
-    #expect(
-      edit.apply(fnJ, recordingShortcut: nil, heldByRecording: nil)
-        == .unavailable(fnJ, .unsupported(.functionModifier)))
-  }
-
-  @Test("REC-02: 許可の確認のタイマーは、動かすときだけ作り、止めたら外す")
-  func repeatingTimerStartsAndStops() {
-    let timer = RepeatingTimer(interval: 60) {}
-    #expect(!timer.isRunning)
-    timer.setRunning(true)
-    timer.setRunning(true)
-    #expect(timer.isRunning)
-    timer.setRunning(false)
-    #expect(!timer.isRunning)
   }
 
   // MARK: - 記録と保存

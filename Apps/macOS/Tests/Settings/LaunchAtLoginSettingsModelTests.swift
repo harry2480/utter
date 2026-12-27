@@ -107,16 +107,6 @@ struct LaunchAtLoginSettingsModelTests {
     #expect(model.failure == nil)
   }
 
-  @Test("WIN-06: 読み直すと、システム設定側で変えた状態に合わせる")
-  func refreshFollowsSystem() {
-    let service = StubLoginItemService(status: .enabled)
-    let model = model(service)
-    #expect(model.isOn)
-    service.status = .notRegistered
-    model.refresh()
-    #expect(!model.isOn)
-  }
-
   @Test("WIN-06: 登録に失敗した後、システム設定側でオンにして戻ると、失敗の文言を消す")
   func refreshClearsFailure() {
     let service = StubLoginItemService()

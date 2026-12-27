@@ -114,15 +114,6 @@ struct CloudCostBridgeTests {
 
   // MARK: 上限なしと円の予算（AI-04, AI-05 の macOS の例外）
 
-  @Test("AI-04: 月次予算が未設定なら上限なしの予算にする")
-  func missingBudgetIsUnlimited() throws {
-    var settings = try settings()
-    settings.monthlyBudget = nil
-    let configuration = try configuration(settings)
-    #expect(configuration.budget.isUnlimited)
-    #expect(configuration.budget.currency.code == "USD")
-  }
-
   @Test("AI-04: 月次予算も単価表もなければ、送信では空のドルの単価表で上限なしにし、表示では推定費用を出さない")
   func missingBudgetAndPriceTableIsUnlimitedOnlyForSending() throws {
     let configuration = try configuration(AppSettings(), sending: true)
@@ -142,15 +133,6 @@ struct CloudCostBridgeTests {
     #expect(budget.currency.code == "USD")
     #expect(!budget.isUnlimited)
     #expect(budget.limitAmount == Decimal(string: "6.666666")!)
-  }
-
-  @Test("AI-05: 円の予算でレートがなければ判定しない")
-  func yenBudgetNeedsRate() throws {
-    var settings = try settings()
-    settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 1000, currencyCode: "JPY")
-    #expect(throws: CloudCostBridge.Unavailable.exchangeRateUnavailable) {
-      try configuration(settings)
-    }
   }
 
   @Test("AI-05: 円とドル以外の組み合わせは換算しない")

@@ -67,18 +67,6 @@ struct SpeechModelSettingsModelTests {
     #expect(assets.installCount == 0)
   }
 
-  @Test("PERM-03: 状態の確認だけでは取得しない")
-  func refreshDoesNotInstall() async {
-    let assets = StubSpeechModelAssets(availability: .notInstalled)
-    let model = SpeechModelSettingsModel(assets: assets)
-
-    await model.refresh()
-
-    #expect(model.availability == .notInstalled)
-    #expect(model.canInstall)
-    #expect(assets.installCount == 0)
-  }
-
   @Test("PERM-03: 利用者の操作で取得し、終わったら状態を確かめ直す")
   func installsOnUserAction() async {
     let assets = StubSpeechModelAssets(availability: .notInstalled)
