@@ -41,19 +41,6 @@ struct CloudComposeTests {
     try ConsentSettingsController(store: settingsStore).setGranted(true, for: scope)
   }
 
-  @Test("iOS-11: Compose の同意・API キーがそろえば、指示だけを Claude へ1回送り、下書きを返す")
-  func allPresentComposes() async throws {
-    try grant(.transmission(.compose(.claude)))
-    try keyStore.save(APIKey("sk-ant-test"))
-    let provider = StubAIProvider(behavior: .respond(draft))
-    let budget = try budget()
-    let outcome = try await compose(provider: provider, budget: budget).compose(instruction)
-    #expect(outcome == .drafted(draft))
-    #expect(await provider.receivedComposeRequests.map(\.instruction) == [instruction])
-    #expect(await provider.callCount == 0)
-    #expect(await budget.finishCount == 1)
-  }
-
   @Test("AC-06: 整形の同意だけでは送らない（外部送信0件）")
   func refinementConsentDoesNotSend() async throws {
     try grant(CloudFixtures.claudeConsent)
@@ -77,7 +64,7 @@ struct CloudComposeTests {
     #expect(await budget.beginCount == 0)
   }
 
-  @Test("出力の上限を Compose 用に絞って送り、統計に用途 compose で記録する")
+  @Test("iOS-11: 同意・API キーがそろえば、指示だけを出力の上限を Compose 用に絞って Claude へ1回送り、下書きを返して統計に用途 compose で記録する")
   func usesComposeMaxTokensAndRecordsUsage() async throws {
     try grant(.transmission(.compose(.claude)))
     try keyStore.save(APIKey("sk-ant-test"))
@@ -85,13 +72,17 @@ struct CloudComposeTests {
     let usage = StubUsageEventRecorder()
     let configurations = ConfigurationLog()
     let date = date
+    let budget = try budget()
     let compose = CloudCompose(
-      settingsStore: settingsStore, apiKeyStore: keyStore, budgetSource: try budget(),
+      settingsStore: settingsStore, apiKeyStore: keyStore, budgetSource: budget,
       makeProvider: { configuration, _ in
         configurations.append(configuration.maxTokens)
         return provider
       }, date: { date }, sensitivity: { .allowedInput }, usage: usage)
     #expect(try await compose.compose(instruction) == .drafted(draft))
+    #expect(await provider.receivedComposeRequests.map(\.instruction) == [instruction])
+    #expect(await provider.callCount == 0)
+    #expect(await budget.finishCount == 1)
     #expect(configurations.values == [CloudCompose.maxOutputTokens])
     #expect(usage.events.map(\.purpose) == [.compose])
     #expect(usage.events.first?.outcome == .succeeded)
@@ -265,20 +256,5 @@ struct RecordingSessionComposeTests {
     #expect(try await store.load(sessionID: second)?.kind == .refined)
     #expect(await provider.composeCallCount == 1)
     #expect(await provider.callCount == 1)
-  }
-
-  @Test("目的が音声入力なら今までどおり整形結果の種類で保存する")
-  func dictationUnchanged() async throws {
-    try ConsentSettingsController(store: settingsStore).setGranted(
-      true, for: CloudFixtures.claudeConsent)
-    try keyStore.save(APIKey("sk-ant-test"))
-    let provider = StubAIProvider(behavior: .respond("明日の会議に遅れると伝えて。"))
-    let model = try model(provider: provider)
-
-    let id = await record(model, composing: false)
-
-    #expect(await waitUntil { model.phase == .idle })
-    #expect(try await store.load(sessionID: id)?.kind == .refined)
-    #expect(await provider.composeCallCount == 0)
   }
 }

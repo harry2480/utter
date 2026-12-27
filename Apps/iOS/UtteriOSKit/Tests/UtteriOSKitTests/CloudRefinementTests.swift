@@ -90,13 +90,6 @@ struct CloudRefinementTests {
     #expect(RefinementNotice(route: route) == expected)
   }
 
-  @Test("AI-06: 同意していない通知は設定の場所を案内し、送信したとは言わない")
-  func consentNoticeMessage() {
-    let message = RefinementNotice.consentNotGranted.message
-    #expect(message.contains("クラウド送信の同意"))
-    #expect(message.contains("端末内で整えました"))
-  }
-
   @Test("AI-03, iOS-10: 処理系に Local Basic を選んでいれば、同意・API キー・予算があっても送信しない")
   func localEngineStaysLocal() async throws {
     try settingsStore.save(AppSettings(refinementEngine: .localBasic))
@@ -136,32 +129,25 @@ struct CloudRefinementTests {
     #expect(await budget.finishCount == 1)
   }
 
-  @Test("iOS-10, AC-12: 同意していても API キーが未設定なら、予算を予約せず送信もしない")
-  func consentWithoutKeyStaysLocal() async throws {
+  @Test(
+    "iOS-10, AC-12: 同意していても API キーが未設定か、読み出せなければ（端末のロック中など）、予算を予約せず送信もしない",
+    arguments: [false, true])
+  func consentWithoutKeyStaysLocal(unreadable: Bool) async throws {
     try setConsent(true)
+    if unreadable {
+      try saveKey()
+      keyStore.setFailure(.operationFailed(code: -25308), for: .load)
+    }
     let budget = StubBudgetSource(budget: try CloudFixtures.generousBudget(month: month()))
 
     let result = try await cloud(budgetSource: budget).refine(
       request, localRefiner: LocalBasicRefiner())
 
-    #expect(result == SessionRefinementResult(text: localText, route: .localOnly(.apiKeyNotSet)))
+    let reason: SessionRefinementRoute.LocalReason =
+      unreadable ? .apiKeyUnavailable : .apiKeyNotSet
+    #expect(result == SessionRefinementResult(text: localText, route: .localOnly(reason)))
     #expect(await provider.callCount == 0)
     #expect(await budget.beginCount == 0)
-  }
-
-  @Test("iOS-10, AC-12: API キーを読み出せなければ（端末のロック中など）送信しない")
-  func unreadableKeyStaysLocal() async throws {
-    try setConsent(true)
-    try saveKey()
-    keyStore.setFailure(.operationFailed(code: -25308), for: .load)
-    let budget = StubBudgetSource(budget: try CloudFixtures.generousBudget(month: month()))
-
-    let result = try await cloud(budgetSource: budget).refine(
-      request, localRefiner: LocalBasicRefiner())
-
-    #expect(result.route == .localOnly(.apiKeyUnavailable))
-    #expect(result.text == localText)
-    #expect(await provider.callCount == 0)
   }
 
   @Test("iOS-10, AI-04: 同意と API キーがあっても、設定した予算の上限を確かめられなければ送信しない")
@@ -393,7 +379,7 @@ struct CloudRefinementTests {
     try saveKey()
     let budget = StubBudgetSource(budget: try CloudFixtures.generousBudget(month: month()))
     // ルーターは同意を確かめた後、予約の前に機密入力の判定を呼ぶ。そこで撤回を保存した後の写しの状態を作る
-    // （保存が写しに届くことは `consentScreenUpdatesMirror` で確かめる）
+    // （保存が写しに届くことは `AppSettingsStoreTests.mirrorsConsentState` で確かめる）
     // （保存は同意の写しを書き換える。送る直前の確認はその写しを読む）
     let mirror = settingsStore.consentMirror
     let cloud = cloud(
@@ -409,16 +395,6 @@ struct CloudRefinementTests {
       result == SessionRefinementResult(text: localText, route: .localOnly(.consentNotGranted)))
     #expect(await provider.callCount == 0)
     #expect(await budget.finishCount == 1)
-  }
-
-  @Test("AC-06, #303: 同意の画面で保存した撤回は、整形に渡した保存先の同意の写しに届く")
-  func consentScreenUpdatesMirror() throws {
-    try setConsent(true)
-    #expect(settingsStore.consentMirror.current?.allows(.textRefinement(.claude)) == true)
-
-    try setConsent(false)
-
-    #expect(settingsStore.consentMirror.current?.allows(.textRefinement(.claude)) == false)
   }
 
   @Test("TXT-01: Raw モードは同意・API キー・予算があっても送信しない")

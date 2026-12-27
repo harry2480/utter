@@ -153,7 +153,7 @@ struct UsageStoreBudgetSourceTests {
     #expect(await reason(source(store), settings: otherModel) == .modelNotPriced)
   }
 
-  @Test("AI-05: 送信後の推定費用を今月の累計に加算して保存し、未確定の予約を消す")
+  @Test("AI-05: 送信後の推定費用を今月の累計に加算して保存し、未確定の予約を消す。記録を2回呼んでも1回だけ加算する")
   func recordsEstimatedCost() async throws {
     let store = MonthlyUsageStore(database: try .inMemory())
     let budget = try await ready(source(store), settings: try configuredSettings())
@@ -167,18 +167,9 @@ struct UsageStoreBudgetSourceTests {
     // 100,000 × 3 / 1,000,000 + 10,000 × 15 / 1,000,000 = 0.45
     #expect(try store.spent(in: usageMonth(), currencyCode: "USD") == Decimal(string: "0.45"))
     #expect(!FileManager.default.fileExists(atPath: pendingURL.path))
-  }
 
-  @Test("AI-05: 同じ整形の記録を2回呼んでも1回だけ加算する")
-  func finishTwiceRecordsOnce() async throws {
-    let store = MonthlyUsageStore(database: try .inMemory())
-    let budget = try await ready(source(store), settings: try configuredSettings())
-
-    _ = try await refine(
-      with: budget,
-      provider: StubAIProvider(behavior: .respond("明日の会議は10時からです。", usage: usage)))
+    // 同じ整形の記録をもう一度呼んでも、二重に加算しない
     await budget.finish()
-
     #expect(try store.spent(in: usageMonth(), currencyCode: "USD") == Decimal(string: "0.45"))
   }
 
