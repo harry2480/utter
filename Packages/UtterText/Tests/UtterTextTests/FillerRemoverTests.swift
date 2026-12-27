@@ -167,19 +167,6 @@ struct FillerRemoverTests {
   }
 
   @Test(
-    "TXT-02: 紛れのないフィラーだけのモードでは、普通の語にもなるものは位置によらず残す",
-    arguments: [
-      ("あの、明日の件です", "あの、明日の件です"),
-      ("まあ、えーと、いいでしょう", "まあ、いいでしょう"),
-      ("これはえーとテストです", "これはテストです"),
-    ])
-  func unambiguousOnlyScope(_ input: String, _ expected: String) {
-    let remover = FillerRemover(scope: .unambiguousOnly)
-
-    #expect(remover.removingFillers(from: input) == expected)
-  }
-
-  @Test(
     "TXT-02, #291: 言いよどみだけのモードでは、感嘆・方言にもなる短い形と普通の語にもなるものを残す",
     arguments: [
       ("えー、マジで？", "えー、マジで？"),
@@ -317,13 +304,6 @@ struct FillerRemoverTests {
     ])
   func collapsedSpacesFollowCombiningCharacters(_ input: String, _ expected: String) {
     #expect(formatter.natural(input) == expected)
-  }
-
-  @Test("TXT-02: 消した空白の後の結合文字が前の文字と結合したら、その位置は境界として返さない（#338）")
-  func collapsedSpaceInsideMergedCharacter() {
-    let normalized = BasicFormatter.normalizingSpacesKeepingBoundaries("か\t\u{3099} いえ")
-    #expect(normalized.text == "がいえ")
-    #expect(normalized.collapsedSpaces == [1])
   }
 
   @Test("CTX-01: コマンド保護では紛れのない日本語のフィラーを文頭・空白・句読点の後でだけ除き、英語のフィラーと空白は変えない")

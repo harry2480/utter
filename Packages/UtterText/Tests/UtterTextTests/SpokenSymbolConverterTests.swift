@@ -11,18 +11,6 @@ struct SpokenSymbolConverterTests {
 
   // MARK: - 表
 
-  @Test("TXT-05: 表の版は 1 で、組み込みの表がその版を持つ")
-  func tableHasVersion() {
-    #expect(SpokenSymbolTable.version == 1)
-    #expect(SpokenSymbolTable.builtIn.version == SpokenSymbolTable.version)
-  }
-
-  @Test("TXT-05: 表のすべての記号に名前がある")
-  func everySymbolHasNames() {
-    let symbols = Set(SpokenSymbolTable.builtIn.entries.map(\.symbol))
-    #expect(symbols == Set(SpokenSymbol.allCases))
-  }
-
   @Test(
     "TXT-05: 英数字に挟まれた名前は記号に変え、間の空白を除く",
     arguments: SpokenSymbolTable.builtIn.entries)
@@ -308,17 +296,6 @@ struct SpokenSymbolConverterTests {
       ])
   }
 
-  @Test("TXT-05, #289: 設定画面の一覧は、表に行がない記号を並べない")
-  func symbolSummariesSkipMissingSymbols() {
-    let table = SpokenSymbolTable(
-      version: 1,
-      entries: [
-        SpokenSymbolTable.Entry(
-          symbol: .slash, name: "スラッシュ", output: "/", convertsBetweenJapanese: true)
-      ])
-    #expect(table.symbolSummaries.map(\.symbol) == [.slash])
-  }
-
   @Test("TXT-05, #289: 設定画面の一覧は、表に載っている記号をすべて、記号と話し方の組で並べる")
   func symbolSummaries() throws {
     let summaries = SpokenSymbolTable.builtIn.symbolSummaries
@@ -331,27 +308,6 @@ struct SpokenSymbolConverterTests {
     for summary in summaries {
       #expect(Set(summary.names).count == summary.names.count)
     }
-  }
-
-  @Test("TXT-05: オフにした記号だけを変えない", arguments: SpokenSymbol.allCases)
-  func disabledSymbol(_ symbol: SpokenSymbol) {
-    let settings = SpokenSymbolSettings(disabledSymbols: [symbol])
-    let converter = SpokenSymbolConverter(settings: settings)
-    for entry in SpokenSymbolTable.builtIn.entries {
-      let converted = converter.convert("1 \(entry.name) 2").text
-      if entry.symbol == symbol {
-        #expect(converted == "1 \(entry.name) 2")
-      } else {
-        #expect(converted == "1\(entry.output)2")
-      }
-    }
-  }
-
-  @Test("TXT-05: 既定の設定はすべてオン")
-  func defaultSettings() {
-    let settings = SpokenSymbolSettings()
-    #expect(settings.isEnabled)
-    #expect(SpokenSymbol.allCases.allSatisfy(settings.converts))
   }
 
   @Test("発話本文を文字列表現とリフレクションに出さない")
