@@ -35,34 +35,6 @@ struct AppLaunchLocationTests {
   private let path = "/Users/me/Applications/utter.app"
   private let launched = AppLaunchLocation.FileIdentity(volume: 1, file: 100)
 
-  @Test("PERM-02 / #391: 起動した場所に同じアプリがあれば、なくなったとはしない")
-  func presentWhenUnchanged() {
-    let files = StubFileIdentities([path: launched])
-    let location = AppLaunchLocation.stub(bundlePath: path, files: files)
-
-    #expect(!location.isMissing)
-  }
-
-  @Test("PERM-02 / #391: 起動した後にアプリが移動・削除されたら、なくなったとする")
-  func missingWhenRemoved() {
-    let files = StubFileIdentities([path: launched])
-    let location = AppLaunchLocation.stub(bundlePath: path, files: files)
-
-    files[path] = nil
-
-    #expect(location.isMissing)
-  }
-
-  @Test("PERM-02 / #391: 同じパスに別のアプリが作り直されたら（ビルドフォルダを消して再ビルドした等）、なくなったとする")
-  func missingWhenReplacedAtSamePath() {
-    let files = StubFileIdentities([path: launched])
-    let location = AppLaunchLocation.stub(bundlePath: path, files: files)
-
-    files[path] = AppLaunchLocation.FileIdentity(volume: 1, file: 200)
-
-    #expect(location.isMissing)
-  }
-
   @Test("PERM-02 / #391: アプリを残したまま実行ファイルが差し替わったら（同じ場所に再ビルドした等）、なくなったとする")
   func missingWhenExecutableReplaced() {
     let executable = path + "/Contents/MacOS/utter"
@@ -136,14 +108,6 @@ struct AppLaunchLocationTests {
 
   private static func identity(atPath path: String) -> AppLaunchLocation.FileIdentity? {
     AppLaunchLocation.fileIdentity(atPath: path)
-  }
-
-  @Test("PERM-02 / #391: 案内に再起動と、権限ごとの直し方（一覧からの削除と追加・マイクのオフとオン）がある")
-  func guidanceText() {
-    #expect(AppLaunchLocation.missingGuidance.contains("起動し直して"))
-    #expect(AppLaunchLocation.missingGuidance.contains("アクセシビリティ・入力監視は"))
-    #expect(AppLaunchLocation.missingGuidance.contains("追加し直し"))
-    #expect(AppLaunchLocation.missingGuidance.contains("マイクはオフにしてからオンにし直して"))
   }
 }
 

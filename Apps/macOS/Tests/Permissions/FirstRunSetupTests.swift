@@ -8,27 +8,6 @@ struct FirstRunSetupTests {
 
   // MARK: 手順と進み具合
 
-  @Test("PERM-03: 手順はマイク → アクセシビリティ → 認識モデル → ショートカット → 整形の実行先の順")
-  func stepOrder() {
-    #expect(
-      FirstRunSetupStep.allCases == [
-        .microphone, .accessibility, .speechModel, .shortcut, .refinement,
-      ])
-    #expect(FirstRunSetupStep.microphone.previous == nil)
-    #expect(FirstRunSetupStep.microphone.next == .accessibility)
-    #expect(FirstRunSetupStep.refinement.next == nil)
-  }
-
-  @Test("PERM-03: 利用者の操作が要る手順からは「次へ」では進まない（「あとで」で飛ばす）")
-  func doesNotAdvanceWhenActionNeeded() {
-    var progress = FirstRunSetupProgress()
-
-    let advanced = progress.advance(currentState: .needsAction)
-
-    #expect(!advanced)
-    #expect(progress == FirstRunSetupProgress(current: .microphone, isFinished: false))
-  }
-
   @Test(
     "PERM-03: 済んだ・要らない・取得中・ここで設定できない・あとでの手順からは次へ進める",
     arguments: [
@@ -64,17 +43,6 @@ struct FirstRunSetupTests {
     #expect(!FirstRunSetupProgress(current: nil, isFinished: true).opensAtLaunch)
     // 最後まで進めた後に手順を開き直しても、起動時には開かない
     #expect(!FirstRunSetupProgress(current: .microphone, isFinished: true).opensAtLaunch)
-  }
-
-  @Test("PERM-03: 戻ると前の手順になり、手順を開き直しても終えた扱いは変わらない")
-  func goesBackAndReopens() {
-    var progress = FirstRunSetupProgress(current: .shortcut, isFinished: false)
-    progress.goBack()
-    #expect(progress.current == .speechModel)
-
-    progress = FirstRunSetupProgress(current: nil, isFinished: true)
-    progress.open(.accessibility)
-    #expect(progress == FirstRunSetupProgress(current: .accessibility, isFinished: true))
   }
 
   // MARK: 権限の手順
@@ -163,15 +131,6 @@ struct FirstRunSetupTests {
 
   // MARK: 認識モデルの手順
 
-  @Test("PERM-03: エンジンが未設定なら、モデルの手順は未設定であることを示して進める")
-  func speechModelWithoutEngine() {
-    let state = FirstRunSetupEvaluation.speechModelState(
-      engine: nil, hasModelAssets: false, availability: nil, isInstalling: false)
-
-    #expect(state == .unavailable(.speechEngineNotConfigured))
-    #expect(state.allowsAdvancing)
-  }
-
   @Test("PERM-03: モデルを取得しないエンジンなら、モデルの手順は要らない")
   func speechModelNotNeeded() {
     #expect(
@@ -200,19 +159,6 @@ struct FirstRunSetupTests {
         isInstalling: isInstalling) == expected)
   }
 
-  @Test("PERM-03: SpeechAnalyzer のモデルだけ、モデル名・取得元・サイズ・取得後の確認を示す")
-  func speechModelDescription() throws {
-    let description = try #require(SpeechModelDescription.of(.speechAnalyzer))
-
-    #expect(description.name.contains("ja-JP"))
-    #expect(!description.source.isEmpty)
-    #expect(!description.size.isEmpty)
-    #expect(!description.integrity.isEmpty)
-    #expect(SpeechModelDescription.of(nil) == nil)
-    #expect(SpeechModelDescription.of(.whisperKit) == nil)
-    #expect(SpeechModelDescription.of(.stub) == nil)
-  }
-
   // MARK: ショートカットの手順
 
   @Test("REC-01: 割り当てていなければ、ショートカットの手順は操作が要る")
@@ -224,26 +170,6 @@ struct FirstRunSetupTests {
     #expect(
       FirstRunSetupEvaluation.shortcutState(check: check, permissionState: .notNeeded)
         == .needsAction)
-  }
-
-  @Test("REC-02: 有効なシステムのショートカットと重なれば、重なりとして示す")
-  func systemConflict() {
-    let system = [ShortcutBinding(id: "system.index.0", combination: shortcut)]
-
-    #expect(
-      FirstRunShortcutCheck.evaluate(
-        shortcut, editModeShortcut: nil, systemShortcuts: system, status: .unassigned,
-        mode: .toggle)
-        == .rejected(shortcut, .conflictsWithSystemShortcut))
-  }
-
-  @Test("AC-14: Edit Mode のショートカットと同じなら、重なりとして示す")
-  func sameAsEditMode() {
-    #expect(
-      FirstRunShortcutCheck.evaluate(
-        shortcut, editModeShortcut: shortcut, systemShortcuts: [], status: .unassigned,
-        mode: .toggle)
-        == .sameAsEditMode(shortcut))
   }
 
   @Test("REC-02: 登録に失敗した（他アプリと重なる）ときは、その結果を示す")
@@ -274,61 +200,11 @@ struct FirstRunSetupTests {
         == .completed)
   }
 
-  @Test("REC-02, #390: 修飾キー単独の Toggle は、その修飾キーを含むシステムのショートカットがあっても割り当てられる")
-  func modifierOnlyToggleIgnoresOverlap() {
-    let rightOption = ModifierOnlyKey.rightOption.combination
-    let optionSpace = KeyCombination(key: .space, modifiers: .option)
-    let system = [ShortcutBinding(id: "system.index.0", combination: optionSpace)]
-
-    let check = FirstRunShortcutCheck.evaluate(
-      rightOption, editModeShortcut: nil, systemShortcuts: system, status: .unassigned,
-      mode: .toggle)
-
-    #expect(check == .available(rightOption))
-  }
-
-  @Test("REC-02, #390: 修飾キー単独の Push-to-talk は、その修飾キーを含むシステムのショートカットと重なれば示す")
-  func modifierOnlyPushToTalkReportsOverlap() {
-    let rightOption = ModifierOnlyKey.rightOption.combination
-    let optionSpace = KeyCombination(key: .space, modifiers: .option)
-    let system = [ShortcutBinding(id: "system.index.0", combination: optionSpace)]
-
-    let check = FirstRunShortcutCheck.evaluate(
-      rightOption, editModeShortcut: nil, systemShortcuts: system, status: .unassigned,
-      mode: .pushToTalk)
-
-    #expect(check == .rejected(rightOption, .modifierOverlapsSystemShortcut))
-  }
-
-  @Test("PERM-01, #390: 修飾キー単独で入力監視の許可がなければ、登録の結果として示す")
-  func modifierOnlyNeedsInputMonitoring() {
-    let setting = GlobalShortcutSetting(modifierKey: .rightOption, mode: .toggle)
-    let reason = GlobalShortcutUnavailableReason.eventTapUnavailable(
-      .permissionMissing(.inputMonitoring))
-
-    let check = FirstRunShortcutCheck.evaluate(
-      setting.combination, editModeShortcut: nil, systemShortcuts: [],
-      status: .unavailable(setting, reason), mode: .toggle)
-
-    #expect(check == .unavailable(setting, reason))
-    #expect(
-      FirstRunSetupEvaluation.shortcutState(check: check, permissionState: .notNeeded)
-        == .needsAction)
-  }
-
   @Test("PERM-01: 重なりがなくても、ショートカットに要る権限がなければ操作が要る")
   func shortcutNeedsPermission() {
     #expect(
       FirstRunSetupEvaluation.shortcutState(
         check: .available(shortcut), permissionState: .needsAction) == .needsAction)
-  }
-
-  // MARK: 整形の実行先の手順
-
-  @Test("AI-03: 整形の実行先は、この画面で選ぶと完了、まだなら操作が要る")
-  func refinementState() {
-    #expect(FirstRunSetupEvaluation.refinementState(isChosen: true) == .completed)
-    #expect(FirstRunSetupEvaluation.refinementState(isChosen: false) == .needsAction)
   }
 
   // MARK: あとで

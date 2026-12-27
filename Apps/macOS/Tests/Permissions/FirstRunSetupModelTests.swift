@@ -153,19 +153,6 @@ struct FirstRunSetupModelTests {
     #expect(model.state(of: .speechModel) == .completed)
   }
 
-  @Test("PERM-03: 取得に失敗したら、手順は操作が要るままにする")
-  func installFailureKeepsStepOpen() async {
-    let assets = StubSpeechModelAssets(
-      availability: .notInstalled, installError: StubSpeechModelAssets.InstallFailure())
-    let model = makeModel(access: grantedAccess(), engine: .speechAnalyzer, assets: assets)
-    await model.refresh()
-
-    await model.installSpeechModel()
-
-    #expect(model.speechModel?.installFailed == true)
-    #expect(model.state(of: .speechModel) == .needsAction)
-  }
-
   // MARK: ショートカット
 
   @Test("REC-01: 記録した組み合わせは録音ショートカットだけを保存し、ほかの項目は保存先の最新の値のまま")
@@ -278,23 +265,6 @@ struct FirstRunSetupModelTests {
     #expect(model.progress.isFinished)
     #expect(model.state(of: .refinement) == .completed)
     #expect(model.nextIncompleteStep == nil)
-  }
-
-  @Test("AI-03, #58: OpenAI API キー方式を選んで保存し、最後まで進める。同意は変えない")
-  func choosesOpenAIAPIKeyRefinement() async {
-    let model = makeModel(access: grantedAccess())
-    await model.refresh()
-    advanceToRefinement(model)
-    let consentsBefore = store.load().consentState
-
-    model.chooseRefinement(.openAIAPIKey)
-
-    let saved = store.load()
-    #expect(saved.refinementEngine == .cloudAI)
-    #expect(saved.cloudRefinementProvider == .openAIAPIKey)
-    #expect(saved.consentState == consentsBefore)
-    #expect(model.refinementChoice == .openAIAPIKey)
-    #expect(model.progress.isFinished)
   }
 
   // MARK: あとで

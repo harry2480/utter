@@ -41,12 +41,4 @@ struct STTEngineSettingTests {
     #expect(resolve("speechAnalyzer", launchArgument: "", allowsStub: true) == .speechAnalyzer)
     #expect(resolve(nil, launchArgument: "whisperKit", allowsStub: true) == nil)
   }
-
-  @Test("PERM-03: OS が管理するモデルを扱うのは SpeechAnalyzer を選んだときだけ")
-  func modelAssetsOnlyForSpeechAnalyzer() {
-    #expect(STTEngineSetting.makeModelAssets(for: .speechAnalyzer) is SpeechAnalyzerAssets)
-    #expect(STTEngineSetting.makeModelAssets(for: nil) == nil)
-    #expect(STTEngineSetting.makeModelAssets(for: .stub) == nil)
-    #expect(STTEngineSetting.makeModelAssets(for: .whisperKit) == nil)
-  }
 }

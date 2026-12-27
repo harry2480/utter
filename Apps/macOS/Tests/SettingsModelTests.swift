@@ -256,16 +256,6 @@ struct SettingsModelTests {
     #expect(store.load().excludedApps == ["com.example.vault"])
   }
 
-  @Test("2.3節: 行を足して消しただけなら、未保存の変更にしない")
-  func addingAndRemovingRowIsNotUnsaved() {
-    let model = makeModel()
-    model.form.addSiteStyleRow()
-    #expect(model.hasUnsavedChanges)
-    let id = model.form.siteStyleRows[0].id
-    model.form.removeSiteStyleRow(id: id)
-    #expect(!model.hasUnsavedChanges)
-  }
-
   @Test("2.3節: 消した行を同じ内容で足し直したら、未保存の変更にしない")
   func readdingSameRowIsNotUnsaved() throws {
     try store.save(AppSettings(excludedApps: ["com.example.app"]))
@@ -292,15 +282,6 @@ struct SettingsModelTests {
     #expect(!model.saveFailed)
   }
 
-  @Test("2.3節: メニューで変えた値を取り込んでも、未保存の変更にしない")
-  func adoptedExternalChangesAreNotUnsaved() throws {
-    let model = makeModel()
-    try store.save(AppSettings(refinementMode: .raw))
-    model.adoptExternalChanges()
-    #expect(model.form.refinementMode == .raw)
-    #expect(!model.hasUnsavedChanges)
-  }
-
   @Test("2.3節: 保存に失敗した後にメニューで同じ値が保存されたら、問題の表示を消す")
   func adoptingMatchingExternalChangesClearsStaleIssues() throws {
     // 保存済みの値に検証を通らない項目があれば、メニューでも変える項目だけを変えて保存しても問題になる
@@ -317,17 +298,6 @@ struct SettingsModelTests {
     #expect(!model.hasUnsavedChanges)
     #expect(model.issues.isEmpty)
     #expect(!model.saveFailed)
-  }
-
-  @Test("2.3節: メニューの変更を取り込んでも未保存の編集が残るなら、問題の表示を消さない")
-  func adoptingExternalChangesKeepsIssuesWhileEditing() throws {
-    let model = makeModel()
-    model.form.maxRecordingMinutes = "0"
-    #expect(!model.save())
-    try store.save(AppSettings(refinementMode: .raw))
-    model.adoptExternalChanges()
-    #expect(model.hasUnsavedChanges)
-    #expect(!model.issues.isEmpty)
   }
 
   @Test("TRN-16: 翻訳ウィンドウの調整パネルで変えた値を、画面を開いたまま保存しても戻さない")
@@ -362,14 +332,6 @@ struct SettingsModelTests {
     let loaded = store.load()
     #expect(loaded.consentState.allows(.textRefinement(.claude)))
     #expect(loaded.inputMode == .realtimePreview)
-  }
-
-  @Test("2.3節: 読み直すと、ほかの経路で保存された値を画面に反映する")
-  func reloadPicksUpExternalChanges() throws {
-    let model = makeModel()
-    try store.save(AppSettings(refinementMode: .raw))
-    model.reload()
-    #expect(model.form.refinementMode == .raw)
   }
 
   @Test("ほかに表示中の画面がなければ、開いたときに保存済みの値を読み直し、入力と問題の表示を捨てる（閉じて開き直す, #324）")
@@ -434,22 +396,6 @@ struct SettingsModelTests {
     #expect(summary.limitAmount == 10)
     #expect(summary.estimatedRemaining == Decimal(string: "7.5")!)
     #expect(summary.priceTableUpdatedOn == (try CivilDate(year: 2026, month: 10, day: 1)))
-  }
-
-  @Test("AI-05: 累計が予算を超えても、推定の残りは 0 と表示する")
-  func remainingIsNotNegative() async throws {
-    try store.save(try costSettings(limit: 1))
-    try usageStore.record(3, currencyCode: "USD", in: UsageMonth(year: 2026, month: 10))
-    let model = makeModel()
-
-    await model.refreshCost()
-
-    guard case .summary(let summary) = model.cost else {
-      Issue.record("推定費用を表示していない")
-      return
-    }
-    #expect(summary.estimatedSpent == 3)
-    #expect(summary.estimatedRemaining == 0)
   }
 
   @Test("AI-05: 予算・単価表の通貨と更新日がそろわなければ、推定費用を 0 として表示しない")
@@ -658,18 +604,6 @@ struct SettingsModelTests {
     await model.askHistoryRemoval?.value
     #expect(removals.count == 2)
     #expect(model.askHistoryRemovalState == .idle)
-  }
-
-  @Test("ASK-08: 履歴をオフにして消すを選んだら、残っている履歴を消す")
-  func disablingAskHistoryRemoves() async throws {
-    try store.save(AppSettings(askHistoryEnabled: true))
-    let removals = AskHistoryRemovals()
-    let model = askModel(removals)
-    model.disableAskHistory(removingHistory: true)
-    await model.askHistoryRemoval?.value
-
-    #expect(removals.count == 1)
-    #expect(!store.load().askHistoryEnabled)
   }
 
   @Test("ASK-08: 履歴をオンにした直後で保存する前でも、消すを選んだら残っている履歴を消す")

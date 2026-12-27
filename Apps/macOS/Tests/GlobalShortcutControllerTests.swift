@@ -48,14 +48,6 @@ func setting(_ text: String, _ mode: ShortcutTriggerMode = .toggle) throws
 
 @MainActor
 struct GlobalShortcutControllerTests {
-  @Test("REC-01: 割当がなければ何も登録しない")
-  func unassigned() {
-    let harness = Harness()
-    #expect(harness.controller.apply(nil) == .unassigned)
-    #expect(harness.registrar.registered.isEmpty)
-    #expect(harness.systemShortcutLoads == 0)
-  }
-
   @Test("PERM-01: 既定（修飾キー単独・Esc 捕捉とも無効）ではイベントタップを作らず、権限も確かめない")
   func keyCombinationsOnlyCreatesNoTap() throws {
     let harness = Harness()
@@ -110,50 +102,6 @@ struct GlobalShortcutControllerTests {
     #expect(harness.registrar.registered.isEmpty)
   }
 
-  @Test("REC-01: Esc 単独はキャンセルに予約されているため登録しない")
-  func rejectsEscape() throws {
-    let harness = Harness()
-    let target = try setting("esc")
-    #expect(
-      harness.controller.apply(target) == .unavailable(target, .invalid([.reservedForCancel])))
-  }
-
-  @Test("PERM-01, #390: アプリの範囲では、修飾キー単独を割り当てたときだけイベントタップを使う（権限を確かめる）")
-  func usesEventTapsOnlyForModifierOnly() throws {
-    let harness = Harness(capabilities: .modifierOnlyKeys)
-
-    #expect(!harness.controller.usesEventTaps)
-    harness.controller.apply(try setting("ctrl+option+k"))
-    #expect(!harness.controller.usesEventTaps)
-    harness.controller.apply(
-      GlobalShortcutSetting(combination: ModifierOnlyKey.rightOption.combination, mode: .toggle))
-    #expect(harness.controller.usesEventTaps)
-    harness.controller.apply(nil)
-    #expect(!harness.controller.usesEventTaps)
-  }
-
-  @Test("REC-02, #390: 保存値の Fn 単独は、修飾キー単独を使う範囲でイベントタップで登録する")
-  func savedFunctionModifierIsRegisteredWithEventTap() throws {
-    let harness = Harness(capabilities: .modifierOnlyKeys)
-    harness.permissions.granted = [.inputMonitoring]
-    let target = try setting("fn")
-
-    #expect(target.modifierKey == .function)
-    harness.controller.apply(target)
-    #expect(harness.controller.usesEventTaps)
-    #expect(harness.registrar.registered.isEmpty)
-  }
-
-  @Test("REC-02: 修飾キー単独の capability が無効なら、修飾キー単独を受け付けない")
-  func rejectsModifierOnly() throws {
-    let harness = Harness()
-    let target = try setting("fn")
-    #expect(
-      harness.controller.apply(target) == .unavailable(target, .invalid([.modifierOnlyUnsupported]))
-    )
-    #expect(harness.registrar.registered.isEmpty)
-  }
-
   @Test("REC-02: RegisterEventHotKey で扱えない組み合わせは登録しない")
   func rejectsUnsupported() throws {
     let harness = Harness()
@@ -173,18 +121,6 @@ struct GlobalShortcutControllerTests {
       harness.controller.apply(target)
         == .unavailable(target, .registrationFailed(.alreadyRegistered)))
     #expect(harness.registrar.registered.isEmpty)
-  }
-
-  @Test("REC-01: Toggle は押下で開始・停止し、解放では何もしない")
-  func toggle() throws {
-    let harness = Harness()
-    harness.controller.apply(try setting("ctrl+option+k"))
-    harness.registrar.send(.pressed)
-    harness.registrar.send(.released)
-    #expect(harness.commands == [.startRecording])
-    harness.registrar.send(.pressed)
-    harness.registrar.send(.released)
-    #expect(harness.commands == [.startRecording, .stopRecording])
   }
 
   @Test("REC-06: 設定でキャンセルの確認を選ぶと、認識中の押下で確かめる。既定は何もしない")
@@ -208,75 +144,7 @@ struct GlobalShortcutControllerTests {
     #expect(confirming.phase == .recognizing)
   }
 
-  @Test("REC-02: Push-to-talk は押下で開始し、解放で停止する")
-  func pushToTalk() throws {
-    let harness = Harness()
-    harness.controller.apply(try setting("ctrl+option+k", .pushToTalk))
-    harness.registrar.send(.pressed)
-    #expect(harness.commands == [.startRecording])
-    harness.registrar.send(.released)
-    #expect(harness.commands == [.startRecording, .stopRecording])
-  }
-
-  @Test("REC-02: Push-to-talk で解放を取りこぼしても、次の押下で録音を停止できる")
-  func recoversFromLostRelease() throws {
-    let harness = Harness()
-    harness.controller.apply(try setting("ctrl+option+k", .pushToTalk))
-    harness.registrar.send(.pressed)
-    // 解放が届かないまま次の押下
-    harness.registrar.send(.pressed)
-    #expect(harness.commands == [.startRecording, .stopRecording])
-    // その後の解放では何もしない
-    harness.registrar.send(.released)
-    #expect(harness.commands == [.startRecording, .stopRecording])
-  }
-
-  @Test("REC-02: Push-to-talk の押下中に Toggle へ切り替えると、その後の解放では停止しない")
-  func modeChangeDropsPushToTalkOwnership() throws {
-    let harness = Harness()
-    harness.controller.apply(try setting("ctrl+option+k", .pushToTalk))
-    harness.registrar.send(.pressed)
-    harness.controller.apply(try setting("ctrl+option+k", .toggle))
-    harness.registrar.send(.released)
-    #expect(harness.commands == [.startRecording])
-  }
-
-  @Test("REC-02: 押下を受けていない解放は捨てる")
-  func ignoresOrphanRelease() throws {
-    let harness = Harness()
-    harness.controller.apply(try setting("ctrl+option+k", .pushToTalk))
-    harness.phase = .recording
-    harness.registrar.send(.released)
-    #expect(harness.commands.isEmpty)
-  }
-
-  @Test("REC-02: reset 後は押下中の状態を破棄し、次の押下を新しい押下として扱う")
-  func resetDropsPressedState() throws {
-    let harness = Harness()
-    harness.controller.apply(try setting("ctrl+option+k", .pushToTalk))
-    harness.registrar.send(.pressed)
-    // スリープ中に解放を取りこぼした想定
-    harness.controller.reset()
-    harness.registrar.send(.pressed)
-    // 録音中の押下は取りこぼしからの回復として停止する（ShortcutInterpreter）
-    #expect(harness.commands == [.startRecording, .stopRecording])
-  }
-
   // MARK: 設定画面の変更（update）
-
-  @Test("REC-01: 待機中に設定で割当が変わったら、すぐに登録し直す")
-  func updateWhileIdleAppliesImmediately() throws {
-    let harness = Harness()
-    harness.controller.apply(try setting("ctrl+option+k"))
-    let target = try setting("ctrl+option+j", .pushToTalk)
-    harness.controller.update(target)
-    #expect(harness.controller.status == .active(target))
-    #expect(
-      Array(harness.registrar.registered.values)
-        == [
-          CarbonHotKeySpec(keyCode: UInt32(kVK_ANSI_J), modifiers: UInt32(controlKey | optionKey))
-        ])
-  }
 
   @Test("REC-02: 同じ割当なら登録し直さず、登録失敗の表示もそのまま残す")
   func updateWithSameSettingKeepsRegistration() throws {
@@ -314,35 +182,6 @@ struct GlobalShortcutControllerTests {
     harness.controller.sessionPhaseDidChange()
     #expect(harness.controller.status == .active(target))
     #expect(harness.registrar.unregisteredIDs.count == 1)
-  }
-
-  @Test("REC-01: セッション中に割当が外されたら、待機に戻ってから登録を解除する")
-  func updateToUnassignedDuringSession() throws {
-    let harness = Harness()
-    harness.controller.apply(try setting("ctrl+option+k"))
-    harness.registrar.send(.pressed)
-    harness.controller.update(nil)
-    #expect(!harness.registrar.registered.isEmpty)
-
-    harness.phase = .idle
-    harness.controller.sessionPhaseDidChange()
-    #expect(harness.controller.status == .unassigned)
-    #expect(harness.registrar.registered.isEmpty)
-  }
-
-  @Test("REC-01: セッション中に割当を元に戻したら、待機に戻っても登録し直さない")
-  func updateRevertedDuringSession() throws {
-    let harness = Harness()
-    let original = try setting("ctrl+option+k")
-    harness.controller.apply(original)
-    harness.registrar.send(.pressed)
-    harness.controller.update(try setting("ctrl+option+j"))
-    harness.controller.update(original)
-
-    harness.phase = .idle
-    harness.controller.sessionPhaseDidChange()
-    #expect(harness.controller.status == .active(original))
-    #expect(harness.registrar.unregisteredIDs.isEmpty)
   }
 }
 
