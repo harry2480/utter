@@ -42,7 +42,7 @@ struct PetScreen: View {
           model: growth, snapshot: snapshot, customPets: model.customPets,
           customName: { model.customPetName($0) })
         PetDiarySection(
-          days: snapshot.diary, customPets: model.customPets,
+          days: snapshot.diary, pet: snapshot.cardPet, customPets: model.customPets,
           customName: { model.customPetName($0) })
       }
 
@@ -62,7 +62,7 @@ struct PetScreen: View {
           create: chooseImage)
         if model.canUseCustomPets {
           Text(
-            "「自分で作る」で選んだ画像は、この Mac の中だけで使い、送信しません。"
+            "「自分で作る」で選んだ画像は、この Mac の中だけに保存し、送信しません。記念カードを書き出すと、カードの絵に入ります。"
               + "PNG か JPEG（\(CustomPetImageLimits.maximumFileBytes / 1_000_000) MB まで）を選べます"
           )
           .font(UtterTypography.caption)
