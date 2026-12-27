@@ -23,12 +23,13 @@ struct PetSeasonSection: View {
             row(mission, progress)
           }
         }
-        if let notice { caption(notice) }
       } else if let next = model.nextSeason {
         UtterSectionHeader(
           title: "季節のイベント", subtitle: "期間中のミッションで、季節の着せ替えや家具がもらえます")
         caption("いま開いているイベントはありません。次は「\(next.displayName)」（\(next.periodText)）です")
       }
+      // 受け取った直後に期間が終わることもあるので、開いているかによらず出す
+      if let notice { caption(notice) }
     }
     // 離れた場所に文が増えるだけなので、VoiceOver では読み上げる
     .onChange(of: model.goalNotice) {
@@ -37,14 +38,20 @@ struct PetSeasonSection: View {
   }
 
   private var notice: String? {
-    guard case .season(let reward) = model.goalNotice else { return nil }
-    return reward.notice(canDress: snapshot.kind != nil, itemName: \.displayName)
+    switch model.goalNotice {
+    case .season(let reward):
+      reward.notice(canDress: snapshot.kind != nil, itemName: \.displayName)
+    case .seasonEnded(let season):
+      "「\(season.displayName)」の期間が終わったため、報酬は受け取れませんでした"
+    default: nil
+    }
   }
 
   private func row(_ mission: PetSeasonMission, _ progress: PetSeasonProgress) -> some View {
     let isClaimed = progress.claimed.contains(mission)
     return HStack(spacing: UtterSpacing.medium) {
-      figure(progress.season.reward(for: mission))
+      // 受け取ると持っているものが変わり、何をもらったかは分からなくなるため、受け取った印だけを出す
+      figure(isClaimed ? nil : progress.reward(for: mission))
         .frame(width: Self.figureSide, height: Self.figureSide)
       PetGoalRow(
         title: mission.displayName,
@@ -55,19 +62,23 @@ struct PetSeasonSection: View {
     }
   }
 
-  @ViewBuilder private func figure(_ reward: PetSeasonReward) -> some View {
+  @ViewBuilder private func figure(_ reward: PetSeasonReward?) -> some View {
     switch reward {
     case .item(let item):
       PetView(
         kind: snapshot.kind ?? .cat, mood: .idle, size: Self.figureSide * 0.85,
         look: PetLook(stage: .growing, outfit: [item]), isAnimated: false)
     case .furniture(let furniture): PetFurnitureView(furniture: furniture, size: Self.figureSide)
-    case .points:
-      Image(systemName: "star.circle.fill")
-        .font(.system(size: Self.figureSide * 0.55))
-        .foregroundStyle(UtterTheme.windowAccent)
-        .accessibilityHidden(true)
+    case .points: symbol("star.circle.fill")
+    case nil: symbol("checkmark.seal.fill")
     }
+  }
+
+  private func symbol(_ name: String) -> some View {
+    Image(systemName: name)
+      .font(.system(size: Self.figureSide * 0.55))
+      .foregroundStyle(UtterTheme.windowAccent)
+      .accessibilityHidden(true)
   }
 
   private func caption(_ text: String) -> some View {

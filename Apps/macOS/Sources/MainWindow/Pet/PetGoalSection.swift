@@ -49,7 +49,7 @@ struct PetGoalSection: View {
     case .expired(let mission):
       "\(mission.isWeekly ? "週" : "日付")が変わったため、「\(mission.displayName)」の報酬は受け取れませんでした"
     // 「季節のイベント」が出す
-    case .season, nil: nil
+    case .season, .seasonEnded, nil: nil
     }
   }
 
