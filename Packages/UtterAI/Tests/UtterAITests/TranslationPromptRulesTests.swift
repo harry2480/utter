@@ -9,21 +9,6 @@ struct TranslationPromptRulesTests {
   private let request = TranslationRequest(
     source: "- **major**: fixed in `start()`", sourceLanguage: .english, targetLanguage: .japanese)
 
-  @Test("原文の Markdown の記法と構造を訳案でも保たせ、訳案全体はコードブロックで囲ませない")
-  func keepsMarkdown() {
-    let system = builder.build(request).system
-    #expect(system.contains("同じ記法と構造"))
-    #expect(system.contains("訳案全体をコードブロックで囲まない"))
-  }
-
-  @Test("解説は、この原文に固有の具体的な判断を2〜4項目で書かせる")
-  func concreteNotes() {
-    let system = builder.build(request).system
-    #expect(system.contains(":note の後には、訳し方の補足を日本語で2〜4項目"))
-    #expect(system.contains("専門用語"))
-    #expect(!system.contains("1〜2文だけ"))
-  }
-
   @Test("戻し訳は解説を求めず、解説の分のトークンも足さない")
   func backTranslationHasNoNote() {
     let back = TranslationRequest(

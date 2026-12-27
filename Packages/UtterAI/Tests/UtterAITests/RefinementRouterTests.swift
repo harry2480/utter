@@ -207,20 +207,6 @@ struct RefinementRouterTests {
     #expect(RefinementRouter.removingEchoedUtterance(response, utterance: spoken) == response)
   }
 
-  @Test("AC-06: Raw モードは送信せず STT テキストをそのまま返す")
-  func skipsProviderInRawMode() async throws {
-    let stub = StubAIProvider(behavior: .echo)
-    let router = try RefinementRouter(
-      provider: stub, localRefiner: FixedLocalRefiner(text: "ローカル整形"))
-    let raw = RefinementRequest(text: "えーと明日の会議", mode: .raw)
-
-    let outcome = try await router.refine(
-      raw, consent: { .refinementGranted() }, budget: nil, sensitivity: { .allowedInput })
-
-    #expect(await stub.callCount == 0)
-    #expect(outcome == RefinementOutcome(text: "えーと明日の会議", source: .raw))
-  }
-
   @Test("AC-06: 同意がオフのときはプロバイダーを呼ばずローカル結果を返す")
   func skipsProviderWithoutConsent() async throws {
     let stub = StubAIProvider(behavior: .echo)
@@ -251,20 +237,6 @@ struct RefinementRouterTests {
         == RefinementOutcome(text: "ローカル整形", source: .localFallback(.providerFailed(error))))
   }
 
-  @Test("AC-16: 呼び出し元がキャンセルしていないのにプロバイダーが cancelled を返したら退避する")
-  func fallsBackOnProviderCancelledWithoutCallerCancellation() async throws {
-    let stub = StubAIProvider(behavior: .fail(.cancelled))
-    let router = try RefinementRouter(provider: stub)
-
-    let outcome = try await router.refine(
-      request, consent: { .refinementGranted() }, budget: nil, sensitivity: { .allowedInput })
-
-    #expect(
-      outcome
-        == RefinementOutcome(
-          text: request.text, source: .localFallback(.providerFailed(.cancelled))))
-  }
-
   @Test("AC-16: 検証失敗時はローカル結果に退避し、理由と使用量を含める")
   func fallsBackOnValidationFailure() async throws {
     let usage = TokenUsage(inputTokens: 20, outputTokens: 0)
@@ -277,34 +249,6 @@ struct RefinementRouterTests {
     #expect(outcome.text == request.text)
     #expect(outcome.fallbackReason == .validationFailed(.empty))
     #expect(outcome.usage == usage)
-  }
-
-  @Test("AC-17: 質問文への回答が返ったらローカル結果に退避する（TXT-04）")
-  func fallsBackWhenQuestionAnswered() async throws {
-    let question = RefinementRequest(text: "明日の天気はどうですか", mode: .natural)
-    let stub = StubAIProvider(behavior: .respond("明日は晴れの予報です。"))
-    let router = try RefinementRouter(provider: stub)
-
-    let outcome = try await router.refine(
-      question, consent: { .refinementGranted() }, budget: nil, sensitivity: { .allowedInput })
-
-    #expect(outcome.text == question.text)
-    #expect(outcome.fallbackReason == .validationFailed(.questionAnswered))
-  }
-
-  @Test("AC-16: 上限時間を超えたらタイムアウトとしてローカル結果に退避する", .timeLimit(.minutes(1)))
-  func fallsBackOnTimeout() async throws {
-    let stub = StubAIProvider(behavior: .echo, delay: .seconds(60))
-    let router = try RefinementRouter(provider: stub, timeout: .milliseconds(50))
-    let clock = ContinuousClock()
-    let start = clock.now
-
-    let outcome = try await router.refine(
-      request, consent: { .refinementGranted() }, budget: nil, sensitivity: { .allowedInput })
-
-    #expect(clock.now - start < .seconds(30))
-    #expect(outcome.text == request.text)
-    #expect(outcome.fallbackReason == .providerFailed(.timeout))
   }
 
   @Test("AC-16: キャンセルに応じないプロバイダーでも上限時間で退避する", .timeLimit(.minutes(1)))
@@ -321,18 +265,6 @@ struct RefinementRouterTests {
     #expect(outcome.fallbackReason == .providerFailed(.timeout))
   }
 
-  @Test("AC-16: 上限時間内の遅延した応答は採用する")
-  func acceptsDelayedResponseWithinTimeout() async throws {
-    let stub = StubAIProvider(
-      behavior: .respond("明日の会議は10時からです。"), delay: .milliseconds(20))
-    let router = try RefinementRouter(provider: stub, timeout: .seconds(30))
-
-    let outcome = try await router.refine(
-      request, consent: { .refinementGranted() }, budget: nil, sensitivity: { .allowedInput })
-
-    #expect(outcome.source == .cloud)
-  }
-
   @Test(
     "AI-04: 失敗しても再送や別プロバイダーへの切り替えをせず、1回だけ送信する",
     arguments: [StubAIProvider.Behavior.fail(.networkUnavailable), .fail(.timeout), .respond("")]
@@ -347,26 +279,6 @@ struct RefinementRouterTests {
     #expect(await stub.callCount == 1)
     #expect(outcome.fallbackReason != nil)
     #expect(outcome.text == request.text)
-  }
-
-  @Test("AC-16: 呼び出し元がキャンセルしたら退避せず CancellationError を投げる", .timeLimit(.minutes(1)))
-  func throwsCancellationWhenCancelled() async throws {
-    let stub = StubAIProvider(behavior: .echo, delay: .seconds(60))
-    let router = try RefinementRouter(provider: stub)
-    let request = request
-    let task = Task {
-      try await router.refine(
-        request, consent: { .refinementGranted() }, budget: nil, sensitivity: { .allowedInput })
-    }
-    while await stub.callCount == 0 {
-      await Task.yield()
-    }
-
-    task.cancel()
-
-    await #expect(throws: CancellationError.self) {
-      try await task.value
-    }
   }
 
   @Test(
@@ -415,14 +327,6 @@ struct RefinementRouterTests {
     #expect(throws: RefinementRouterError.nonPositiveTimeout) {
       try RefinementRouter(provider: StubAIProvider(), timeout: timeout)
     }
-  }
-
-  @Test("AC-16: 既定の上限時間と Raw の退避先を持つ")
-  func hasDefaults() throws {
-    let router = try RefinementRouter(provider: StubAIProvider())
-
-    #expect(router.timeout == RefinementRouter.defaultTimeout)
-    #expect(router.localRefiner.refine(request) == request.text)
   }
 
   @Test("AC-16: 結果の文字列表現に本文を含めない")

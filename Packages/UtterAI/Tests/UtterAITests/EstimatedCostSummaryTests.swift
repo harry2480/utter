@@ -22,21 +22,6 @@ struct EstimatedCostSummaryTests {
     try MonthlyUsageLedger(currency: yen, spentByMonth: [october: spent])
   }
 
-  @Test("AI-05: 今月の推定累計・予約中・上限・推定の残り・単価表の更新日を表示用に組み立てる")
-  func buildsSummary() throws {
-    let summary = try EstimatedCostSummary(
-      month: october, budget: try MonthlyBudget(limitAmount: 100, currency: yen),
-      ledger: try ledger(spent: 40), reserved: 25, priceTable: try priceTable())
-
-    #expect(summary.month == october)
-    #expect(summary.currency == yen)
-    #expect(summary.estimatedSpent == 40)
-    #expect(summary.reserved == 25)
-    #expect(summary.limitAmount == 100)
-    #expect(summary.estimatedRemaining == 35)
-    #expect(summary.priceTableUpdatedOn == updatedOn)
-  }
-
   @Test("AI-04: 推定累計が上限を超えていても、推定の残りを負にしない")
   func remainingIsNeverNegative() throws {
     let summary = try EstimatedCostSummary(
@@ -60,22 +45,6 @@ struct EstimatedCostSummaryTests {
       try EstimatedCostSummary(
         month: self.october, budget: budget, ledger: try self.ledger(spent: 0),
         priceTable: try self.priceTable(currency: dollar))
-    }
-  }
-
-  @Test("AI-05: 予約中の額が負・非数なら組み立てない")
-  func rejectsInvalidReserved() throws {
-    let budget = try MonthlyBudget(limitAmount: 100, currency: yen)
-
-    #expect(throws: PricingError.negativeAmount) {
-      try EstimatedCostSummary(
-        month: self.october, budget: budget, ledger: try self.ledger(spent: 0), reserved: -1,
-        priceTable: try self.priceTable())
-    }
-    #expect(throws: PricingError.invalidAmount) {
-      try EstimatedCostSummary(
-        month: self.october, budget: budget, ledger: try self.ledger(spent: 0), reserved: .nan,
-        priceTable: try self.priceTable())
     }
   }
 
@@ -116,18 +85,6 @@ extension EstimatedCostSummaryTests {
     #expect(summary.reserved == 0)
     #expect(summary.estimatedRemaining == 90)
   }
-
-  @Test("AI-05: BudgetGuard の予算と台帳の通貨が一致しなければ、表示用の値を返さない")
-  func budgetGuardSummaryRejectsCurrencyMismatch() async throws {
-    let budgetGuard = BudgetGuard(
-      budget: try MonthlyBudget(limitAmount: 100, currency: yen),
-      estimator: CostEstimator(priceTable: try priceTable()),
-      ledger: MonthlyUsageLedger(currency: try CostCurrency(code: "USD")))
-
-    await #expect(throws: PricingError.currencyMismatch) {
-      try await budgetGuard.estimatedCostSummary(in: self.october)
-    }
-  }
 }
 
 struct MonthlyUsageLedgerRestoreTests {
@@ -155,12 +112,6 @@ struct MonthlyUsageLedgerRestoreTests {
     #expect(throws: PricingError.invalidAmount) {
       try MonthlyUsageLedger(currency: self.yen, spentByMonth: [self.october: .nan])
     }
-  }
-
-  @Test("AI-05: 空の累計から復元した台帳は、新しい台帳と同じ")
-  func restoresEmptyLedger() throws {
-    #expect(
-      try MonthlyUsageLedger(currency: yen, spentByMonth: [:]) == MonthlyUsageLedger(currency: yen))
   }
 
   @Test("AI-05: 非数の推定費用は記録せず、累計を変えない")

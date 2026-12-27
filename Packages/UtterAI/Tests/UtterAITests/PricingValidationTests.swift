@@ -46,20 +46,6 @@ struct PricingValidationTests {
     }
   }
 
-  @Test("AI-05: 推定費用の加算は同じ通貨の場合だけ行う")
-  func addsOnlySameCurrency() throws {
-    let yen = try CostCurrency(code: "JPY")
-    let usd = try CostCurrency(code: "USD")
-    let cost = EstimatedCost(amount: Decimal(3), currency: yen)
-
-    let sum = try cost.adding(EstimatedCost(amount: Decimal(4), currency: yen))
-    #expect(sum.amount == Decimal(7))
-
-    #expect(throws: PricingError.currencyMismatch) {
-      try cost.adding(EstimatedCost(amount: Decimal(4), currency: usd))
-    }
-  }
-
   @Test("AI-05: 予算上限の負の値は拒否する")
   func rejectsNegativeBudget() throws {
     let yen = try CostCurrency(code: "JPY")

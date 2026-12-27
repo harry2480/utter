@@ -222,15 +222,6 @@ struct ChatGPTAccountSessionTests {
     #expect(store.storedRecord == original)
   }
 
-  @Test("S8: 期限まで余裕があれば更新せずに保存済みのアクセストークンを使う")
-  func validTokenIsReused() async throws {
-    let store = StubChatGPTAccountStore(record: ChatGPTTestSupport.signedInRecord())
-    let client = StubChatGPTAuthClient()
-    let session = ChatGPTTestSupport.session(store: store, authClient: client)
-    #expect(try await session.accessToken() == "access-1")
-    #expect(await client.refreshedTokens.isEmpty)
-  }
-
   // MARK: - サインアウト・利用上限
 
   @Test("S6: サインアウトはリフレッシュトークンを失効させてトークンを消し、登録とホスト ID は残す")

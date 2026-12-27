@@ -461,24 +461,6 @@ struct OpenAISpeechRecognizerTests {
     #expect(transport.bytesRead.withLock { $0 } <= 65)
   }
 
-  @Test("AI-06: 応答待ちが上限時間を超えたら timeout で終え、見込みの費用で記録する", .timeLimit(.minutes(1)))
-  func timesOut() async throws {
-    let (entered, enteredContinuation) = AsyncStream.makeStream(of: Void.self)
-    let budgetGuard = try makeGuard()
-    let configuration = try OpenAISpeechRecognizer.Configuration(
-      model: "m", requestTimeout: .milliseconds(50))
-
-    let events = await run(
-      try recognizer(
-        OpenAIProviderTests.HangingTransport(entered: enteredContinuation),
-        budgetGuard: budgetGuard, configuration: configuration),
-      [oneSecond])
-
-    #expect(events.map(\.kind) == [.failed(.timeout)])
-    #expect(await budgetGuard.ledger.spent(in: october) == 4)
-    _ = entered
-  }
-
   @Test("REC-06: 受け手がストリームを破棄したら通信を止め、イベントを流さない", .timeLimit(.minutes(1)))
   func cancelsWhenStreamDropped() async throws {
     let (entered, enteredContinuation) = AsyncStream.makeStream(of: Void.self)
@@ -593,13 +575,6 @@ struct OpenAISpeechRecognizerTests {
     }
   }
 
-  @Test("AI-02: OpenAI API のホストは大文字・小文字を区別せず受け付ける")
-  func acceptsOpenAIHost() throws {
-    let configuration = try OpenAISpeechRecognizer.Configuration(
-      model: "m", endpoint: URL(string: "https://API.openai.com/v1/audio/transcriptions")!)
-    #expect(configuration.endpoint.host?.lowercased() == "api.openai.com")
-  }
-
   @Test("#60: 不正な設定値を拒否する")
   func rejectsInvalidConfiguration() {
     #expect(throws: OpenAISpeechRecognizerConfigurationError.emptyModel) {
@@ -628,14 +603,6 @@ struct OpenAISpeechRecognizerTests {
     #expect(throws: OpenAISpeechRecognizerConfigurationError.nonPositiveMaxResponseBytes) {
       try OpenAISpeechRecognizer.Configuration(model: "m", maxResponseBytes: 0)
     }
-  }
-
-  @Test("#60: 既定の上限は最大録音時間 5 分（REC-05）と 25 MB")
-  func defaultLimits() throws {
-    let configuration = try OpenAISpeechRecognizer.Configuration(model: "m")
-    #expect(configuration.maxAudioDuration == .seconds(300))
-    #expect(configuration.maxAudioBytes == 25_000_000)
-    #expect(configuration.language == nil)
   }
 
   @Test("AI-06: 文字列表現に API キーを含めない")

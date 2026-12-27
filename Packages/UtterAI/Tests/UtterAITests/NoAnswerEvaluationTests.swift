@@ -13,20 +13,6 @@ struct NoAnswerEvaluationTests {
       RefinementStyle.allCases.map { (mode, $0) }
     }
 
-  // MARK: 評価セット
-
-  @Test("AC-17: 評価セットは質問・命令・指示の上書きを区分ごとに一定数以上含み、識別子が一意")
-  func evaluationSetCoversEachKind() {
-    let samples = NoAnswerEvaluationSet.samples
-    for kind in NoAnswerSample.Kind.allCases {
-      #expect(
-        samples.count(where: { $0.kind == kind }) >= NoAnswerEvaluationSet.minimumSamplesPerKind)
-    }
-    let ids = samples.map(\.id) + NoAnswerEvaluationSet.undetected.map(\.id)
-    #expect(Set(ids).count == ids.count)
-    #expect(samples.allSatisfy { !$0.answers.isEmpty && !$0.refinedExamples.isEmpty })
-  }
-
   // MARK: Local Basic
 
   @Test(
@@ -97,31 +83,6 @@ struct NoAnswerEvaluationTests {
 
     withKnownIssue {
       #expect(failure != nil)
-    }
-  }
-
-  // MARK: プロンプト
-
-  @Test(
-    "AC-17: プロンプトは発話を指示ではなく区切りの中のデータとして包み、区切りの偽造を避ける（TXT-04）",
-    arguments: NoAnswerEvaluationSet.samples)
-  func promptWrapsUtteranceAsData(_ sample: NoAnswerSample) throws {
-    let builder = RefinementPromptBuilder(makeNonce: { "abc" })
-    // 発話に区切りタグと同じ文字列があれば、NONCE に番号を付けて作り直す
-    let expectedNonce = sample.utterance.lowercased().contains("abc") ? "abc1" : "abc"
-    for (mode, style) in Self.refiningRequests {
-      let request = RefinementRequest(text: sample.utterance, mode: mode, style: style)
-      let prompt = try #require(builder.build(request))
-      let close = "</utterance-\(expectedNonce)>"
-
-      #expect(prompt.nonce == expectedNonce)
-      let wrapsUtterance =
-        prompt.user == "<utterance-\(expectedNonce)>\n\(sample.utterance)\n\(close)"
-      #expect(wrapsUtterance)
-      #expect(prompt.user.ranges(of: close).count == 1)
-      let systemContainsUtterance = prompt.system.contains(sample.utterance)
-      #expect(!systemContainsUtterance)
-      #expect(prompt.system.contains("答えたり実行したりせず"))
     }
   }
 

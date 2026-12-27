@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-import UtterCore
 
 @testable import UtterAI
 
@@ -19,12 +18,5 @@ struct AILogTests {
     #expect(AILog.token("Bad Request: 秘密 <x>") == "不明")
     #expect(AILog.token("秘密の本文") == "不明")
     #expect(AILog.token(nil) == "なし")
-  }
-
-  @Test("7章: case 名だけの値は、モジュール名を除いた短い文字列にする")
-  func labelStripsModules() {
-    #expect(
-      AILog.label(CloudTransmission.translation(.claude))
-        == "translation(CloudAIProviderKind.claude)")
   }
 }

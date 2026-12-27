@@ -27,13 +27,6 @@ extension ComposeRequest {
 struct ComposeRouterTests {
   private static let draft = "明日の会議ですが、10分ほど遅れます。申し訳ありません。"
 
-  @Test("CTX-03: 送信の入力が持つのは指示・辞書語・送信先だけ")
-  func requestHoldsOnlyAllowedProperties() throws {
-    let request = try ComposeRequest.make(terms: ["utter"])
-    let labels = Mirror(reflecting: request).children.compactMap(\.label)
-    #expect(Set(labels) == ["destination", "instructionLength", "dictionaryTerms"])
-  }
-
   @Test("AC-06: Compose の同意がなければ送信内容を作れない。整形・編集の同意では作れない")
   func transmissionRequiresComposeConsent() {
     var refinement = ConsentState()

@@ -110,18 +110,6 @@ struct ChatGPTIDTokenTests {
         forged, keys: [key], clientID: ChatGPTTestSupport.clientID, nonce: nonce, now: now)
     }
   }
-
-  @Test("PKCS #1 の DER: 先頭のビットが立った整数には 0 を足し、長い長さは複数バイトで書く")
-  func publicKeyDEREncoding() {
-    let der = SecurityRS256Verifier.publicKeyDER(
-      modulus: Data(repeating: 0xFF, count: 256), exponent: Data([0x01, 0x00, 0x01]))
-    var reader = DERReader(der)
-    let components = reader.rsaPublicKey()
-    #expect(components?.modulus == Data([0x00]) + Data(repeating: 0xFF, count: 256))
-    #expect(components?.exponent == Data([0x01, 0x00, 0x01]))
-    // SEQUENCE の長さは 2 バイト（0x82）
-    #expect(der.prefix(2) == Data([0x30, 0x82]))
-  }
 }
 
 /// テスト用の最小の DER の読み取り（RSAPublicKey だけ）

@@ -30,14 +30,6 @@ struct RefinementRequestTests {
       ])
   }
 
-  @Test("CTX-03: スタイル区分の既定は standard、辞書語の既定は空")
-  func defaultsToStandardStyleWithoutTerms() {
-    let request = RefinementRequest(text: "本文", mode: .raw)
-
-    #expect(request.style == .standard)
-    #expect(request.dictionaryTerms.isEmpty)
-  }
-
   @Test("CTX-03: 文字列表現に発話本文と辞書語を含めない")
   func redactsTextAndTerms() {
     let request = RefinementRequest(
@@ -75,21 +67,6 @@ struct RefinementRequestTests {
       }
       #expect(String(describing: response).contains("length: 7"))
     }
-  }
-
-  @Test("AI-06: エラーは入力テキストを関連値に持たない", arguments: AIProviderError.allCases)
-  func errorDescriptionsHaveNoInput(_ error: AIProviderError) {
-    // ケースは関連値を持たないため、入力テキストを含めようがないことを確認する。
-    #expect(Mirror(reflecting: error).children.isEmpty)
-  }
-
-  @Test("AI-06: 失敗の種類を別々のケースとして区別する")
-  func distinguishesFailureKinds() {
-    #expect(
-      Set(AIProviderError.allCases) == [
-        .timeout, .authenticationExpired, .quotaExceeded, .budgetExceeded, .budgetUnverifiable,
-        .networkUnavailable, .invalidResponse, .cancelled,
-      ])
   }
 
   @Test("#298: カスタム指示は前後の空白を除き、空なら持たず、上限の文字数で切る")

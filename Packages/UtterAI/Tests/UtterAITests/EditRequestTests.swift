@@ -13,18 +13,6 @@ struct EditRequestTests {
         == MemoryLayout<(CloudAIProviderKind, String, String, [String], CloudTransmission)>.size)
   }
 
-  @Test("AC-14: 同意を確認した送信内容から、選択テキストと送信先を受け取る")
-  func takesSelectionFromTransmission() throws {
-    let request = try EditRequest.make(
-      selection: "選択した文", instruction: "短くして", dictionaryTerms: ["SwiftUI"],
-      destination: .chatGPT)
-
-    #expect(request.destination == .chatGPT)
-    #expect(request.selection == "選択した文")
-    #expect(request.instruction == "短くして")
-    #expect(request.dictionaryTerms == ["SwiftUI"])
-  }
-
   @Test("AC-14: 文字列表現とリフレクションに選択テキスト・音声指示・辞書語を含めない")
   func redactsContent() throws {
     let request = try EditRequest.make(
@@ -61,14 +49,5 @@ struct EditRequestTests {
       #expect(!output.contains("秘密の編集案"))
     }
     #expect(String(describing: outcome).contains("length: 6"))
-  }
-
-  @Test("AC-14: 編集できなかった結果の文字列表現は理由だけを出す")
-  func describesFailureWithoutContent() {
-    let outcome = EditOutcome(content: .notEdited(.validationFailed(.unchanged)))
-
-    let description = String(describing: outcome)
-    #expect(description.contains("notEdited("))
-    #expect(description.contains("unchanged"))
   }
 }

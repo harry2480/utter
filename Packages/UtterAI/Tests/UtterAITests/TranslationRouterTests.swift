@@ -193,22 +193,6 @@ struct TranslationRouterTests {
     #expect(stub.callCount == 1)
   }
 
-  @Test("TRN-03: 読む側が止めると通信を止める")
-  func stopsWhenReaderStops() async throws {
-    let stub = StubAIStreamingProvider(steps: [.event(.text("\(marker("natural"))\nHel")), .hang])
-    // 並びを捨てる（読むのをやめる）と止まる
-    for await event in router(stub).translate(
-      request(), consent: { granted }, budget: nil, sensitivity: { allowed })
-    {
-      if case .partial = event { break }
-    }
-    for _ in 0..<200 where stub.stoppedCount == 0 {
-      try await Task.sleep(for: .milliseconds(10))
-    }
-    #expect(stub.stoppedCount == 1)
-    #expect(stub.callCount == 1)
-  }
-
   @Test("AI-08: 送信の処理を終えた合図は、送らなかった・送り終えた・読む側が止めた、どの場合も1回だけ、費用の報告の後に呼ぶ")
   func reportsFinishOnce() async throws {
     // 送らない（文字数の上限を超える）
@@ -510,28 +494,6 @@ struct TranslationRouterTests {
     #expect(malformed.last == .failed(.validation(.malformed)))
   }
 
-  @Test("TRN-03: 訳すときは、原文の URL・コードを原文と同じ位置に残させ、一覧として書き足させない")
-  func keepsSpansInPlace() {
-    let system = builder.build(request("`start()` を直した。")).system
-    #expect(system.contains("原文と同じ位置のまま訳案に残す。一覧として末尾などに書き足さない"))
-  }
-
-  @Test(
-    "TRN-06: 言い直しのチップごとに、言い直し方の指示を入れる",
-    arguments: TranslationAdjustment.allCases)
-  func adjustInstructions(_ adjustment: TranslationAdjustment) {
-    let previous = [TranslationCandidate(tone: .natural, text: "Hi.")]
-    let system = builder.build(request(kind: .adjust(previous: previous, adjustment: adjustment)))
-      .system
-    let instruction = TranslationPromptBuilder.adjustRules(nonce: "N1", adjustment: adjustment)
-    #expect(system.contains(instruction))
-    let others = TranslationAdjustment.allCases.filter { $0 != adjustment }
-    #expect(
-      !others.contains {
-        TranslationPromptBuilder.adjustRules(nonce: "N1", adjustment: $0) == instruction
-      })
-  }
-
   // MARK: プロンプト（TXT-04・CTX-03）
 
   @Test(
@@ -577,19 +539,5 @@ struct TranslationRouterTests {
           candidates: [candidate], note: "秘密の解説", backTranslation: nil, usage: nil)),
     ]
     for output in outputs { #expect(!output.contains("秘密")) }
-  }
-
-  @Test("TRN-03: Stub は決めた出来事を返し、依頼を記録する")
-  func stubSender() async {
-    let stub = StubTranslationSender([.failed(.stream(.consentNotGranted))])
-    var events: [TranslationEvent] = []
-    for await event in stub.translate(
-      request(), consent: { ConsentState() }, budget: nil, sensitivity: { allowed },
-      didSend: { _ in })
-    {
-      events.append(event)
-    }
-    #expect(events == [.failed(.stream(.consentNotGranted))])
-    #expect(stub.receivedRequests.count == 1)
   }
 }

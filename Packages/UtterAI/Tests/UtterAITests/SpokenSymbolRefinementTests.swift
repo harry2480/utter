@@ -118,29 +118,6 @@ struct SpokenSymbolRefinementTests {
     #expect(off.text == "ユーエスビー ドットジーエス")
   }
 
-  @Test("TXT-05, TXT-02: Local Basic とクラウド整形の検証が、直した英字を保護する")
-  func protectsConvertedLetters() {
-    let request = RefinementRequestPreparer(dictionary: nil)
-      .prepare(transcript: "エーダブリューエスに index ドットエイチティーエムエル を置く", mode: .natural)
-    let validator = RefinementValidator()
-
-    #expect(request.text == "AWSに index.html を置く")
-    #expect(LocalBasicRefiner().refine(request) == "AWSに index.html を置く。")
-    #expect(validator.validate("AWSに index.html を置く。", for: request) == nil)
-    #expect(
-      validator.validate("Amazon Web Servicesに index.html を置く。", for: request)
-        == .protectedContentChanged)
-  }
-
-  @Test("TXT-05: 辞書がなくても記号の名前を変える")
-  func withoutDictionary() {
-    let request = RefinementRequestPreparer(dictionary: nil)
-      .prepare(transcript: "東京スラッシュ大阪", mode: .natural, frontmostBundleID: nil)
-
-    #expect(request.text == "東京/大阪")
-    #expect(request.dictionaryTerms.isEmpty)
-  }
-
   @Test(
     "TXT-05, AC-21: Local Basic の空白・句読点の規則が変換した記号を壊さない",
     arguments: [

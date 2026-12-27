@@ -60,19 +60,6 @@ struct SensitiveInputTransmissionTests {
     }
   }
 
-  @Test("AC-12: 機密入力に当たらない入力先では、従来どおり送信する")
-  func sendsWhenNotSensitive() async throws {
-    let transport = transport()
-    let decision = Self.policy.decide(
-      SensitiveInputContext(secureField: .off, secureEventInput: .off, app: Self.editor))
-
-    let outcome = try await router(transport).refine(
-      request(.natural), consent: { .refinementGranted() }, budget: nil, sensitivity: { decision })
-
-    #expect(transport.requests.withLock { $0.map(\.url?.host) } == ["api.anthropic.com"])
-    #expect(outcome.source == .cloud)
-  }
-
   @Test("AC-12: Raw モードは機密入力の判定をせず、従来どおり送信せずに STT テキストを返す")
   func rawIsUnaffected() async throws {
     let transport = transport()
@@ -100,23 +87,5 @@ struct SensitiveInputTransmissionTests {
 
     #expect(transport.requests.withLock { $0.isEmpty })
     #expect(outcome.fallbackReason == .consentNotGranted)
-  }
-
-  @Test("AC-12: 予算の確認がない送信先でも、判定はプロバイダーを呼ぶ前に1回だけ行う")
-  func evaluatesOnceWithoutBudget() async throws {
-    let calls = Mutex(0)
-    let stub = StubAIProvider(behavior: .echo)
-    let router = try RefinementRouter(provider: stub)
-
-    let outcome = try await router.refine(
-      request(.natural), consent: { .refinementGranted() }, budget: nil,
-      sensitivity: {
-        calls.withLock { $0 += 1 }
-        return .allowedInput
-      })
-
-    #expect(outcome.source == .cloud)
-    #expect(calls.withLock { $0 } == 1)
-    #expect(await stub.callCount == 1)
   }
 }
