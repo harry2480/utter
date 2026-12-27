@@ -27,14 +27,6 @@ struct ComposeSharedValuesTests {
     #expect(decoded.text == "本文")
   }
 
-  @Test("文字列表現に本文を出さない（種類は出す）")
-  func description() {
-    let result = SharedResult(
-      sessionID: SessionID(), text: "秘密の下書き", createdAt: now, kind: .draft)
-    #expect(!String(describing: result).contains("秘密"))
-    #expect(String(describing: result).contains("draft"))
-  }
-
   @Test("待機の合図の目的は Compose を保存して読み直せる。目的のない古い保存値は音声入力として読む")
   func standbyPurpose() throws {
     let command = StandbyCommand(

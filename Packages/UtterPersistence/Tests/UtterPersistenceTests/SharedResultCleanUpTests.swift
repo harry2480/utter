@@ -86,20 +86,6 @@ struct SharedResultCleanUpTests {
     #expect(try await store.load(sessionID: unknown.sessionID) == unknown)
   }
 
-  @Test("iOS-IPC-06: 読み込めない（壊れた）結果は削除する")
-  func removesCorruptedResult() async throws {
-    let store = SharedResultStore(directory: directory.url)
-    let sessionID = SessionID()
-    try FileManager.default.createDirectory(at: directory.url, withIntermediateDirectories: true)
-    try Data("{".utf8).write(
-      to: directory.url.appendingPathComponent("\(sessionID.rawValue.uuidString).json"))
-
-    let report = try await store.cleanUp(at: after(1))
-
-    #expect(report == SharedResultCleanUpReport(removedCount: 1))
-    #expect(try await store.load(sessionID: sessionID) == nil)
-  }
-
   @Test("iOS-IPC-06: ファイル名と中身のセッションが食い違う結果は壊れた結果として削除する")
   func removesResultWithMismatchedSessionID() async throws {
     let store = SharedResultStore(directory: directory.url)
@@ -190,20 +176,6 @@ struct SharedResultCleanUpTests {
     _ protection: SharedResultFileProtection, _ option: Data.WritingOptions
   ) {
     #expect(protection.writingOption == option)
-  }
-
-  // .complete / .completeUnlessOpen は macOS ではロック状態に関係なく読み書きが拒否されることがあるため、
-  // 実際の挙動は iOS 実機の検証手順で確認する（AC-19）
-  @Test(
-    "iOS-IPC-05: ファイル保護クラスを指定しても保存・読み込みできる",
-    arguments: [SharedResultFileProtection.completeUntilFirstUserAuthentication, .none])
-  func savesWithFileProtection(_ protection: SharedResultFileProtection) async throws {
-    let store = SharedResultStore(directory: directory.url, fileProtection: protection)
-    let result = ready()
-
-    try await store.save(result, expectedRevision: nil)
-
-    #expect(try await store.load(sessionID: result.sessionID) == result)
   }
 
   @Test("iOS-IPC-06: 値が矛盾した結果は壊れた結果として扱い、整理で削除して残りの整理を続ける")

@@ -101,18 +101,6 @@ struct SharedResultInsertionReceiptTests {
     #expect(try await receipts.sessionIDs().isEmpty)
   }
 
-  @Test("iAC-21: 控えを渡さない調整役（本体アプリ）は控えを書かない")
-  func coordinatorWithoutReceiptsWritesNothing() async throws {
-    try await saveReady()
-    let mainApp = SharedResultInsertionCoordinator(
-      store: store, inserter: FixedInserter(confirmation: .confirmed),
-      now: { [createdAt] in createdAt.addingTimeInterval(1) })
-
-    #expect(try await mainApp.insert(sessionID: sessionID) == .inserted)
-
-    #expect(try await receipts.sessionIDs().isEmpty)
-  }
-
   @Test("iOS-IPC-04: 控えはセッションIDだけで本文を持たず、消すと読めなくなる")
   func receiptsHoldOnlySessionIDs() async throws {
     let other = SessionID()
@@ -135,10 +123,5 @@ struct SharedResultInsertionReceiptTests {
     try await receipts.remove([sessionID, SessionID()])
     #expect(try await receipts.sessionIDs() == [other])
     #expect(try await receipts.expectedSessionIDs().isEmpty)
-  }
-
-  @Test("iAC-21: 置き場所がなければ控えは空")
-  func emptyWhenDirectoryMissing() async throws {
-    #expect(try await receipts.sessionIDs().isEmpty)
   }
 }

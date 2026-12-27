@@ -111,14 +111,6 @@ struct KeyboardInsertionUndoTests {
     #expect(unchangedCount("", before: "前の文。") == nil)
   }
 
-  @Test("iOS-05: 文字列表現に本文を出さない")
-  func descriptionHidesText() {
-    let undo = undo("明日の会議。", document: document, before: "明日の会議。")
-
-    #expect(!String(describing: undo).contains("会議"))
-    #expect(!String(reflecting: undo).contains("会議"))
-  }
-
   @Test("プライバシー: 取り消しの情報の文字列表現とリフレクションに本文を出さない")
   func doesNotExposeText() {
     let value = undo("秘密の本文", document: document, before: "前の文。秘密の本文")

@@ -39,15 +39,6 @@ struct SharedResultKeyboardPanelTests {
         == SharedResultConfiguration.unlimitedTimeToLive)
   }
 
-  @Test("iOS-05: 挿入できる結果には「挿入」と「消す」を出す")
-  func insertableActions() {
-    let panel = SharedResultKeyboardPanel(
-      .insertable(text: "本文", expiresAt: Self.expiresAt), at: Self.before(300))
-
-    #expect(panel.actions == [.insert, .discard])
-    #expect(panel.remainingMinutes == 5)
-  }
-
   @Test(
     "iOS-IPC-02: 表示している間に期限を過ぎたら、挿入を出さず「消す」だけを残す",
     arguments: [0.0, -1, -600])

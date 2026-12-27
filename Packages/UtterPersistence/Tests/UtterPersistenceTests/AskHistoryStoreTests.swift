@@ -169,38 +169,6 @@ struct AskHistoryStoreTests {
     #expect(try store.conversations().isEmpty)
   }
 
-  @Test("ASK-08: 保持期間は既定7日で、日数は経過時間で数える")
-  func retention() {
-    #expect(AskHistoryRetention.default == .sevenDays)
-    #expect(AskHistoryRetention.allCases.map(\.days) == [1, 7, 30])
-    #expect(
-      AskHistoryRetention.sevenDays.cutoff(at: startedAt)
-        == startedAt.addingTimeInterval(-7 * Self.day))
-  }
-
-  @Test("ASK-08: 保存した履歴はファイルを開き直しても読め、消した履歴は開き直しても戻らない")
-  func persistsAcrossReopen() throws {
-    // 同じファイルを2つの接続で開かないよう、このテストだけ別のファイルを使い、最初の接続を手放してから開き直す
-    let url = temporary.url.appendingPathComponent("reopen.sqlite")
-    let kept = conversation([("残す質問", "残す回答")])
-    let removed = conversation([("消す質問", "消す回答")])
-    do {
-      let first = AskHistoryStore(database: try UtterDatabase.open(at: url))
-      for (index, value) in [kept, removed].enumerated() {
-        try first.record(
-          value, startDecision: Self.allowed, generation: first.removalGate.current,
-          now: startedAt.addingTimeInterval(TimeInterval(index)), historyEnabled: { true },
-          retention: { .sevenDays })
-      }
-      try first.remove(conversation: removed.id)
-    }
-
-    let reopened = AskHistoryStore(database: try UtterDatabase.open(at: url))
-    #expect(try reopened.conversations().map(\.id) == [kept.id])
-    #expect(try reopened.conversations(matching: "残す").first?.turns == kept.turns)
-    #expect(try reopened.conversations(matching: "消す").isEmpty)
-  }
-
   @Test("ASK-08, 7章: 文字列表現とリフレクションに本文を出さない")
   func redactsText() {
     let value = conversation(

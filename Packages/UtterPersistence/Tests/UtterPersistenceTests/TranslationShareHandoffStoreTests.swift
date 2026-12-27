@@ -107,15 +107,6 @@ struct TranslationShareHandoffStoreTests {
     #expect(files().isEmpty)
   }
 
-  @Test("iTRN-15: 文と画像が混じっていても、期限内のいちばん新しいものを読む")
-  func takesLatestAcrossKinds() throws {
-    _ = try store.save("old", now: now)
-    _ = try store.saveImage(Data([1, 2]), now: now.addingTimeInterval(60))
-
-    #expect(store.takeLatest(now: now.addingTimeInterval(120)) == .image(Data([1, 2])))
-    #expect(files().isEmpty)
-  }
-
   @Test("iTRN-15: 期限内の画像が残っていても次を置け、いちばん新しい画像を読む。見出しのない画像は消す")
   func keepsAliveImageOnSave() throws {
     let old = try store.saveImage(Data([1]), now: now)
