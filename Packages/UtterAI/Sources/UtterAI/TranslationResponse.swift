@@ -137,6 +137,29 @@ struct ParsedTranslation: Hashable, Sendable {
     return result
   }
 
+  /// 訳案の区切りの行だけを書き忘れた応答なら、区切りより前の本文をその訳案として補う。ほかの応答では `nil`。
+  ///
+  /// 求めた訳案が1つで、その区切りがどこにもなく、最初の区切りが解説のときだけ補う（前置きと訳案を取り違えない）。
+  /// 書き損じた区切りの行（NONCE 違いなど）が残っているときは、訳案に混ざるため補わない。
+  /// 補った後も `TranslationValidator` で確かめる
+  func recoveringMissingMarker(for request: TranslationRequest) -> ParsedTranslation? {
+    let tones = request.expectedSections.filter { if case .tone = $0 { true } else { false } }
+    guard tones.count == 1, let tone = tones.first, request.expectedSections.contains(.note),
+      sections.first?.section == .note, !hasDuplicate,
+      !sections.contains(where: { if case .tone = $0.section { true } else { false } })
+    else { return nil }
+    let text = TranslationStreamParser.trimmed(leading)
+    let hasBrokenMarker = text.split(whereSeparator: \.isNewline).contains {
+      let line = $0.trimmingCharacters(in: .whitespaces)
+      return line.hasPrefix("@@") && line.hasSuffix(":\(tone.identifier)")
+    }
+    guard !text.isEmpty, !hasBrokenMarker else { return nil }
+    var result = self
+    result.sections.insert((tone, text), at: 0)
+    result.leading = ""
+    return result
+  }
+
   var draft: TranslationDraft {
     var candidates: [TranslationCandidate] = []
     for (section, text) in sections {
