@@ -19,19 +19,19 @@ struct HomeSettingsModelTests {
 
   @Test("TXT-01: 選んだ文体を保存し、次に開いたときも使う")
   func selectedStyleIsSaved() {
-    let home = HomeSettingsModel(store: store, speechEngine: .unconfigured)
+    let home = HomeSettingsModel(store: store)
 
     home.select(.structured)
 
     #expect(home.style == .structured)
     #expect(!home.saveFailed)
     #expect(store.load().refinementMode == .structured)
-    #expect(HomeSettingsModel(store: store, speechEngine: .unconfigured).style == .structured)
+    #expect(HomeSettingsModel(store: store).style == .structured)
   }
 
   @Test("AC-06: 文体を保存しても、ほかの画面で変えた同意と処理系を残す")
   func selectKeepsOtherSettings() throws {
-    let home = HomeSettingsModel(store: store, speechEngine: .unconfigured)
+    let home = HomeSettingsModel(store: store)
     var consent = ConsentState()
     consent.grant(.transmission(.textRefinement(.claude)))
     try store.save(AppSettings(refinementEngine: .cloudAI, consentState: consent))
@@ -46,7 +46,7 @@ struct HomeSettingsModelTests {
 
   @Test("AC-06, TXT-01: ほかの経路で保存された文体・処理系・同意を読み直して整形先を出し、送る先には「文字を送信」と示す")
   func reloadShowsRefinementDestination() throws {
-    let home = HomeSettingsModel(store: store, speechEngine: .speechAnalyzer)
+    let home = HomeSettingsModel(store: store)
     #expect(!home.refinementDestination.sendsText)
 
     var consent = ConsentState()
@@ -60,6 +60,5 @@ struct HomeSettingsModelTests {
     #expect(home.refinementDestination.sendsText)
     // 録音中のチップは、録音を始めたときの文体で出す
     #expect(!home.refinementDestination(for: .raw).sendsText)
-    #expect(home.speechDestination.name == "SpeechAnalyzer（端末内）")
   }
 }

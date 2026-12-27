@@ -330,11 +330,6 @@ final class EditModeCoordinator {
     presenter.showFallback(text: original, cause: cause)
     return .fallback(cause)
   }
-
-  /// `value` の `range`（UTF-16 単位）の文字列（`SelectionReplacer.text(in:at:)`）
-  static func text(in value: String, at range: FieldSnapshot.Selection) -> String? {
-    SelectionReplacer.text(in: value, at: range)
-  }
 }
 
 /// `EditRouter` へ直接送る送信部。同意・予算・辞書語は渡されたクロージャから読む。

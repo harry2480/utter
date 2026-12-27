@@ -61,22 +61,6 @@ public struct PermissionRequirements: Hashable, Sendable {
     }
     return AppPermission.allCases.filter(required.contains)
   }
-
-  /// まだ許可されていない権限の要求を、用途（それを要する有効な機能）つきで要求する順に返す（PERM-01）。
-  ///
-  /// 呼び出し側は先頭から1つずつ、その機能を初めて使う時点やオンボーディングの段階で要求する。
-  public func requests(
-    for features: Set<AppFeature>, current: PermissionSnapshot
-  ) -> [PermissionRequest] {
-    requiredPermissions(for: features)
-      .filter { !current.isGranted($0) }
-      .map { permission in
-        PermissionRequest(
-          permission: permission,
-          features: Self.features(requiring: permission, among: features, permissions: permissions),
-          action: PermissionAction(current.status(of: permission)))
-      }
-  }
 }
 
 extension PermissionRequirements {
@@ -86,20 +70,6 @@ extension PermissionRequirements {
     permissions: (AppFeature) -> Set<AppPermission>?
   ) -> Set<AppFeature> {
     features.filter { permissions($0)?.contains(permission) == true }
-  }
-}
-
-/// 権限の要求1件（PERM-01）。
-public struct PermissionRequest: Hashable, Sendable {
-  public let permission: AppPermission
-  /// 用途の説明に使う、この権限を要する有効な機能
-  public let features: Set<AppFeature>
-  public let action: PermissionAction
-
-  public init(permission: AppPermission, features: Set<AppFeature>, action: PermissionAction) {
-    self.permission = permission
-    self.features = features
-    self.action = action
   }
 }
 

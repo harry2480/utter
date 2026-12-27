@@ -14,8 +14,8 @@ import UtterText
 ///   クラウド整形は `CloudRefinement` を渡したときだけ使い、同意・API キー・予算がそろわなければローカル整形だけを使う（iOS-10）
 /// - 割り込みは `handle(_:)` で受け、`RecordingInterruptionPolicy` に従って止める。止めたときも取得済みの音声は処理する
 /// - 時刻・待ち時間・セッションIDは注入でき、テストでは実時間を待たない
-/// - 画面に出す録音の進み（経過時間・音量の波形・途中の文字）と、保存した結果の文体・整形先を持つ（#201）。
-///   音量は値だけを持ち、音声は持たない。途中の文字と結果の本文は画面に出すだけで、ログには記録しない
+/// - 録音中にキーボードへ書き出す様子（音量の履歴・途中の文字）と、保存した結果の文体・整形先を持つ（#201）。
+///   音量は値だけを持ち、音声は持たない。途中の文字と結果の本文はログには記録しない
 /// - 入力履歴（iOS-HIST-02）は、結果を確保した時点（共有結果に保存した・整形できず認識したままの文を画面に残した）に
 ///   `InputHistoryRecording` へ渡す。取り消した・捨てた録音、声で直す・手で直す書き換えは渡さない
 @MainActor
@@ -47,10 +47,8 @@ public final class RecordingSessionModel {
   public private(set) var copyNotice: ResultCopyNotice?
   /// 直近のセッションで、クラウド整形を使えずローカル整形の結果を保存した理由（4.1節）
   public private(set) var refinementNotice: RefinementNotice?
-  /// 直近の「この文章を消す」「録音し直す」の結果
+  /// 直近の「この文章を消す」の結果
   public private(set) var discardNotice: ResultDiscardNotice?
-  /// キーボードと結果を共有しているか
-  public let sharing: SharedResultSharing
   /// 次に録音するセッションの文体（整形モード, TXT-01）。録音を始めたときの値をそのセッションに使う
   public var refinementMode: RefinementMode
   /// 直近（進行中を含む）のセッションの文体。まだ録音していなければ `nil`
@@ -195,7 +193,6 @@ public final class RecordingSessionModel {
     usage: (any UsageEventRecording)? = nil,
     history: (any InputHistoryRecording)? = nil
   ) {
-    sharing = storage.sharing
     self.refinementMode = refinementMode
     stateMachine = SessionStateMachine(
       configuration: sessionConfiguration, makeSessionID: makeSessionID)
@@ -229,19 +226,6 @@ public final class RecordingSessionModel {
     case .idle, .error: true
     case .recording, .recognizing, .refining, .inserting: false
     }
-  }
-
-  /// 最大録音時間（REC-05）
-  public var maxRecordingDuration: Duration { stateMachine.configuration.maxRecordingDuration }
-
-  /// 録音中なら、経過時間と最大録音時間。録音中でなければ `nil`
-  public func recordingProgress() -> RecordingProgress? {
-    guard stateMachine.phase == .recording, let session = stateMachine.activeSession else {
-      return nil
-    }
-    return RecordingProgress(
-      elapsed: session.startedAt.duration(to: dependencies.now()),
-      maxDuration: maxRecordingDuration)
   }
 
   /// 開始・停止の操作（REC-06）。待機中なら録音を始め、録音中なら止める。
@@ -580,15 +564,6 @@ public final class RecordingSessionModel {
     } catch {
       return .unknown
     }
-  }
-
-  /// 利用者の「録音し直す」操作を受けて、保存済みの結果を消してから新しい録音を始める。
-  ///
-  /// 同じ発話の結果を二つ残さないよう、消せなかったときは録音を始めない。録音を始められない段階では何もしない。
-  public func recordAgain(_ sessionID: SessionID) async {
-    guard canStartRecording, !isPreparing else { return }
-    guard await discardResult(sessionID) else { return }
-    await startRecording()
   }
 
   // MARK: 録音の終了と認識の結果

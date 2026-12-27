@@ -7,14 +7,6 @@ import Foundation
 public struct EstimatedCost: Hashable, Sendable {
   public let amount: Decimal
   public let currency: CostCurrency
-
-  /// 同じ通貨の推定費用を足す。通貨が異なる場合は足さない。
-  public func adding(_ other: EstimatedCost) throws(PricingError) -> EstimatedCost {
-    guard currency == other.currency else {
-      throw .currencyMismatch
-    }
-    return EstimatedCost(amount: amount + other.amount, currency: currency)
-  }
 }
 
 // 文字列表現には金額と通貨だけを出す（発話本文や利用者の情報は持たない）。

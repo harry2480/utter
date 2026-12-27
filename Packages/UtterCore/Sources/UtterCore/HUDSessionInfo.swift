@@ -101,14 +101,4 @@ public enum HUDProcessingStage: Hashable, Sendable, CaseIterable {
   case recognition
   case refinement
   case insertion
-
-  /// 段階の名前
-  public var label: String {
-    switch self {
-    case .recording: "録音"
-    case .recognition: "認識"
-    case .refinement: "整形"
-    case .insertion: "挿入"
-    }
-  }
 }

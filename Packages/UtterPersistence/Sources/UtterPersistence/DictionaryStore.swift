@@ -202,14 +202,6 @@ public struct DictionaryStore: Sendable {
       return count
     }
   }
-
-  /// 辞書語と置換ルールをすべて削除する
-  public func removeAll() throws {
-    try database.writer.write { db in
-      try db.execute(sql: "DELETE FROM dictionaryTerm")
-      try db.execute(sql: "DELETE FROM replacementRule")
-    }
-  }
 }
 
 /// 取り込んだ辞書語の数（`DictionaryStore.importTerms`）
