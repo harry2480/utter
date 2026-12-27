@@ -44,6 +44,8 @@ struct PetDiaryEntryTests {
     #expect(text(.evolved(petID: "cat", stage: .growing)) == "ねこが成長期に進化しました")
     #expect(text(.evolved(petID: "cat", stage: .final)) == "ねこが最終進化しました")
     #expect(text(.item(.beret)) == "ベレー帽と交換しました")
+    #expect(text(.season(.item(.beret))) == "季節のイベントでベレー帽をもらいました")
+    #expect(text(.season(.points(500))) == "季節のイベントで500 ポイントをもらいました")
   }
 
   @Test("PET-11: 月ごとに合計し、音声入力のなかった日と月は数えない")

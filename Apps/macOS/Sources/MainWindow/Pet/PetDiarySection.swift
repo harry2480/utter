@@ -136,6 +136,7 @@ extension PetEvent {
     case .achievement: "medal"
     case .item: "tshirt"
     case .furniture: "sofa"
+    case .season: "gift"
     }
   }
 }

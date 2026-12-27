@@ -8,7 +8,7 @@ extension PetDiaryDay {
     events.contains {
       switch $0 {
       case .reachedLevel, .evolved, .hatched, .achievement: true
-      case .item, .furniture: false
+      case .item, .furniture, .season: false
       }
     }
   }
@@ -33,14 +33,14 @@ extension PetEvent {
   var isGrowth: Bool {
     switch self {
     case .reachedLevel, .evolved, .hatched: true
-    case .achievement, .item, .furniture: false
+    case .achievement, .item, .furniture, .season: false
     }
   }
 
   fileprivate var isGift: Bool {
     switch self {
-    case .item, .furniture: true
-    case .reachedLevel, .evolved, .hatched, .achievement: false
+    case .item, .furniture, .season(.item), .season(.furniture): true
+    case .reachedLevel, .evolved, .hatched, .achievement, .season(.points): false
     }
   }
 }
@@ -59,6 +59,7 @@ extension PetEvent {
     case .achievement(let achievement): "実績「\(achievement.displayName)」の報酬を受け取りました"
     case .item(let item): "\(itemName(item))と交換しました"
     case .furniture(let furniture): "\(furniture.displayName)と交換しました"
+    case .season(let reward): "季節のイベントで\(reward.displayName(itemName: itemName))をもらいました"
     }
   }
 
