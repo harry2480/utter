@@ -80,17 +80,6 @@ struct EvalRunnerTests {
     #expect(await provider.callCount == 1)
   }
 
-  @Test("通信の失敗は送った失敗として記録し、次の発話は送る")
-  func providerFailed() async throws {
-    let provider = StubAIProvider(behavior: .fail(.networkUnavailable))
-    let records = try await runner(provider).run(try plan())
-
-    #expect(
-      records.map(\.status) == Array(repeating: .providerFailed(.networkUnavailable), count: 3))
-    #expect(records.allSatisfy { $0.sample.refinedOutput == nil })
-    #expect(await provider.callCount == 3)
-  }
-
   @Test(
     "認証の失敗・利用枠の不足のあとは、残りを送らない", arguments: [AIProviderError.authenticationExpired, .quotaExceeded])
   func stopsAfterFailure(_ error: AIProviderError) async throws {

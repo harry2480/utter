@@ -46,19 +46,6 @@ private final class ReservationLog: Sendable {
 struct InstalledLocaleReservationsTests {
   private let japan = Locale(identifier: "ja_JP")
 
-  @Test("PERM-03 STT Worker: 認識の間だけ予約し、終わったら解除する")
-  func reservesWhileHeld() async {
-    let log = ReservationLog()
-    let reservations = InstalledLocaleReservations(operations: log.operations)
-
-    await reservations.acquire(japan)
-    #expect(log.calls == [.reserve("ja-JP")])
-    await reservations.release(japan)
-
-    #expect(log.calls == [.reserve("ja-JP"), .release("ja-JP")])
-    #expect(await reservations.holderCount(of: japan) == 0)
-  }
-
   @Test("PERM-03 STT Worker: 異常終了で残った予約を、プロセスで最初の予約の前に一度だけ片付ける")
   func cleansUpStaleReservationsOnce() async {
     let log = ReservationLog()

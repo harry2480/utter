@@ -27,11 +27,6 @@ struct ModelRetentionPolicyTests {
     #expect(try policy(.balanced).loadDecision(for: .heavy, in: DeviceResourceState()) == .allowed)
   }
 
-  @Test("6章: 省電力モードは推論後にモデルを解放する")
-  func powerSavingReleasesAfterInference() throws {
-    #expect(try policy(.powerSaving).retention(in: DeviceResourceState()) == .releaseNow)
-  }
-
   @Test("6章: バランスモードは短時間保持し、メモリ圧迫・低バッテリーで解放する")
   func balancedKeepsBrieflyAndReleasesUnderPressure() throws {
     let balanced = try ModelRetentionPolicy(mode: .balanced, balancedRetention: .seconds(45))

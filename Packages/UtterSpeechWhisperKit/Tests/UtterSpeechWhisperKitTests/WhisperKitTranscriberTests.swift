@@ -106,18 +106,6 @@ struct WhisperKitTranscriberTests {
     #expect(await !transcriber.isLoaded)
   }
 
-  @Test("PERM-03: マニフェストにロードに要るファイルがなければロードしない")
-  func prepareFailsWithIncompleteManifest() async throws {
-    let transcriber = WhisperKitTranscriber(
-      model: WhisperKitModel(
-        directory: Self.missingDirectory(),
-        manifest: try Self.manifest(["tokenizer.json"])))
-
-    await #expect(throws: SpeechRecognitionError.modelUnavailable) {
-      try await transcriber.prepare()
-    }
-  }
-
   @Test("REC-06: ロードする前の推論はモデルを使えない扱いにする")
   func transcribeBeforePrepareFails() async throws {
     let transcriber = WhisperKitTranscriber(

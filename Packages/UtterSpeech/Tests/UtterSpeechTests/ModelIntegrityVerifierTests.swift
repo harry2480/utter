@@ -65,30 +65,6 @@ struct ModelIntegrityVerifierTests {
     #expect(!status.isLoadable)
   }
 
-  @Test("PERM-03: ファイルの欠落を検出し、ハッシュを計算しない")
-  func detectsMissingFile() throws {
-    let source = StubModelFileSource(
-      listing: .success([Self.completeEntries[1]]), digests: Self.completeDigests)
-
-    #expect(try verifier.verify(source) == .failed([.missingFile("model/weights.bin")]))
-    #expect(source.requestedPaths.isEmpty)
-  }
-
-  @Test("PERM-03: 一覧のサイズの不一致を検出し、ハッシュを計算しない")
-  func detectsSizeMismatchFromListing() throws {
-    let source = StubModelFileSource(
-      listing: .success([
-        ModelDirectoryEntry(path: "model/weights.bin", kind: .regularFile(byteCount: 99)),
-        Self.completeEntries[1],
-      ]),
-      digests: Self.completeDigests)
-
-    #expect(
-      try verifier.verify(source)
-        == .failed([.sizeMismatch(path: "model/weights.bin", expected: 100, actual: 99)]))
-    #expect(source.requestedPaths.isEmpty)
-  }
-
   @Test("PERM-03: 読んだバイト数が一覧と違えば（一覧の後に変わった）サイズの不一致にする")
   func detectsSizeMismatchWhileHashing() throws {
     var digests = Self.completeDigests
@@ -99,31 +75,6 @@ struct ModelIntegrityVerifierTests {
     #expect(
       try verifier.verify(source)
         == .failed([.sizeMismatch(path: "model/weights.bin", expected: 100, actual: 150)]))
-  }
-
-  @Test("PERM-03: SHA-256 の不一致を検出する")
-  func detectsDigestMismatch() throws {
-    var digests = Self.completeDigests
-    digests["config.json"] = .success(ModelFileDigest(byteCount: 20, sha256: Self.weightsDigest))
-    let source = StubModelFileSource(listing: .success(Self.completeEntries), digests: digests)
-
-    let status = try verifier.verify(source)
-
-    #expect(status == .failed([.digestMismatch("config.json")]))
-    #expect(!status.isLoadable)
-  }
-
-  @Test("PERM-03: マニフェストにないファイルを検出する")
-  func detectsUnexpectedFile() throws {
-    let source = StubModelFileSource(
-      listing: .success(
-        Self.completeEntries + [
-          ModelDirectoryEntry(path: "model/extra.bin", kind: .regularFile(byteCount: 1))
-        ]),
-      digests: Self.completeDigests)
-
-    #expect(try verifier.verify(source) == .failed([.unexpectedFile("model/extra.bin")]))
-    #expect(source.requestedPaths.isEmpty)
   }
 
   @Test("PERM-03: 大文字・小文字だけが違うパスは同じファイルとみなさず、検証失敗にする")

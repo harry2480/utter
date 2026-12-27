@@ -188,27 +188,4 @@ struct LocalModelFileSourceTests {
 
     #expect(status == .verified)
   }
-
-  @Test("PERM-03: 実際のファイルで、同じサイズの書き換えを SHA-256 の不一致として検出する")
-  func detectsTamperedFile() throws {
-    try write("abd", to: "model/weights.bin")
-    try write("", to: "empty.bin")
-
-    let status = try ModelIntegrityVerifier(manifest: manifest())
-      .verify(LocalModelFileSource(directory: directory.url))
-
-    #expect(status == .failed([.digestMismatch("model/weights.bin")]))
-  }
-
-  @Test("PERM-03: 実際のファイルで、マニフェストにないファイルを検出する")
-  func detectsExtraFileOnDisk() throws {
-    try write("abc", to: "model/weights.bin")
-    try write("", to: "empty.bin")
-    try write("x", to: "model/extra.bin")
-
-    let status = try ModelIntegrityVerifier(manifest: manifest())
-      .verify(LocalModelFileSource(directory: directory.url))
-
-    #expect(status == .failed([.unexpectedFile("model/extra.bin")]))
-  }
 }

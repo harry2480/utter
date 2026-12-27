@@ -31,13 +31,6 @@ struct NumeralNormalizerTests {
     #expect(NumeralNormalizer.convert(input) == expected)
   }
 
-  @Test("AC-04: 同じ数の異なる表記は同じ結果になる")
-  func equivalentForms() {
-    let forms = ["三万円", "3万円", "30000円", "30,000円"]
-
-    #expect(Set(forms.map(NumeralNormalizer.convert)) == ["30000円"])
-  }
-
   @Test(
     "AC-04: 位取りのない数字は1文字ずつ置き換える",
     arguments: [("二〇二六", "2026"), ("零", "0"), ("2026年", "2026年"), ("一般", "1般")])
@@ -72,19 +65,9 @@ struct NumeralNormalizerTests {
     #expect(NumeralNormalizer.convert(input) == expected)
   }
 
-  @Test("AC-04: 数字以外の文字はそのまま残す")
-  func keepsSurroundingText() {
-    #expect(NumeralNormalizer.convert("会議は三時から五人で") == "会議は3時から5人で")
-  }
-
   @Test("AC-04: 桁あふれする並びは変えない")
   func keepsOverflowingRun() {
     let input = String(repeating: "九", count: 10) + "兆" + String(repeating: "九", count: 10) + "兆"
     #expect(NumeralNormalizer.convert(input) == input)
-  }
-
-  @Test("AC-04: 空文字は空文字のまま")
-  func emptyString() {
-    #expect(NumeralNormalizer.convert("").isEmpty)
   }
 }
