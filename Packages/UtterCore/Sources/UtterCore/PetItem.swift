@@ -2,14 +2,15 @@ import Foundation
 
 /// 着せ替えのアイテム（PET-08）。保存した識別子なので、`rawValue` は変えない
 public enum PetItem: String, Codable, Hashable, Sendable, CaseIterable {
-  case strawHat, headphones, beret, knitHat, wizardHat, crown
-  case roundGlasses, sunglasses, monocle, goggles
-  case microphone, coffee, book, laptop, balloon
-  case backpack, cape, butterflyWings, angelWings
+  case strawHat, headphones, beret, knitHat, wizardHat, crown, santaHat
+  case roundGlasses, sunglasses, monocle, goggles, starGlasses
+  case microphone, coffee, book, laptop, balloon, umbrella
+  case backpack, cape, butterflyWings, angelWings, batWings
   case cushion, flowerBed, cloud, skateboard, magicCircle
   case pastelColor, mintColor, nightColor, goldColor
-  case hoodie, raincoat, suit, sweater, workVest
+  case hoodie, raincoat, suit, sweater, workVest, kimono
   case lightAura, starAura, fireAura, noteAura, rainbowAura
+  case heartAura, petalAura, moonAura, snowAura
 
   /// 付ける場所。1か所に1つだけ付けられる
   public enum Slot: String, Codable, Hashable, Sendable, CaseIterable {
@@ -45,18 +46,22 @@ public enum PetItem: String, Codable, Hashable, Sendable, CaseIterable {
     case raisedPets(Int)
     /// 報酬を受け取った実績の数（PET-09）
     case achievements(Int)
+    /// 季節のイベントの報酬として受け取る（PET-11）
+    case season(PetSeason)
   }
 
   public var slot: Slot {
     switch self {
-    case .strawHat, .headphones, .beret, .knitHat, .wizardHat, .crown: .head
-    case .roundGlasses, .sunglasses, .monocle, .goggles: .face
-    case .microphone, .coffee, .book, .laptop, .balloon: .hand
-    case .backpack, .cape, .butterflyWings, .angelWings: .back
+    case .strawHat, .headphones, .beret, .knitHat, .wizardHat, .crown, .santaHat: .head
+    case .roundGlasses, .sunglasses, .monocle, .goggles, .starGlasses: .face
+    case .microphone, .coffee, .book, .laptop, .balloon, .umbrella: .hand
+    case .backpack, .cape, .butterflyWings, .angelWings, .batWings: .back
     case .cushion, .flowerBed, .cloud, .skateboard, .magicCircle: .feet
     case .pastelColor, .mintColor, .nightColor, .goldColor: .color
-    case .hoodie, .raincoat, .suit, .sweater, .workVest: .clothes
-    case .lightAura, .starAura, .fireAura, .noteAura, .rainbowAura: .aura
+    case .hoodie, .raincoat, .suit, .sweater, .workVest, .kimono: .clothes
+    case .lightAura, .starAura, .fireAura, .noteAura, .rainbowAura, .heartAura, .petalAura,
+      .moonAura, .snowAura:
+      .aura
     }
   }
 
@@ -95,6 +100,14 @@ public enum PetItem: String, Codable, Hashable, Sendable, CaseIterable {
     case .angelWings: .bond(90)
     case .butterflyWings: .raisedPets(6)
     case .rainbowAura: .raisedPets(16)
+    case .starGlasses: .achievements(12)
+    case .kimono: .season(.newYear)
+    case .heartAura: .season(.valentine)
+    case .petalAura: .season(.cherryBlossom)
+    case .umbrella: .season(.rainy)
+    case .moonAura: .season(.moonViewing)
+    case .batWings: .season(.halloween)
+    case .santaHat, .snowAura: .season(.christmas)
     }
   }
 }
@@ -136,9 +149,9 @@ public struct PetItemProgress: Hashable, Sendable {
   public var raisedPetCount: Int
   /// 報酬を受け取った実績の数
   public var achievementCount: Int
-  /// ポイントと交換したアイテム
+  /// ポイントと交換したか、季節のイベントで受け取ったアイテム
   public var purchased: Set<PetItem>
-  /// ポイントと交換した家具（PET-10）
+  /// ポイントと交換したか、季節のイベントで受け取った家具（PET-10）
   public var purchasedFurniture: Set<PetFurniture>
 
   public init(
@@ -171,7 +184,7 @@ public struct PetItemProgress: Hashable, Sendable {
   private func meets(_ source: PetItem.Source, isPurchased: Bool) -> Bool {
     switch source {
     case .free: true
-    case .points: isPurchased
+    case .points, .season: isPurchased
     case .inputs(let count): inputCount >= count
     case .characters(let count): characterCount >= count
     case .days(let count): dayCount >= count

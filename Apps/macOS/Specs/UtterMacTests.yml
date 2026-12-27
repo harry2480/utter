@@ -78,6 +78,7 @@ targets:
       - path: Sources/Pet/PetGoalLabels.swift
       - path: Sources/Pet/PetDiaryEntry.swift
       - path: Sources/Pet/PetMemoryCard.swift
+      - path: Sources/Pet/PetSeasonLabels.swift
       - path: Sources/Pet/PetRoomSpot.swift
       - path: Sources/Pet/PetRoomEditor.swift
       - path: Sources/Pet/PetFurnitureLabels.swift

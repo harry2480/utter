@@ -74,6 +74,15 @@ struct PetOutfitPainter {
             fill(oval(0.5 + side * offset, y, 0.2, height), UtterTheme.itemWhite, in: context)
           }
         }
+      case .batWings:
+        for side in [-1.0, 1.0] {
+          fill(
+            polygon(
+              (0.5 + side * 0.2, 0.66), (0.5 + side * 0.4, 0.42), (0.5 + side * 0.54, 0.5),
+              (0.5 + side * 0.54, 0.8), (0.5 + side * 0.47, 0.72), (0.5 + side * 0.41, 0.86),
+              (0.5 + side * 0.33, 0.76), (0.5 + side * 0.22, 0.88)), UtterTheme.itemPurple,
+            in: context)
+        }
       default: break
       }
     }
@@ -144,6 +153,18 @@ struct PetOutfitPainter {
       context.stroke(string, with: .color(ink), style: scale.lineWidth(0.02))
       fill(oval(0.97, 0.35, 0.19, 0.23), UtterTheme.itemRed, in: context)
       fill(oval(0.94, 0.3, 0.04, 0.06), UtterTheme.itemWhite, width: 0, in: context)
+    case .umbrella:
+      line([(0.86, 0.92), (0.92, 0.44)], UtterTheme.itemBrown, width: 0.035, in: context)
+      var canopy = Path()
+      canopy.move(to: scale.point(0.75, 0.5))
+      canopy.addCurve(
+        to: scale.point(1.05, 0.54), control1: scale.point(0.78, 0.26),
+        control2: scale.point(1.05, 0.3))
+      canopy.addQuadCurve(to: scale.point(0.97, 0.53), control: scale.point(1.02, 0.49))
+      canopy.addQuadCurve(to: scale.point(0.86, 0.515), control: scale.point(0.91, 0.47))
+      canopy.addQuadCurve(to: scale.point(0.75, 0.5), control: scale.point(0.8, 0.46))
+      canopy.closeSubpath()
+      fill(canopy, UtterTheme.itemBlue, in: context)
     default: break
     }
   }
@@ -185,6 +206,13 @@ struct PetOutfitPainter {
       let lens = box(xs[0] - 0.11, y - 0.09, offset * 2 + 0.22, 0.18, radius: 0.08)
       context.fill(lens, with: .color(UtterTheme.itemBlue.opacity(0.35)))
       context.stroke(lens, with: .color(UtterTheme.itemOrange), style: scale.lineWidth(0.04))
+    case .starGlasses:
+      bridge(0.06, UtterTheme.itemPink)
+      for x in xs {
+        let lens = PetCanvasScale.star(center: scale.point(x, y), radius: scale.side * 0.13)
+        context.fill(lens, with: .color(UtterTheme.itemYellow.opacity(0.4)))
+        context.stroke(lens, with: .color(UtterTheme.itemPink), style: scale.lineWidth(0.03))
+      }
     default: break
     }
   }
@@ -241,6 +269,15 @@ struct PetOutfitPainter {
           (0.32, base), (0.28, top), (0.41, base - 0.1), (0.5, top - 0.03), (0.59, base - 0.1),
           (0.72, top), (0.68, base)), UtterTheme.itemYellow, in: context)
       fill(oval(0.5, base - 0.05, 0.06, 0.06), UtterTheme.itemRed, in: context)
+    case .santaHat:
+      var hat = Path()
+      hat.move(to: scale.point(0.27, base))
+      hat.addQuadCurve(to: scale.point(0.78, base - 0.14), control: scale.point(0.42, base - 0.4))
+      hat.addQuadCurve(to: scale.point(0.71, base), control: scale.point(0.68, base - 0.12))
+      hat.closeSubpath()
+      fill(hat, UtterTheme.itemRed, in: context)
+      fill(oval(0.79, base - 0.11, 0.12, 0.12), UtterTheme.itemWhite, in: context)
+      fill(box(0.23, base - 0.05, 0.54, 0.09, radius: 0.04), UtterTheme.itemWhite, in: context)
     default: break
     }
   }

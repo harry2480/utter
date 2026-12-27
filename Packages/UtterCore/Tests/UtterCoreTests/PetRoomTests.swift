@@ -21,7 +21,7 @@ struct PetRoomTests {
       #expect(!addedTwice)
     }
     #expect(room.items.allSatisfy { room.problem(with: $0) == nil })
-    #expect(room.items.count == 19)
+    #expect(room.items.count == PetFurniture.allCases.filter { $0.size > 0 }.count)
     // 壁紙と床は1つだけで、最後に選んだものになる
     #expect(room.wallpaper == .nightWallpaper)
     #expect(room.flooring == .grassFloor)

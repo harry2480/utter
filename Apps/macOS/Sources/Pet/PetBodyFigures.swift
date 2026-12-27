@@ -76,6 +76,11 @@ extension PetOutfitPainter {
         line([(x, 0.81), (x, 1)], UtterTheme.itemYellow, width: 0.045, in: context)
       }
       line([(0, 0.9), (1, 0.9)], UtterTheme.itemWhite, width: 0.03, in: context)
+    case .kimono:
+      cloth(UtterTheme.itemRed, in: context)
+      line([(0.6, 0.77), (0.44, 0.9)], UtterTheme.itemWhite, width: 0.035, in: context)
+      line([(0.4, 0.77), (0.56, 0.9)], UtterTheme.itemWhite, width: 0.035, in: context)
+      fill(box(-0.05, 0.89, 1.1, 0.07, radius: 0), UtterTheme.itemYellow, width: 0.015, in: context)
     default: break
     }
   }
@@ -144,8 +149,56 @@ extension PetOutfitPainter {
           startAngle: .degrees(160), endAngle: .degrees(380), clockwise: false)
         context.stroke(arc, with: .color(color), style: scale.lineWidth(0.05))
       }
+    case .heartAura:
+      for (x, y, size) in Self.scattered {
+        fill(heart(x, y, size), UtterTheme.itemPink, width: 0.015, in: context)
+      }
+    case .petalAura:
+      for (x, y, size) in Self.scattered {
+        for index in 0..<5 {
+          let angle = Double(index) * .pi * 2 / 5 - .pi / 2
+          fill(
+            oval(x + cos(angle) * size * 0.55, y + sin(angle) * size * 0.55, size, size),
+            UtterTheme.itemPink, width: 0.008, in: context)
+        }
+        fill(oval(x, y, size * 0.6, size * 0.6), UtterTheme.itemWhite, width: 0, in: context)
+      }
+    case .moonAura:
+      fill(oval(0.5, 0.48, 1.1, 1.1), UtterTheme.itemYellow, in: context)
+      for (x, y, size) in [(0.12, 0.3, 0.12), (0.9, 0.36, 0.09), (0.8, 0.14, 0.07)] {
+        fill(oval(x, y, size, size), UtterTheme.itemStraw, width: 0, in: context)
+      }
+    case .snowAura:
+      for (x, y, size) in Self.scattered {
+        for index in 0..<3 {
+          let angle = Double(index) * .pi / 3 + .pi / 2
+          let (dx, dy) = (cos(angle) * size * 0.85, sin(angle) * size * 0.85)
+          let points = [(x - dx, y - dy), (x + dx, y + dy)]
+          line(points, UtterTheme.itemBlue, width: 0.035, in: context)
+          line(points, UtterTheme.itemWhite, width: 0.018, in: context)
+        }
+      }
     default: break
     }
+  }
+
+  /// 体のまわりに散らす場所と大きさ
+  private static let scattered = [
+    (0.04, 0.2, 0.08), (0.96, 0.14, 0.08), (0.2, 0.01, 0.06), (0.82, -0.01, 0.055),
+    (0.0, 0.62, 0.06), (0.99, 0.56, 0.07),
+  ]
+
+  private func heart(_ x: Double, _ y: Double, _ size: Double) -> Path {
+    var path = Path()
+    path.move(to: scale.point(x, y + size))
+    path.addCurve(
+      to: scale.point(x, y - size * 0.4), control1: scale.point(x - size * 2, y - size * 0.3),
+      control2: scale.point(x - size * 0.7, y - size * 1.5))
+    path.addCurve(
+      to: scale.point(x, y + size), control1: scale.point(x + size * 0.7, y - size * 1.5),
+      control2: scale.point(x + size * 2, y - size * 0.3))
+    path.closeSubpath()
+    return path
   }
 
   private func star(_ x: Double, _ y: Double, _ radius: Double) -> Path {
