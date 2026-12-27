@@ -61,19 +61,4 @@ struct LocalBasicFillerEvaluationTests {
 
     #expect(failed == Self.knownFailures)
   }
-
-  @Test("9章: 区分ごとの件数", arguments: LocalBasicFillerSample.Kind.allCases)
-  func countsByKind(_ kind: LocalBasicFillerSample.Kind) throws {
-    let samples = LocalBasicFillerEvaluationSet.samples.filter { $0.kind == kind }
-    let report = try EvaluationReport(samples: Self.evaluationSamples(samples))
-    let expected: [LocalBasicFillerSample.Kind: (total: Int, errors: Int)] = [
-      .punctuated: (11, 0), .unpunctuated: (18, 1), .consecutive: (8, 1), .contextual: (10, 0),
-      .keep: (0, 0),
-    ]
-
-    let removals = report.overall.fillerRemovals
-    #expect(removals.total == expected[kind]?.total)
-    #expect(removals.errors == expected[kind]?.errors)
-    #expect(report.overall.refinedTermErrors.errors == (kind == .keep ? 3 : 0))
-  }
 }

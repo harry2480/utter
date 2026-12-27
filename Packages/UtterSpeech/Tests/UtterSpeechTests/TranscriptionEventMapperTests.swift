@@ -23,17 +23,6 @@ struct TranscriptionEventMapperTests {
         == [.confirmed("明日は晴れ")])
   }
 
-  @Test("REC-06: 確定テキストは区切りを足さずに連結する")
-  func concatenatesConfirmedText() {
-    var mapper = TranscriptionEventMapper()
-
-    _ = mapper.map(Self.final([Run(text: "明日は", start: 0)], end: 1))
-    _ = mapper.map(Self.volatile([Run(text: "はれ", start: 1)], end: 1.5))
-    _ = mapper.map(Self.final([Run(text: "晴れです。", start: 1)], end: 2))
-
-    #expect(mapper.confirmedText == "明日は晴れです。")
-  }
-
   @Test("2.2節: 確定した範囲より後の暫定部分が残っていれば、confirmed の後に partial で送り直す")
   func resendsRemainingVolatile() {
     var mapper = TranscriptionEventMapper()

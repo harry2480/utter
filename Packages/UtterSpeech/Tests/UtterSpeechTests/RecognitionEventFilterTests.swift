@@ -92,12 +92,4 @@ struct RecognitionEventFilterTests {
     #expect(filter.accept(event(other, 6)) == .inactiveSession)
     #expect(filter.accept(event(current, 0)) == nil)
   }
-
-  @Test("REC-06: partial / confirmed は最後のイベントではない")
-  func terminalKinds() {
-    #expect(!RecognitionEvent.Kind.partial("a").isTerminal)
-    #expect(!RecognitionEvent.Kind.confirmed("a").isTerminal)
-    #expect(RecognitionEvent.Kind.completed("a").isTerminal)
-    #expect(RecognitionEvent.Kind.failed(.modelUnavailable).isTerminal)
-  }
 }

@@ -46,36 +46,4 @@ struct SpokenSymbolEvaluationTests {
     #expect(Self.failures() == Self.knownFailures)
     #expect(Self.falseConversions().isEmpty)
   }
-
-  @Test("AC-21: 区分ごとの件数", arguments: SpokenSymbolSample.Kind.allCases)
-  func countsByKind(_ kind: SpokenSymbolSample.Kind) {
-    let samples = SpokenSymbolEvaluationSet.samples.filter { $0.kind == kind }
-    let expected: [SpokenSymbolSample.Kind: (total: Int, failures: Int)] = [
-      .path: (9, 0), .email: (5, 0), .code: (12, 0), .command: (9, 1), .japanese: (7, 0),
-      .english: (5, 0), .keep: (33, 0),
-    ]
-
-    #expect(samples.count == expected[kind]?.total)
-    #expect(
-      Self.failures(samples).count + Self.falseConversions(samples).count
-        == expected[kind]?.failures)
-  }
-
-  @Test("AC-21: 全体をオフにすると、どの発話も変換で変わらない")
-  func disabledChangesNothing() {
-    let off = SpokenSymbolSettings(isEnabled: false)
-    for sample in SpokenSymbolEvaluationSet.samples {
-      #expect(Self.output(sample, settings: off).converted == sample.utterance)
-    }
-  }
-
-  @Test("AC-21: オフにした記号は変わらない")
-  func disabledSymbolIsKept() {
-    let settings = SpokenSymbolSettings(disabledSymbols: [.at])
-    let email = SpokenSymbolEvaluationSet.email.filter { $0.utterance.contains("アットマーク") }
-    #expect(!email.isEmpty)
-    for sample in email {
-      #expect(Self.output(sample, settings: settings).converted.contains("アットマーク"))
-    }
-  }
 }

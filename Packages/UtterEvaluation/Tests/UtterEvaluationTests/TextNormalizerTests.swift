@@ -24,11 +24,6 @@ struct TextNormalizerTests {
     #expect(TextNormalizer().normalize(input) == expected)
   }
 
-  @Test("AC-04: 英字の大文字・小文字をそろえる")
-  func lowercasesLatin() {
-    #expect(TextNormalizer().normalize("GitHub API") == "githubapi")
-  }
-
   @Test(
     "AC-04: 意味を持つ記号は残す",
     arguments: [

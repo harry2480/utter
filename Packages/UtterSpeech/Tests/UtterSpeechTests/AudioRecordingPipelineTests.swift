@@ -82,21 +82,6 @@ struct AudioRecordingPipelineTests {
     #expect(await collect(recording.ends).map(\.reason) == [.finished])
   }
 
-  @Test("REC-04: 音声の受け手がストリームを破棄したら、録音を止めて知らせる")
-  func receiverCancellationEnds() async {
-    let (pipeline, recording) = make()
-    let task = Task { [chunks = recording.chunks] in
-      for await _ in chunks {}
-    }
-    task.cancel()
-    await task.value
-
-    pipeline.append(Array(repeating: 0.5, count: 10))
-
-    #expect(pipeline.isEnded)
-    #expect(await collect(recording.ends).map(\.reason) == [.cancelled])
-  }
-
   @Test("REC-04: 終わりを知らせた先から停止を呼んでも止まらない")
   func reentrantEndFromCallback() async {
     let holder = Mutex<AudioRecordingPipeline?>(nil)

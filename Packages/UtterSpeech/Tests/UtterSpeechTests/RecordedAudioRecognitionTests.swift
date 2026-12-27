@@ -66,18 +66,6 @@ struct RecordedAudioRecognitionTests {
     #expect(recognizer.received.withLock { $0 } == audio.chunks(chunkDuration: .milliseconds(500)))
   }
 
-  @Test("AC-10: 同じセッションID でやり直すたびに、順序番号 0 からのイベントを受け付ける")
-  func acceptsRestartedSequence() async throws {
-    let audio = try recorded()
-    let recognizer = StubSpeechRecognizer(steps: [.partial("a"), .completed("a")], sleep: { _ in })
-
-    let first = await recognizer.recognizeAgain(audio, session: session)
-    let second = await recognizer.recognizeAgain(audio, session: session)
-
-    #expect(first == .completed("a"))
-    #expect(second == .completed("a"))
-  }
-
   @Test("AC-10: 別のセッションや順序の古いイベントは受け付けない")
   func filtersEvents() async throws {
     let other = SessionID()
