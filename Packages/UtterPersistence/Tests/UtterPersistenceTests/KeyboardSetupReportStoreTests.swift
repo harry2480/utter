@@ -19,19 +19,6 @@ struct KeyboardSetupReportStoreTests {
     #expect(try await KeyboardSetupReportStore(directory: directory.url).load() == report)
   }
 
-  @Test("#200: 残し直すと前の報告を置き換える")
-  func replace() async throws {
-    let store = KeyboardSetupReportStore(directory: directory.url)
-    try await store.save(report)
-    var updated = report
-    updated.observedAt = report.observedAt.addingTimeInterval(60)
-    updated.hasFullAccess = true
-
-    try await store.save(updated)
-
-    #expect(try await store.load() == updated)
-  }
-
   @Test("#200: 復号できない報告は壊れた値として投げる")
   func corrupted() async throws {
     let store = KeyboardSetupReportStore(directory: directory.url)

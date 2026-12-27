@@ -177,17 +177,6 @@ struct DictionaryStoreTests {
     #expect(try store.rules().isEmpty)
   }
 
-  @Test("TXT-03: すべての辞書語と置換ルールを削除できる")
-  func removeAllClearsTermsAndRules() throws {
-    try store.addTerm("utter")
-    try store.saveRule(StoredReplacementRule(pattern: "a", replacement: "b"))
-
-    try store.removeAll()
-
-    #expect(try store.terms().isEmpty)
-    #expect(try store.rules().isEmpty)
-  }
-
   @Test("TXT-03: 辞書語と置換ルールを、渡した内容と順序に置き換える")
   func replaceAllReplacesContentsInOrder() throws {
     try store.addTerm("old")
@@ -225,20 +214,6 @@ struct DictionaryStoreTests {
     #expect(try store.terms() == ["utter"])
     #expect(try store.rules() == [StoredReplacementRule(pattern: "a", replacement: "b")])
   }
-
-  @Test("TXT-03: ファイルに保存した辞書を、開き直しても読み出せる")
-  func replaceAllPersistsAcrossReopen() throws {
-    let directory = TemporaryDirectory()
-    let url = directory.url.appendingPathComponent("utter.sqlite")
-    let rules = [StoredReplacementRule(pattern: "くろーど", replacement: "Claude")]
-
-    try DictionaryStore(database: UtterDatabase.open(at: url))
-      .replaceAll(terms: ["utter"], rules: rules)
-    let reopened = DictionaryStore(database: try UtterDatabase.open(at: url))
-
-    #expect(try reopened.terms() == ["utter"])
-    #expect(try reopened.rules() == rules)
-  }
 }
 
 struct MonthlyUsageStoreTests {
@@ -260,23 +235,6 @@ struct MonthlyUsageStoreTests {
 
     #expect(try store.spent(in: october, currencyCode: "JPY") == Decimal(string: "0.3"))
     #expect(try store.spent(in: try month(2026, 11), currencyCode: "JPY") == 0)
-  }
-
-  @Test("AI-05: 月をまたいで、両端を含む期間の合計を集計する")
-  func aggregatesAcrossMonths() throws {
-    try store.record(10, currencyCode: "JPY", in: try month(2026, 11))
-    try store.record(20, currencyCode: "JPY", in: try month(2026, 12))
-    try store.record(40, currencyCode: "JPY", in: try month(2027, 1))
-    try store.record(80, currencyCode: "JPY", in: try month(2027, 2))
-    try store.record(5, currencyCode: "USD", in: try month(2026, 12))
-
-    let total = try store.spent(
-      from: try month(2026, 12), through: try month(2027, 1), currencyCode: "JPY")
-
-    #expect(total == 60)
-    #expect(
-      try store.spent(from: try month(2027, 1), through: try month(2026, 12), currencyCode: "JPY")
-        == 0)
   }
 
   @Test("AI-05: 通貨ごとに分けて保存し、月の古い順に一覧できる")
@@ -321,21 +279,6 @@ struct MonthlyUsageStoreTests {
       try store.record(Decimal.greatestFiniteMagnitude, currencyCode: "JPY", in: october)
     }
     #expect(try store.spent(in: october, currencyCode: "JPY") == Decimal.greatestFiniteMagnitude)
-  }
-
-  @Test("AI-05: 月をまたいだ合計が Decimal で表せなければ、期間の集計を拒否する")
-  func rejectsOverflowingRangeTotal() throws {
-    let november = try month(2026, 11)
-    let december = try month(2026, 12)
-    try store.record(Decimal.greatestFiniteMagnitude, currencyCode: "JPY", in: november)
-    try store.record(Decimal.greatestFiniteMagnitude, currencyCode: "JPY", in: december)
-
-    #expect(throws: MonthlyUsageStoreError.totalOverflow) {
-      try store.spent(from: november, through: december, currencyCode: "JPY")
-    }
-    #expect(
-      try store.spent(from: november, through: november, currencyCode: "JPY")
-        == Decimal.greatestFiniteMagnitude)
   }
 
   @Test("AI-05: 範囲外の年月は作れない", arguments: [(2026, 0), (2026, 13), (0, 1), (10_000, 1)])

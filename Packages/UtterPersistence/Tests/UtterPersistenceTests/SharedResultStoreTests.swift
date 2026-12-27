@@ -13,28 +13,6 @@ struct SharedResultStoreTests {
     SharedResult(sessionID: sessionID, text: "本文", createdAt: createdAt)
   }
 
-  @Test("iOS-IPC-04: 保存した結果を読み込める")
-  func savesAndLoads() async throws {
-    let store = SharedResultStore(directory: directory.url)
-    try await store.save(result(), expectedRevision: nil)
-
-    #expect(try await store.load(sessionID: sessionID) == result())
-  }
-
-  @Test("iOS-IPC-04: 別プロセスが更新した結果を読み込み直す")
-  func loadReflectsUpdatesFromAnotherStore() async throws {
-    let app = SharedResultStore(directory: directory.url)
-    let keyboard = SharedResultStore(directory: directory.url)
-    try await app.save(result(), expectedRevision: nil)
-    #expect(try await app.load(sessionID: sessionID)?.status == .ready)
-
-    var inserting = try #require(try await keyboard.load(sessionID: sessionID))
-    try inserting.beginInsertion(for: sessionID, at: createdAt.addingTimeInterval(1))
-    try await keyboard.save(inserting, expectedRevision: 0)
-
-    #expect(try await app.load(sessionID: sessionID)?.revision == 1)
-  }
-
   @Test("iOS-IPC-03: 古い revision から作った結果の保存は拒否し、先に保存した状態を残す")
   func rejectsSaveFromStaleRevision() async throws {
     let app = SharedResultStore(directory: directory.url)

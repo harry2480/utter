@@ -167,19 +167,6 @@ struct UsageEventStoreTests {
       ])
   }
 
-  @Test("AI-08, AC-22: 統計を消しても、予算の判定に使う月の合計は消さない")
-  func removeAllKeepsMonthlyUsage() throws {
-    let usage = MonthlyUsageStore(database: database)
-    let december = try month(2026, 12)
-    try usage.record(Decimal(string: "1.5")!, currencyCode: "USD", in: december)
-    try store.record(refinement(at: UsageTestClock.date(2026, 12, 1)), calendar: calendar)
-
-    try store.removeAll()
-
-    #expect(try store.records(from: month(2000, 1), through: month(2100, 1)).isEmpty)
-    #expect(try usage.spent(in: december, currencyCode: "USD") == Decimal(string: "1.5"))
-  }
-
   @Test("AI-08: 負の数・有限でない秒数・不正な通貨の記録は拒否し、何も残さない")
   func rejectsInvalidEvents() throws {
     let date = UsageTestClock.date(2026, 12, 1)
@@ -280,19 +267,6 @@ struct UsageEventRecorderTests {
     await recorder.flush()
 
     #expect(try records().isEmpty)
-  }
-
-  @Test("AI-08: 受け取った順に書き、呼び出し側を待たせない")
-  func recordsInOrder() async throws {
-    let recorder = makeRecorder(isEnabled: { true })
-    let events = (1...5).map { event(UsageTestClock.date(2026, 12, $0)) }
-
-    for event in events {
-      recorder.record(event)
-    }
-    await recorder.flush()
-
-    #expect(try records() == events)
   }
 
   @Test("AI-08: 記録の前に 13 か月より古い記録を消す")

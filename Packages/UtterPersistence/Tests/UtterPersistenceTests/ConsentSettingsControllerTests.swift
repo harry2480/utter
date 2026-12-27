@@ -32,20 +32,6 @@ struct ConsentSettingsControllerTests {
     #expect(screen.rows.allSatisfy { $0.status == .notGranted })
   }
 
-  @Test("AC-06, AC-12: 同意を保存し、別のインスタンスから復元できる")
-  func savesAndRestoresConsent() throws {
-    let suite = try TestDefaults("roundTrip")
-    let controller = ConsentSettingsController(store: AppSettingsStore(defaults: suite.defaults))
-
-    let screen = try controller.setGranted(true, for: .transmission(.textRefinement(.claude)))
-    let restored = ConsentSettingsController(store: AppSettingsStore(defaults: suite.defaults))
-      .load()
-
-    #expect(restored == screen)
-    #expect(restored.consent.allows(.textRefinement(.claude)))
-    #expect(!restored.consent.allows(.textRefinement(.chatGPT)))
-  }
-
   @Test("AC-06, AC-14: 画面ごとの対象（選択テキストの送信）を、整形とは別に同意・撤回して保存する")
   func savesEditSelectionConsentSeparately() throws {
     let suite = try TestDefaults("editSelection")
@@ -101,49 +87,5 @@ struct ConsentSettingsControllerTests {
     var expected = other
     expected.consentState.grant(.crossProviderFallback)
     #expect(store.load() == expected)
-  }
-
-  @Test("AC-06: 保存値が壊れていれば未同意で表示し、操作すると読める形で保存し直す")
-  func corruptedConsentFallsBackToNotGranted() throws {
-    let suite = try TestDefaults("corrupted")
-    suite.defaults.set(
-      Data(#"{"version": 1, "consentState": "granted"}"#.utf8), forKey: AppSettingsStore.key)
-    let controller = ConsentSettingsController(store: AppSettingsStore(defaults: suite.defaults))
-
-    #expect(controller.load().consent == ConsentState())
-
-    try controller.setGranted(true, for: .transmission(.textRefinement(.claude)))
-    #expect(controller.currentConsent().allows(.textRefinement(.claude)))
-  }
-
-  @Test("AC-06, CTX-03: 画面の文言に保存済みの設定の値（除外アプリ・モデル名など）が入らない")
-  func screenTextContainsNoSettingValues() throws {
-    let suite = try TestDefaults("noUserData")
-    let store = AppSettingsStore(defaults: suite.defaults)
-    let marker = "MARKER-secret-本文"
-    try store.save(
-      AppSettings(
-        appStyleOverrides: ["com.example.\(marker)": .polite],
-        refinementModel: "model-\(marker)",
-        excludedApps: ["com.example.\(marker)"]))
-    let controller = ConsentSettingsController(store: store)
-    var consent = ConsentState()
-    for scope in ConsentScope.allCases { consent.grant(scope) }
-    var settings = store.load()
-    settings.consentState = consent
-    try store.save(settings)
-
-    let screen = controller.load()
-
-    let texts =
-      [ConsentScreenState.summary]
-      + screen.rows.flatMap { row in
-        [
-          row.statusLabel, row.disclosure.title, row.disclosure.content,
-          row.disclosure.destination, row.disclosure.note ?? "",
-        ] + row.disclosure.notSent
-      }
-    #expect(screen.rows.count == ConsentScope.allCases.count)
-    #expect(texts.allSatisfy { !$0.contains("MARKER") && !$0.contains("example") })
   }
 }

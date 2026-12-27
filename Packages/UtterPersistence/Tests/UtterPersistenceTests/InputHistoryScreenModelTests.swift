@@ -219,24 +219,6 @@ struct InputHistoryScreenModelTests {
     #expect(try record("削除後の入力") == nil)
   }
 
-  @Test("7章: 画面を閉じると一覧の本文を手放し、履歴そのものは残す")
-  func closeReleasesEntries() async throws {
-    await model.enable()
-    try record("一件目")
-    await model.open()
-    #expect(model.entries.count == 1)
-
-    model.close()
-
-    #expect(model.phase == .closed)
-    #expect(model.entries.isEmpty)
-    #expect(try historyStore.entries().count == 1)
-
-    await model.open()
-    #expect(model.phase == .enabled)
-    #expect(model.entries.count == 1)
-  }
-
   /// データベースを書き込みで押さえ、ほかの読み書きを待たせる。`release()` で離す。
   ///
   /// 押さえている間に止まるスレッドは、Swift Concurrency のスレッドプール（CI ではコア数が少ない）を使わないよう

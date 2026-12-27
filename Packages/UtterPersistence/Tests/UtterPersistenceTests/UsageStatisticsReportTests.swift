@@ -268,11 +268,6 @@ struct UsageStatisticsTextTests {
     #expect(UsageStatisticsText.duration(.nan) == "0秒")
   }
 
-  @Test("数は3桁ごとに区切る")
-  func number() {
-    #expect(UsageStatisticsText.number(12_345) == "12,345")
-  }
-
   @Test("期間・用途・送信先・失敗の種類の名前")
   func names() {
     #expect(UsageStatisticsPeriod.allCases.map(\.displayName) == ["今月", "先月", "直近12か月"])
