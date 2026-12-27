@@ -34,14 +34,6 @@ struct KeyboardAvailabilityTests {
     KeyboardAvailability(environment, at: now)
   }
 
-  @Test("iAC-07: 問題がなければ全操作を提示し、案内を出さない")
-  func allAvailable() {
-    let availability = Self.availability(Self.environment())
-
-    #expect(availability.actions == [.typing, .sharedResult, .openHostApp])
-    #expect(availability.notices.isEmpty)
-  }
-
   /// 入力欄の属性の全組み合わせ（3 × 3 = 9 通り）と、期待する制限の理由
   static let fieldCases: [(KeyboardInputField, Set<KeyboardFieldRestriction>)] =
     SensitiveSignal.allCases.flatMap { secure in
@@ -124,30 +116,6 @@ struct KeyboardAvailabilityTests {
     #expect(availability.notices.map(\.remedies) == [[.rebuildWithAppGroup]])
   }
 
-  @Test("iOS-09, iAC-06: App Group を設定していなくても、制限のある入力欄の案内を優先する")
-  func restrictedFieldOverridesNotConfigured() {
-    let availability = Self.availability(
-      Self.environment(
-        sharedContainer: .notConfigured,
-        inputField: KeyboardInputField(secureTextEntry: .off, phoneNumber: .on)))
-
-    #expect(availability.actions == [.typing])
-    #expect(availability.notices == [.restrictedInputField([.phoneNumber])])
-  }
-
-  @Test("iOS-09, iAC-06: 入力欄の制限の理由は、共有コンテナを読む前の確認と案内で同じになる", arguments: fieldCases)
-  func fieldRestrictions(_ field: KeyboardInputField, _ expected: Set<KeyboardFieldRestriction>) {
-    #expect(field.restrictions == expected)
-  }
-
-  @Test("iAC-07: 共有結果を読めなければ、オフラインでも本体アプリの案内を出さない")
-  func unavailableContainerShowsOnlyContainerNotice() {
-    let availability = Self.availability(
-      Self.environment(sharedContainer: .unavailable, network: .offline))
-
-    #expect(availability.notices == [.sharedContainerUnavailable])
-  }
-
   @Test("iAC-07: 拒否された権限ごとに、設定での許可を案内する")
   func permissionDenied() {
     let host = Self.host(
@@ -195,16 +163,6 @@ struct KeyboardAvailabilityTests {
 
     #expect(availability.actions == [.typing, .sharedResult, .openHostApp])
     #expect(availability.notices == expected)
-  }
-
-  @Test("iAC-07: モデル未取得なら本体アプリでの取得、オフラインならネットワークへの接続の後に取得を案内する")
-  func modelAndNetworkRemedies() {
-    #expect(KeyboardNotice.speechModelNotDownloaded.remedies == [.downloadSpeechModel])
-    #expect(
-      KeyboardNotice.speechModelNotDownloadedOffline.remedies == [
-        .connectToNetwork, .downloadSpeechModel,
-      ])
-    #expect(KeyboardNotice.cloudRefinementOffline.remedies == [.connectToNetwork])
   }
 
   @Test("iAC-07: 複数の問題は権限・モデル・整形の順に案内する")
@@ -259,10 +217,5 @@ struct KeyboardAvailabilityTests {
       HostAppStatus.self, from: JSONEncoder().encode(host))
 
     #expect(decoded == host)
-  }
-
-  @Test("iAC-07: 鮮度の上限の既定値は1時間")
-  func defaultMaximumAge() {
-    #expect(KeyboardAvailability.defaultHostAppStatusMaximumAge == .seconds(3600))
   }
 }

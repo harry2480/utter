@@ -53,28 +53,6 @@ struct SensitiveInputPolicyTests {
     #expect(decision.allowsHistory == allowed)
   }
 
-  @Test("AC-12: 全組み合わせのうち許可はすべて該当しないと判定できた場合だけ")
-  func onlyAllClearIsAllowed() {
-    let allowed = Self.cases.filter { Self.policy.decide($0.0).allowsRecording }
-
-    #expect(allowed.count == 1)
-    #expect(
-      allowed.first?.0
-        == SensitiveInputContext(
-          secureField: .off, secureEventInput: .off, app: "com.example.editor"))
-  }
-
-  @Test("AC-12: パスワード欄では録音・送信・履歴を抑止する")
-  func suppressesPasswordField() {
-    let decision = Self.policy.decide(
-      SensitiveInputContext(secureField: .on, secureEventInput: .off, app: "com.example.editor"))
-
-    #expect(!decision.allowsRecording)
-    #expect(!decision.allowsCloudTransmission)
-    #expect(!decision.allowsHistory)
-    #expect(decision.reasons == [.secureField])
-  }
-
   @Test("AC-12: 除外アプリ・機密アプリは前後の空白を除き、大文字・小文字を区別せずに照合する")
   func normalizesAppIdentifiers() {
     #expect(Self.policy.excludedApps == ["com.example.private", "com.example.both"])

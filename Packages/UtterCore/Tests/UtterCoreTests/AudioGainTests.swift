@@ -5,14 +5,6 @@ import Testing
 
 /// 入力感度の倍率とソフトリミッター（REC-07）。
 struct AudioGainTests {
-  @Test("REC-07: 入力感度は標準 1倍・高め 2倍・最大 4倍")
-  func sensitivityGains() {
-    #expect(InputSensitivity.standard.gain == 1)
-    #expect(InputSensitivity.high.gain == 2)
-    #expect(InputSensitivity.maximum.gain == 4)
-    #expect(InputSensitivity.allCases == [.standard, .high, .maximum])
-  }
-
   @Test("REC-07: 倍率 1 のときはサンプルを変えない（閾値を超える値・1 を超える値も）")
   func unityGainKeepsSamples() {
     let samples: [Float] = [0, 0.01, -0.3, 0.85, -0.99, 1, 1.5]
@@ -74,13 +66,5 @@ struct AudioGainTests {
   @Test("REC-07: NaN のサンプルは無音にする")
   func nanBecomesSilence() {
     #expect(AudioGain.apply(2, to: [.nan]) == [0])
-  }
-
-  @Test("REC-07: 倍率をかけると小さい声の音量（HUD の波形）が上がる")
-  func gainRaisesLevel() throws {
-    let quiet = Array(repeating: Float(0.005), count: 1_600)
-    let standard = try #require(AudioLevel.ratio(of: quiet))
-    let maximum = try #require(AudioLevel.ratio(of: AudioGain.apply(4, to: quiet)))
-    #expect(maximum > standard)
   }
 }

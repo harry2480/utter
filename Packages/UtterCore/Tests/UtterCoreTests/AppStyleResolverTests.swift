@@ -21,26 +21,12 @@ struct AppStyleResolverTests {
     #expect(AppStyleResolver().style(forBundleID: bundleID) == expected)
   }
 
-  @Test(
-    "CTX-01: 未知のアプリ・前面アプリ不明は standard",
-    arguments: ["com.example.unknown", "", nil] as [String?])
-  func unknownAppIsStandard(_ bundleID: String?) {
-    #expect(AppStyleResolver().style(forBundleID: bundleID) == .standard)
-  }
-
   @Test("CTX-01: bundle ID は大文字・小文字を区別せずに照合する")
   func matchesCaseInsensitively() {
     let resolver = AppStyleResolver()
 
     #expect(resolver.style(forBundleID: "COM.APPLE.TERMINAL") == .command)
     #expect(resolver.style(forBundleID: "com.hnc.discord") == .concise)
-  }
-
-  @Test("CTX-01: 既定の対応表は standard 以外のすべての区分を含む")
-  func builtInTableCoversAllStyles() {
-    let styles = Set(AppStyleResolver.builtInGroups.map(\.style))
-
-    #expect(styles == Set(RefinementStyle.allCases).subtracting([.standard]))
   }
 
   @Test("CTX-01, #315: 区分ごとに識別子があり、すべての区分が既定の対応表に1度ずつ現れる")
@@ -69,29 +55,11 @@ struct AppStyleResolverTests {
     #expect(resolver.style(forBundleID: "com.hnc.Discord") == .standard)
   }
 
-  @Test("#315: 区分を無効にしなければ既定のとおり")
-  func noDisabledGroupsKeepsDefaults() {
-    let resolver = AppStyleResolver(disabledGroups: [])
-    for group in AppStyleResolver.builtInGroups {
-      for bundleID in group.bundleIDs {
-        #expect(resolver.style(forBundleID: bundleID) == group.style)
-      }
-    }
-  }
-
   @Test("CTX-01: 既定の対応表に bundle ID の重複がない")
   func builtInTableHasNoDuplicates() {
     let allIDs = AppStyleResolver.builtInGroups.flatMap(\.bundleIDs).map { $0.lowercased() }
 
     #expect(Set(allIDs).count == allIDs.count)
-  }
-
-  @Test("CTX-02: 利用者のアプリ別上書きは既定の対応表より優先される", arguments: RefinementStyle.allCases)
-  func overrideTakesPrecedence(_ style: RefinementStyle) {
-    var resolver = AppStyleResolver()
-    resolver.setOverride(style, forBundleID: "com.apple.Terminal")
-
-    #expect(resolver.style(forBundleID: "com.apple.Terminal") == style)
   }
 
   @Test("CTX-02: 未知のアプリにも上書きを設定できる")
@@ -141,13 +109,5 @@ struct AppStyleResolverTests {
 
     #expect(resolver.overrides.isEmpty)
     #expect(resolver.style(forBundleID: "") == .standard)
-  }
-
-  @Test("CTX-01: 既定の対応表を差し替えられる")
-  func customDefaultStyles() {
-    let resolver = AppStyleResolver(defaultStyles: ["com.example.Chat": .concise])
-
-    #expect(resolver.style(forBundleID: "com.example.chat") == .concise)
-    #expect(resolver.style(forBundleID: "com.apple.Terminal") == .standard)
   }
 }

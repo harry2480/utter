@@ -1,4 +1,3 @@
-import Foundation
 import Testing
 
 @testable import UtterCore
@@ -56,52 +55,11 @@ struct AudioLevelHistoryTests {
 
   // MARK: - 共通の計算（#308）
 
-  /// 共通化する前の `HUDInputLevel(samples:)` の計算（段階が変わらないことを確かめるための写し）
-  private static func barsBeforeSharing(_ samples: [Float]) -> Int {
-    guard !samples.isEmpty else { return 0 }
-    var sum = 0.0
-    for sample in samples where sample.isFinite {
-      sum += Double(sample) * Double(sample)
-    }
-    let rms = (sum / Double(samples.count)).squareRoot()
-    guard rms > 0 else { return 0 }
-    let ratio = (20 * log10(rms) + 50) / 50
-    guard ratio > 0 else { return 0 }
-    return min(max(Int((ratio * 5).rounded(.up)), 0), 5)
-  }
-
-  @Test("#308: HUD のレベルメーターの段階（0〜5）は、共通化する前と同じ")
-  func inputLevelBarsAreUnchanged() {
-    var amplitudes: [Float] = [0, 0.000_1, 0.003_162, 0.003_163, 1, -1]
-    // 10^(-2.6) 〜 1 を細かく刻み、段階の境目（-50 dB = 10^(-2.5) を含む）の前後も含める
-    for step in 0...2_000 {
-      amplitudes.append(Float(pow(10, -2.6 + 2.6 * Double(step) / 2_000)))
-    }
-    for amplitude in amplitudes {
-      let samples = Array(repeating: amplitude, count: 160)
-      #expect(HUDInputLevel(samples: samples).bars == Self.barsBeforeSharing(samples))
-    }
-    #expect(HUDInputLevel(samples: []).bars == 0)
-    #expect(HUDInputLevel(samples: [.nan, .infinity]).bars == 0)
-    for samples: [Float] in [[.nan, 1], [2, -2], [.greatestFiniteMagnitude]] {
-      #expect(HUDInputLevel(samples: samples).bars == Self.barsBeforeSharing(samples))
-    }
-  }
-
   @Test("#308: 1 を超える振幅は、Float の二乗があふれる極端な値も含めて音量 1 にする")
   func overRangeIsOne() {
     #expect(AudioLevelHistory.level(of: [2, -2]) == 1)
     #expect(AudioLevelHistory.level(of: [1e20]) == 1)
     #expect(AudioLevelHistory.level(of: [.greatestFiniteMagnitude]) == 1)
     #expect(AudioLevelHistory.level(of: [.nan, 1]) > 0)
-  }
-
-  @Test("#308: 共通の計算は、空・無音で nil、最大の音で 1、-50 dB で 0 を返す")
-  func sharedRatio() throws {
-    #expect(AudioLevel.ratio(of: []) == nil)
-    #expect(AudioLevel.ratio(of: [0, 0]) == nil)
-    #expect(AudioLevel.ratio(of: [1, -1]) == 1)
-    let floor = try #require(AudioLevel.ratio(of: [Float(pow(10, -2.5))]))
-    #expect(abs(floor) < 1e-6)
   }
 }

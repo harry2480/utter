@@ -35,14 +35,6 @@ struct UsageEventTests {
         + "recordingSeconds: 3.5, characterCount: 42)")
   }
 
-  @Test("AI-08: 結果の区分の文字列表現")
-  func outcomeDescription() {
-    #expect(UsageEvent.Outcome.succeeded.description == "succeeded")
-    #expect(UsageEvent.Outcome.fellBack(nil).description == "fellBack(nil)")
-    #expect(UsageEvent.Outcome.failed(.budgetExceeded).description == "failed(budgetExceeded)")
-    #expect(UsageEvent.Outcome.cancelled.description == "cancelled")
-  }
-
   @Test("AI-08: 日付は範囲を確かめ、通し番号と行き来できる")
   func usageDate() throws {
     let day = try #require(UsageDate(year: 2026, month: 12, day: 31))

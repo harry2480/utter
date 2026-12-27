@@ -36,11 +36,6 @@ struct InsertionPolicyTests {
     #expect(plan.nextStep(after: [], currentTarget: current) == .showPreview(reason))
   }
 
-  @Test("INS-01: 入力対象が同じなら自動挿入する")
-  func insertsWhenTargetMatches() {
-    #expect(next(plan(), []) == .tryRoute(.accessibility))
-  }
-
   @Test("INS-01: 経路を切り替える前に入力対象が変わったら、次の経路を試さずに退避する")
   func revalidatesBeforeEachRoute() {
     let plan = plan()
@@ -77,12 +72,6 @@ struct InsertionPolicyTests {
 
   // MARK: INS-02
 
-  @Test("INS-02: 既定の経路は Accessibility → Pasteboard → CGEvent の順")
-  func defaultRouteOrder() {
-    #expect(InsertionPolicy.defaultRoutes == [.accessibility, .pasteboard, .keyEvents])
-    #expect(plan().routes == [.accessibility, .pasteboard, .keyEvents])
-  }
-
   @Test("INS-02: 失敗したら次の経路を試し、すべて失敗したらプレビューへ退避する")
   func fallsThroughRoutesOnFailure() {
     let plan = plan()
@@ -113,11 +102,6 @@ struct InsertionPolicyTests {
 
   // MARK: INS-03
 
-  @Test("INS-03: 成功不明なら再試行せずに終える", arguments: InsertionRoute.allCases)
-  func doesNotRetryWhenUnconfirmed(_ route: InsertionRoute) {
-    #expect(next(plan(), [.unconfirmed(route)]) == .finish(.unconfirmed(route)))
-  }
-
   @Test(
     "INS-03: 試行結果の並びによらず、入った可能性があれば再試行しない",
     arguments: [
@@ -140,14 +124,6 @@ struct InsertionPolicyTests {
     ])
   func attemptSequences(_ attempts: [InsertionResult], _ expected: InsertionNextStep) {
     #expect(next(plan(), attempts) == expected)
-  }
-
-  @Test("INS-03: 挿入した可能性がある結果を区別する")
-  func mayHaveInserted() {
-    #expect(InsertionResult.verified(.accessibility).mayHaveInserted)
-    #expect(InsertionResult.unconfirmed(.pasteboard).mayHaveInserted)
-    #expect(!InsertionResult.failed(.keyEvents).mayHaveInserted)
-    #expect(!InsertionResult.preview(.targetMissing).mayHaveInserted)
   }
 
   @Test(

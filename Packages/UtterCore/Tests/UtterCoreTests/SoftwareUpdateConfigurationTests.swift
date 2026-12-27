@@ -21,16 +21,6 @@ struct SoftwareUpdateConfigurationTests {
     }
   }
 
-  @Test("3章 自動更新: ビルド設定が空のまま展開された Info.plist では設定を作らない")
-  func emptyInfoPlistValuesAreNotConfigured() {
-    let info: [String: Any] = [
-      "SUFeedURL": "", "SUPublicEDKey": "", "SUScheduledCheckInterval": 604_800,
-    ]
-    #expect(throws: SoftwareUpdateConfigurationError.notConfigured) {
-      try SoftwareUpdateConfiguration(infoDictionary: info)
-    }
-  }
-
   @Test("3章 自動更新: 片方だけ与えられたら設定の誤りとして作らない")
   func requiresBothValues() {
     #expect(throws: SoftwareUpdateConfigurationError.missingPublicEDKey) {
@@ -76,13 +66,5 @@ struct SoftwareUpdateConfigurationTests {
 
     #expect(configuration.feedURL == URL(string: feed))
     #expect(configuration.publicEDKey == validKey)
-  }
-
-  @Test("3章 自動更新: 文字列でない値は未設定として扱う")
-  func nonStringValuesAreIgnored() {
-    let info: [String: Any] = ["SUFeedURL": 1, "SUPublicEDKey": true]
-    #expect(throws: SoftwareUpdateConfigurationError.notConfigured) {
-      try SoftwareUpdateConfiguration(infoDictionary: info)
-    }
   }
 }

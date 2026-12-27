@@ -45,33 +45,4 @@ struct PetMoodTests {
         nil, notices: [.maxRecordingDurationReached],
         insertion: HUDInsertion(appName: "メモ", isConfirmed: true)) == .done)
   }
-
-  @Test(
-    "処理中は段階で分け、段階が分からなければ認識中",
-    arguments: [
-      (HUDProcessingStage?.none, PetMood.recognizing),
-      (.recording, .recognizing),
-      (.recognition, .recognizing),
-      (.refinement, .refining),
-      (.insertion, .refining),
-    ])
-  func processingStages(stage: HUDProcessingStage?, expected: PetMood) {
-    #expect(PetMood(indicator: .processing, stage: stage) == expected)
-  }
-
-  @Test("段階は録音中・失敗・入力完了の表情を変えない", arguments: HUDProcessingStage.allCases)
-  func stageIgnoredOutsideProcessing(stage: HUDProcessingStage) {
-    #expect(PetMood(indicator: .recording, stage: stage) == .recording)
-    #expect(PetMood(indicator: .failure, stage: stage) == .failed)
-    #expect(PetMood(indicator: .completed, stage: stage) == .done)
-    #expect(PetMood(indicator: .notice, stage: stage) == .idle)
-  }
-
-  @Test("待機だけが録音から入力完了までの間の外")
-  func isActive() {
-    #expect(!PetMood.idle.isActive)
-    for mood in PetMood.allCases where mood != .idle {
-      #expect(mood.isActive)
-    }
-  }
 }

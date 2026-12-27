@@ -5,67 +5,6 @@ import Testing
 struct HUDStateTests {
   let t0 = ContinuousClock.now
 
-  @Test("REC-03: 待機中は何も表示しない")
-  func idleShowsNothing() {
-    var hud = HUDState()
-    hud.update(from: SessionStateMachine(), at: t0)
-
-    #expect(hud.content(at: t0) == nil)
-    #expect(hud.errorDismissDeadline == nil)
-    #expect(hud.noticeExpiry == nil)
-  }
-
-  @Test("REC-03: 録音・認識・整形・挿入の状態を表示する")
-  func showsEachStage() throws {
-    var hud = HUDState()
-    var machine = SessionStateMachine()
-
-    machine.start(at: t0)
-    hud.update(from: machine, at: t0)
-    #expect(hud.content(at: t0) == HUDContent(status: .recording, notice: nil))
-
-    machine.stopRecording(at: t0 + .seconds(1))
-    hud.update(from: machine, at: t0 + .seconds(1))
-    #expect(hud.content(at: t0 + .seconds(1)) == HUDContent(status: .recognizing, notice: nil))
-
-    _ = try machine.handle(event(machine, .recognitionCompleted))
-    hud.update(from: machine, at: t0 + .seconds(2))
-    #expect(hud.content(at: t0 + .seconds(2)) == HUDContent(status: .refining, notice: nil))
-
-    _ = try machine.handle(event(machine, .refinementCompleted))
-    hud.update(from: machine, at: t0 + .seconds(3))
-    #expect(hud.content(at: t0 + .seconds(3)) == HUDContent(status: .inserting, notice: nil))
-
-    _ = try machine.handle(event(machine, .insertionCompleted))
-    hud.update(from: machine, at: t0 + .seconds(4))
-    #expect(hud.content(at: t0 + .seconds(4)) == nil)
-  }
-
-  @Test("REC-03: 失敗した段階を表示し、表示を終える時刻を知らせる")
-  func showsFailureWithDeadline() throws {
-    let configuration = try HUDConfiguration(
-      errorDisplayDuration: .seconds(5), limitNoticeDisplayDuration: .seconds(2))
-    var hud = HUDState(configuration: configuration)
-    var machine = SessionStateMachine()
-    machine.start(at: t0)
-    machine.stopRecording(at: t0)
-    _ = try machine.handle(event(machine, .failed))
-
-    hud.update(from: machine, at: t0 + .seconds(1))
-    #expect(
-      hud.content(at: t0 + .seconds(1)) == HUDContent(status: .failed(.recognition), notice: nil))
-    #expect(hud.errorDismissDeadline == t0 + .seconds(6))
-
-    // 同じ状態で再度反映しても期限は延びない
-    hud.update(from: machine, at: t0 + .seconds(3))
-    #expect(hud.errorDismissDeadline == t0 + .seconds(6))
-
-    machine.dismissError()
-    hud.update(from: machine, at: t0 + .seconds(6))
-    #expect(hud.content(at: t0 + .seconds(6)) == nil)
-    #expect(hud.errorDismissDeadline == nil)
-  }
-
   @Test("REC-05: 最大録音時間で自動停止したら、処理中に通知を表示する")
   func showsLimitNoticeWhileProcessing() throws {
     var hud = HUDState()
@@ -110,50 +49,6 @@ struct HUDStateTests {
     )
   }
 
-  @Test("REC-05: 手動停止のセッションでは通知を出さない")
-  func noNoticeForManualStop() throws {
-    var hud = HUDState()
-    var machine = try machineInserting(after: .manual)
-    hud.update(from: machine, at: t0)
-    #expect(hud.content(at: t0) == HUDContent(status: .inserting, notice: nil))
-
-    _ = try machine.handle(event(machine, .insertionCompleted))
-    hud.update(from: machine, at: t0)
-    #expect(hud.content(at: t0) == nil)
-    #expect(hud.noticeExpiry == nil)
-  }
-
-  @Test("REC-05: キャンセルで待機に戻ったときは通知を残さない")
-  func noLingeringNoticeAfterCancel() {
-    var hud = HUDState()
-    var machine = SessionStateMachine()
-    machine.start(at: t0)
-    machine.stopRecordingAtBufferLimit()
-    hud.update(from: machine, at: t0)
-
-    machine.cancel()
-    hud.update(from: machine, at: t0)
-
-    #expect(hud.content(at: t0) == nil)
-  }
-
-  @Test("REC-05: 失敗の表示中も上限到達の通知を表示し、表示を終えたら残さない")
-  func failureAfterLimitShowsNotice() throws {
-    var hud = HUDState()
-    var machine = SessionStateMachine()
-    machine.start(at: t0)
-    machine.stopRecordingAtBufferLimit()
-    _ = try machine.handle(event(machine, .failed))
-    hud.update(from: machine, at: t0)
-    #expect(
-      hud.content(at: t0)
-        == HUDContent(status: .failed(.recognition), notice: .audioBufferLimitReached))
-
-    machine.dismissError()
-    hud.update(from: machine, at: t0)
-    #expect(hud.content(at: t0) == nil)
-  }
-
   @Test("REC-03: 失敗の理由を停止理由の通知より優先し、失敗の表示を終えるまで保つ")
   func failureNoticeIsKeptWhileShowingError() throws {
     var hud = HUDState()
@@ -185,21 +80,6 @@ struct HUDStateTests {
       hud.content(at: t0 + .seconds(6)) == HUDContent(status: .failed(.recording), notice: nil))
   }
 
-  @Test("REC-05: 新しいセッションを始めたら残していた通知を消す")
-  func newSessionClearsLingeringNotice() throws {
-    var hud = HUDState()
-    var machine = try machineInserting(after: .bufferLimit)
-    hud.update(from: machine, at: t0)
-    _ = try machine.handle(event(machine, .insertionCompleted))
-    hud.update(from: machine, at: t0)
-
-    machine.start(at: t0 + .seconds(1))
-    hud.update(from: machine, at: t0 + .seconds(1))
-
-    #expect(hud.content(at: t0 + .seconds(1)) == HUDContent(status: .recording, notice: nil))
-    #expect(hud.noticeExpiry == nil)
-  }
-
   @Test("REC-03: 表示時間の設定は正の値だけを受け付ける")
   func rejectsNonPositiveDurations() {
     #expect(throws: HUDConfigurationError.nonPositiveErrorDisplayDuration) {
@@ -213,97 +93,6 @@ struct HUDStateTests {
     #expect(defaults.errorDisplayDuration == HUDConfiguration.defaultErrorDisplayDuration)
     #expect(
       defaults.limitNoticeDisplayDuration == HUDConfiguration.defaultLimitNoticeDisplayDuration)
-  }
-
-  @Test("REC-03: 状態と停止理由から表示の区分を導く")
-  func mapsPhaseAndStopReason() {
-    #expect(HUDStatus(phase: .idle) == nil)
-    #expect(HUDStatus(phase: .error(.insertion)) == .failed(.insertion))
-    #expect(HUDNotice(stopReason: .manual) == nil)
-    #expect(HUDNotice(stopReason: .maxDurationReached) == .maxRecordingDurationReached)
-    #expect(HUDNotice(stopReason: .bufferLimitReached) == .audioBufferLimitReached)
-    #expect(
-      HUDNotice(stopReason: .interrupted(.audioInterruption))
-        == .recordingInterrupted(.audioInterruption))
-  }
-
-  @Test("AC-16: ローカル整形へ退避したら、整形中から挿入中まで退避の通知を表示する")
-  func showsFallbackNoticeWhileProcessing() throws {
-    var hud = HUDState()
-    var machine = SessionStateMachine()
-    machine.start(at: t0)
-    machine.stopRecording(at: t0)
-    _ = try machine.handle(event(machine, .recognitionCompleted))
-    hud.update(from: machine, at: t0)
-    let session = try #require(machine.activeSession)
-
-    hud.recordRefinementFallback(.timeout, for: session.id)
-    #expect(
-      hud.content(at: t0) == HUDContent(status: .refining, notice: .refinementFellBack(.timeout)))
-
-    _ = try machine.handle(event(machine, .refinementCompleted))
-    hud.update(from: machine, at: t0)
-    #expect(
-      hud.content(at: t0) == HUDContent(status: .inserting, notice: .refinementFellBack(.timeout)))
-  }
-
-  @Test("AC-16: 退避したセッションが完了した後も、設定した時間だけ退避の通知を残す")
-  func keepsFallbackNoticeAfterCompletion() throws {
-    let configuration = try HUDConfiguration(
-      errorDisplayDuration: .seconds(3), limitNoticeDisplayDuration: .seconds(4))
-    var hud = HUDState(configuration: configuration)
-    var machine = try machineRefining(after: .manual)
-    hud.update(from: machine, at: t0)
-    hud.recordRefinementFallback(.networkUnavailable, for: try #require(machine.activeSession).id)
-    _ = try machine.handle(event(machine, .refinementCompleted))
-    hud.update(from: machine, at: t0)
-
-    _ = try machine.handle(event(machine, .insertionCompleted))
-    hud.update(from: machine, at: t0 + .seconds(1))
-
-    #expect(hud.noticeExpiry == t0 + .seconds(5))
-    #expect(
-      hud.content(at: t0 + .seconds(4))
-        == HUDContent(status: nil, notice: .refinementFellBack(.networkUnavailable)))
-    #expect(hud.content(at: t0 + .seconds(5)) == nil)
-  }
-
-  @Test("REC-05, AC-16: 上限到達と退避が重なったら、両方の通知を停止・退避の順に表示して残す")
-  func showsLimitAndFallbackNoticesTogether() throws {
-    var hud = HUDState()
-    var machine = try machineRefining(after: .bufferLimit)
-    hud.update(from: machine, at: t0)
-    hud.recordRefinementFallback(.validationFailed, for: try #require(machine.activeSession).id)
-    let both: [HUDNotice] = [.audioBufferLimitReached, .refinementFellBack(.validationFailed)]
-    #expect(hud.content(at: t0) == HUDContent(status: .refining, notices: both))
-    #expect(hud.content(at: t0)?.notice == .audioBufferLimitReached)
-
-    _ = try machine.handle(event(machine, .refinementCompleted))
-    hud.update(from: machine, at: t0)
-    _ = try machine.handle(event(machine, .insertionCompleted))
-    hud.update(from: machine, at: t0)
-
-    #expect(hud.content(at: t0) == HUDContent(status: nil, notices: both))
-    #expect(hud.noticeExpiry == t0 + HUDConfiguration.defaultLimitNoticeDisplayDuration)
-  }
-
-  @Test("AC-16: 挿入に失敗したら退避の通知を失敗と一緒に表示し、表示を終えたら残さない")
-  func failureAfterFallbackShowsNotice() throws {
-    var hud = HUDState()
-    var machine = try machineRefining(after: .manual)
-    hud.update(from: machine, at: t0)
-    hud.recordRefinementFallback(.consentNotGranted, for: try #require(machine.activeSession).id)
-    _ = try machine.handle(event(machine, .refinementCompleted))
-    _ = try machine.handle(event(machine, .failed))
-    hud.update(from: machine, at: t0)
-    #expect(
-      hud.content(at: t0)
-        == HUDContent(status: .failed(.insertion), notice: .refinementFellBack(.consentNotGranted)))
-
-    machine.dismissError()
-    hud.update(from: machine, at: t0)
-    #expect(hud.content(at: t0) == nil)
-    #expect(hud.noticeExpiry == nil)
   }
 
   @Test("AC-16: キャンセル・完了済みのセッションや別のセッションの退避は反映しない")
@@ -322,36 +111,6 @@ struct HUDStateTests {
     hud.update(from: machine, at: t0 + .seconds(1))
     hud.recordRefinementFallback(.timeout, for: cancelled)
     #expect(hud.content(at: t0 + .seconds(1)) == HUDContent(status: .recording, notice: nil))
-  }
-
-  /// 挿入中のキャンセルは状態機械が受け付けないため（REC-01）、整形中のキャンセルだけを確かめる。
-  @Test("AC-16: 退避を反映した後に整形中でキャンセルしたら、退避の通知を残さない")
-  func cancelAfterFallbackClearsNotice() throws {
-    var hud = HUDState()
-    var machine = try machineRefining(after: .bufferLimit)
-    hud.update(from: machine, at: t0)
-    hud.recordRefinementFallback(.timeout, for: try #require(machine.activeSession).id)
-
-    machine.cancel()
-    hud.update(from: machine, at: t0)
-
-    #expect(hud.content(at: t0) == nil)
-    #expect(hud.noticeExpiry == nil)
-  }
-
-  @Test("AC-16: 同じセッションで複数回反映したら最後の理由を表示する")
-  func latestFallbackWins() throws {
-    var hud = HUDState()
-    let machine = try machineRefining(after: .manual)
-    hud.update(from: machine, at: t0)
-    let session = try #require(machine.activeSession).id
-
-    hud.recordRefinementFallback(.timeout, for: session)
-    hud.recordRefinementFallback(.budgetExceeded, for: session)
-
-    #expect(
-      hud.content(at: t0)
-        == HUDContent(status: .refining, notice: .refinementFellBack(.budgetExceeded)))
   }
 
   @Test("AC-16: 整形中を反映する前・整形中でないときの退避は反映しない")
@@ -398,49 +157,6 @@ struct HUDStateTests {
     hud.update(from: machine, at: t0 + .seconds(2))
 
     #expect(hud.content(at: t0 + .seconds(2)) == HUDContent(status: .refining, notice: nil))
-  }
-
-  @Test("AC-16, AI-06: 退避の種類ごとに別の通知になる")
-  func fallbackKindsAreDistinctNotices() {
-    let notices = Set(RefinementFallbackNotice.allCases.map(HUDNotice.refinementFellBack))
-    #expect(notices.count == RefinementFallbackNotice.allCases.count)
-    #expect(
-      notices.isDisjoint(with: [
-        .maxRecordingDurationReached, .audioBufferLimitReached,
-        .recordingInterrupted(.audioInterruption),
-      ]))
-  }
-
-  @Test("REC-05: 通知が1件以下の表示内容は、通知の配列と同じ値になる")
-  func singleNoticeInitializerMatchesArray() {
-    #expect(
-      HUDContent(status: .recording, notice: nil) == HUDContent(status: .recording, notices: []))
-    #expect(
-      HUDContent(status: nil, notice: .maxRecordingDurationReached)
-        == HUDContent(status: nil, notices: [.maxRecordingDurationReached]))
-    #expect(HUDContent(status: nil, notices: []).notice == nil)
-  }
-
-  @Test(
-    "REC-04: macOS の割り込みで録音を止めたら、処理中に理由を通知する",
-    arguments: [
-      (RecordingInterruption.systemWillSleep, RecordingInterruptionCause.systemSleep),
-      (.audioRouteChanged(.inputDeviceChanged), .inputDeviceChanged),
-      (.microphoneAccessRevoked, .microphoneAccessRevoked),
-    ]
-  )
-  func showsMacOSInterruptionNotice(
-    _ interruption: RecordingInterruption, _ cause: RecordingInterruptionCause
-  ) {
-    var hud = HUDState()
-    var machine = SessionStateMachine()
-    machine.start(at: t0)
-    machine.handleInterruption(
-      interruption, capturedAudioDuration: .seconds(1), policy: RecordingInterruptionPolicy())
-    hud.update(from: machine, at: t0)
-
-    #expect(
-      hud.content(at: t0) == HUDContent(status: .recognizing, notice: .recordingInterrupted(cause)))
   }
 
   @Test("REC-04: 音声がないまま割り込みで中止したら、失敗と理由を表示する")

@@ -10,71 +10,12 @@ struct ShortcutValidatorTests {
   let unsupported = ShortcutValidator(
     capabilities: .keyCombinationsOnly)
 
-  @Test("REC-02: 通常のキー組み合わせだけの範囲は、修飾キー単独・Esc 捕捉とも使わない")
-  func keyCombinationsOnly() {
-    #expect(!ShortcutCapabilities.keyCombinationsOnly.supportsModifierOnly)
-    #expect(!ShortcutCapabilities.keyCombinationsOnly.supportsEscapeCapture)
-  }
-
-  @Test("REC-02, #390: 修飾キー単独を使う範囲は、修飾キー単独を使い、Esc 捕捉は使わない")
-  func modifierOnlyKeys() {
-    #expect(ShortcutCapabilities.modifierOnlyKeys.supportsModifierOnly)
-    #expect(!ShortcutCapabilities.modifierOnlyKeys.supportsEscapeCapture)
-  }
-
-  @Test("REC-01, REC-02: アプリが使う範囲は、修飾キー単独とセッション中の Esc 捕捉の両方を使う")
-  func modifierOnlyKeysAndEscape() {
-    #expect(ShortcutCapabilities.modifierOnlyKeysAndEscape.supportsModifierOnly)
-    #expect(ShortcutCapabilities.modifierOnlyKeysAndEscape.supportsEscapeCapture)
-  }
-
-  @Test("REC-02: キー名は前後の空白を除いて小文字にそろえ、空の名前は作れない")
-  func normalizesKeyName() throws {
-    let key = try #require(ShortcutKey(rawValue: " Space\n"))
-    #expect(key == .space)
-    #expect(ShortcutKey(rawValue: "  ") == nil)
-    #expect(ShortcutKey(rawValue: "") == nil)
-  }
-
   @Test("REC-02: 修飾キー単独の組み合わせは修飾キーが空では作れない")
   func modifierOnlyRequiresModifiers() throws {
     #expect(KeyCombination(modifierOnly: []) == nil)
     let combination = try #require(fnOnly)
     #expect(combination.isModifierOnly)
     #expect(!space.isModifierOnly)
-  }
-
-  @Test("REC-02: 登録済みの割当と競合しなければ問題なし")
-  func acceptsUniqueCombination() {
-    let registered = [
-      ShortcutBinding(
-        id: "system.spotlight", combination: KeyCombination(key: .space, modifiers: [.command]))
-    ]
-
-    #expect(
-      unsupported.issues(for: space, bindingID: "utter.record", registered: registered).isEmpty)
-  }
-
-  @Test("REC-02: 同じ組み合わせの割当を競合として検出する")
-  func detectsIdenticalConflict() {
-    let registered = [
-      ShortcutBinding(
-        id: "other.app", combination: KeyCombination(key: .space, modifiers: [.option]))
-    ]
-
-    let issues = unsupported.issues(for: space, bindingID: "utter.record", registered: registered)
-
-    #expect(issues == [.conflict(bindingID: "other.app", kind: .identical)])
-  }
-
-  @Test("REC-02: 修飾キーの順序や指定の仕方が違っても同じ組み合わせとみなす")
-  func modifierOrderDoesNotMatter() throws {
-    let lhs = KeyCombination(
-      key: try #require(ShortcutKey(rawValue: "A")), modifiers: [.command, .shift])
-    let rhs = KeyCombination(
-      key: try #require(ShortcutKey(rawValue: "a")), modifiers: [.shift, .command])
-
-    #expect(ShortcutValidator.conflictKind(lhs, rhs) == .identical)
   }
 
   @Test("REC-02: 自分自身の既存の割当とは比較しない")

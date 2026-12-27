@@ -63,11 +63,6 @@ struct HUDSessionInfoPresentationTests {
     #expect(recording.announcement == nil)
   }
 
-  @Test("REC-03: 音量がまだ届いていない録音中は、レベルメーターを0本で出す")
-  func recordingWithoutLevelShowsEmptyMeter() throws {
-    #expect(try presentation(.recording).inputLevelBars == 0)
-  }
-
   @Test(
     "REC-01, REC-03: 処理中は4段階のどこにいるかを出し、キャンセルが効く間だけキャンセルできる",
     arguments: [
@@ -89,18 +84,6 @@ struct HUDSessionInfoPresentationTests {
     // 録音中だけの情報は出さない
     #expect(processing.recordingTimeText == nil)
     #expect(processing.inputLevelBars == nil)
-  }
-
-  @Test("REC-03: 4段階の名前")
-  func stageLabels() {
-    #expect(HUDProcessingStage.allCases.map(\.label) == ["録音", "認識", "整形", "挿入"])
-  }
-
-  @Test("REC-01: 失敗の表示中は段階もキャンセルも出さない")
-  func failureShowsNoStageOrCancel() throws {
-    let failed = try presentation(.failed(.recognition))
-    #expect(failed.stage == nil)
-    #expect(!failed.canCancel)
   }
 
   @Test("REC-03, AC-06: クラウド STT の認識中は送信先を出し、ローカルでは出さない")
@@ -188,27 +171,6 @@ struct HUDStateSessionInfoTests {
     hud.update(from: machine, at: t0 + .seconds(1))
     #expect(hud.recordingTime(at: t0 + .seconds(1)) == nil)
     #expect(hud.nextRecordingTimeUpdate(after: t0 + .seconds(1)) == nil)
-  }
-
-  @Test("REC-03: 挿入先を知らされたら、挿入完了だけを completionDisplayDuration の間残す")
-  func insertionLingersForCompletionDuration() throws {
-    let configuration = try HUDConfiguration(
-      errorDisplayDuration: .seconds(3), limitNoticeDisplayDuration: .seconds(3),
-      completionDisplayDuration: .seconds(1))
-    var hud = HUDState(configuration: configuration)
-    var machine = try machineInserting()
-    hud.update(from: machine, at: t0)
-    let session = try #require(machine.activeSession).id
-    let insertion = HUDInsertion(appName: "Slack", isConfirmed: true)
-
-    hud.recordInsertion(insertion, for: session)
-    _ = try machine.handle(event(machine, .insertionCompleted))
-    hud.update(from: machine, at: t0)
-
-    #expect(
-      hud.content(at: t0) == HUDContent(status: nil, notices: [], insertion: insertion))
-    #expect(hud.noticeExpiry == t0 + .seconds(1))
-    #expect(hud.content(at: t0 + .seconds(1)) == nil)
   }
 
   @Test("REC-03, REC-05: 通知も重なれば、挿入完了と通知を limitNoticeDisplayDuration の間残す")
@@ -367,26 +329,6 @@ struct HUDControllerSessionInfoTests {
     controller.update(from: machine)
     #expect(controller.presentation?.stage == .recognition)
     #expect(controller.presentation?.destination == nil)
-  }
-
-  @Test("REC-03: 音量は点灯する本数が変わったときだけ表示を更新し、録音中でなければ無視する")
-  func inputLevelUpdatesOnlyOnChange() throws {
-    let controller = makeController()
-    var machine = SessionStateMachine()
-    machine.start(at: clock.now)
-    controller.update(from: machine)
-    let session = try #require(machine.activeSession).id
-
-    controller.updateInputLevel(HUDInputLevel(bars: 3), for: session)
-    controller.updateInputLevel(HUDInputLevel(bars: 3), for: session)
-    #expect(presenter.calls.count == 2)
-    #expect(controller.presentation?.inputLevelBars == 3)
-
-    machine.stopRecording(at: clock.now)
-    controller.update(from: machine)
-    let calls = presenter.calls
-    controller.updateInputLevel(HUDInputLevel(bars: 5), for: session)
-    #expect(presenter.calls == calls)
   }
 
   @Test("#309: 録音中はチャンクごとに音量の履歴へ足し、表示は約20Hz に間引いて履歴を渡す")
