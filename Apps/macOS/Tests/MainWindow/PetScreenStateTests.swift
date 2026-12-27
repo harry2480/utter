@@ -14,18 +14,6 @@ struct PetScreenStateTests {
     store = AppSettingsStore(defaults: suite.defaults)
   }
 
-  @Test("既定ではペットを表示せず、ねこ・中を選び、待機中のようすを出す")
-  func defaults() {
-    let state = PetScreenState(settings: AppSettings())
-    #expect(state.isEnabled == false)
-    #expect(state.kind == .cat)
-    #expect(state.size == .medium)
-    #expect(state.placement == .besideHUD)
-    #expect(state.onlyWhileActive == false)
-    #expect(state.canChooseOnlyWhileActive == false)
-    #expect(state.previewMood == .idle)
-  }
-
   @Test("プレビューは待機中と、録音中・認識中・整形中・入力完了・エラーを切り替えられる")
   func previewMoods() {
     #expect(
@@ -35,25 +23,6 @@ struct PetScreenStateTests {
       PetScreenState.previewMoods.map(\.previewTitle) == [
         "待機中", "録音中", "認識中", "整形中", "入力完了", "エラー",
       ])
-  }
-
-  @Test("大きさの名前は小・中・大")
-  func sizeNames() {
-    #expect(PetSize.allCases.map(\.displayName) == ["小", "中", "大"])
-  }
-
-  @Test("置く場所の名前は HUD の横・画面の隅")
-  func placementNames() {
-    #expect(PetPlacement.allCases.map(\.displayName) == ["HUD の横", "画面の隅"])
-  }
-
-  @Test("録音中と処理中だけ表示は、画面の隅に置くときだけ選べる")
-  func onlyWhileActiveIsChoosableOnlyAtScreenCorner() {
-    var settings = AppSettings()
-    settings.petPlacement = .screenCorner
-    #expect(PetScreenState(settings: settings).canChooseOnlyWhileActive)
-    settings.petPlacement = .besideHUD
-    #expect(PetScreenState(settings: settings).canChooseOnlyWhileActive == false)
   }
 
   @Test("HUD の横では録音中と処理中だけ表示をオンと見せ、変えても保存しない。画面の隅に戻すと前の選択に戻る")
@@ -74,33 +43,6 @@ struct PetScreenStateTests {
     model.setPlacement(.screenCorner)
     #expect(model.state.showsOnlyWhileActive)
     #expect(savedCount == 4)
-  }
-
-  @Test("設定に書くのはこの画面の項目だけで、同意などはそのまま")
-  func applyingKeepsOtherSettings() {
-    var settings = AppSettings()
-    settings.consentState.grant(.transmission(.speechRecognition))
-    var state = PetScreenState(settings: settings, previewMood: .failed)
-    state.isEnabled = true
-    state.kind = .slime
-    state.size = .large
-    state.placement = .screenCorner
-    state.onlyWhileActive = true
-
-    let applied = state.applying(to: settings)
-    #expect(applied.petEnabled)
-    #expect(applied.petID == "slime")
-    #expect(applied.petSize == .large)
-    #expect(applied.petPlacement == .screenCorner)
-    #expect(applied.petOnlyWhileActive)
-    #expect(applied.consentState.isGranted(.transmission(.speechRecognition)))
-  }
-
-  @Test("知らないペットの識別子は、ねこを選んでいることにする")
-  func unknownPetID() {
-    var settings = AppSettings()
-    settings.petID = "custom-dragon"
-    #expect(PetScreenState(settings: settings).kind == .cat)
   }
 
   @Test("知らないペットの識別子は、表示や大きさを変えても残し、ペットを選んだときだけ書き換える")

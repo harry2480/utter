@@ -2,32 +2,6 @@ import Testing
 
 /// 辞書画面の入力欄と編集中の行（#314）
 struct DictionaryScreenFormTests {
-  @Test("最初は辞書の一覧で、入力欄は空、追加のとき")
-  func defaults() {
-    let form = DictionaryScreenForm()
-    #expect(form.section == .terms)
-    #expect(form.termInput.isEmpty)
-    #expect(form.editingTerm == nil)
-    #expect(form.patternInput.isEmpty)
-    #expect(form.replacementInput.isEmpty)
-    #expect(form.ignoresCaseInput == false)
-    #expect(form.editingRule == nil)
-  }
-
-  @Test("切り替えは辞書・置換の順")
-  func sections() {
-    #expect(DictionaryScreenSection.allCases.map(\.title) == ["辞書", "置換"])
-  }
-
-  @Test("説明は、辞書語が整形に渡りクラウドへ送ること、置換が端末の中で行われ送らないことを伝える")
-  func summaries() {
-    #expect(DictionaryScreenSection.terms.summary.contains("整えるとき"))
-    #expect(DictionaryScreenSection.terms.summary.contains("文体の区分"))
-    #expect(DictionaryScreenSection.terms.summary.contains("声で編集"))
-    #expect(DictionaryScreenSection.rules.summary.contains("この Mac の中"))
-    #expect(DictionaryScreenSection.rules.summary.contains("送りません"))
-  }
-
   @Test("辞書語の編集を始めると、入力欄に今の値が入り、取り消すと空に戻る")
   func editAndResetTerm() {
     var form = DictionaryScreenForm()

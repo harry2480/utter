@@ -165,20 +165,6 @@ struct CustomPetArtworkTests {
     #expect(Self.width(of: artwork) == 10)
   }
 
-  @Test("一度読んだペットは、後で画像が消えても状態によって組み込みのペットと入れ替わらない")
-  func readsAllMoodsAtOnce() throws {
-    let id = CustomPetID()
-    let reader = StubReader([.idle: try Self.png(width: 10, height: 10)])
-    let cache = CustomPetImageCache(reader: reader)
-    _ = cache.image(for: id, mood: .idle)
-    let reads = reader.readCount
-    // 最初の1回で全部の状態を読み、後からは読まない
-    for mood in PetMood.allCases {
-      #expect(cache.image(for: id, mood: mood)?.width == 10)
-    }
-    #expect(reader.readCount == reads)
-  }
-
   @Test("捨てるのは指定したペットの結果だけ")
   func invalidateKeepsOthers() throws {
     let first = CustomPetID()

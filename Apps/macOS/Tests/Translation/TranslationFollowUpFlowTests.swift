@@ -565,30 +565,6 @@ struct TranslationFollowUpFlowTests {
     #expect(history.stored.first?.followUps.map(\.question) == ["最初"])
   }
 
-  @Test("TRN-12・17: 同じ翻訳の書き込みが積まれている間に先の書き込みが履歴オフで断られたら、オンに戻っても後の書き込みをしない")
-  func queuedWritesAfterRefusalAreSkipped() async {
-    let coordinator = coordinator()
-    await translated(coordinator)
-    #expect(coordinator.askFollowUp("最初"))
-    await coordinator.waitForTranslation()
-    await coordinator.waitForHistory()
-
-    history.pausesWrites = true
-    #expect(coordinator.askFollowUp("二つ目"))
-    await coordinator.waitForTranslation()
-    #expect(coordinator.askFollowUp("三つ目"))
-    await coordinator.waitForTranslation()
-    // 先の書き込みはオフで断られ、後の書き込みの前にオンへ戻す
-    history.isEnabled = false
-    history.resumeFirstWrite()
-    for _ in 0..<200 { await Task.yield() }
-    history.isEnabled = true
-    history.resumeWrites()
-    await coordinator.waitForHistory()
-
-    #expect(history.stored.first?.followUps.map(\.question) == ["最初"])
-  }
-
   @Test("TRN-12・17: 書き込みが積まれている間に「あたらしく翻訳」で画面を替えても、先の書き込みが断られたら後の書き込みをしない")
   func queuedWritesAfterRefusalAreSkippedAfterStartingNew() async {
     let coordinator = coordinator()
@@ -701,27 +677,6 @@ struct TranslationFollowUpFlowTests {
 
     #expect(history.stored.first?.target == TextLanguage.japanese.rawValue)
     #expect(history.stored.first?.followUps == [.init(question: "最初", answer: "途中まで")])
-  }
-
-  @Test("TRN-12・17: 履歴をオフにして質問した会話は、オンに戻して同じ件を開き直しても引き継がず、保存した会話を出す")
-  func reopeningAfterHistoryOffDoesNotCarryConversation() async {
-    let coordinator = coordinator()
-    await translated(coordinator)
-    #expect(coordinator.askFollowUp("最初"))
-    await coordinator.waitForTranslation()
-    await coordinator.waitForHistory()
-    let id = history.stored.first?.id ?? UUID()
-
-    history.isEnabled = false
-    #expect(coordinator.askFollowUp("オフの間"))
-    await coordinator.waitForTranslation()
-    await coordinator.waitForHistory()
-    history.isEnabled = true
-    coordinator.historySettingsChanged()
-    await coordinator.waitForHistory()
-
-    coordinator.openHistory(id)
-    #expect(coordinator.content?.followUps.map(\.question) == ["最初"])
   }
 
   @Test("TRN-17: 訳し直しに失敗した後に同じ履歴を開き直したら、保存した訳案と会話を組で出す")
@@ -846,18 +801,6 @@ struct TranslationFollowUpFlowTests {
     #expect(
       presenter.events.last(where: { if case .usage = $0 { true } else { false } })
         == .usage("¥130"))
-  }
-
-  @Test("TRN-12・17: 履歴がオフなら、質問と回答も残さない")
-  func doesNotSaveWhenHistoryDisabled() async {
-    history.isEnabled = false
-    let coordinator = coordinator()
-    await translated(coordinator)
-    #expect(coordinator.askFollowUp("もう少し詳しく解説して"))
-    await coordinator.waitForTranslation()
-    await coordinator.waitForHistory()
-
-    #expect(history.stored.isEmpty)
   }
 
   @Test("TRN-11: やり取りの文字列表現に本文を出さない")

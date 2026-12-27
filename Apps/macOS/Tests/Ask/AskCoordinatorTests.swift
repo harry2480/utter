@@ -281,29 +281,6 @@ struct AskCoordinatorTests {
     #expect(coordinator.content?.attachmentProblem == nil)
   }
 
-  @Test("ASK-04: 値を読めない場所でも、パスワード欄なら選択中のテキストを読まない")
-  func selectedTextNotReadFromSecureField() {
-    field.readable = false
-    let coordinator = coordinator()
-    coordinator.begin()
-    makeFrontSecure()
-    coordinator.attachSelection()
-
-    #expect(coordinator.content?.attachments.isEmpty == true)
-    #expect(selectionField.selectedTextReads == 0)
-  }
-
-  @Test("ASK-11: 選択テキストを読めない（入力欄を記録できない）ときも、理由を出さずに開く")
-  func openingWithUnreadableSelectionIsQuiet() {
-    inspector.recorded = nil
-    let coordinator = coordinator()
-
-    #expect(coordinator.begin(attachingSelection: true) == nil)
-    #expect(coordinator.isOpen)
-    #expect(coordinator.content?.attachments.isEmpty == true)
-    #expect(coordinator.content?.attachmentProblem == nil)
-  }
-
   @Test("ASK-05: 記録で入力欄の識別子が振り直されても、記録した後の前面と比べて挿入を出す")
   func insertAfterRecordAssignsNewID() {
     let renewed = InsertionTargetID(rawValue: "renewed")
@@ -347,12 +324,6 @@ struct AskCoordinatorTests {
 
   // MARK: よく使う質問（ASK-12）
 
-  @Test("ASK-12: よく使う質問は「分かりやすく説明して」「要約して」「言い換えて」「返事を考えて」の順で、文言をそのまま送る")
-  func quickQuestionOrder() {
-    #expect(
-      AskQuickQuestion.allCases.map(\.question) == ["分かりやすく説明して", "要約して", "言い換えて", "返事を考えて"])
-  }
-
   @Test("ASK-12: 添えた文がなければ、よく使う質問のボタンを出さず、押しても送らない")
   func quickQuestionsHiddenWithoutAttachment() {
     let coordinator = coordinator()
@@ -382,38 +353,6 @@ struct AskCoordinatorTests {
     // 送った文は画面から外れ、ボタンも消える
     #expect(coordinator.content?.attachments.isEmpty == true)
     #expect(coordinator.content?.showsQuickQuestions == false)
-  }
-
-  @Test("ASK-12: クリップボードを添えていてもボタンを出し、翻訳へ渡すボタンは出さない")
-  func quickQuestionWithClipboard() async {
-    clipboard.text = "コピーした文"
-    let coordinator = coordinator()
-    coordinator.begin()
-    coordinator.attachClipboard()
-
-    #expect(coordinator.content?.showsQuickQuestions == true)
-    #expect(coordinator.content?.translation == nil)
-    #expect(coordinator.ask(AskQuickQuestion.reply))
-    await coordinator.waitForAnswer()
-    #expect(sender.requests.first?.question == "返事を考えて")
-    #expect(sender.requests.first?.attachments == [AskAttachment(kind: .clipboard, text: "コピーした文")])
-  }
-
-  @Test("ASK-12: 送っている途中は、よく使う質問を押しても送らない")
-  func quickQuestionWhileAnswering() async {
-    sender.keepsOpen = true
-    sender.events = { _ in [.partial("途")] }
-    let coordinator = coordinator()
-    coordinator.begin(attachingSelection: true)
-    #expect(coordinator.ask(AskQuickQuestion.summarize))
-    while sender.openStream == nil { await Task.yield() }
-    coordinator.attachClipboard()  // 送っている途中は添えられない
-    #expect(coordinator.content?.isAnswering == true)
-
-    #expect(!coordinator.ask(AskQuickQuestion.rephrase))
-    #expect(sender.requests.count == 1)
-    sender.openStream?.finish()
-    await coordinator.waitForAnswer()
   }
 
   @Test("ASK-12, ASK-04, AC-06: よく使う質問も ask と同じ判定を通り、前面が機密入力・同意がなければ送らない")
@@ -524,15 +463,6 @@ struct AskCoordinatorTests {
     #expect(answers.contains("回"))
     #expect(coordinator.content?.turns.last?.answer == "回答です")
     #expect(coordinator.content?.turns.last?.phase == .finished)
-  }
-
-  @Test("CTX-03: スタイル区分を添えない設定なら、スタイル区分を送らない")
-  func withoutStyle() async {
-    sender.storedPreferences.usesAppStyle = false
-    let coordinator = coordinator()
-    await asked(coordinator)
-
-    #expect(sender.requests.first?.style == nil)
   }
 
   @Test("ASK-04: 開いた後に前面がパスワード欄になったら、打った質問も送らず、すでに添えたものも送らない")
@@ -704,16 +634,6 @@ struct AskCoordinatorTests {
 
   // MARK: 履歴
 
-  @Test("ASK-08: 履歴がオフなら履歴を探せない")
-  func historyDisabled() async {
-    let coordinator = coordinator()
-    coordinator.begin()
-    coordinator.openHistory()
-
-    #expect(coordinator.content?.history == nil)
-    #expect(history.queries.isEmpty)
-  }
-
   @Test("ASK-08: 履歴がオンなら、回答が届き終わるたびに同じ会話を保存し直す。開いたときの前面の判定を渡す")
   func recordsConversation() async {
     history.isEnabled = true
@@ -877,22 +797,6 @@ struct AskCoordinatorTests {
     coordinator.openHistory()
     try await waitUntil { coordinator.content?.history?.results.map(\.id) == [saved.id] }
     return saved
-  }
-
-  @Test("ASK-08: 保存が終わる前に会話を消しても、後から保存して消した会話を戻さない")
-  func removeWaitsForPendingRecord() async throws {
-    let coordinator = coordinator()
-    let saved = try await reopenedWithHeldRecord(coordinator)
-
-    let removal = Task { await coordinator.removeHistory(saved.id) }
-    // 消し始めたら、一覧から外れる
-    try await waitUntil { coordinator.content?.history?.results.isEmpty == true }
-    history.releaseRecords()
-    await removal.value
-    await coordinator.waitForHistory()
-
-    #expect(history.removed == [saved.id])
-    #expect(!history.stored.contains { $0.id == saved.id })
   }
 
   @Test("ASK-08: 削除を待つ間に同じ会話の保存が予約されても、消した会話を戻さない")

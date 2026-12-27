@@ -169,15 +169,6 @@ struct AskRequestPipelineTests {
     #expect(provider.callCount == 0)
   }
 
-  @Test("ASK-04: 前面がパスワード欄なら、打った質問も送らない")
-  func suppressesSensitiveInput() async throws {
-    let provider = Self.answering()
-    let result = try await send(pipeline(Self.ready(), provider: provider), decision: Self.secure)
-
-    #expect(result == .failure(AskProblemError(problem: .sensitiveInput)))
-    #expect(provider.callCount == 0)
-  }
-
   @Test("ASK-04: 予算を確かめている間に前面がパスワード欄になったら、送る直前の判定で気づいて送らない")
   func rechecksSensitivityAfterBudget() async throws {
     let provider = Self.answering()

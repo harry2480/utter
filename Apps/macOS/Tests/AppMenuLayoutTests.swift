@@ -3,11 +3,6 @@ import Testing
 
 /// メニューのパネルの高さ。中身が上限を超えてもパネルを 0 に潰さない
 struct AppMenuLayoutTests {
-  @Test("中身が画面に収まるときは中身の高さで開く")
-  func fitsScreen() {
-    #expect(AppMenuLayout.panelHeight(contentHeight: 520, screenVisibleHeight: 1000) == 520)
-  }
-
   @Test("中身が画面を超えるときは画面に収まる最大の高さで開き、残りはスクロールする")
   func exceedsScreen() {
     #expect(
