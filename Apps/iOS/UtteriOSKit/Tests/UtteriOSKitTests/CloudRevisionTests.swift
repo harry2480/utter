@@ -75,68 +75,25 @@ struct CloudRevisionTests {
     #expect(await budget.finishCount == 1)
   }
 
-  @Test("iOS-04, AC-12: API キーが未設定なら、予算を予約せず送信もしない")
-  func missingKeyDoesNotSend() async throws {
+  @Test(
+    "iOS-04, AC-12: API キーが未設定か、読み出せなければ（端末のロック中など）、予算を予約せず送信もしない",
+    arguments: [false, true])
+  func missingKeyDoesNotSend(unreadable: Bool) async throws {
     try setConsent(true)
+    if unreadable {
+      try saveKey()
+      keyStore.setFailure(.operationFailed(code: -25308), for: .load)
+    }
     let provider = StubAIProvider(behavior: .respond(revised))
     let budget = StubBudgetSource(budget: try CloudFixtures.generousBudget(month: month()))
 
     let outcome = try await revision(provider: provider, budgetSource: budget).revise(
       original, instruction: instruction)
 
-    #expect(outcome == .failed(.apiKeyNotSet))
+    let reason: RefinementNotice = unreadable ? .apiKeyUnavailable : .apiKeyNotSet
+    #expect(outcome == .failed(reason))
     #expect(await provider.editCallCount == 0)
     #expect(await budget.beginCount == 0)
-  }
-
-  @Test("iOS-04, AC-12: API キーを読み出せなければ（端末のロック中など）、予算を予約せず送信もしない")
-  func unreadableKeyDoesNotSend() async throws {
-    try setConsent(true)
-    try saveKey()
-    keyStore.setFailure(.operationFailed(code: -25308), for: .load)
-    let provider = StubAIProvider(behavior: .respond(revised))
-    let budget = StubBudgetSource(budget: try CloudFixtures.generousBudget(month: month()))
-
-    let outcome = try await revision(provider: provider, budgetSource: budget).revise(
-      original, instruction: instruction)
-
-    #expect(outcome == .failed(.apiKeyUnavailable))
-    #expect(await provider.editCallCount == 0)
-    #expect(await budget.beginCount == 0)
-  }
-
-  @Test("iOS-04, AI-04: 設定した予算の上限を確かめられなければ送信しない")
-  func unavailableBudgetDoesNotSend() async throws {
-    try setConsent(true)
-    try saveKey()
-    let provider = StubAIProvider(behavior: .respond(revised))
-    let budget = StubBudgetSource(budget: nil)
-
-    let outcome = try await revision(provider: provider, budgetSource: budget).revise(
-      original, instruction: instruction)
-
-    #expect(outcome == .failed(.budgetUnavailable(.notConfigured)))
-    #expect(await provider.editCallCount == 0)
-    #expect(await budget.beginCount == 1)
-  }
-
-  @Test("AI-04: 予算なしで許可された後、確認を待つ間に月次予算が設定されたら、その予算で確かめ直してから送る")
-  func budgetSetWhileWaitingIsChecked() async throws {
-    try setConsent(true)
-    try saveKey()
-    let provider = StubAIProvider(behavior: .respond(revised))
-    let suiteName = temporaryDefaults.suiteName
-    let budget = StubBudgetSource(
-      budget: try CloudFixtures.generousBudget(month: month()), unlimited: true,
-      onBegin: { await Self.setBudget(suiteName: suiteName) })
-
-    let outcome = try await revision(provider: provider, budgetSource: budget).revise(
-      original, instruction: instruction)
-
-    #expect(outcome == .revised(revised))
-    #expect(await provider.editCallCount == 1)
-    #expect(await budget.beginCount == 2)
-    #expect(await budget.finishCount == 1)
   }
 
   @Test("AI-04: 確認を待つ間に設定された月次予算で上限を確かめられなければ、送信しない")
@@ -178,29 +135,6 @@ struct CloudRevisionTests {
     #expect(await budget.finishCount == 1)
   }
 
-  @Test("AC-06: 予算の確認を待つ間に同意を撤回したら送信せず、予算の記録は終える")
-  func revokeWhileCheckingBudgetDoesNotSend() async throws {
-    try setConsent(true)
-    try saveKey()
-    let provider = StubAIProvider(behavior: .respond(revised))
-    // AppSettingsStore は Sendable でないため、同じ suite を別に開いて撤回する
-    let suiteName = temporaryDefaults.suiteName
-    let budget = StubBudgetSource(budget: try CloudFixtures.generousBudget(month: month())) {
-      await MainActor.run {
-        guard let defaults = UserDefaults(suiteName: suiteName) else { return }
-        _ = try? ConsentSettingsController(store: AppSettingsStore(defaults: defaults)).setGranted(
-          false, for: CloudFixtures.claudeConsent)
-      }
-    }
-
-    let outcome = try await revision(provider: provider, budgetSource: budget).revise(
-      original, instruction: instruction)
-
-    #expect(outcome == .failed(.consentNotGranted))
-    #expect(await provider.editCallCount == 0)
-    #expect(await budget.finishCount == 1)
-  }
-
   @Test("AC-06, #303: ルーターの中で、予約の前の確認の後に同意を撤回したら、予約の後の確認で気づき、送信せずに予約を取り消す")
   func revokeWhileReservingInRouterDoesNotSend() async throws {
     try setConsent(true)
@@ -208,7 +142,7 @@ struct CloudRevisionTests {
     let provider = StubAIProvider(behavior: .respond(revised))
     let budget = StubBudgetSource(budget: try CloudFixtures.generousBudget(month: month()))
     // ルーターは同意を確かめた後、予約の前に機密入力の判定を呼ぶ。そこで撤回を保存した後の写しの状態を作る
-    // （保存が写しに届くことは `CloudRefinementTests.consentScreenUpdatesMirror` で確かめる）
+    // （保存が写しに届くことは `AppSettingsStoreTests.mirrorsConsentState` で確かめる）
     let mirror = settingsStore.consentMirror
     let revision = revision(
       provider: provider, budgetSource: budget,

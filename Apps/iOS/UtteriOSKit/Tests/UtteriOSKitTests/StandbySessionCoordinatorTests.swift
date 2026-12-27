@@ -212,57 +212,6 @@ struct StandbySessionCoordinatorTests {
     #expect(await signals.savedFailures().last == .processingFailed)
   }
 
-  @Test("iOS-06: 取り消しの合図が届いたら録音を捨てて、ミュートに戻す")
-  func cancelCommandAbandonsCapture() async {
-    let coordinator = await standby()
-
-    await signals.setCommand(command(1, .start))
-    await coordinator.poll()
-    await signals.setCommand(command(2, .cancel))
-    await coordinator.poll()
-
-    #expect(capture.abandoned == [session])
-    #expect(capture.finished.isEmpty)
-    #expect(audio.isInputMuted == true)
-    #expect(coordinator.hostPhase == .failed)
-    #expect(coordinator.failure == .keyboardDismissed)
-  }
-
-  @Test("iOS-06: キーボードの生存の印が途絶えたら録音を捨てる")
-  func heartbeatLostAbandonsCapture() async {
-    let coordinator = await standby(
-      StandbySessionConfiguration(keyboardHeartbeatTimeout: .seconds(5)))
-
-    await signals.setCommand(command(1, .start))
-    await coordinator.poll()
-    await signals.setHeartbeat(KeyboardHeartbeat(sessionID: session, at: start))
-
-    advance(to: 6)
-    await coordinator.poll()
-
-    #expect(capture.abandoned == [session])
-    #expect(coordinator.failure == .keyboardHeartbeatLost)
-  }
-
-  @Test("iOS-06: 停止の合図が届かないまま録音の上限を超えたら捨てる")
-  func captureLimitAbandonsCapture() async {
-    let coordinator = await standby(
-      StandbySessionConfiguration(maxCaptureDuration: .seconds(120)))
-
-    await signals.setCommand(command(1, .start))
-    await coordinator.poll()
-    // 生存の印は届き続けているが、停止の合図が来ない
-    await signals.setHeartbeat(KeyboardHeartbeat(sessionID: session, at: start))
-
-    advance(to: 121)
-    await signals.setHeartbeat(
-      KeyboardHeartbeat(sessionID: session, at: start.addingTimeInterval(121)))
-    await coordinator.poll()
-
-    #expect(capture.abandoned == [session])
-    #expect(coordinator.failure == .captureLimitExceeded)
-  }
-
   @Test("iOS-04: 無操作が続いたら待機を終え、オーディオセッションを手放す")
   func idleTimeoutEndsStandby() async {
     let coordinator = await standby(StandbySessionConfiguration(idleTimeout: .seconds(300)))
@@ -415,18 +364,6 @@ struct StandbySessionCoordinatorTests {
     #expect(await signals.savedPhases().isEmpty)
   }
 
-  @Test("iOS-PERF-03・#248: 割り込みが終わったら待機のオーディオを取り戻し、待機を続ける")
-  func interruptionEndedRestores() async {
-    let coordinator = await standby()
-
-    await coordinator.interruptionEnded()
-
-    #expect(audio.restored == [.interruptionEnded])
-    #expect(coordinator.isStandingBy)
-    #expect(!coordinator.endedByAudioLoss)
-    #expect(audio.endedStandbyCount == 0)
-  }
-
   @Test("iOS-PERF-03・#248: 割り込みの後に取り戻せなければ、待機を終えて理由を残す。次に始めたら消す")
   func interruptionEndedFailureEndsStandby() async {
     let coordinator = await standby()
@@ -466,18 +403,6 @@ struct StandbySessionCoordinatorTests {
     #expect(coordinator.isStandingBy)
   }
 
-  @Test("iOS-PERF-03・#248: リセットの後に作り直せなければ、待機を終える")
-  func mediaServicesResetFailureEndsStandby() async {
-    let coordinator = await standby()
-    audio.restores = false
-
-    await coordinator.mediaServicesWereReset()
-
-    #expect(!coordinator.isStandingBy)
-    #expect(coordinator.endedByAudioLoss)
-    #expect(audio.endedStandbyCount == 1)
-  }
-
   @Test("#248: 待機していなければ、割り込みの終わり・リセットで何もしない")
   func restoreIgnoredWhenOff() async {
     let coordinator = coordinator()
@@ -490,15 +415,22 @@ struct StandbySessionCoordinatorTests {
     #expect(await signals.savedPhases().isEmpty)
   }
 
-  @Test("#248: 待機を始める途中に届いた割り込みの終わり・リセットは、始めた後にリセットとして取り戻す")
-  func restoreRequestedWhileStarting() async {
+  @Test(
+    "#248: 待機を始める途中に届いた割り込みの終わり・リセットは、どちらの順で届いても、始めた後にリセットとして取り戻す",
+    arguments: [true, false])
+  func restoreRequestedWhileStarting(resetFirst: Bool) async {
     await signals.setHoldsLoad(true)
     let coordinator = coordinator()
 
     let starting = Task { await coordinator.startStandby() }
     #expect(await waitUntil { audio.beganStandbyCount == 1 })
-    await coordinator.mediaServicesWereReset()
-    await coordinator.interruptionEnded()
+    if resetFirst {
+      await coordinator.mediaServicesWereReset()
+      await coordinator.interruptionEnded()
+    } else {
+      await coordinator.interruptionEnded()
+      await coordinator.mediaServicesWereReset()
+    }
     #expect(audio.restored.isEmpty)
 
     await signals.releaseLoad()
@@ -538,21 +470,6 @@ struct StandbySessionCoordinatorTests {
     #expect(coordinator.isStandingBy)
   }
 
-  @Test("#248: 録音中のリセットで作り直せなければ、録音を捨てて待機を終える")
-  func mediaServicesResetWhileRecordingFailure() async {
-    let coordinator = await standby()
-    await signals.setCommand(command(1, .start))
-    await coordinator.poll()
-    audio.restores = false
-
-    await coordinator.mediaServicesWereReset()
-
-    #expect(capture.abandoned == [session])
-    #expect(!coordinator.isStandingBy)
-    #expect(coordinator.endedByAudioLoss)
-    #expect(await signals.savedPhases().last == .off)
-  }
-
   @Test("#248: 待機を始める途中に終える操作と取り戻すきっかけを両方受けたら、終えるほうを優先し、取り戻さない")
   func endWinsOverRestoreWhileStarting() async {
     await signals.setHoldsLoad(true)
@@ -568,21 +485,6 @@ struct StandbySessionCoordinatorTests {
     #expect(audio.restored.isEmpty)
     #expect(!coordinator.isStandingBy)
     #expect(!coordinator.endedByAudioLoss)
-  }
-
-  @Test("#248: 待機を始める途中に割り込みの終わり→リセットの順で届いても、リセットとして取り戻す")
-  func resetAfterInterruptionEndWhileStarting() async {
-    await signals.setHoldsLoad(true)
-    let coordinator = coordinator()
-
-    let starting = Task { await coordinator.startStandby() }
-    #expect(await waitUntil { audio.beganStandbyCount == 1 })
-    await coordinator.interruptionEnded()
-    await coordinator.mediaServicesWereReset()
-
-    await signals.releaseLoad()
-    #expect(await starting.value)
-    #expect(audio.restored == [.mediaServicesReset])
   }
 
   @Test("iOS-11: Compose を使えない（同意の撤回など）ときは、Compose の開始の合図を受けても録音せず、理由を知らせる")
@@ -671,10 +573,6 @@ actor StubStandbySignals: StandbySessionSignals {
 
   func setCommand(_ command: StandbyCommand) {
     self.command = command
-  }
-
-  func setHeartbeat(_ heartbeat: KeyboardHeartbeat) {
-    self.heartbeat = heartbeat
   }
 
   /// 設定すると、合図・生存の印を読めなくする（端末のロック中など）

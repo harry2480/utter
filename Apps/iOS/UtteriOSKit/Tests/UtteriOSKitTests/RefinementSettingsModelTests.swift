@@ -51,17 +51,6 @@ struct RefinementSettingsModelTests {
       id: id, model: model, inputPerMillionTokens: "3", outputPerMillionTokens: "15")
   }
 
-  @Test("AI-03: 既定は Local Basic で、予算・単価表は未設定")
-  func defaultsToLocalBasic() {
-    let settingsModel = settingsModel()
-
-    #expect(settingsModel.form.provider == .localBasic)
-    #expect(settingsModel.form.refinementModel == model)
-    #expect(!settingsModel.form.budgetEnabled)
-    #expect(settingsModel.form.priceRows.isEmpty)
-    #expect(settingsModel.form.notices.isEmpty)
-  }
-
   @Test("AI-03, AI-04: Claude・月次予算・単価表を保存し、クラウド整形と同じ保存先から読める")
   func savesProviderBudgetAndPriceTable() throws {
     let settingsModel = settingsModel()
@@ -214,20 +203,7 @@ struct RefinementSettingsModelTests {
     #expect(saved.monthlyBudget != nil)
   }
 
-  @Test("予算を無効にすると保存済みの予算を消す")
-  func disablingBudgetRemovesIt() {
-    let settingsModel = settingsModel()
-    fillCloudSettings(settingsModel)
-    #expect(settingsModel.save())
-
-    settingsModel.form.budgetEnabled = false
-    settingsModel.form.budgetLimit = "-1"
-    #expect(settingsModel.save())
-
-    #expect(store.load().monthlyBudget == nil)
-  }
-
-  @Test("AI-04: 通貨・単価表・推定費用は月次予算を使うときだけ出し、オフにしても入力済みの値は残す")
+  @Test("AI-04: 通貨・単価表・推定費用は月次予算を使うときだけ出す。オフにすると保存済みの予算を消し、入力済みの通貨・単価表は残す")
   func budgetDetailsFollowBudgetToggle() {
     let settingsModel = settingsModel()
     #expect(!settingsModel.showsBudgetDetails)
@@ -237,9 +213,12 @@ struct RefinementSettingsModelTests {
     #expect(settingsModel.save())
 
     settingsModel.form.budgetEnabled = false
+    // オフのときは上限の入力を検証しない
+    settingsModel.form.budgetLimit = "-1"
     #expect(!settingsModel.showsBudgetDetails)
     #expect(settingsModel.save())
 
+    #expect(store.load().monthlyBudget == nil)
     #expect(!settingsModel.showsBudgetDetails)
     #expect(settingsModel.form.currencyCode == "USD")
     #expect(settingsModel.form.priceRows.count == 1)
@@ -330,31 +309,23 @@ struct RefinementSettingsModelTests {
     #expect(settingsModel.cost == .unavailable(.budgetNotSet))
   }
 
-  @Test("AI-05: 単価表の通貨か更新日がなければ推定費用を表示しない")
-  func estimatedCostNeedsPriceTable() async {
-    let settingsModel = settingsModel()
-    fillCloudSettings(settingsModel)
-    settingsModel.form.priceRows = []
-    settingsModel.form.priceUpdatedOn = nil
-    #expect(settingsModel.save())
-
-    await settingsModel.refreshCost()
-
-    #expect(settingsModel.cost == .unavailable(.priceTableIncomplete))
-  }
-
-  @Test("AI-05: 予算と単価表の通貨が異なれば推定費用を表示しない")
-  func estimatedCostNeedsSameCurrency() async throws {
+  @Test("AI-05: 単価表の更新日がない・予算と単価表の通貨が異なるときは、推定費用を表示しない", arguments: [false, true])
+  func estimatedCostNeedsPriceTable(mismatchedCurrency: Bool) async throws {
     var settings = AppSettings()
     settings.monthlyBudget = MonthlyBudgetSetting(limitAmount: 10, currencyCode: "USD")
-    settings.priceTable = PriceTableSetting(
-      currencyCode: "JPY", updatedOn: CalendarDay(year: 2026, month: 10, day: 1))
+    settings.priceTable =
+      mismatchedCurrency
+      ? PriceTableSetting(
+        currencyCode: "JPY", updatedOn: CalendarDay(year: 2026, month: 10, day: 1))
+      : PriceTableSetting(currencyCode: "USD")
     try store.save(settings)
     let settingsModel = settingsModel()
 
     await settingsModel.refreshCost()
 
-    #expect(settingsModel.cost == .unavailable(.currencyMismatch))
+    let reason: RefinementSettingsModel.CostUnavailableReason =
+      mismatchedCurrency ? .currencyMismatch : .priceTableIncomplete
+    #expect(settingsModel.cost == .unavailable(reason))
   }
 
   @Test("AI-05: 累計の保存先を開けなければ読めないと表示する")

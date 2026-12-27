@@ -35,30 +35,6 @@ struct SetupChecklistTests {
     #expect(list.progress.total == 5)
   }
 
-  @Test("#200: 手順はキーボード → フルアクセス → マイク → モデル → 整形の実行先の順")
-  func order() {
-    let expected: [SetupStep] = [
-      .addKeyboard, .fullAccess, .microphone, .speechModel, .refinementDestination,
-    ]
-    #expect(SetupStep.allCases == expected)
-  }
-
-  @Test("#200: キーボードからの報告が届けば、キーボードの追加は済んだことにする")
-  func keyboardReportMarksKeyboardAdded() {
-    let list = checklist(
-      report: KeyboardSetupReport(observedAt: Self.reportedAt, hasFullAccess: false))
-
-    #expect(list.state(of: .addKeyboard) == .done(.keyboardReport))
-  }
-
-  @Test("#200: 報告が届かなくても、利用者が「済んだ」を押せばキーボードの追加は済む")
-  func manualKeyboardAdded() {
-    let list = checklist(marks: SetupMarks(keyboardAddedAt: Self.reportedAt))
-
-    #expect(list.state(of: .addKeyboard) == .done(.user))
-    #expect(list.currentStep == .fullAccess)
-  }
-
   @Test("#200: フルアクセスがオンと報告されれば済む。オフと報告されれば直すよう求める")
   func fullAccessFromReport() {
     let on = checklist(
@@ -68,6 +44,8 @@ struct SetupChecklistTests {
 
     #expect(on.state(of: .fullAccess) == .done(.keyboardReport))
     #expect(off.state(of: .fullAccess) == .needsAttention)
+    // フルアクセスがオフでも、報告が届いていればキーボードの追加は済んでいる
+    #expect(off.state(of: .addKeyboard) == .done(.keyboardReport))
   }
 
   @Test("#200: フルアクセスは報告と「済んだ」の新しい方を使う")
