@@ -184,10 +184,12 @@ final class TranslationCoordinator {
 
   // MARK: - 開始
 
-  /// フォーカス中の入力欄の選択テキストで翻訳を始める。始められなければ通知して理由を返す（`onFinish` も呼ぶ）。
+  /// フォーカス中の入力欄の選択テキストで翻訳を始める。始められなければ理由を返す。
+  /// 何も選んでいない・読めないときは、理由を返したうえで空のウィンドウを開く（開いたままなので `onFinish` は呼ばない, TRN-14）。
+  /// 空のウィンドウも開かないとき（機密の入力先・許可がない・引き継いだ選択が違う）は、通知して `onFinish` を呼ぶ。
   ///
   /// 元に戻せる置き換えは手放す（元に戻せるのは直前の翻訳の1件だけ）。開いているパネルがあれば、その中身で始め直す
-  /// （調停は開いたまま引き継ぐため `onFinish` は呼ばない。始められなければパネルを閉じて呼ぶ）。
+  /// （調停は開いたまま引き継ぐため `onFinish` は呼ばない。空のウィンドウも開かないときは閉じて呼ぶ）。
   ///
   /// - Parameter handoff: 気軽に聞くで添えた選択（ASK-09, #447）。渡されたら、ほかと同じく機密の判定を済ませてから選択を読み直し、
   ///   添えたときと同じ入力欄・同じ範囲・同じ文でなければ（読めないときを含む）始めずに通知する。
@@ -203,7 +205,6 @@ final class TranslationCoordinator {
       isWindowOpen = false
       presenter.dismissPanel()
     }
-    committed = nil
     generation += 1
 
     let captured: CapturedSelection
@@ -220,6 +221,12 @@ final class TranslationCoordinator {
       captured = value.selection
       canReplace = value.canReplace
     case .failure(let failure):
+      // 何も選んでいない・読めないときは、代わりに打てるよう空のウィンドウを開く（TRN-14）
+      if handoff == nil, Self.opensEmptyWindow(for: failure) {
+        openWindow()
+        if failure == .selectionUnreadable { presenter.showNotice(.openedWithoutSelection) }
+        return failure
+      }
       presenter.showNotice(Self.notice(for: failure, handoff: handoff))
       onFinish?()
       return failure
@@ -229,8 +236,18 @@ final class TranslationCoordinator {
       onFinish?()
       return nil
     }
+    // 元に戻せる置き換えは、新しい翻訳を始めるときだけ手放す（空のウィンドウを開くだけなら残す）
+    committed = nil
     startSelection(captured, canReplace: canReplace)
     return nil
+  }
+
+  /// 選択を読めなかったとき、空のウィンドウを開くか。読まない入力先（7章）・アクセシビリティの許可がないときは開かずに理由を出す
+  private static func opensEmptyWindow(for failure: SelectionCaptureFailure) -> Bool {
+    switch failure {
+    case .noSelection, .targetMissing, .selectionUnreadable: true
+    case .accessibilityNotTrusted, .sensitiveInput: false
+    }
   }
 
   /// 後ろに下がった翻訳ウィンドウを開いたまま、前面のアプリで選んだ文を読んで、そのウィンドウで訳す（TRN-14）。
@@ -308,7 +325,7 @@ final class TranslationCoordinator {
 
   // MARK: - 空のウィンドウ・打った文・履歴
 
-  /// 翻訳のない空のウィンドウを開く（本体ウィンドウの入口, TRN-14）。選択は読まない。開いていれば何もしない
+  /// 翻訳のない空のウィンドウを開く（本体ウィンドウの入口・何も選ばないショートカット, TRN-14）。選択は読まない。開いていれば何もしない
   func openWindow() {
     guard !isWindowOpen else { return }
     stopTranslation()

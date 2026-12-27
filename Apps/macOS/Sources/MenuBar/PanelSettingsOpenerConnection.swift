@@ -1,7 +1,7 @@
 import SwiftUI
 import UtterPersistence
 
-/// 翻訳パネルの「設定を開く」を、ウィンドウを開ける画面につなぐ（#441）。
+/// 翻訳パネルの「設定を開く」「アプリに戻る」を、ウィンドウを開ける画面につなぐ（#441）。
 ///
 /// メニューバーのアイコンはアプリの間ずっと出ているため、ここに付けて `PanelSettingsOpener` に開き方を渡す。
 /// 送信の許可は本体ウィンドウの「AIと料金」の許可のスイッチの場所、API キー・費用は「AIと料金」、翻訳の調整パネルの「その他の設定」は翻訳タブを開く。
@@ -15,6 +15,11 @@ struct PanelSettingsOpenerConnection: ViewModifier {
 
   func body(content: Content) -> some View {
     content.onAppear {
+      opener.homeHandler = { [openWindow, navigation] in
+        navigation.show(.home)
+        openWindow(id: MainWindowScene.windowID)
+        bringToFront()
+      }
       opener.handler = {
         [openWindow, navigation, settingsNavigation, settingsModel, usageStatistics] destination in
         switch destination {

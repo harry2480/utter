@@ -67,8 +67,11 @@ struct TranslationWindowView: View {
 
   var body: some View {
     HStack(spacing: 0) {
-      TranslationSidebar(model: model, actions: windowActions)
-        .frame(width: 280)
+      // 本体ウィンドウの中に出すときは、ツールバーに「アプリに戻る」がある
+      TranslationSidebar(
+        model: model, actions: windowActions, showsReturnToApp: reservesTitleBar
+      )
+      .frame(width: 280)
       Rectangle()
         .fill(UtterTheme.translationStroke)
         .frame(width: 1)
@@ -397,10 +400,7 @@ struct TranslationWindowView: View {
         conversationTile
       }
       HStack(spacing: 8) {
-        Circle()
-          .fill(UtterTheme.translationAccent)
-          .frame(width: 8, height: 8)
-          .accessibilityHidden(true)
+        PulsingDot(animated: !reduceMotion)
         Text("他のアプリでもテキストを選んでショートカットを押すと、すぐ翻訳できます")
       }
       .font(.callout)
@@ -1311,9 +1311,22 @@ struct TranslationWindowView: View {
 private struct TranslationSidebar: View {
   let model: TranslationPanelModel
   let actions: TranslationPanelActions
+  /// 上に「アプリに戻る」を出すか（翻訳ウィンドウのときだけ）
+  let showsReturnToApp: Bool
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
+      if showsReturnToApp {
+        Button(action: actions.returnToApp) {
+          Label("アプリに戻る", systemImage: "chevron.left")
+            .font(.callout)
+            .frame(height: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(UtterTheme.translationSecondaryText)
+        .help("翻訳を閉じて、ホームに戻る")
+      }
       HStack(spacing: 8) {
         AppMark(size: 30)
         Spacer()
@@ -1915,6 +1928,27 @@ private struct AppMark: View {
       .frame(width: size, height: size)
       .background(UtterTheme.translationAccent, in: RoundedRectangle(cornerRadius: size * 0.28))
       .accessibilityHidden(true)
+  }
+}
+
+/// 案内の横の点。濃くなったり薄くなったりをゆっくり繰り返す。動かさないときは濃いまま出す
+private struct PulsingDot: View {
+  let animated: Bool
+
+  var body: some View {
+    let dot = Circle()
+      .fill(UtterTheme.translationAccent)
+      .frame(width: 8, height: 8)
+      .accessibilityHidden(true)
+    if animated {
+      dot.phaseAnimator([1, 0.2]) { content, opacity in
+        content.opacity(opacity)
+      } animation: { _ in
+        .easeInOut(duration: 0.9)
+      }
+    } else {
+      dot
+    }
   }
 }
 

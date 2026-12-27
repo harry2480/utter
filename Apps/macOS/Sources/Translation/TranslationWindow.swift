@@ -76,6 +76,8 @@ struct TranslationPanelActions {
   /// 続きの質問の回答をコピーする（TRN-17）
   var copyFollowUp: (UUID) -> Void
   var openSettings: (PanelSettingsDestination) -> Void
+  /// 翻訳を閉じて、本体ウィンドウのホームに戻る（翻訳ウィンドウの「アプリに戻る」, TRN-14）
+  var returnToApp: () -> Void = {}
   var close: () -> Void
 }
 

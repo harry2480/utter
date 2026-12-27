@@ -204,6 +204,8 @@ enum TranslationMessage {
     case .alreadyRestored: "すでに原文に戻っていたため、何もしませんでした。"
     case .selectionChangedSinceAsk:
       "聞くパネルで添えたときと選択が変わっているため（読めないときを含む）、翻訳を始めませんでした。訳すテキストを選び直してから始めてください。"
+    case .openedWithoutSelection:
+      "選択を確かめられなかったため、空の翻訳画面を開きました。訳したい文は、コピーして貼り付けると訳せます。"
     }
   }
 

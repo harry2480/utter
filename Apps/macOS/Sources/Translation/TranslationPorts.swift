@@ -691,6 +691,8 @@ enum TranslationNotice: Hashable, Sendable {
   case alreadyRestored
   /// 気軽に聞くで添えたときと同じ入力欄・同じ範囲・同じ文が選ばれていない（読めないときを含む）ため始めない（ASK-09, #447）
   case selectionChangedSinceAsk
+  /// 選んだ文を読めなかったため、空のウィンドウを開いた（TRN-14）
+  case openedWithoutSelection
 }
 
 /// 気軽に聞くで添えた選択テキスト。翻訳へ渡して、同じ選択で始める（ASK-09, #447）。

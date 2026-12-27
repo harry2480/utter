@@ -107,7 +107,7 @@ struct TranslationCoordinatorTests {
     #expect(field.value == Self.value)
   }
 
-  @Test("TRN-02: 値と選択範囲を確かめられず、選んだ文も読めなければ、始めずに理由を出す")
+  @Test("TRN-02・14: 選んだ文を読めなければ、送らずに空のウィンドウを開いて理由を出す")
   func unreadableSelectionDoesNotStart() async {
     field.readable = false
     selectionField.selectedTextReadable = false
@@ -116,10 +116,12 @@ struct TranslationCoordinatorTests {
     coordinator.onFinish = { finished += 1 }
 
     #expect(coordinator.begin() == .selectionUnreadable)
-    #expect(presenter.notices == [.couldNotStart(.selectionUnreadable)])
+    #expect(presenter.notices == [.openedWithoutSelection])
+    #expect(coordinator.isOpen)
+    #expect(presenter.emptyCount == 1)
     #expect(presenter.panels.isEmpty)
     #expect(sender.requests.isEmpty)
-    #expect(finished == 1)
+    #expect(finished == 0)
   }
 
   @Test("TRN-02: 入力欄の選択が空でも、入力欄を含む本文で選んだ文があれば、その文で訳す（Electron 製のチャットアプリ）。置き換えない")
@@ -176,14 +178,27 @@ struct TranslationCoordinatorTests {
     #expect(coordinator.content?.canReplace == true)
   }
 
-  @Test("TRN-08: 選択がなければ始めず、送らない")
+  @Test("TRN-14: 選択がなければ、送らず・通知せずに空のウィンドウを開く")
   func noSelection() async {
     field.selection = FieldSnapshot.Selection(location: 7, length: 0)
     let coordinator = coordinator()
 
     #expect(coordinator.begin() == .noSelection)
-    #expect(presenter.notices == [.couldNotStart(.noSelection)])
+    #expect(coordinator.isOpen)
+    #expect(presenter.emptyCount == 1)
+    #expect(presenter.notices.isEmpty)
     #expect(sender.requests.isEmpty)
+  }
+
+  @Test("TRN-14: 入力欄が見つからないときも、空のウィンドウを開く")
+  func missingTargetOpensEmptyWindow() {
+    inspector.targets = []
+    let coordinator = coordinator()
+
+    #expect(coordinator.begin() == .targetMissing)
+    #expect(coordinator.isOpen)
+    #expect(presenter.emptyCount == 1)
+    #expect(presenter.notices.isEmpty)
   }
 
   // MARK: 気軽に聞くから渡す（ASK-09, #447）
@@ -1434,7 +1449,7 @@ struct TranslationCoordinatorTests {
     #expect(finished == 1)
   }
 
-  @Test("#441: 開いたまま始め直して選択を読めなければ、前のパネルを閉じて終える")
+  @Test("#441・TRN-14: 開いたまま始め直して何も選んでいなければ、前の翻訳を外して空のウィンドウにする")
   func restartWithoutSelection() async {
     let coordinator = coordinator()
     var finished = 0
@@ -1444,8 +1459,10 @@ struct TranslationCoordinatorTests {
 
     #expect(coordinator.begin() == .noSelection)
     #expect(presenter.dismissed)
-    #expect(!coordinator.isOpen)
-    #expect(finished == 1)
+    #expect(coordinator.isOpen)
+    #expect(coordinator.content == nil)
+    #expect(presenter.emptyCount == 1)
+    #expect(finished == 0)
   }
 
   @Test("TRN-11: パネルの内容の文字列表現に、原文・訳案を出さない")
@@ -1605,22 +1622,47 @@ struct TranslationControllerTests {
     #expect(controller.canUndo)
     #expect(arbiter.active == nil)
 
+    // 何も選ばずに空のウィンドウを開いて閉じても、直前の置き換えは元に戻せる（TRN-14）
+    let selection = field.selection
+    field.selection = FieldSnapshot.Selection(location: 0, length: 0)
+    controller.toggle()
+    controller.toggle()
+    field.selection = selection
+    #expect(controller.canUndo)
+
     await controller.undo()
 
     #expect(field.value == "Hello. Thanks.")
     #expect(!controller.canUndo)
   }
 
-  @Test("TRN-02: 選択を読めずに終えたら、調停も終える")
-  func releasesWhenCannotStart() {
+  @Test("TRN-14: 何も選ばずにショートカットを押すと空のウィンドウを開き、閉じるまで調停を続ける。もう一度押すと閉じる")
+  func shortcutWithoutSelectionOpensEmptyWindow() {
     field.selection = FieldSnapshot.Selection(location: 0, length: 0)
     let arbiter = PanelFeatureArbiter(gate: gate)
     let controller = controller(arbiter: arbiter)
 
+    controller.toggle()
+    #expect(controller.isOpen)
+    #expect(presenter.emptyCount == 1)
+    #expect(arbiter.active == .translation)
+
+    controller.toggle()
+    #expect(!controller.isOpen)
+    #expect(arbiter.active == nil)
+    #expect(gate.resumeCount == 1)
+  }
+
+  @Test("TRN-02: 選択を読めずに終えたら、調停も終える")
+  func releasesWhenCannotStart() {
+    let arbiter = PanelFeatureArbiter(gate: gate)
+    let controller = controller(arbiter: arbiter, secureField: .on)
+
     controller.begin()
 
-    #expect(presenter.notices == [.couldNotStart(.noSelection)])
+    #expect(presenter.notices == [.couldNotStart(.sensitiveInput([.secureField]))])
     #expect(arbiter.active == nil)
+    #expect(presenter.emptyCount == 0)
     #expect(gate.resumeCount == 1)
     #expect(!controller.isOpen)
   }
