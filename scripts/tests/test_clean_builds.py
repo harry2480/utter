@@ -39,9 +39,8 @@ class CleanBuildsTests(unittest.TestCase):
         return {"path": path, **fields}
 
     def clean(self, *worktrees, opened=(), delete=True):
-        main = {"path": self.root / "main"}
         with contextlib.redirect_stdout(io.StringIO()) as output:
-            _, failures = cb.clean_builds([main, *worktrees], list(opened), LIMIT, delete)
+            _, failures = cb.clean_builds(list(worktrees), list(opened), LIMIT, delete)
         self.assertEqual(failures, 0)
         return output.getvalue()
 
@@ -95,16 +94,35 @@ class CleanBuildsTests(unittest.TestCase):
         self.assertKept(worktree)
         self.assertTrue((build / "object").exists())
 
-    def test_元のフォルダは古くても残す(self):
-        main = self.worktree("main")
-        with contextlib.redirect_stdout(io.StringIO()):
-            cb.clean_builds([main], [], LIMIT, True)
-        self.assertTrue((main["path"] / "build").exists())
+    def test_元のフォルダと実機用も古ければ消す(self):
+        for worktree in [self.worktree("main"), self.worktree("device-build", branch="refs/heads/local/device-build")]:
+            self.clean(worktree)
+            self.assertFalse((worktree["path"] / "build").exists())
 
-    def test_実機用とロック中は残す(self):
-        self.assertKept(self.worktree("a", branch=cb.KEPT_BRANCH))
-        self.assertKept(self.worktree("device-build", detached=""))
+    def test_ロック中は残す(self):
         self.assertKept(self.worktree("b", locked=""))
+
+    def add_profile(self, worktree):
+        profile = worktree["path"] / cb.KEPT_FILES[0]
+        profile.parent.mkdir(parents=True)
+        profile.write_text("profile")
+        (profile.parent / "binary").write_text("binary")
+        for item in [profile, profile.parent / "binary"]:
+            os.utime(item, (OLD, OLD))
+        return profile
+
+    def test_署名の失効日を読むファイルだけは残す(self):
+        worktree = self.worktree("device")
+        profile = self.add_profile(worktree)
+        self.assertIn("消した", self.clean(worktree))
+        self.assertEqual(profile.read_text(), "profile")
+        self.assertEqual([path for path in (worktree["path"] / "build").rglob("*") if path.is_file()], [profile])
+
+    def test_残すファイルしかなければ何もしない(self):
+        worktree = self.worktree("device")
+        self.add_profile(worktree)
+        self.clean(worktree)
+        self.assertEqual(self.clean(worktree), "")
 
     def test_使用中は残し名前が似た別のフォルダは区別する(self):
         worktree = self.worktree("used")
