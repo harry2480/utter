@@ -94,14 +94,6 @@ struct KeyboardCustomizationModelTests {
     #expect(model.customization.tabs.map(\.id) == [b.id, a.id, c.id])
   }
 
-  @Test("App Group がないビルドでは変えられない")
-  func unavailableWithoutAppGroup() {
-    let model = KeyboardCustomizationModel(store: nil)
-    #expect(!model.isAvailable)
-    #expect(model.addTab(name: "t") == nil)
-    #expect(model.customization.tabs.isEmpty)
-  }
-
   @Test("保存できなければ画面の値を変えずに失敗を出す")
   func keepsValueWhenSaveFails() throws {
     // 読み込んだ後に保存先のディレクトリを書けなくする

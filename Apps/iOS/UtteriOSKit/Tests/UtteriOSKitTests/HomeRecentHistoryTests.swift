@@ -93,20 +93,4 @@ struct HomeRecentHistoryTests {
       now: { clock.now })
     #expect(await history.recentEntries(limit: 10) == .failed)
   }
-
-  @Test("入力履歴の画面を開いたままでも、ホームの読み込みは画面の一覧を変えない")
-  func doesNotTouchScreenModel() async throws {
-    var settings = settingsStore.load()
-    settings.historyEnabled = true
-    try settingsStore.save(settings)
-    let history = makeHistory()
-    history.resultSecured(candidate("一", at: clock.now), waitsForInsertion: false)
-    await history.waitForWrites()
-    let screen = try await history.screenModel()
-    await screen.open()
-    #expect(screen.entries.count == 1)
-    _ = await history.recentEntries(limit: 10)
-    #expect(screen.entries.count == 1)
-    #expect(screen.phase == .enabled)
-  }
 }

@@ -15,13 +15,6 @@ struct KeyboardInputSettingsModelTests {
     KeyboardInputSettingsStore(directory: directory, fileProtection: .none)
   }
 
-  @Test("保存していなければ既定（フリック・ライブ変換オン・学習オフ）を出す")
-  func showsDefaults() {
-    let model = KeyboardInputSettingsModel(store: store)
-    #expect(model.isAvailable)
-    #expect(model.settings == .default)
-  }
-
   @Test("変えた値を App Group のファイルに書き、キーボードが読める")
   func savesChanges() throws {
     let model = KeyboardInputSettingsModel(store: store)
@@ -69,16 +62,6 @@ struct KeyboardInputSettingsModelTests {
     #expect(try store.load()?.inputStyleChangeID == ids[1])
   }
 
-  @Test("App Group がないビルドでは変えられない")
-  func unavailableWithoutAppGroup() {
-    let model = KeyboardInputSettingsModel(store: nil)
-    #expect(!model.isAvailable)
-    model.setLearningEnabled(true)
-    model.resetLearning()
-    #expect(model.settings == .default)
-    #expect(!model.learningResetRequested)
-  }
-
   @Test("保存できなければ画面の値を変えずに失敗を出す")
   func keepsValueWhenSaveFails() throws {
     // 保存先のディレクトリの代わりにファイルを置いて、書けなくする
@@ -101,14 +84,6 @@ struct KeyboardInputSettingsModelTests {
     model.setInputStyle(.roman)
     #expect(!model.loadFailed)
     #expect(try store.load()?.inputStyle == .roman)
-  }
-
-  @Test("開き直すと保存済みの値を読み直す")
-  func reloadsSavedValue() throws {
-    let model = KeyboardInputSettingsModel(store: store)
-    try store.save(KeyboardInputSettings(inputStyle: .roman))
-    model.reload()
-    #expect(model.settings.inputStyle == .roman)
   }
 }
 

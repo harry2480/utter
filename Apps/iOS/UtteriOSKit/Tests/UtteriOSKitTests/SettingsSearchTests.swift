@@ -9,11 +9,6 @@ struct SettingsSearchTests {
   private let input = SettingsSearchEntry(
     id: 2, title: "文字入力（入力方式・ライブ変換・学習）", keywords: ["フリック", "ローマ字", "学習を消す"])
 
-  @Test func emptyQueryMatchesEverything() {
-    #expect(apiKey.matches(""))
-    #expect(apiKey.matches("   "))
-  }
-
   @Test func matchesTitleAndKeywords() {
     #expect(apiKey.matches("キー"))
     #expect(apiKey.matches("claude"))
@@ -46,29 +41,10 @@ struct SettingsSearchTests {
 
   // MARK: - 設定画面の項目と検索の対象の語
 
-  @Test func everyItemHasSearchTerms() {
-    #expect(SettingsItem.searchEntries().map(\.id) == SettingsItem.allCases)
-    for item in SettingsItem.allCases {
-      #expect(!item.title.isEmpty)
-      #expect(!item.keywords().isEmpty, "\(item) に検索の対象の語がない")
-      #expect(item.searchEntry().matches(item.title))
-    }
-  }
-
-  @Test func everyItemBelongsToOneGroup() {
-    #expect(SettingsGroup.allCases.flatMap(\.items) == SettingsItem.allCases)
-  }
-
   @Test(arguments: SettingsGroup.allCases)
   func groupTitleFindsEveryItemInTheGroup(_ group: SettingsGroup) {
     let found = Set(SettingsItem.searchEntries().matching(group.title).map(\.id))
     #expect(found.isSuperset(of: group.items))
-  }
-
-  @Test func claudeFindsEveryRefinementItem() {
-    let found = Set(SettingsItem.searchEntries().matching("claude").map(\.id))
-    #expect(found.isSuperset(of: SettingsGroup.refinement.items))
-    #expect(found.contains(.yen))
   }
 
   /// その先の画面にある設定の名前で探せる

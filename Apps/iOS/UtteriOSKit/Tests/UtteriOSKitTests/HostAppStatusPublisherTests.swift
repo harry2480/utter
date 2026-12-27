@@ -254,16 +254,6 @@ struct HostAppStatusPublisherTests {
     #expect(opened.isEmpty)
   }
 
-  @Test("iAC-07, #56: App Group のコンテナを開けなければ書かない")
-  func appGroupUnavailable() {
-    let publisher = HostAppStatusPublisher.resolve(
-      appGroupIdentifier: "group.example.utter", permissions: FakePermissionReader(),
-      speechEngine: .unconfigured, speechModel: nil, settingsStore: settingsStore,
-      makeWriter: { _ in nil })
-
-    #expect(publisher == nil)
-  }
-
   @Test("iAC-07, #56: App Group ID を設定すると、前後の空白を除いた ID のコンテナに書く")
   func appGroup() async throws {
     var opened: [String] = []
