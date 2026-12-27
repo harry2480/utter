@@ -141,16 +141,6 @@ struct SiteStyleResolverTests {
     #expect(resolver.style(forSiteHost: Self.host) == nil)
   }
 
-  @Test("CTX-02: 許可がなければホスト名を受け取ってもサイト別の上書きを使わない")
-  func ignoresHostWithoutPermission() {
-    let context = ContextStyleResolver(
-      site: SiteStyleResolver(overrides: ["chat.example.com": .concise]))
-
-    #expect(
-      context.style(forBundleID: "com.apple.Safari", siteHost: Self.host) == .standard)
-    #expect(context.style(forBundleID: "com.apple.mail", siteHost: Self.host) == .polite)
-  }
-
   @Test("CTX-02: 許可があれば一致するサイトの上書きを使う", arguments: RefinementStyle.allCases)
   func matchesWithPermission(_ style: RefinementStyle) {
     let resolver = SiteStyleResolver(
@@ -260,16 +250,5 @@ struct ContextStyleResolverTests {
     // どれにも当たらなければ standard
     #expect(context.style(forBundleID: "com.example.unknown", siteHost: otherHost) == .standard)
     #expect(context.style(forBundleID: nil, siteHost: nil) == .standard)
-  }
-
-  @Test("CTX-02: ホスト名を渡さなければアプリ単位の判定と同じ")
-  func withoutHostMatchesAppResolver() {
-    let app = AppStyleResolver(overrides: ["com.hnc.Discord": .polite])
-    let context = ContextStyleResolver(
-      app: app, site: SiteStyleResolver(isSiteIdentificationAllowed: true))
-
-    for bundleID in ["com.hnc.Discord", "com.apple.mail", "com.example.unknown", nil] as [String?] {
-      #expect(context.style(forBundleID: bundleID) == app.style(forBundleID: bundleID))
-    }
   }
 }

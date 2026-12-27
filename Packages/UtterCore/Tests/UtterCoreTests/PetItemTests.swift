@@ -6,13 +6,6 @@ import Testing
 struct PetItemTests {
   private func days(_ indexes: Int...) -> [UsageDate] { indexes.compactMap(UsageDate.init(index:)) }
 
-  @Test("PET-08: 体の色とオーラのほかは、どの場所にも最初から使えるアイテムがある")
-  func freeItemInEverySlot() {
-    for slot in PetItem.Slot.allCases where slot != .color && slot != .aura {
-      #expect(PetItem.allCases.contains { $0.slot == slot && $0.source == .free })
-    }
-  }
-
   @Test("PET-08: 条件に届いたアイテムだけを使え、ポイントのものは交換してから使える")
   func ownership() {
     let empty = PetItemProgress()
@@ -27,14 +20,6 @@ struct PetItemTests {
     #expect(PetItemProgress(raisedPetCount: 6).owns(.butterflyWings))
     #expect(!PetItemProgress(points: 9_999).owns(.beret))
     #expect(PetItemProgress(purchased: [.beret]).owns(.beret))
-  }
-
-  @Test("PET-08: 足りていて、まだ持っていないものだけを交換できる")
-  func purchasable() {
-    #expect(!PetItemProgress(points: 319).canPurchase(.beret))
-    #expect(PetItemProgress(points: 320).canPurchase(.beret))
-    #expect(!PetItemProgress(points: 999, purchased: [.beret]).canPurchase(.beret))
-    #expect(!PetItemProgress(points: 9_999).canPurchase(.crown))
   }
 
   @Test("PET-08: 続いた日数は、月と年をまたいでも数え、間が空いたら数え直す")

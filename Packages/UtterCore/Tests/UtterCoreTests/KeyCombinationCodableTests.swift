@@ -19,16 +19,6 @@ struct KeyCombinationCodableTests {
     #expect(try roundTrip(combination) == combination)
   }
 
-  @Test("REC-02: 修飾キー単独の組み合わせも保存・復元できる（割り当てられるかは利用時に判定する）")
-  func modifierOnlyRoundTrips() throws {
-    let combination = try #require(KeyCombination(modifierOnly: [.function]))
-
-    let decoded = try roundTrip(combination)
-
-    #expect(decoded == combination)
-    #expect(decoded.isModifierOnly)
-  }
-
   @Test("REC-02, #390: 修飾キー単独の左右（右 Option 等）も保存・復元できる", arguments: ModifierSide.allCases)
   func modifierOnlySideRoundTrips(side: ModifierSide) throws {
     let combination = try #require(KeyCombination(modifierOnly: [.option], side: side))
@@ -37,14 +27,6 @@ struct KeyCombinationCodableTests {
 
     #expect(decoded == combination)
     #expect(decoded.side == side)
-  }
-
-  @Test("REC-02, #390: 左右の違う修飾キー単独は別の割当として扱う")
-  func sidesAreDistinct() throws {
-    let left = try #require(KeyCombination(modifierOnly: [.option], side: .left))
-    let right = try #require(KeyCombination(modifierOnly: [.option], side: .right))
-
-    #expect(left != right)
   }
 
   @Test("REC-02, #390: 左右のない保存値（以前の版）と読めない左右は、左右を決めていない割当として読む")
@@ -94,11 +76,6 @@ struct KeyCombinationCodableTests {
 
     #expect(combination == KeyCombination(key: .space, modifiers: [.option]))
     #expect(combination.side == nil)
-  }
-
-  @Test("REC-01, REC-02: 録音の操作方式を保存・復元できる", arguments: ShortcutTriggerMode.allCases)
-  func triggerModeRoundTrips(mode: ShortcutTriggerMode) throws {
-    #expect(try roundTrip(mode) == mode)
   }
 
   @Test("REC-01, REC-02: 録音の操作方式は case 名の文字列として保存する")

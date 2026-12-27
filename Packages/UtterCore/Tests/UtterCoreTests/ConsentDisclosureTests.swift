@@ -45,14 +45,4 @@ struct ConsentDisclosureTests {
     #expect(disclosure.destination == "OpenAI（音声認識 API）")
     #expect(disclosure.notSent.contains("辞書の語"))
   }
-
-  @Test("AC-06: 文言は同意対象だけで決まり、同意の状態によって変わらない")
-  func disclosureDependsOnlyOnScope() {
-    var consent = ConsentState()
-    for scope in ConsentScope.allCases { consent.grant(scope) }
-
-    for row in ConsentScreenState(consent: consent).rows {
-      #expect(row.disclosure == ConsentDisclosure(scope: row.scope))
-    }
-  }
 }

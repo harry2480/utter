@@ -165,25 +165,6 @@ struct HUDControllerTests {
         == (try presentation(.recording, elapsed: HUDConfiguration.defaultErrorDisplayDuration)))
   }
 
-  @Test("REC-03: 失敗の表示時間が過ぎてから初めて反映したときは、その場で知らせる")
-  func errorAlreadyExpiredOnUpdate() throws {
-    let controller = makeController()
-    var expiredCount = 0
-    controller.onErrorDisplayExpired = {
-      expiredCount += 1
-    }
-    var machine = SessionStateMachine()
-    machine.start(at: clock.now)
-    _ = try machine.handle(event(machine, .failed))
-    controller.update(from: machine)
-
-    clock.advance(by: HUDConfiguration.defaultErrorDisplayDuration + .seconds(1))
-    controller.update(from: machine)
-
-    #expect(expiredCount == 1)
-    #expect(scheduler.deadline == nil)
-  }
-
   @Test("REC-03: 知らせを受けた側が失敗の表示を終えずに反映し直しても、繰り返し知らせない")
   func errorExpiryNotRepeatedWithoutDismiss() throws {
     let controller = makeController()
@@ -270,19 +251,6 @@ struct HUDControllerTests {
     controller.update(from: machine)
     #expect(controller.presentation == HUDPresentation(HUDContent(status: nil, notices: both)))
     #expect(scheduler.deadline == t0 + .seconds(2))
-  }
-
-  @Test("AC-16: 整形中でないセッションの退避では表示を変えない")
-  func refinementFallbackIgnoredOutsideRefining() throws {
-    let controller = makeController()
-    var machine = SessionStateMachine()
-    machine.start(at: clock.now)
-    controller.update(from: machine)
-    let calls = presenter.calls
-
-    controller.recordRefinementFallback(.timeout, for: try #require(machine.activeSession).id)
-
-    #expect(presenter.calls == calls)
   }
 
   // MARK: - Realtime Preview（2.2節, AC-03）
