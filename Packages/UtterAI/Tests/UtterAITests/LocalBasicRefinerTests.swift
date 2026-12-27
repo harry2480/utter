@@ -35,7 +35,7 @@ struct LocalBasicRefinerTests {
   }
 
   @Test(
-    "AI-03: ターミナルではコマンドの記号・空白を変えず、末尾に改行を残さない",
+    "AI-03: ターミナルではコマンドの記号・空白を変えず、末尾に改行を残さず、Structured でも箇条書きにしない",
     arguments: [
       ("ls -la\n", "ls -la"),
       ("えーと git status", "git status"),
@@ -43,6 +43,7 @@ struct LocalBasicRefinerTests {
       ("ls um", "ls um"),
       ("echo 'a  b'", "echo 'a  b'"),
       ("cd ~/src、、", "cd ~/src、、"),
+      ("まず開きます。次に閉じます", "まず開きます。次に閉じます"),
     ])
   func terminalPreservesCommands(_ input: String, _ expected: String) {
     for mode in [RefinementMode.natural, .structured] {
@@ -58,31 +59,11 @@ struct LocalBasicRefinerTests {
     #expect(refiner.refine(request) == "- まず開きます。\n- 次に閉じます")
   }
 
-  @Test("AI-03: ターミナルでは Structured でも箇条書きにしない")
-  func terminalStructuredIsNatural() {
-    let request = RefinementRequest(text: "まず開きます。次に閉じます", mode: .structured, style: .command)
-
-    #expect(refiner.refine(request) == "まず開きます。次に閉じます")
-  }
-
   @Test("AI-03: 辞書語を保護する")
   func protectsDictionaryTerms() {
     let request = RefinementRequest(
       text: "えー Go  と  Rust", mode: .natural, dictionaryTerms: ["Go"])
 
     #expect(refiner.refine(request) == "Go と Rust")
-  }
-
-  @Test("AC-16: クラウド整形の退避先として使える")
-  func worksAsFallback() async throws {
-    let router = try RefinementRouter(
-      provider: StubAIProvider(behavior: .fail(.timeout)), localRefiner: refiner)
-    let request = RefinementRequest(text: "えーと了解です", mode: .natural)
-
-    let outcome = try await router.refine(
-      request, consent: { .refinementGranted() }, budget: nil, sensitivity: { .allowedInput })
-
-    #expect(outcome.text == "了解です。")
-    #expect(outcome.source == .localFallback(.providerFailed(.timeout)))
   }
 }

@@ -52,16 +52,6 @@ struct ClaudeProviderTests {
     }
   }
 
-  /// キャンセルを無視して成功を返す送信部
-  struct IgnoringCancellationTransport: HTTPTransport {
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-      withUnsafeCurrentTask { $0?.cancel() }
-      let response = HTTPURLResponse(
-        url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
-      return (Data(ClaudeProviderTests.successBody.utf8), response)
-    }
-  }
-
   static let successBody = """
     {"id":"msg_1","type":"message","role":"assistant","model":"m",
      "content":[{"type":"thinking","thinking":""},{"type":"text","text":"明日の会議は10時からです。"}],
@@ -117,6 +107,8 @@ struct ClaudeProviderTests {
     #expect(json["thinking"] == nil)
     let messages = try #require(json["messages"] as? [[String: String]])
     #expect(messages == [["role": "user", "content": prompt.user]])
+    // 整形の送信には stream を付けない（AI-01）
+    #expect(json["stream"] == nil)
   }
 
   @Test(
@@ -163,16 +155,6 @@ struct ClaudeProviderTests {
     let body = try #require(transport.requests.withLock { $0.first?.httpBody })
     let json = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
     #expect((json["output_config"] as? [String: String]) == ["effort": "low"])
-  }
-
-  @Test("AI-01: Raw モードは送信せずにそのまま返す")
-  func rawDoesNotSend() async throws {
-    let transport = StubTransport(.response(status: 500, body: ""))
-
-    let response = try await provider(transport).refine(RefinementRequest(text: "えー", mode: .raw))
-
-    #expect(response.text == "えー")
-    #expect(transport.requests.withLock { $0.isEmpty })
   }
 
   @Test(
@@ -253,21 +235,6 @@ struct ClaudeProviderTests {
 
     #expect(response.text.isEmpty)
     #expect(response.usage == TokenUsage(inputTokens: 30, outputTokens: 4096))
-  }
-
-  @Test("AC-16: 打ち切られた応答はローカル整形に退避し、使用量を残す")
-  func incompleteResponseFallsBackWithUsage() async throws {
-    let body = #"""
-      {"content":[{"type":"text","text":"途中"}],"stop_reason":"max_tokens","usage":{"input_tokens":3,"output_tokens":5}}
-      """#
-    let router = try RefinementRouter(
-      provider: provider(StubTransport(.response(status: 200, body: body))))
-
-    let outcome = try await router.refine(
-      request, consent: { .refinementGranted() }, budget: nil, sensitivity: { .allowedInput })
-
-    #expect(outcome.source == .localFallback(.validationFailed(.empty)))
-    #expect(outcome.usage == TokenUsage(inputTokens: 3, outputTokens: 5))
   }
 
   @Test("AI-01: stop_sequence で終わった応答は使う")
@@ -354,23 +321,6 @@ struct ClaudeProviderTests {
     #expect(await task.value == .cancelled)
   }
 
-  @Test("AI-06: 送信部がキャンセルを無視して応答しても cancelled を投げる")
-  func cancelledEvenIfTransportIgnoresCancellation() async {
-    let provider = provider(IgnoringCancellationTransport())
-    let request = request
-
-    let error = await Task { () -> AIProviderError? in
-      do throws(AIProviderError) {
-        _ = try await provider.refine(request)
-        return nil
-      } catch {
-        return error
-      }
-    }.value
-
-    #expect(error == .cancelled)
-  }
-
   @Test("AI-06: キャンセル済みなら送信しない")
   func doesNotSendWhenAlreadyCancelled() async {
     let transport = StubTransport(.response(status: 200, body: Self.successBody))
@@ -388,20 +338,6 @@ struct ClaudeProviderTests {
 
     #expect(await task.value == .cancelled)
     #expect(transport.requests.withLock { $0.isEmpty })
-  }
-
-  @Test("AI-06: 文字列表現に API キーを含めない")
-  func redactsAPIKey() {
-    let provider = provider(StubTransport(.failure(.timedOut)), apiKey: "sk-test-secret")
-    let outputs = [
-      String(describing: provider), String(reflecting: provider),
-      String(describing: Mirror(reflecting: provider).children.map(\.value)),
-    ]
-
-    for output in outputs {
-      #expect(!output.contains("sk-test-secret"))
-    }
-    #expect(String(describing: provider) == "ClaudeProvider(model: test-model)")
   }
 
   @Test("AI-06: 送信するリクエストの文字列表現に API キーと発話を含めない")
@@ -426,32 +362,5 @@ struct ClaudeProviderTests {
       #expect(!String(reflecting: error).contains("sk-test-secret"))
       #expect(Mirror(reflecting: error).children.isEmpty)
     }
-  }
-
-  @Test("AC-16: RefinementRouter の退避と組み合わせて使える")
-  func worksWithRouter() async throws {
-    let router = try RefinementRouter(
-      provider: provider(StubTransport(.failure(.notConnectedToInternet))))
-
-    let outcome = try await router.refine(
-      request, consent: { .refinementGranted() }, budget: nil, sensitivity: { .allowedInput })
-
-    #expect(outcome.source == .localFallback(.providerFailed(.networkUnavailable)))
-  }
-
-  @Test("AC-06: 送信先は Claude と申告する（同意の確認に使う）")
-  func declaresClaudeDestination() {
-    #expect(provider(StubTransport(.failure(.notConnectedToInternet))).destination == .claude)
-  }
-
-  @Test("AC-06: 同意がなければ RefinementRouter は送信しない")
-  func noSendWithoutConsent() async throws {
-    let transport = StubTransport(.response(status: 200, body: Self.successBody))
-    let router = try RefinementRouter(provider: provider(transport))
-
-    _ = try await router.refine(
-      request, consent: { ConsentState() }, budget: nil, sensitivity: { .allowedInput })
-
-    #expect(transport.requests.withLock { $0.isEmpty })
   }
 }

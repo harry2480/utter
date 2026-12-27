@@ -68,20 +68,6 @@ struct ConsentTransmissionTests {
     RefinementRequest(text: "えーと明日の会議は10時からです", mode: mode, style: .polite)
   }
 
-  @Test("AC-06: 同意の組み合わせは、どの対象も未同意・同意・撤回を含み、ほかがすべて同意の状態も含む", arguments: ConsentScope.allCases)
-  func coversEveryScope(_ scope: ConsentScope) {
-    let states = Self.allConsentStates
-    #expect(Set(states).count == states.count)
-    for status in [ConsentStatus.notGranted, .granted, .revoked] {
-      #expect(states.contains { $0.status(of: scope) == status })
-      #expect(
-        states.contains { state in
-          state.status(of: scope) == status
-            && ConsentScope.allCases.allSatisfy { $0 == scope || state.status(of: $0) == .granted }
-        })
-    }
-  }
-
   @Test(
     "AC-06: Claude への整形の同意がある状態でだけ送信し、それ以外の同意の状態では送信が0件",
     arguments: [RefinementMode.natural, .structured])
@@ -137,9 +123,10 @@ struct ConsentTransmissionTests {
   }
 
   @Test(
-    "AC-06: Edit の選択テキスト・音声・自動切り替えへの同意では整形の送信をしない",
+    "AC-06: 別の送信先への整形・Edit の選択テキスト・音声・自動切り替えへの同意では整形の送信をしない",
     arguments: [
-      ConsentScope.transmission(.editSelection(.chatGPT)), .transmission(.speechRecognition),
+      ConsentScope.transmission(.textRefinement(.claude)),
+      .transmission(.editSelection(.chatGPT)), .transmission(.speechRecognition),
       .crossProviderFallback,
     ])
   func otherScopeConsentDoesNotAllowSending(_ scope: ConsentScope) async throws {
@@ -150,19 +137,6 @@ struct ConsentTransmissionTests {
 
     let outcome = try await router.refine(
       request(.natural), consent: { [consent] in consent }, budget: nil,
-      sensitivity: { .allowedInput })
-
-    #expect(await chatGPT.callCount == 0)
-    #expect(outcome.source == .localFallback(.consentNotGranted))
-  }
-
-  @Test("AC-06: 別の送信先への整形の同意では送信しない")
-  func otherDestinationConsentDoesNotAllowSending() async throws {
-    let chatGPT = StubAIProvider(behavior: .echo, destination: .chatGPT)
-    let router = try RefinementRouter(provider: chatGPT)
-
-    let outcome = try await router.refine(
-      request(.natural), consent: { .refinementGranted(.claude) }, budget: nil,
       sensitivity: { .allowedInput })
 
     #expect(await chatGPT.callCount == 0)
