@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import UtterCore
 import UtterPersistence
@@ -76,7 +77,10 @@ struct PetRoomTests {
     #expect(snapshot.roomCandidates(customPets: []) { _ in "" }.map(\.id) == ["cat", "dog"])
 
     await model.setInRoom(false, petID: "cat")
-    guard case .loaded(let emptied) = model.state else { return }
+    guard case .loaded(let emptied) = model.state else {
+      Issue.record("記録を読めない")
+      return
+    }
     #expect(emptied.roomPetIDs.isEmpty)
   }
 
@@ -99,7 +103,10 @@ struct PetRoomTests {
 
     try store.removeAll()
     await model.reload()
-    guard case .loaded(let cleared) = model.state else { return }
+    guard case .loaded(let cleared) = model.state else {
+      Issue.record("記録を読めない")
+      return
+    }
     #expect(cleared.roomPetIDs.isEmpty)
     #expect(cleared.room == .initial)
   }
@@ -112,5 +119,27 @@ struct PetRoomTests {
       calendar: Calendar(identifier: .gregorian))
     await model.setInRoom(true, petID: "cat")
     #expect(model.failure == .room)
+  }
+
+  @Test("PET-10: 続けて押した1回目だけが失敗しても、2回目が済めば失敗の知らせを残さない")
+  func clearsFailureAfterSuccess() async throws {
+    let store = PetGrowthStore(database: try UtterDatabase.inMemory())
+    let opened = Mutex(0)
+    let model = PetGrowthModel(
+      settings: { AppSettings(petEnabled: true) },
+      openStore: {
+        if opened.withLock({
+          $0 += 1
+          return $0
+        }) == 1 {
+          throw CancellationError()
+        }
+        return store
+      }, calendar: Calendar(identifier: .gregorian))
+    async let first: Void = model.setInRoom(true, petID: "cat")
+    async let second: Void = model.setInRoom(true, petID: "dog")
+    _ = await (first, second)
+    #expect(model.failure == nil)
+    #expect(try store.roomPetIDs().count == 1)
   }
 }

@@ -100,6 +100,11 @@ struct PetMemoryCard: Equatable {
 
   var title: String { "\(entry.day.year)年\(entry.day.diaryTitle)" }
 
+  /// 外せる名前があるか。日記には全ペットのできごとが載るので、描くペットに名前がなくても、できごとの文に入ることがある
+  var hasName: Bool {
+    pet.name != nil || eventTexts.prefix(Self.maximumEvents).contains { $0.named != $0.nameless }
+  }
+
   /// 一言の下に並べる文。上から順に出す
   var details: [String] {
     var lines: [String] = []
