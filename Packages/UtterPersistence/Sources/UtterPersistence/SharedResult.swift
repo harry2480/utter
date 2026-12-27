@@ -15,7 +15,7 @@ public struct SharedResult: Hashable, Sendable, Codable {
   public let expiresAt: Date
   public private(set) var status: SharedResultStatus
   /// 挿入する本文
-  public let text: String
+  public private(set) var text: String
   /// 結果の種類（整形結果・Compose の下書き・指示だけ, iOS-11）。種類のない古い保存値は整形結果として読む
   public let kind: SharedResultKind
   /// 状態が変わるたびに増える。保存層の比較交換に使う
@@ -163,6 +163,14 @@ public struct SharedResult: Hashable, Sendable, Codable {
     case .insertable, .expired, .needsConfirmation, .invalidTimestamp, .sessionMismatch:
       transition(to: .consumed(at: now))
     }
+  }
+
+  /// 話しながら入れ終えた先頭の部分を本文から除く（iOS-13）。残りがなければ本文を変えない
+  mutating func removeInsertedPrefix(scalars: Int) {
+    let rest = KeyboardStreamProgress.remainder(of: text, after: scalars)
+    guard scalars > 0, !rest.isEmpty else { return }
+    text = rest
+    revision += 1
   }
 
   private mutating func transition(to status: SharedResultStatus) {

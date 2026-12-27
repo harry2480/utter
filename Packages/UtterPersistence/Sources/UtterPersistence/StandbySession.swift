@@ -171,6 +171,8 @@ public enum StandbyInsertionMode: String, Hashable, Sendable, Codable {
   case automatic
   /// 挿入前にプレビューを出し、利用者の明示的な挿入操作を待つ
   case preview
+  /// 話しながら、確定した部分から順に挿入する。止めたら残りを自動で挿入する（iOS-13）
+  case streaming
 }
 
 /// 録音を捨てた・失敗した理由。発話の本文やエラーの詳細を持たない。

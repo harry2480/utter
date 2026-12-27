@@ -19,19 +19,26 @@ public struct StandbyLiveCapture: Hashable, Sendable, Codable {
   public let levels: [Float]
   /// 音声認識の途中の文字（確定した部分と聞き取り中の部分をつなげたもの）
   public let transcript: String
+  /// 話しながら入れる録音で、入力欄に入れてよい文字の全体（iOS-13）。後ろに足すだけで、前に書いた部分は変えない。
+  /// キーボードはまだ入れていない後ろの部分だけを入れるため、途中を読み落としても失わない。ほかの録音では `nil`
+  public let streamedText: String?
   /// 本体アプリが書いた時刻
   public let updatedAt: Date
 
   /// 範囲外の音量は 0〜1 に収め、非有限の値は 0 にする。上限を超えた音量・文字は古いもの（先頭）から捨てる
-  public init(sessionID: SessionID, levels: [Float], transcript: String = "", updatedAt: Date) {
+  public init(
+    sessionID: SessionID, levels: [Float], transcript: String = "", streamedText: String? = nil,
+    updatedAt: Date
+  ) {
     self.sessionID = sessionID
     self.levels = levels.suffix(Self.levelCapacity).map { $0.isFinite ? min(max($0, 0), 1) : 0 }
     self.transcript = String(transcript.suffix(Self.transcriptCapacity))
+    self.streamedText = streamedText
     self.updatedAt = updatedAt
   }
 
   private enum CodingKeys: String, CodingKey {
-    case sessionID, levels, transcript, updatedAt
+    case sessionID, levels, transcript, streamedText, updatedAt
   }
 
   /// 読んだ値も書くときと同じように収める（壊れた・別の版のファイルで描画を崩さない）
@@ -41,6 +48,7 @@ public struct StandbyLiveCapture: Hashable, Sendable, Codable {
       sessionID: try container.decode(SessionID.self, forKey: .sessionID),
       levels: try container.decode([Float].self, forKey: .levels),
       transcript: try container.decodeIfPresent(String.self, forKey: .transcript) ?? "",
+      streamedText: try container.decodeIfPresent(String.self, forKey: .streamedText),
       updatedAt: try container.decode(Date.self, forKey: .updatedAt))
   }
 
@@ -49,6 +57,7 @@ public struct StandbyLiveCapture: Hashable, Sendable, Codable {
     try container.encode(sessionID, forKey: .sessionID)
     try container.encode(levels, forKey: .levels)
     try container.encode(transcript, forKey: .transcript)
+    try container.encodeIfPresent(streamedText, forKey: .streamedText)
     try container.encode(updatedAt, forKey: .updatedAt)
   }
 
@@ -62,7 +71,8 @@ public struct StandbyLiveCapture: Hashable, Sendable, Codable {
 // 途中の文字をログに出さないよう、文字列表現とリフレクションには数だけを出す。
 extension StandbyLiveCapture: CustomStringConvertible, CustomReflectable {
   public var description: String {
-    "StandbyLiveCapture(levels: \(levels.count), transcriptLength: \(transcript.count))"
+    "StandbyLiveCapture(levels: \(levels.count), transcriptLength: \(transcript.count), "
+      + "streamedLength: \(streamedText?.count ?? 0))"
   }
 
   public var customMirror: Mirror {

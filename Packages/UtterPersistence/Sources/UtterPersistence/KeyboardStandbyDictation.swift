@@ -29,6 +29,16 @@ public protocol KeyboardStandbyInserting: Sendable {
   func insertResult(
     sessionID: SessionID, isStillTarget: @escaping SharedResultInsertionTargetCheck
   ) async throws -> SharedResultInsertionOutcome
+  /// 話しながら入れ終えた先頭の部分を結果から除く（iOS-13）。残りがなければ結果を消す
+  func removeStreamedPrefix(
+    sessionID: SessionID, scalars: Int
+  ) async throws -> KeyboardStreamSettlement
+}
+
+extension KeyboardStandbyInserting {
+  public func removeStreamedPrefix(
+    sessionID: SessionID, scalars: Int
+  ) async throws -> KeyboardStreamSettlement { .unavailable }
 }
 
 extension SharedResultInsertionCoordinator: KeyboardStandbyInserting {
@@ -104,6 +114,11 @@ public final class KeyboardStandbyDictation {
   private let now: @Sendable () -> Date
   /// 挿入先のキーボードが表示されているか。表示されていなければ、結果を確保せずに候補として残す（iOS-06）
   private let canInsert: @MainActor () -> Bool
+  /// 話しながら入れる口（iOS-13）。`nil` なら、止めた後に全体を入れる
+  private weak var streamingField: (any KeyboardStreamingField)?
+  private let streamProgress: (any KeyboardStreamProgressStoring)?
+  /// 話しながら入れている録音と、入れ終えた量。途中でやめたら `isStopped` にし、残りは確かめてから入れる
+  private var streaming: (id: SessionID, insertedScalars: Int, isStopped: Bool)?
   private let heartbeatInterval: TimeInterval
   private let startTimeout: TimeInterval
   private let processingTimeout: TimeInterval
@@ -162,12 +177,16 @@ public final class KeyboardStandbyDictation {
   ///   - heartbeatInterval: 生存の印を書く間隔。本体アプリの途絶の判定（既定5秒）より十分短くする
   ///   - startTimeout: 開始の合図に本体アプリが応えるのを待つ時間
   ///   - processingTimeout: 停止の合図のあと、結果を待つ時間
+  ///   - streamingField: 話しながら入れる口（iOS-13）。弱く持つ
+  ///   - streamProgress: 話しながら入れ終えた量の置き場所。キーボードが作り直されても、残りだけを出すため
   public init(
     signals: any KeyboardStandbySignals,
     inserter: any KeyboardStandbyInserting,
     heartbeatInterval: TimeInterval = 1,
     startTimeout: TimeInterval = 8,
     processingTimeout: TimeInterval = 90,
+    streamingField: (any KeyboardStreamingField)? = nil,
+    streamProgress: (any KeyboardStreamProgressStoring)? = nil,
     canInsert: @escaping @MainActor () -> Bool = { true },
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
@@ -176,6 +195,8 @@ public final class KeyboardStandbyDictation {
     self.heartbeatInterval = heartbeatInterval
     self.startTimeout = startTimeout
     self.processingTimeout = processingTimeout
+    self.streamingField = streamingField
+    self.streamProgress = streamProgress
     self.canInsert = canInsert
     self.now = now
   }
@@ -403,6 +424,61 @@ public final class KeyboardStandbyDictation {
     case .starting, .recording, .processing: true
     default: false
     }
+  }
+
+  /// 話しながら入れるのを途中でやめたか（入力欄・カーソルが変わった）。残りは止めた後に確かめて入れる
+  public var isStreamingStopped: Bool {
+    guard case .recording(let id) = state, let streaming, streaming.id == id else { return false }
+    return streaming.isStopped
+  }
+
+  /// 録音中に、入力欄に入れてよい文字の全体（`StandbyLiveCapture.streamedText`）を受け取り、まだ入れていない
+  /// 後ろの部分だけを入れる（iOS-13）。
+  ///
+  /// このキーボードが始めた音声入力を録音している間だけ入れる。引き継いだ録音・声で直す・Compose では入れない。
+  /// 前に入れた分の直後にカーソルがなければ、その録音ではもう入れない
+  public func receiveStreamedText(_ text: String, for id: SessionID) async {
+    guard case .recording(let current) = state, current == id, ownSessions.contains(id),
+      !resumedSessions.contains(id), !revisionSessions.contains(id), !composeSessions.contains(id),
+      !relinquishedSessions.contains(id), canInsert(), let streamingField
+    else { return }
+    var progress = streaming ?? (id, 0, false)
+    if progress.id != id { progress = (id, 0, false) }
+    guard !progress.isStopped else { return }
+    let rest = KeyboardStreamProgress.remainder(of: text, after: progress.insertedScalars)
+    guard !rest.isEmpty else { return }
+    guard streamingField.insertStreamed(rest, isFirst: progress.insertedScalars == 0) else {
+      progress.isStopped = true
+      streaming = progress
+      onChange?()
+      return
+    }
+    // 入れてから量を覚えるまで待ちを挟まない（重ねて呼ばれても二重に入れない）
+    progress.insertedScalars = text.unicodeScalars.count
+    streaming = progress
+    // 書けなくても、このキーボードが覚えている量で続ける
+    try? await streamProgress?.saveStreamProgress(
+      KeyboardStreamProgress(sessionID: id, insertedScalars: progress.insertedScalars))
+  }
+
+  /// 保存済みの結果から、話しながら入れ終えた分を除く（iOS-13）。結果を出す・入れる前に呼ぶ。
+  /// 除いた後にもう一度除かないよう、量を先に消す。結果がまだなければ量を残す
+  @discardableResult
+  public func settleStreamedResult(_ id: SessionID) async -> KeyboardStreamSettlement {
+    // 待つ前に手元の量を外す。読み直しが重なっても、除くのは1回だけにする
+    let remembered = streaming?.id == id ? streaming : nil
+    if remembered != nil { streaming = nil }
+    let saved: KeyboardStreamProgress?
+    do {
+      saved = try await streamProgress?.takeStreamProgress(for: id)
+    } catch {
+      if streaming == nil { streaming = remembered }
+      return .unavailable
+    }
+    let scalars = max(saved?.insertedScalars ?? 0, remembered?.insertedScalars ?? 0)
+    guard scalars > 0 else { return .remaining }
+    return (try? await inserter.removeStreamedPrefix(sessionID: id, scalars: scalars))
+      ?? .unavailable
   }
 
   /// 利用者の明示的な挿入操作など、キーボードの外で結果を扱い終えた
@@ -646,13 +722,30 @@ public final class KeyboardStandbyDictation {
     // 引き継いだ録音は、閉じる前の入力欄と違う欄に表示されていることがある。自動では入れない（iOS-06）
     // 声で直した結果も、直した内容を確かめてから入れる
     // Compose の下書き・指示だけの結果は、利用者が確かめて「挿入」を押したときだけ入れる（iOS-11）
-    let mode =
+    var mode =
       resumedSessions.contains(id) || revisionSessions.contains(id) || composeSessions.contains(id)
       ? .preview : mode
+    // 話しながら入れた分があれば、残りだけを結果に残す。途中でやめた・カーソルが動いたなら、残りは確かめてから入れる
+    if let streaming, streaming.id == id,
+      streaming.isStopped
+        || streaming.insertedScalars > 0
+          && streamingField?.canContinueStreaming() != true
+    {
+      mode = .preview
+    }
+    let settlement = await settleStreamedResult(id)
+    guard startEpoch == epoch, isFollowing(id) else { return }
+    switch settlement {
+    case .remaining: break
+    case .nothingLeft:
+      set(.inserted)
+      return
+    case .unavailable: mode = .preview
+    }
     switch mode {
     case .preview:
       set(.resultReady(id))
-    case .automatic:
+    case .automatic, .streaming:
       // 表示されていないキーボードには挿入せず、結果を確保しないまま次の表示の挿入候補にする（iOS-06）
       guard canInsert() else {
         set(.unavailable)

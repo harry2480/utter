@@ -16,6 +16,7 @@ public actor StandbySessionStore {
   private static let startRequestFileName = "start-request.json"
   private static let liveCaptureFileName = "live-capture.json"
   private static let editedInsertRequestFileName = "edited-insert-request.json"
+  private static let streamProgressFileName = "stream-progress.json"
 
   /// App Group 経由のディレクトリを使用して初期化する。コンテナを取得できなければ `nil`
   public init?(
@@ -103,6 +104,24 @@ public actor StandbySessionStore {
     } catch let error as CocoaError where error.code == .fileWriteNoPermission {
       throw SharedResultStoreError.fileAccessDenied
     }
+  }
+
+  // MARK: 話しながら入れ終えた量（キーボードが書いて読む, iOS-13）
+
+  public func saveStreamProgress(_ progress: KeyboardStreamProgress) throws {
+    try write(progress, to: Self.streamProgressFileName)
+  }
+
+  /// `sessionID` の録音で入れ終えた量を読んで消す。なければ `nil`。
+  ///
+  /// 読むのと消すのを分けない。結果の読み直しが重なっても、1回だけ結果から除くため（二重に除くと文字を失う）
+  /// - Throws: 消せなければ投げる（呼ぶ側は、結果から除かない）
+  public func takeStreamProgress(for sessionID: SessionID) throws -> KeyboardStreamProgress? {
+    let progress = try? read(KeyboardStreamProgress.self, from: Self.streamProgressFileName)
+    guard let progress, progress.sessionID == sessionID else { return nil }
+    try FileManager.default.removeItem(
+      at: directory.appendingPathComponent(Self.streamProgressFileName))
+    return progress
   }
 
   // MARK: 待機の開始の要求（キーボードが書き、本体アプリが1回だけ消費する, #267）

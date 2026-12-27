@@ -244,6 +244,31 @@ public actor SharedResultInsertionCoordinator {
     return await record(confirmation, for: claimed)
   }
 
+  /// 話しながら入れ終えた先頭の部分を、挿入を待っている結果から除く（iOS-13）。残りを確かめて入れるときに、
+  /// 入れ終えた部分をもう一度入れないため。残りがなければ、結果を挿入済みとして消す。
+  public func removeStreamedPrefix(
+    sessionID: SessionID, scalars: Int
+  ) async throws -> KeyboardStreamSettlement {
+    guard let loaded = try await store.load(sessionID: sessionID), loaded.status == .ready else {
+      return .unavailable
+    }
+    if KeyboardStreamProgress.remainder(of: loaded.text, after: scalars).isEmpty {
+      // すべて入力欄に入っている。挿入と同じく、結果を消すより前に控えを書く（iOS-HIST-02）
+      if let receipts, await receipts.isExpected(sessionID) {
+        try? await receipts.record(sessionID)
+      }
+      return try await discard(sessionID: sessionID) == .dismissed ? .nothingLeft : .unavailable
+    }
+    var updated = loaded
+    updated.removeInsertedPrefix(scalars: scalars)
+    do {
+      try await store.save(updated, expectedRevision: loaded.revision)
+      return .remaining
+    } catch SharedResultStoreError.revisionConflict {
+      return .unavailable
+    }
+  }
+
   /// 利用者の「消す」操作を受けて、結果を挿入済みとして記録し、共有テキストを削除する（iOS-IPC-01〜03, iOS-IPC-05）。
   ///
   /// 挿入済みと同じ状態にするため、本体アプリの救済画面でもコピーできなくなる。挿入中（猶予時間内）の結果は消さない。
