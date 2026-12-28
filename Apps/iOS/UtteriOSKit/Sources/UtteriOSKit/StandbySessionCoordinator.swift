@@ -94,6 +94,8 @@ public final class StandbySessionCoordinator {
   public private(set) var isRecordingDetached = false
   /// Compose（iOS-11）で始めたセッション。結果は下書きで、設定が自動挿入でも確かめてから入れる
   private var composeSessions: Set<SessionID> = []
+  /// 録音を始めたときの挿入のしかた。途中で設定を変えても、その録音の入れ方は変えない（iOS-13）
+  private var startedInsertionModes: [SessionID: StandbyInsertionMode] = [:]
   /// 割り込みの後などに待機のオーディオを取り戻せず、待機を終えた（#248）。次に待機を始めるまで残す
   public private(set) var endedByAudioLoss = false
 
@@ -298,6 +300,7 @@ public final class StandbySessionCoordinator {
         // 合図を受けてからミュートを外す（待機中はマイクの使用表示を出さない, iOS-04）
         audio.setInputMuted(false)
         if purpose == .compose { composeSessions.insert(sessionID) }
+        startedInsertionModes[sessionID] = insertionMode()
         capture.beginCapture(sessionID, purpose: purpose)
       case .finishCapture(let sessionID):
         audio.setInputMuted(true)
@@ -332,7 +335,13 @@ public final class StandbySessionCoordinator {
     // Compose の下書き・指示だけの結果も確かめてから入れる（iOS-11。キーボード側の判定と二重にする）
     let current = machine.hostState(at: date())
     let isCompose = current.sessionID.map { composeSessions.contains($0) } ?? false
-    let mode = machine.currentSessionWasDetached || isCompose ? .preview : insertionMode()
+    let startedMode = current.sessionID.flatMap { startedInsertionModes[$0] }
+    let mode: StandbyInsertionMode =
+      if machine.currentSessionWasDetached || isCompose {
+        .preview
+      } else {
+        startedMode ?? insertionMode()
+      }
     let state = current.with(insertionMode: mode)
     hostPhase = state.phase
     isRecordingDetached = state.isDetached

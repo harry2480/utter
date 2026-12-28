@@ -25,6 +25,7 @@ public final class RecordingStandbyCapture: StandbyCapturing {
 
   private let model: RecordingSessionModel
   private let liveWriter: (any StandbyLiveCaptureWriting)?
+  private let streamsDictation: @MainActor () -> Bool
   private let date: @Sendable () -> Date
   /// 待機の合図で始めた（まだ止めても捨ててもいない）セッション。この録音の様子だけを書く
   private var capturing: Set<SessionID> = []
@@ -43,13 +44,16 @@ public final class RecordingStandbyCapture: StandbyCapturing {
 
   /// - Parameters:
   ///   - liveWriter: 録音中の様子の書き込み先（App Group）。`nil` なら書かない
+  ///   - streamsDictation: 音声入力を話しながら入れるか（iOS-13）。録音を始めるときに読み、その録音の間は変えない
   ///   - date: 書いた時刻。テストでは固定できる
   public init(
     model: RecordingSessionModel, liveWriter: (any StandbyLiveCaptureWriting)? = nil,
+    streamsDictation: @escaping @MainActor () -> Bool = { false },
     date: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.model = model
     self.liveWriter = liveWriter
+    self.streamsDictation = streamsDictation
     self.date = date
     guard liveWriter != nil else { return }
     model.onLiveCaptureChanged = { [weak self] sessionID in
@@ -66,7 +70,7 @@ public final class RecordingStandbyCapture: StandbyCapturing {
       .save(
         StandbyLiveCapture(
           sessionID: sessionID, levels: model.levels.levels, transcript: transcript,
-          updatedAt: date())))
+          streamedText: model.streamedText, updatedAt: date())))
   }
 
   /// 録音を止めた・捨てたときに、録音中の様子を消す
@@ -104,6 +108,7 @@ public final class RecordingStandbyCapture: StandbyCapturing {
     let revisionTarget: SessionID? =
       if case .revision(let target) = purpose { target } else { nil }
     let composing = purpose == .compose
+    let streaming = purpose == .dictation && streamsDictation()
     capturing.insert(sessionID)
     let model = model
     let previous = lastOperation
@@ -113,7 +118,8 @@ public final class RecordingStandbyCapture: StandbyCapturing {
       guard let self, !abandoned.contains(sessionID) else { return }
       startingNow = sessionID
       await model.startRecording(
-        sessionID: sessionID, revising: revisionTarget, composing: composing)
+        sessionID: sessionID, revising: revisionTarget, composing: composing,
+        streaming: streaming)
       if startingNow == sessionID { startingNow = nil }
     }
     starting[sessionID] = start
