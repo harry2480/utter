@@ -41,14 +41,28 @@ struct StreamedDictation {
     }
   }
 
-  /// 処理は前後の空白を除くため、英語の語の間が詰まらないよう、部分の前後の空白を戻す
+  /// 処理は、渡した文の前後の空白と、文の初めの句読点・終わりの読点を除く。部分の境目は文の境目とは限らないため、
+  /// 境目の空白と句読点は処理に渡さずに残す（「明日は、」と「休みます」の間の読点など）
   private func processed(_ chunk: String) -> String {
     guard mode != .raw else { return chunk }
+    var leading = String(chunk.prefix(while: Self.isBoundary))
+    let body = chunk.dropFirst(leading.count)
+    // 文の終わりの「。」は処理しても残るため、処理に渡す
+    let trailing = String(body.reversed().prefix { Self.isBoundary($0) && $0 != "。" }.reversed())
+    // 句読点を文の初めに置かず、続けて重ねない
+    if text.isEmpty {
+      leading = ""
+    } else if let last = text.last(where: { !$0.isWhitespace }), "、，,。！？!?".contains(last) {
+      leading.removeAll { !$0.isWhitespace }
+    }
+    guard !body.isEmpty else { return leading }
     let refined = refiner.refine(
-      preparer.prepare(transcript: chunk, mode: .natural, style: .concise))
-    guard !refined.isEmpty else { return "" }
-    let leading = text.isEmpty ? "" : String(chunk.prefix(while: \.isWhitespace))
-    let trailing = String(chunk.reversed().prefix(while: \.isWhitespace).reversed())
-    return leading + refined + trailing
+      preparer.prepare(
+        transcript: String(body.dropLast(trailing.count)), mode: .natural, style: .concise))
+    return refined.isEmpty ? "" : leading + refined + trailing
+  }
+
+  private static func isBoundary(_ character: Character) -> Bool {
+    character.isWhitespace || "、，,。".contains(character)
   }
 }

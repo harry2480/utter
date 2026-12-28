@@ -67,6 +67,20 @@ struct StreamedDictationTests {
     #expect(dictation.text == "open the new file")
   }
 
+  @Test(
+    "iOS-13: 部分の境目の句読点を残し、文の初めには置かず、続けて重ねない",
+    arguments: [
+      (["明日は、", "休みます"], "明日は、休みます"), (["明日は", "、休みます"], "明日は、休みます"),
+      (["Hello,", " world"], "Hello, world"), (["休みます", "。", "次に"], "休みます。次に"),
+      (["、明日は、", "、休みます。", "、次に"], "明日は、休みます。次に"),
+      (["明日は、", "えーと、", "休みます"], "明日は、休みます"),
+    ])
+  func keepsPunctuationBetweenChunks(_ chunks: [String], _ expected: String) {
+    var dictation = dictation()
+    for chunk in chunks { dictation.append(confirmed: chunk) }
+    #expect(dictation.text == expected)
+  }
+
   @Test("iOS-13: Raw では何も変えない")
   func rawKeepsText() {
     var dictation = dictation(.raw)
@@ -90,7 +104,11 @@ struct StreamedDictationTests {
   @Test("iAC-22: 話しながら入れる録音は、確定した部分だけをキーボードに渡し、結果はその続きになり、Claude へ送らない")
   func streamsWithoutCloud() async throws {
     let provider = StubAIProvider(behavior: .respond("整形した文。"))
-    let model = try model([.confirmed("えーと明日の会議は"), .partial("10時")], provider: provider)
+    let model = try model(
+      [
+        .confirmed("えーと明日の会議は"), .partial("10時"), .delay(.milliseconds(300)),
+        .completed("えーと明日の会議は10時です"),
+      ], provider: provider)
     let writer = LiveWriter()
     let capture = RecordingStandbyCapture(
       model: model, liveWriter: writer, streamsDictation: { true })
@@ -105,8 +123,7 @@ struct StreamedDictationTests {
     #expect(await capture.finishCapture(sessionID) == nil)
 
     let saved = try #require(try await store.load(sessionID: sessionID))
-    #expect(saved.text.hasPrefix("明日の会議は"))
-    #expect(!saved.text.hasSuffix("。"))
+    #expect(saved.text == "明日の会議は10時です")
     #expect(await provider.callCount == 0)
   }
 

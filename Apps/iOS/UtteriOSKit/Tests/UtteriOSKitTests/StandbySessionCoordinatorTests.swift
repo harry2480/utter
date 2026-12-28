@@ -72,10 +72,16 @@ struct StandbySessionCoordinatorTests {
     #expect(await signals.savedStates().map(\.insertionMode) == [.preview])
   }
 
-  @Test("iOS-13: 話しながら入れる設定で始めた録音は、途中で設定を変えても入れ方を変えない")
-  func streamingModeIsFixedAtStart() async {
+  @Test(
+    "iOS-13: 途中で設定を変えても、その録音の入れ方は始めたときのままにする",
+    arguments: [
+      (StandbyInsertionMode.streaming, StandbyInsertionMode.preview), (.preview, .streaming),
+    ])
+  func insertionModeIsFixedAtStart(
+    _ started: StandbyInsertionMode, _ changed: StandbyInsertionMode
+  ) async {
     let clock = clock
-    var mode = StandbyInsertionMode.streaming
+    var mode = started
     let coordinator = StandbySessionCoordinator(
       signals: signals, audio: audio, capture: capture, insertionMode: { mode },
       date: { clock.now })
@@ -83,11 +89,11 @@ struct StandbySessionCoordinatorTests {
     await signals.setCommand(command(1, .start))
     await coordinator.poll()
 
-    mode = .preview
+    mode = changed
     await signals.setCommand(command(2, .stop))
     await coordinator.poll()
     #expect(await signals.savedStates().last?.phase == .done)
-    #expect(await signals.savedStates().last?.insertionMode == .streaming)
+    #expect(await signals.savedStates().last?.insertionMode == started)
   }
 
   @Test("iOS-04: 無操作で終える時間は、待機していないときだけ変えられる")
