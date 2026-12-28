@@ -233,7 +233,7 @@ struct StandbySection: View {
       .background(Color.utterCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
       if insertionMode == .streaming {
         Text(
-          "「話しながら入れる」では、Claude で文章を整えません。「えーと」などを除き、辞書の置き換えをして、そのまま入れます。入れた文字は後から変わりません。途中でカーソルを動かすと止まり、残りは確かめてから入れます。"
+          "「話しながら入れる」では、Claude で文章を整えません。「えーと」などを除き、辞書の置き換えだけをして入れます（文体が「そのまま」のときは、認識した文のまま入れます）。入れた文字は後から変わりません。途中でカーソルを動かすと止まり、残りは確かめてから入れます。"
         )
         .font(.system(size: 13))
         .lineSpacing(3)

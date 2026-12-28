@@ -37,6 +37,25 @@ public struct KeyboardInsertionUndo: Hashable, Sendable {
       && (contextAfterAfterInsertion ?? "") == (contextAfterInput ?? "")
   }
 
+  /// 話しながら続けて入れた分（`earlier` の後に `text`）をまとめて取り消すときに消す文字数（iOS-13）。消さないなら `nil`。
+  ///
+  /// 途中でカーソルや文字が変わったこと（`wasDisturbed`）があれば、`earlier` が直されているかもしれない。
+  /// 全体が見えて確かめられるときだけ消す（直した後に末尾へ戻ると、見える範囲だけでは区別できないため）
+  public func deletionCount(
+    after earlier: String, wasDisturbed: Bool,
+    currentDocument: UUID?, contextBeforeInput: String?, contextAfterInput: String?
+  ) -> Int? {
+    guard
+      let count = deletionCount(
+        currentDocument: currentDocument, contextBeforeInput: contextBeforeInput,
+        contextAfterInput: contextAfterInput)
+    else { return nil }
+    guard !earlier.isEmpty else { return count }
+    let whole = earlier + text
+    guard !wasDisturbed || (contextBeforeInput ?? "").hasSuffix(whole) else { return nil }
+    return whole.count
+  }
+
   /// 取り消すときに消す文字数（`deleteBackward()` の回数）。消さないなら `nil`。
   ///
   /// 次のすべてを満たすときだけ消す。

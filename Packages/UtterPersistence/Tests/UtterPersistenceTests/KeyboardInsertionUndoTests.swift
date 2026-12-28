@@ -44,6 +44,20 @@ struct KeyboardInsertionUndoTests {
     #expect(!untouched(nil, "明日は", ""))
   }
 
+  @Test("iOS-13: 話しながら入れた分はまとめて消す。途中で変わったことがあれば、全体が見えるときだけ消す")
+  func deletesStreamedTextTogether() {
+    let undo = undo("明日は。", document: document, before: "晴れ。明日は。")
+    let count = { (earlier: String, wasDisturbed: Bool) in
+      undo.deletionCount(
+        after: earlier, wasDisturbed: wasDisturbed, currentDocument: document,
+        contextBeforeInput: "晴れ。明日は。", contextAfterInput: "")
+    }
+    #expect(count("今日は晴れ。", false) == 10)
+    #expect(count("今日は晴れ。", true) == nil)
+    #expect(count("晴れ。", true) == 7)
+    #expect(count("", true) == 4)
+  }
+
   @Test("iOS-05: 同じアプリの別の入力欄に移ったら、直前の文字が同じでも消さない")
   func doesNotDeleteInAnotherDocument() {
     let undo = undo("明日の会議。", document: document, before: "明日の会議。")

@@ -51,6 +51,8 @@ final class KeyboardViewController: UIInputViewController {
     var preview: PreviewState
     /// 結果の種類（Compose の下書き・指示だけ, iOS-11）。読めなかった・結果がないときは `nil`（直す操作を出さない）
     var kind: SharedResultKind?
+    /// 話しながら入れた録音の残りか、入れ終えた分を除けなかった結果か（iOS-13）。先頭がすでに入っているかもしれない
+    var mayRepeatStreamed = false
   }
 
   private let configuration = KeyboardConfiguration()
@@ -381,11 +383,13 @@ final class KeyboardViewController: UIInputViewController {
   /// 選ぶ範囲が変わったとき。候補バーのコピーを押せるかを直す
   override func selectionDidChange(_ textInput: (any UITextInput)?) {
     super.selectionDidChange(textInput)
+    textInserter.fieldDidChange()
     textPane.useInputField(textDocumentProxy)
   }
 
   override func textDidChange(_ textInput: (any UITextInput)?) {
     super.textDidChange(textInput)
+    textInserter.fieldDidChange()
     // 変換の状態を入力欄に合わせる（文脈は変換に使うだけで、保存・記録しない, iOS-IME-02）
     textPane.textDidChange(textDocumentProxy)
     // 入力欄を移ったとき（制限が変わったとき・別の入力欄になったとき）は、共有結果と履歴を読み直す。
@@ -604,13 +608,20 @@ final class KeyboardViewController: UIInputViewController {
     let host = try? await hostAppStatus.load()
     let preview: PreviewState
     var kind: SharedResultKind?
+    var mayRepeatStreamed = false
     if let sessionID {
       // 話しながら入れ終えた分は、出す前に結果から除く（iOS-13）。録音・処理の途中は、止めた後の処理に任せる
-      if let standby, !standby.isBusy { await standby.settleStreamedResult(sessionID) }
+      var isUnsettled = false
+      if let standby, !standby.isBusy {
+        isUnsettled = await standby.settleStreamedResult(sessionID) == .unavailable
+      }
       // プレビューと種類は同じ1回の読み込みから得る（間に置き換わっても食い違わない）
       if let loaded = try? await coordinator.previewWithKind(sessionID: sessionID) {
         preview = .loaded(loaded.preview)
         kind = loaded.kind
+        if case .insertable = loaded.preview {
+          mayRepeatStreamed = isUnsettled || loaded.isStreamSettled
+        }
       } else {
         preview = .failed
       }
@@ -618,7 +629,8 @@ final class KeyboardViewController: UIInputViewController {
       preview = .loaded(.notFound)
     }
     return SharedSnapshot(
-      container: .available(hostApp: host), sessionID: sessionID, preview: preview, kind: kind)
+      container: .available(hostApp: host), sessionID: sessionID, preview: preview, kind: kind,
+      mayRepeatStreamed: mayRepeatStreamed)
   }
 
   /// キーボードが表示されたこととフルアクセスの有無を、本体アプリのセットアップ画面に伝える（#200）。
@@ -894,6 +906,7 @@ final class KeyboardViewController: UIInputViewController {
 
   private func standbyStateChanged() {
     if standby?.isBusy != true { textInserter.endStreaming() }
+    if case .recording = standby?.state { textInserter.beginStreaming() }
     switch standby?.state {
     case .inserted:
       // 挿入した結果は削除済み。次にキーボードを表示するまで別の結果を出さない
@@ -1215,7 +1228,11 @@ final class KeyboardViewController: UIInputViewController {
     voiceComposeButton.isEnabled = !isBusy
     let standbyMessage = KeyboardMessages.standbyStatus(
       standbyState, resumed: standby?.isResumedRecording ?? false)
-    let message = [statusMessage, standbyMessage].compactMap { $0 }.joined(separator: "\n")
+    // 作り直されたキーボードでも知らせるため、結果を読んだときの印からも出す
+    let remainder =
+      hasResultToHandle && snapshot.mayRepeatStreamed ? KeyboardMessages.streamingRemainder : nil
+    let message = [statusMessage ?? remainder, standbyMessage].compactMap { $0 }.joined(
+      separator: "\n")
     statusLabel.text = message
     statusLabel.isHidden = message.isEmpty
 
