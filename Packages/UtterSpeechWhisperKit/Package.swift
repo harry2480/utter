@@ -18,7 +18,7 @@ let package = Package(
     .package(path: "../UtterSpeech"),
     // バージョンを固定する（Package.resolved もコミットする）。版を上げたら docs/ライセンス・依存関係.md 2.1 を見直す。
     // リポジトリは argmaxinc/WhisperKit から改名された（同 2.1）
-    .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", exact: "1.1.1"),
+    .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", exact: "1.2.0"),
   ],
   targets: [
     .target(
