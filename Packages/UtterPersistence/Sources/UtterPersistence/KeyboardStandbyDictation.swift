@@ -708,6 +708,8 @@ public final class KeyboardStandbyDictation {
       if case .starting = state { set(.processing(id)) }
       if case .recording = state { set(.processing(id)) }
     case .done:
+      // 処理中を見ないまま終わっても、残りを決める間に続きを入れない（二重に入るため, iOS-13）
+      if case .recording = state { set(.processing(id)) }
       await finish(id, mode: host.insertionMode, startEpoch: startEpoch)
     case .failed:
       // 知らせた理由を、閉じて戻ったときにもう一度出さない

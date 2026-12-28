@@ -197,6 +197,19 @@ struct KeyboardStreamingTests {
     #expect(try await results.load(sessionID: id)?.text == "中盤、")
   }
 
+  @Test("iAC-22: 録音中から処理中を見ずに終わっても、残りを決める前に続きを入れるのをやめる")
+  func stopsStreamingBeforeSettling() async throws {
+    let dictation = keyboard(Field()).dictation
+    let id = try await startRecording(dictation)
+    var states: [KeyboardStandbyState] = []
+    dictation.onChange = { states.append(dictation.state) }
+    try await results.save(
+      SharedResult(sessionID: id, text: "全体", createdAt: now), expectedRevision: nil)
+    try await host(.done, id)
+    await dictation.tick()
+    #expect(states == [.processing(id), .inserted])
+  }
+
   @Test("iAC-22: 結果から除くのに失敗しても入れ終えた量を失わず、次に除く")
   func failedSettlementIsRetried() async throws {
     let field = Field()
