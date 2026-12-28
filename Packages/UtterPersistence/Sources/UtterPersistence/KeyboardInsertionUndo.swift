@@ -25,6 +25,37 @@ public struct KeyboardInsertionUndo: Hashable, Sendable {
     self.contextAfterAfterInsertion = contextAfterAfterInsertion
   }
 
+  /// 入れた直後のままか。同じ入力欄で、カーソルの前後の文脈が変わっていない。
+  /// 話しながら入れる（iOS-13）ときに、続けて入れてよいかの判定にも使う。入力欄・入れた直後の文脈がわからなければ `false`
+  public func isUntouched(
+    currentDocument: UUID?, contextBeforeInput: String?, contextAfterInput: String?
+  ) -> Bool {
+    guard let documentIdentifier, documentIdentifier == currentDocument,
+      let contextBeforeAfterInsertion
+    else { return false }
+    return contextBeforeAfterInsertion == (contextBeforeInput ?? "")
+      && (contextAfterAfterInsertion ?? "") == (contextAfterInput ?? "")
+  }
+
+  /// 話しながら続けて入れた分（`earlier` の後に `text`）をまとめて取り消すときに消す文字数（iOS-13）。消さないなら `nil`。
+  ///
+  /// 途中でカーソルや文字が変わったこと（`wasDisturbed`）があれば、`earlier` が直されているかもしれない。
+  /// 全体が見えて確かめられるときだけ消す（直した後に末尾へ戻ると、見える範囲だけでは区別できないため）
+  public func deletionCount(
+    after earlier: String, wasDisturbed: Bool,
+    currentDocument: UUID?, contextBeforeInput: String?, contextAfterInput: String?
+  ) -> Int? {
+    guard
+      let count = deletionCount(
+        currentDocument: currentDocument, contextBeforeInput: contextBeforeInput,
+        contextAfterInput: contextAfterInput)
+    else { return nil }
+    guard !earlier.isEmpty else { return count }
+    let whole = earlier + text
+    guard !wasDisturbed || (contextBeforeInput ?? "").hasSuffix(whole) else { return nil }
+    return whole.count
+  }
+
   /// 取り消すときに消す文字数（`deleteBackward()` の回数）。消さないなら `nil`。
   ///
   /// 次のすべてを満たすときだけ消す。
@@ -42,14 +73,10 @@ public struct KeyboardInsertionUndo: Hashable, Sendable {
   public func deletionCount(
     currentDocument: UUID?, contextBeforeInput: String?, contextAfterInput: String?
   ) -> Int? {
-    guard !text.isEmpty, let documentIdentifier, let currentDocument,
-      documentIdentifier == currentDocument
-    else {
-      return nil
-    }
-    guard let contextBeforeAfterInsertion,
-      contextBeforeAfterInsertion == (contextBeforeInput ?? ""),
-      (contextAfterAfterInsertion ?? "") == (contextAfterInput ?? "")
+    guard !text.isEmpty,
+      isUntouched(
+        currentDocument: currentDocument, contextBeforeInput: contextBeforeInput,
+        contextAfterInput: contextAfterInput)
     else {
       return nil
     }

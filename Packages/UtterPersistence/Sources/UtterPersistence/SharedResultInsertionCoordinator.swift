@@ -187,11 +187,15 @@ public actor SharedResultInsertionCoordinator {
   /// 結果がなければ種類は `nil`
   public func previewWithKind(
     sessionID: SessionID
-  ) async throws -> (preview: SharedResultPreview, kind: SharedResultKind?) {
+  ) async throws -> (
+    preview: SharedResultPreview, kind: SharedResultKind?, isStreamSettled: Bool
+  ) {
     guard let result = try await store.load(sessionID: sessionID) else {
-      return (.notFound, nil)
+      return (.notFound, nil, false)
     }
-    return (try await preview(of: result, sessionID: sessionID), result.kind)
+    return (
+      try await preview(of: result, sessionID: sessionID), result.kind, result.isStreamSettled
+    )
   }
 
   /// 利用者の明示的な挿入操作を受けて挿入する。

@@ -23,7 +23,8 @@ enum KeyboardMessages {
     case .speechModelNotDownloadedOffline:
       message = "音声認識モデルが未取得で、オフラインのため取得もできません。"
     case .cloudRefinementOffline:
-      message = "オフラインのため、Claude で文章を整えられません。文体が「そのまま」以外では話しても入力せず、認識した文は本体アプリでコピーできます。"
+      message =
+        "オフラインのため、Claude で文章を整えられません。文体が「そのまま」のときと「話しながら入れる」のほかは、話しても入力せず、認識した文は本体アプリでコピーできます。"
     }
     let remedies = notice.remedies.map(remedy)
     return ([message] + remedies.map { "→ \($0)" }).joined(separator: "\n")
@@ -107,6 +108,12 @@ enum KeyboardMessages {
       ? "閉じても録音は続きます。戻って止めてください"
       : "閉じるとこの録音は捨てます"
   }
+
+  /// 話しながら入れるのを途中でやめた（iOS-13）
+  static let streamingStoppedCaption = "入れるのを途中で止めました。残りは話し終えてから確かめて入れます"
+
+  /// 話しながら入れた残りを確かめる画面に出した。入ったか確かめられなかった部分を含むことがある（iOS-13）
+  static let streamingRemainder = "話しながら入れた残りです。先頭がすでに入っていないか、入力欄を確かめてください。"
 
   /// 声で直す録音中の案内
   static let revisionRecordingTitle = "直し方を話してください（例: 会議を打ち合わせに変えて）"

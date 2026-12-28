@@ -34,10 +34,18 @@ extension UITextDocumentProxy {
 ///
 /// 最後に入れた本文と入れた入力欄はキーボードの中でだけ覚え、「取り消す」に使う（保存・記録しない）。
 @MainActor
-final class TextDocumentProxyInserter: SharedResultTextInserter {
+final class TextDocumentProxyInserter: SharedResultTextInserter, KeyboardStreamingField {
   private weak var controller: UIInputViewController?
   /// 最後に入れた本文と入れた入力欄。取り消した・忘れたら `nil`
   private var lastInsertion: KeyboardInsertionUndo?
+  /// 話しながら入れた文のうち、`lastInsertion` より前に続けて入れた分（iOS-13）。取り消すときにまとめて消す
+  private var earlierStreamedText = ""
+  /// 話しながら入れている録音の途中か。途中なら、次に入れる文を前に入れた分の続きとして扱う
+  private var isStreaming = false
+  /// 話しながら入れる録音を始めたときの入力欄とカーソルの位置。最初の分もここにだけ入れる（iOS-13）
+  private var streamingStart: KeyboardInsertionUndo?
+  /// 話しながら入れた後に、カーソルや文字が変わったことがあるか。あれば、まとめて消す前に全体を確かめる
+  private var wasDisturbed = false
 
   /// 最後に入れた本文。取り消した・忘れたら `nil`
   var lastInsertedText: String? { lastInsertion?.text }
@@ -49,19 +57,32 @@ final class TextDocumentProxyInserter: SharedResultTextInserter {
   func insert(
     _ text: String, isStillTarget: @escaping SharedResultInsertionTargetCheck
   ) async -> SharedResultInsertionConfirmation {
+    // 話しながら入れた分の直後かも確かめるため、前の挿入を忘れる前に判定する（この後、入れるまで待ちはない）
+    let isTarget = isStillTarget()
+    // 話しながら入れた分の残りなら、取り消しは前に入れた分とまとめる（iOS-13）
+    let earlier = isStreaming && canContinueStreaming() ? streamedText : ""
+    let disturbed = wasDisturbed
     // 新しい挿入を試す前に、前の挿入は取り消せなくする（挿入しなかった・確認できなかったときに前の取り消しを残さない）
-    lastInsertion = nil
+    forgetLastInsertion()
     // 画面から外れたキーボードには挿入しない（待機セッションの停止後に閉じられた場合, iOS-06）
     guard controller?.viewIfLoaded?.window != nil, let proxy = controller?.textDocumentProxy else {
       // キーボードが閉じられた。挿入していないが、確認できないものとして扱う（自動では再挿入しない）
       return .unknown
     }
     // 確保を待つ間に閉じられ、別の入力欄で表示し直された。挿入せず、確認できないものとして扱う（iOS-06, #271）
-    guard isStillTarget() else { return .unknown }
+    guard isTarget else { return .unknown }
     guard KeyboardInputField(proxy).restrictions.isEmpty else {
       // 挿入していないが、確保した結果は挿入結果不明にして自動では再挿入しない（安全側）
       return .unknown
     }
+    wasDisturbed = !earlier.isEmpty && disturbed
+    return insert(text, into: proxy, after: earlier)
+  }
+
+  /// 入れて、入ったと確かめられたら取り消せるように覚える。`earlier` は、すぐ前に続けて入れた分
+  private func insert(
+    _ text: String, into proxy: any UITextDocumentProxy, after earlier: String
+  ) -> SharedResultInsertionConfirmation {
     let before = proxy.documentContextBeforeInput
     let document = proxy.currentDocumentIdentifier
     proxy.insertText(text)
@@ -74,8 +95,64 @@ final class TextDocumentProxyInserter: SharedResultTextInserter {
       lastInsertion = KeyboardInsertionUndo(
         text: text, documentIdentifier: document, contextBeforeAfterInsertion: after ?? "",
         contextAfterAfterInsertion: proxy.documentContextAfterInput)
+      earlierStreamedText = earlier
     }
     return confirmation
+  }
+
+  // MARK: 話しながら入れる（iOS-13）
+
+  private var streamedText: String { earlierStreamedText + (lastInsertion?.text ?? "") }
+
+  /// 録音が始まった。始めたときの入力欄とカーソルの位置を覚える（同じ録音で重ねて呼んでも変えない）
+  func beginStreaming() {
+    guard streamingStart == nil, let proxy = controller?.textDocumentProxy else { return }
+    streamingStart = KeyboardInsertionUndo(
+      text: "", documentIdentifier: proxy.currentDocumentIdentifier,
+      contextBeforeAfterInsertion: proxy.documentContextBeforeInput ?? "",
+      contextAfterAfterInsertion: proxy.documentContextAfterInput)
+  }
+
+  /// カーソルや文字が変わった知らせを受けた。入れた直後のままでなければ、変わったことを覚える
+  func fieldDidChange() {
+    if !streamedText.isEmpty, !canContinueStreaming() { wasDisturbed = true }
+  }
+
+  func insertStreamed(_ text: String, isFirst: Bool) -> Bool {
+    guard controller?.viewIfLoaded?.window != nil, let proxy = controller?.textDocumentProxy,
+      isUntouched(isFirst ? streamingStart : lastInsertion)
+    else { return false }
+    let earlier = isFirst ? "" : streamedText
+    let previous = lastInsertion
+    let previousEarlier = earlierStreamedText
+    guard insert(text, into: proxy, after: earlier) == .confirmed else {
+      // 入ったと確かめられない。前に入れた分の取り消しは、入力欄が変わっていなければ使える
+      lastInsertion = isFirst ? nil : previous
+      earlierStreamedText = isFirst ? "" : previousEarlier
+      return false
+    }
+    isStreaming = true
+    return true
+  }
+
+  func canContinueStreaming() -> Bool {
+    isUntouched(lastInsertion)
+  }
+
+  private func isUntouched(_ insertion: KeyboardInsertionUndo?) -> Bool {
+    guard let insertion, controller?.viewIfLoaded?.window != nil,
+      let proxy = controller?.textDocumentProxy, KeyboardInputField(proxy).restrictions.isEmpty
+    else { return false }
+    return insertion.isUntouched(
+      currentDocument: proxy.currentDocumentIdentifier,
+      contextBeforeInput: proxy.documentContextBeforeInput,
+      contextAfterInput: proxy.documentContextAfterInput)
+  }
+
+  /// 録音が終わった。次に入れる文を続きとして扱わない（入れた分の取り消しは残す）
+  func endStreaming() {
+    isStreaming = false
+    streamingStart = nil
   }
 
   /// 最後に入れた本文を入力欄から消す（入れてから直す）。
@@ -88,10 +165,13 @@ final class TextDocumentProxyInserter: SharedResultTextInserter {
     guard let insertion = lastInsertion, let proxy = controller?.textDocumentProxy else {
       return false
     }
-    lastInsertion = nil
+    let earlier = earlierStreamedText
+    let disturbed = wasDisturbed
+    forgetLastInsertion()
     guard KeyboardInputField(proxy).restrictions.isEmpty else { return false }
     guard
       let count = insertion.deletionCount(
+        after: earlier, wasDisturbed: disturbed,
         currentDocument: proxy.currentDocumentIdentifier,
         contextBeforeInput: proxy.documentContextBeforeInput,
         contextAfterInput: proxy.documentContextAfterInput)
@@ -107,5 +187,8 @@ final class TextDocumentProxyInserter: SharedResultTextInserter {
   /// 最後に入れた本文を忘れる（キーボードを閉じた・次の録音を始めたとき）
   func forgetLastInsertion() {
     lastInsertion = nil
+    earlierStreamedText = ""
+    isStreaming = false
+    wasDisturbed = false
   }
 }

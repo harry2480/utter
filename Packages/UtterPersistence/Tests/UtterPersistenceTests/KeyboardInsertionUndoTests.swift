@@ -31,6 +31,33 @@ struct KeyboardInsertionUndoTests {
     #expect(unchangedCount("明日の会議。", before: "明日の会議。", after: "後の文。") == 6)
   }
 
+  @Test("iOS-13: 文脈が短く切れていても、同じ入力欄で前後の文脈が変わっていなければ続けて入れる。変わればやめる")
+  func untouchedAllowsContinuing() {
+    let undo = undo("今日は晴れ。明日は", document: document, before: "明日は")
+    let untouched = { (id: UUID?, before: String?, after: String?) in
+      undo.isUntouched(currentDocument: id, contextBeforeInput: before, contextAfterInput: after)
+    }
+    #expect(untouched(document, "明日は", nil))
+    #expect(!untouched(document, "今日は晴れ。", "明日は"))
+    #expect(!untouched(document, "明日は雨", ""))
+    #expect(!untouched(UUID(), "明日は", ""))
+    #expect(!untouched(nil, "明日は", ""))
+  }
+
+  @Test("iOS-13: 話しながら入れた分はまとめて消す。途中で変わったことがあれば、全体が見えるときだけ消す")
+  func deletesStreamedTextTogether() {
+    let undo = undo("明日は。", document: document, before: "晴れ。明日は。")
+    let count = { (earlier: String, wasDisturbed: Bool) in
+      undo.deletionCount(
+        after: earlier, wasDisturbed: wasDisturbed, currentDocument: document,
+        contextBeforeInput: "晴れ。明日は。", contextAfterInput: "")
+    }
+    #expect(count("今日は晴れ。", false) == 10)
+    #expect(count("今日は晴れ。", true) == nil)
+    #expect(count("晴れ。", true) == 7)
+    #expect(count("", true) == 4)
+  }
+
   @Test("iOS-05: 同じアプリの別の入力欄に移ったら、直前の文字が同じでも消さない")
   func doesNotDeleteInAnotherDocument() {
     let undo = undo("明日の会議。", document: document, before: "明日の会議。")
