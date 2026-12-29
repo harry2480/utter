@@ -21,6 +21,9 @@ enum InsertionPreviewCause: Hashable, Sendable {
   /// Electron 製のアプリへ改行を含む文字列を入れようとした（INS-03, #471）。組み込みのターミナルと入力欄を見分けられないため、
   /// 改行がコマンドの実行にならないよう自動で入れない
   case multilineInElectronApp
+  /// 貼り付け・キー入力を送ったが、入力欄の値が変わらない（INS-03, INS-05）。入っても値に現れない入力欄（VS Code のエディタなど）と
+  /// 本当に入らなかった場合を見分けられないため、入れ直さず、挿入は成功不明で終えて全文も出す
+  case notReflected
 }
 
 /// 1回の挿入の結末。
@@ -66,8 +69,8 @@ struct InsertionTiming: Hashable, Sendable {
 ///   パスワード欄・セキュア入力・機密アプリでないことを確かめる。違えば送らずにプレビューへ退避する（INS-01, AC-09, 7章）
 /// - Accessibility が未許可なら入力対象を確かめられないため、どの経路も使わずに退避する。イベント送信が未許可なら
 ///   Pasteboard / CGEvent 経路を使わない（PERM-01, PERM-02）
-/// - 成功不明（読み戻せない・一部だけ変わった・取り消された）なら再試行しない。読み戻しで変化がないと確かめた場合だけ
-///   次の経路を試す（INS-05）
+/// - 成功不明（読み戻せない・一部だけ変わった・取り消された）なら再試行しない。AX の書き込みで値に変化がない場合だけ
+///   次の経路を試す（INS-05）。貼り付け・キー入力を送った後に変化がない場合は、入れ直さずに全文をプレビューにも出す（INS-03）
 /// - Return キーを送らない。ターミナル系のアプリへの改行を含む文字列は退避し、CGEvent 経路では改行・Tab などの
 ///   制御文字を含む文字列を送らない（INS-03, AC-08）
 /// - Pasteboard 経路は一時データの印を付けて書き込み、他のアプリが書き換えていなければ元に戻す（INS-04, INS-06）
@@ -189,9 +192,13 @@ final class InsertionExecutor {
           return showPreview(
             text, cause: .sensitiveInput(reasons), attempts: attempts, clipboard: clipboard)
         }
-        let (result, restore) = await attempt(route, text: prepared, target: target)
+        let (result, restore, isUnreflected) = await attempt(
+          route, text: prepared, target: target)
         attempts.append(result)
         clipboard = restore ?? clipboard
+        if isUnreflected {
+          preview.showPreview(text: text, cause: .notReflected)
+        }
         // 送る直前に取り消しを見て送らなかった場合は、残りの経路の有無にかかわらず取り消しとして退避する
         if Task.isCancelled, !result.mayHaveInserted {
           return showPreview(text, cause: .cancelled, attempts: attempts, clipboard: clipboard)
@@ -231,8 +238,9 @@ final class InsertionExecutor {
 
   // MARK: - 経路
 
+  /// 1つの経路を試す。`isUnreflected` は、送った後に値が変わらず、入ったかを確かめられないか（貼り付け・キー入力だけ）
   private func attempt(_ route: InsertionRoute, text: String, target: InsertionTargetID) async
-    -> (InsertionResult, ClipboardRestoreOutcome?)
+    -> (result: InsertionResult, clipboard: ClipboardRestoreOutcome?, isUnreflected: Bool)
   {
     let rejected = InsertionResult.classify(
       route: route, response: .rejectedBeforeSend, readBack: .unavailable)
@@ -240,32 +248,36 @@ final class InsertionExecutor {
     case .accessibility:
       let before = field.snapshot(of: target)
       // 記録した要素へ直接書き込むが、読み取り（AX の問い合わせ）の間に利用者が別の入力欄へ移っていたら書き込まない
-      guard isStillTargeting(target) else { return (rejected, nil) }
+      guard isStillTargeting(target) else { return (rejected, nil, false) }
       let response = field.insertAtSelection(text, into: target)
-      return (await classify(route, response, target: target, before: before, text: text), nil)
+      let (result, _) = await classify(
+        route, response, target: target, before: before, text: text)
+      return (result, nil, false)
     case .keyEvents:
-      guard Self.isSafeForKeyEvents(text) else { return (rejected, nil) }
+      guard Self.isSafeForKeyEvents(text) else { return (rejected, nil, false) }
       let before = field.snapshot(of: target)
       let response = await keyEvents.type(text, while: { isStillTargeting(target) })
-      return (await classify(route, response, target: target, before: before, text: text), nil)
+      let (result, readBack) = await classify(
+        route, response, target: target, before: before, text: text)
+      return (result, nil, result.mayHaveInserted && readBack == .unchanged)
     case .pasteboard:
       return await pasteViaClipboard(text, target: target)
     case .textDocumentProxy:
       // iOS キーボードの経路。macOS の計画には含まれない
-      return (rejected, nil)
+      return (rejected, nil, false)
     }
   }
 
   /// クリップボードを退避 → 文字列と印を書き込み → 送り先を確かめて Cmd+V → 読み戻し → 復元（INS-04, INS-06）
   private func pasteViaClipboard(_ text: String, target: InsertionTargetID) async
-    -> (InsertionResult, ClipboardRestoreOutcome?)
+    -> (result: InsertionResult, clipboard: ClipboardRestoreOutcome?, isUnreflected: Bool)
   {
     let rejected = InsertionResult.classify(
       route: .pasteboard, response: .rejectedBeforeSend, readBack: .unavailable)
     let changeCountBeforeCapture = pasteboard.changeCount
     let snapshot = pasteboard.capture()
     // 退避の途中で書き換えられていたら、退避した内容は最新ではない。上書きせずに中止する
-    guard pasteboard.changeCount == changeCountBeforeCapture else { return (rejected, nil) }
+    guard pasteboard.changeCount == changeCountBeforeCapture else { return (rejected, nil, false) }
     let before = field.snapshot(of: target)
     let wrote = pasteboard.write(text, markers: ClipboardMarker.all)
     let pending = PendingClipboardRestore(
@@ -273,7 +285,7 @@ final class InsertionExecutor {
       policy: ClipboardRestorePolicy(changeCountAfterWrite: pasteboard.changeCount))
     // 退避（遅延提供のデータの読み出し）や AX の問い合わせの間にフォーカスが移っていたら送らない
     guard wrote, isStillTargeting(target), keyEvents.sendPaste() else {
-      return (rejected, pending.restore(on: pasteboard))
+      return (rejected, pending.restore(on: pasteboard), false)
     }
     let readBack = await readBack(target: target, before: before, text: text)
     // 読み戻せないアプリでは貼り付けの処理を確かめられない。アプリが貼り付ける前に元の内容へ戻さないよう、
@@ -283,18 +295,21 @@ final class InsertionExecutor {
     }
     await clock.sleep(for: timing.clipboardRestoreDelay)
     let restore = pending.restore(on: pasteboard)
-    return (.classify(route: .pasteboard, response: .succeeded, readBack: readBack), restore)
+    return (
+      .classify(route: .pasteboard, response: .succeeded, readBack: readBack), restore,
+      readBack == .unchanged
+    )
   }
 
   private func classify(
     _ route: InsertionRoute, _ response: InsertionResponse, target: InsertionTargetID,
     before: FieldSnapshot, text: String
-  ) async -> InsertionResult {
+  ) async -> (result: InsertionResult, readBack: InsertionReadBack) {
     // 送信前の失敗は何も送っていないため、読み戻さない
     let readBack =
       response == .rejectedBeforeSend
       ? .unavailable : await readBack(target: target, before: before, text: text)
-    return .classify(route: route, response: response, readBack: readBack)
+    return (.classify(route: route, response: response, readBack: readBack), readBack)
   }
 
   /// アプリが値を反映するまで待ちながら読み戻す。一致したらすぐ返し、時間切れなら最後の判定を返す（INS-05）。
