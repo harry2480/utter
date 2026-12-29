@@ -25,20 +25,13 @@ struct VoiceInputSettingsTab: View {
   /// 有効なシステムのショートカット（修飾キー単独の Push-to-talk を使えない理由を出すため, #404）。画面を開いたときに読む
   @State private var systemShortcuts: [ShortcutBinding] = []
 
-  /// Realtime Direct の説明（2.2節, AC-15）。対応アプリは許可リスト（`RealtimeDirectAllowlist`）から出す
-  static var realtimeDirectCaption: String {
-    let apps = RealtimeDirectAllowlist.launchConfigured().apps.sorted()
-    var supported = "対応を確かめたアプリはまだないため、今はどのアプリでも使えません。"
-    if !apps.isEmpty {
-      supported = "対応アプリ: \(apps.joined(separator: ", "))。"
-    }
-    return [
-      "実験機能です。確定した言葉を、整えずに入力欄へ順に入力します。",
-      supported,
-      "対応していないアプリ・パスワード欄など・クラウド音声認識では自動で使わず、停止後にまとめて入力します。",
-      "途中で入力欄が変わったら入力をやめ、全体をコピーできるようにします。",
-    ].joined()
-  }
+  /// Realtime Direct の説明（2.2節, AC-15）
+  static let realtimeDirectCaption = [
+    "実験機能です。確定した言葉を、整えずに入力欄へ順に入力します。",
+    "使えるかどうかは入力欄ごとに自動で判定します。",
+    "入力欄を読み取れないアプリ・ターミナル・パスワード欄など・クラウド音声認識では使わず、停止後にまとめて入力します。",
+    "途中で入力欄が変わったら入力をやめ、全体をコピーできるようにします。",
+  ].joined()
 
   /// Esc でのキャンセルの説明（REC-01）。Esc の捕捉を使わないときは、その旨を足す（`ShortcutCoordinator.capabilities()`）
   static var escapeCaption: String {

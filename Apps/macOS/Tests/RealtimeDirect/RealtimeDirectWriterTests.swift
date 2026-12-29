@@ -29,7 +29,6 @@ final class RealtimeDirectWriterTests {
   private static let recorded = InsertionTargetID(rawValue: "recorded")
   private static let other = InsertionTargetID(rawValue: "other")
   private static let app = "com.example.Editor"
-  private static let allowlist = RealtimeDirectAllowlist().adding([app])
 
   let log = InsertionLog()
   /// 開始時の入力欄。「メモ: 」の後ろ（UTF-16 で 4）にカーソルがある
@@ -50,12 +49,12 @@ final class RealtimeDirectWriterTests {
     FocusedInsertionTarget(id: id, app: app, secureField: secureField)
   }
 
-  private func makeWriter(allowlist: RealtimeDirectAllowlist = RealtimeDirectWriterTests.allowlist)
+  private func makeWriter(exclusions: RealtimeDirectExclusions = .known)
     -> RealtimeDirectWriter
   {
     RealtimeDirectWriter(
       inspector: inspector, field: fieldAccess, preview: StubPreview(log: log),
-      allowlist: allowlist, policy: InsertionPolicy(profiles: KnownTerminalApps.profiles))
+      exclusions: exclusions, policy: InsertionPolicy(profiles: KnownTerminalApps.profiles))
   }
 
   /// 始めて、使えることを確かめる
@@ -218,7 +217,7 @@ final class RealtimeDirectWriterTests {
     let excluded = ExcludedAppsBox()
     let writer = RealtimeDirectWriter(
       inspector: inspector, field: fieldAccess, preview: StubPreview(log: log),
-      allowlist: Self.allowlist,
+      exclusions: .known,
       sensitivePolicy: { SensitiveInputPolicy(excludedApps: excluded.apps) })
     #expect(writer.begin(sessionID: session, recordedTarget: Self.recorded, isEnabled: true) == nil)
 
@@ -304,14 +303,14 @@ final class RealtimeDirectWriterTests {
 
   // MARK: - 使える条件
 
-  @Test("AC-15: 許可リストにないアプリ（既定は全アプリ）では始めず、入力欄に触れない")
-  func unavailableWithoutAllowlist() {
-    let writer = makeWriter(allowlist: .verified)
+  @Test("AC-15: 除外したアプリでは始めず、入力欄に触れない")
+  func unavailableInExcludedApp() {
+    let writer = makeWriter(exclusions: RealtimeDirectExclusions(apps: [Self.app]))
 
     let failure = writer.begin(sessionID: session, recordedTarget: Self.recorded, isEnabled: true)
     send([.confirmed("こんにちは。"), .completed("こんにちは。")], to: writer)
 
-    #expect(failure == .unavailable([.rangeTrackingUnsupported, .undoUnsupported]))
+    #expect(failure == .unavailable([.excludedApp]))
     #expect(writer.session == nil)
     #expect(log.events.isEmpty)
   }
@@ -324,7 +323,7 @@ final class RealtimeDirectWriterTests {
         == .unavailable([.disabledByUser]))
 
     inspector.targets = [Self.target(Self.recorded, app: "com.apple.Terminal")]
-    writer = makeWriter(allowlist: Self.allowlist.adding(["com.apple.Terminal"]))
+    writer = makeWriter()
     #expect(
       writer.begin(sessionID: session, recordedTarget: Self.recorded, isEnabled: true)
         == .unavailable([.terminal]))

@@ -4,7 +4,7 @@ import UtterText
 
 /// Realtime Direct を始められなかった理由（AC-15）。呼び出し側は Realtime Preview（停止後に一括挿入）で処理する。
 enum RealtimeDirectStartFailure: Hashable, Sendable {
-  /// 使える条件（実験機能の有効化・許可リスト・ターミナル系・入力欄の状態）を満たさない
+  /// 使える条件（実験機能の有効化・除外リスト・ターミナル系・入力欄の状態）を満たさない
   case unavailable(Set<RealtimeDirectUnavailableReason>)
   /// パスワード欄・セキュア入力・機密アプリ・除外アプリ、または判定できない（7章, AC-12）
   case sensitiveInput(Set<SensitiveInputReason>)
@@ -58,7 +58,7 @@ final class RealtimeDirectWriter {
   private let inspector: any InsertionTargetInspector
   private let field: any RealtimeDirectFieldAccess
   private let preview: any InsertionPreviewPresenting
-  private let allowlist: RealtimeDirectAllowlist
+  private let exclusions: RealtimeDirectExclusions
   private let policy: InsertionPolicy
   /// 機密入力の判定。利用者の除外アプリを反映するため、セッションの開始ごとに呼んで `sensitivePolicy` にする（7章, AC-12）
   private let makeSensitivePolicy: @MainActor () -> SensitiveInputPolicy
@@ -76,14 +76,14 @@ final class RealtimeDirectWriter {
     inspector: any InsertionTargetInspector,
     field: any RealtimeDirectFieldAccess,
     preview: any InsertionPreviewPresenting,
-    allowlist: RealtimeDirectAllowlist,
+    exclusions: RealtimeDirectExclusions,
     policy: InsertionPolicy = InsertionPolicy(),
     sensitivePolicy: @escaping @MainActor () -> SensitiveInputPolicy = { SensitiveInputPolicy() }
   ) {
     self.inspector = inspector
     self.field = field
     self.preview = preview
-    self.allowlist = allowlist
+    self.exclusions = exclusions
     self.policy = policy
     makeSensitivePolicy = sensitivePolicy
   }
@@ -119,7 +119,7 @@ final class RealtimeDirectWriter {
 
     let focused = inspector.focusedTarget()
     let requirements = RealtimeDirectRequirements(
-      isEnabled: isEnabled, appSupport: allowlist.support(for: focused?.app),
+      isEnabled: isEnabled, isExcludedApp: exclusions.excludes(focused?.app),
       profile: policy.profile(for: focused?.app))
     // 使えないアプリ・無効のときは、入力欄の値を読まずに終える
     let reasons = requirements.unavailableReasons
@@ -281,16 +281,16 @@ final class RealtimeDirectWriter {
 extension RealtimeDirectWriter {
   /// 本番のアダプターで組み立てる。挿入と同じ `AccessibilityInsertionTarget` を渡し、録音開始時の入力対象の記録を共有する。
   ///
-  /// 許可リストは `RealtimeDirectAllowlist.launchConfigured()`（#41 の判定前は空。Debug ビルドでだけ起動引数で足せる）。
-  /// ターミナル系のアプリ（`KnownTerminalApps`）では使わない。機密入力の判定はセッションの開始ごとに `sensitivePolicy` を呼ぶ
+  /// 除外したアプリ（`RealtimeDirectExclusions.known`）とターミナル系のアプリ（`KnownTerminalApps`）では使わない。
+  /// 機密入力の判定はセッションの開始ごとに `sensitivePolicy` を呼ぶ
   static func system(
     target: AccessibilityInsertionTarget,
     preview: any InsertionPreviewPresenting,
-    allowlist: RealtimeDirectAllowlist = .launchConfigured(),
+    exclusions: RealtimeDirectExclusions = .known,
     sensitivePolicy: @escaping @MainActor () -> SensitiveInputPolicy = { SensitiveInputPolicy() }
   ) -> RealtimeDirectWriter {
     RealtimeDirectWriter(
-      inspector: target, field: target, preview: preview, allowlist: allowlist,
+      inspector: target, field: target, preview: preview, exclusions: exclusions,
       policy: InsertionPolicy(profiles: KnownTerminalApps.profiles),
       sensitivePolicy: sensitivePolicy)
   }

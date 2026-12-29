@@ -6,7 +6,7 @@ import UtterCore
 struct RealtimeDirectSessionTests {
   private static let target = InsertionTargetID(rawValue: "field-1")
   private static let supported = RealtimeDirectRequirements(
-    isEnabled: true, appSupport: RealtimeDirectAppSupport(tracksRange: true, supportsUndo: true),
+    isEnabled: true, isExcludedApp: false,
     isTerminal: false)
 
   /// 入力欄を模した値。テストの中でアプリ側の読み書きを再現する。
@@ -63,31 +63,18 @@ struct RealtimeDirectSessionTests {
 
   // MARK: - 使える条件
 
-  @Test("AC-15: 未検証のアプリでは自動的に無効になる")
-  func unsupportedAppIsUnavailable() {
+  @Test("AC-15: 除外したアプリでは自動的に無効になり、それ以外のアプリでは使える")
+  func excludedAppIsUnavailable() throws {
+    #expect(Self.supported.unavailableReasons.isEmpty)
     let requirements = RealtimeDirectRequirements(
-      isEnabled: true, appSupport: .unsupported, isTerminal: false)
+      isEnabled: true, isExcludedApp: true, isTerminal: false)
 
-    #expect(requirements.unavailableReasons == [.rangeTrackingUnsupported, .undoUnsupported])
-    #expect(
-      throws: RealtimeDirectSessionError.unavailable([.rangeTrackingUnsupported, .undoUnsupported])
-    ) {
+    #expect(requirements.unavailableReasons == [.excludedApp])
+    #expect(throws: RealtimeDirectSessionError.unavailable([.excludedApp])) {
       try RealtimeDirectSession(
         requirements: requirements,
         observation: Field("").observation)
     }
-  }
-
-  @Test(
-    "AC-15: 範囲追跡と Undo の両方が確認されたアプリでだけ使える",
-    arguments: [false, true], [false, true])
-  func requiresBothRangeTrackingAndUndo(_ tracksRange: Bool, _ supportsUndo: Bool) {
-    let requirements = RealtimeDirectRequirements(
-      isEnabled: true,
-      appSupport: RealtimeDirectAppSupport(tracksRange: tracksRange, supportsUndo: supportsUndo),
-      isTerminal: false)
-
-    #expect(requirements.unavailableReasons.isEmpty == (tracksRange && supportsUndo))
   }
 
   @Test("AC-15: 実験機能が無効、またはターミナル系のアプリでは使えない")
@@ -101,16 +88,15 @@ struct RealtimeDirectSessionTests {
     #expect(requirements.unavailableReasons == [.terminal])
 
     // 挿入の設定・計画からターミナル系かどうかを受け取り、挿入の判定とそろえる
-    let appSupport = Self.supported.appSupport
     let terminalProfile = AppInsertionProfile(isTerminal: true)
     #expect(
-      RealtimeDirectRequirements(isEnabled: true, appSupport: appSupport, profile: terminalProfile)
+      RealtimeDirectRequirements(isEnabled: true, isExcludedApp: false, profile: terminalProfile)
         .unavailableReasons == [.terminal])
     let plan = InsertionPolicy(profiles: ["com.apple.terminal": terminalProfile]).plan(
       app: "com.apple.Terminal", verification: .compare(recorded: Self.target),
       permittedRoutes: [.accessibility])
     #expect(
-      RealtimeDirectRequirements(isEnabled: true, appSupport: appSupport, plan: plan)
+      RealtimeDirectRequirements(isEnabled: true, isExcludedApp: false, plan: plan)
         .unavailableReasons == [.terminal])
   }
 
