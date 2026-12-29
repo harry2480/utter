@@ -90,6 +90,29 @@ struct InsertionExecutorTests {
     #expect(log.sentInsertions == [.axInsert("こんにちは"), .commandV])
   }
 
+  @Test(
+    "INS-03: 貼り付け・キー入力の後に値が変わらなければ、二重に入れないよう入れ直さず、成功不明で終えて全文をプレビューにも出す",
+    arguments: [InsertionRoute.pasteboard, .keyEvents])
+  func unchangedAfterSendingIsNotRetried(_ route: InsertionRoute) async {
+    // 入っても読み取れる値が変わらない入力欄（VS Code のエディタ）
+    field.axBehavior = .ignored
+    field.pasteBehavior = .ignored
+    field.typeBehavior = .ignored
+    let next: InsertionRoute = route == .pasteboard ? .keyEvents : .pasteboard
+
+    let report = await insert(
+      executor: executor(policy: InsertionPolicy(defaultRoutes: [.accessibility, route, next])))
+
+    #expect(report.attempts == [.failed(.accessibility), .unconfirmed(route)])
+    #expect(report.outcome == .finished(.unconfirmed(route)))
+    #expect(
+      log.sentInsertions == [
+        .axInsert("こんにちは"), route == .pasteboard ? .commandV : .typed("こんにちは"),
+      ])
+    #expect(log.previews == [.preview("こんにちは", .notReflected)])
+    #expect(pasteboard.contents == Self.original)
+  }
+
   @Test("INS-02: AX の書き込みができない入力欄は、送らずに次の経路を試す")
   func fallsBackWhenNotSettable() async {
     field.axSettable = false

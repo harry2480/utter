@@ -34,6 +34,8 @@ enum InsertionPreviewMessage {
       "前回の終了前に録音した音声から復旧しました。元の入力欄が変わっている可能性があるため、自動で入力しませんでした。"
     case .multilineInElectronApp:
       "このアプリでは入力欄と組み込みのターミナルを見分けられないため、改行がコマンドの実行にならないよう、改行を含む文は自動で入力しませんでした。"
+    case .notReflected:
+      "このアプリでは、入力できたかを確かめられませんでした。入力欄に入っていなければ、ここからコピーできます。"
     }
   }
 }
@@ -98,7 +100,8 @@ final class InsertionPreviewPanel: NSObject, InsertionPreviewPresenting, NSWindo
       contentRect: NSRect(x: 0, y: 0, width: 420, height: 240),
       styleMask: [.titled, .closable, .resizable, .nonactivatingPanel, .utilityWindow],
       backing: .buffered, defer: true)
-    panel.title = "utter — 入力しなかった文字列"
+    // 入ったかを確かめられないときにも出すため、入らなかったとは書かない
+    panel.title = "utter — 入力内容の確認"
     panel.isFloatingPanel = true
     panel.level = .floating
     panel.hidesOnDeactivate = false
