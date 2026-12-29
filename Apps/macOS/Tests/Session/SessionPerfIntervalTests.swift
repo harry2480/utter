@@ -272,7 +272,7 @@ struct SessionPerfIntervalTests {
       inspector: inspector,
       field: StubFieldAccess(field: field, target: Self.fieldID, log: log),
       preview: StubPreview(log: log),
-      allowlist: RealtimeDirectAllowlist().adding([Self.app]),
+      exclusions: .known,
       sensitivePolicy: { SensitiveInputPolicy() })
     let session = coordinator(inputMode: .realtimeDirect, realtimeDirect: writer)
 

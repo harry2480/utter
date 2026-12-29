@@ -216,7 +216,7 @@ public struct HUDPresentation: Hashable, Sendable {
   private static func realtimeDirectText(for fallback: RealtimeDirectFallbackNotice) -> String {
     switch fallback {
     case .unsupportedTarget:
-      "この入力先は「話しながら入れる」に対応していないため、停止後にまとめて入力します"
+      "この入力先では「話しながら入れる」を使えないため、停止後にまとめて入力します"
     case .sensitiveInput:
       "入力先が機密入力のため、「話しながら入れる」を使いません"
     case .cloudSpeechRecognition:

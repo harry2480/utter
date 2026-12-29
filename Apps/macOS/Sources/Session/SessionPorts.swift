@@ -147,7 +147,7 @@ enum CloudSpeechRecognitionPreparation: Sendable {
 
 /// 入力モードが Realtime Direct（実験機能・MVP 外）のセッションで、確定済みチャンクを入力欄へ逐次書き込む（2.2節, AC-15）。
 ///
-/// 本番は `RealtimeDirectWriter`（許可リスト・機密入力・範囲の照合を行い、AX で書き込む）。
+/// 本番は `RealtimeDirectWriter`（除外リスト・機密入力・範囲の照合を行い、AX で書き込む）。
 /// 録音開始時の入力対象の記録は、挿入（`SessionTextInserting`）と同じ `AccessibilityInsertionTarget` で共有する。
 @MainActor
 protocol SessionRealtimeDirectWriting: AnyObject {

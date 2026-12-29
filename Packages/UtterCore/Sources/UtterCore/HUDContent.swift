@@ -139,9 +139,9 @@ public enum CloudSpeechRecognitionNotice: Hashable, Sendable, CaseIterable {
 /// Realtime Direct（2.2節, AC-15。実験機能）を自動で無効にした理由のうち、HUD で区別して知らせる種類。
 ///
 /// 使えないと分かった時点で知らせ、Instant と同じく停止後にまとめて入力する（書き込んだ後にやめた場合はプレビューに出す）。
-/// Apps の判定結果（許可リスト・機密入力・照合の失敗）から導く。入力欄の内容・認識テキスト・アプリ名は持たない。
+/// Apps の判定結果（除外リスト・機密入力・照合の失敗）から導く。入力欄の内容・認識テキスト・アプリ名は持たない。
 public enum RealtimeDirectFallbackNotice: Hashable, Sendable, CaseIterable {
-  /// 前面のアプリが対応を確かめたアプリでない・ターミナル系・入力欄を読めない・テキストを選択しているなど、使える条件を満たさない
+  /// 前面のアプリが除外したアプリ・ターミナル系・入力欄を読めない・テキストを選択しているなど、使える条件を満たさない
   case unsupportedTarget
   /// 入力先がパスワード欄・セキュア入力・機密アプリ・除外アプリ、または判定できない（7章）
   case sensitiveInput

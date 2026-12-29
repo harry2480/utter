@@ -904,7 +904,7 @@ public enum InputMode: String, Codable, Hashable, Sendable, CaseIterable {
   /// HUD で確定済みと暫定のテキストを区別して表示し、入力欄へは停止後に一括挿入する
   case realtimePreview
   /// 確定済みチャンクを入力欄に逐次書き込む（実験機能・MVP 外, AC-15）。
-  /// 対応を確かめたアプリでだけ使い、それ以外では自動で無効にして Instant と同じく停止後に一括挿入する
+  /// 使えるかは入力欄ごとに自動で判定し、使えなければ Instant と同じく停止後に一括挿入する
   case realtimeDirect
 }
 
