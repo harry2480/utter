@@ -3,7 +3,7 @@
 /// いつ変えるかの規則は `ProductNameConverter` を参照。
 ///
 /// 普通の語・人名・地名にもなる名前は入れない（ズーム、ストライプ、カーソル、アップル、アマゾン、ライン、パイソン、
-/// スイフト、ルビー、ジェミニ、クロード など）。クラウド整形か利用者の辞書に任せる。
+/// スイフト、ルビー、ジェミニ、クロード など）。文脈で決められるものは `AmbiguousProductName` に置き、残りはクラウド整形か利用者の辞書に任せる。
 /// 表記ゆれ（クラウドフレア・クラウドフレアー など）は、STT が返しうる書き方を別の読みとして並べる。
 public enum ProductNameTable {
   /// 正式な表記ごとの、カタカナの読み
@@ -92,16 +92,25 @@ public enum ProductNameTable {
     readings.flatMap { name, readings in
       readings.flatMap { reading in
         let plain = Entry(
-          reading: Array(reading), name: name, baseReading: reading, baseName: name)
+          reading: Array(reading), name: name, baseReading: reading, baseName: name,
+          isAmbiguous: false)
         guard versionedNames.contains(name) else { return [plain] }
         return [plain]
           + versions.map {
             Entry(
               reading: Array(reading + $0.reading), name: "\(name) \($0.version)",
-              baseReading: reading, baseName: name)
+              baseReading: reading, baseName: name, isAmbiguous: false)
           }
       }
     })
+  /// 普通の語にもなる名前（`AmbiguousProductName`）を足したもの
+  private static let entriesWithAmbiguous = sorted(
+    entries
+      + AmbiguousProductName.builtIn.map {
+        Entry(
+          reading: Array($0.reading), name: $0.name, baseReading: $0.reading, baseName: $0.name,
+          isAmbiguous: true)
+      })
 
   struct Entry: Sendable {
     let reading: [Character]
@@ -109,6 +118,7 @@ public enum ProductNameTable {
     /// 版の数字を除いた読みと表記
     let baseReading: String
     let baseName: String
+    let isAmbiguous: Bool
   }
 
   private static func sorted(_ entries: [Entry]) -> [Entry] {
@@ -117,13 +127,15 @@ public enum ProductNameTable {
 
   /// カタカナの並び全体を製品名に分解した、名前の並び。分解できなければ `nil`。
   ///
+  /// 普通の語にもなる名前を使わない分解を優先する。
   /// - Parameter dictionary: 利用者の辞書語の読み（カタカナ）と表記。同じ読みに違う表記の語があれば、その読みを使わない
   static func names(
     in characters: [Character], dictionary: [String: Set<String>] = [:]
   ) -> [Entry]? {
-    guard let names = decompose(characters, with: entries, dictionary: dictionary) else {
-      return nil
-    }
+    guard
+      let names = decompose(characters, with: entries, dictionary: dictionary)
+        ?? decompose(characters, with: entriesWithAmbiguous, dictionary: dictionary)
+    else { return nil }
     // 名前の並び全体と同じ読みの辞書語も、表記が違えば優先する
     let name = names.map(\.name).joined(separator: " ")
     return dictionary[String(characters), default: [name]] == [name] ? names : nil
