@@ -78,7 +78,7 @@ final class RealtimeDirectWriterTests {
 
   // MARK: - 書き込み
 
-  @Test("AC-15: 確定済みチャンクだけを差分で逐次書き込み、暫定結果は書き込まない")
+  @Test("AC-15: 途中経過と確定済みチャンクを差分で逐次書き込む")
   func writesConfirmedChunks() throws {
     let writer = try started()
 
@@ -92,8 +92,10 @@ final class RealtimeDirectWriterTests {
 
     #expect(
       log.events == [
-        .axReplace(location: 4, length: 0, "こんにちは。", caret: 10),
-        .axReplace(location: 10, length: 0, "今日はいい", caret: 15),
+        .axReplace(location: 4, length: 0, "こんに", caret: 7),
+        .axReplace(location: 7, length: 0, "ちは。", caret: 10),
+        .axReplace(location: 10, length: 0, "今日", caret: 12),
+        .axReplace(location: 12, length: 0, "はいい", caret: 15),
         .axReplace(location: 15, length: 0, "天気です。", caret: 20),
         .axReplace(location: 13, length: 1, "良", caret: 20),
       ])
@@ -101,6 +103,34 @@ final class RealtimeDirectWriterTests {
     #expect(field.selection == FieldSnapshot.Selection(location: 20, length: 0))
     #expect(writer.session?.state == .finished)
     #expect(log.previews.isEmpty)
+  }
+
+  @Test("AC-15: 確定を待たずに途中経過を書き込み、変わった部分は直し、後ろが欠けただけなら消さない")
+  func writesPartialResults() throws {
+    let writer = try started()
+
+    send([.partial("今日")], to: writer)
+    #expect(field.value == "メモ: 今日")
+    send([.partial("今日は言い天気")], to: writer)
+    #expect(field.value == "メモ: 今日は言い天気")
+    send([.partial("今日は良い天気")], to: writer)
+    #expect(field.value == "メモ: 今日は良い天気")
+    send([.confirmed("今日は")], to: writer)
+    #expect(field.value == "メモ: 今日は良い天気")
+    send([.partial("良い天気です"), .completed("今日は良い天気です。")], to: writer)
+
+    #expect(field.value == "メモ: 今日は良い天気です。")
+    #expect(writer.session?.state == .finished)
+    #expect(log.previews.isEmpty)
+  }
+
+  @Test("AC-15: 何も確定しないまま完了の確定テキストが空なら、書き込んだ途中経過を取り除く")
+  func removesRetractedPartial() throws {
+    let writer = try started()
+    send([.partial("えっ"), .completed("")], to: writer)
+
+    #expect(field.value == "メモ: ")
+    #expect(writer.session?.state == .finished)
   }
 
   @Test("AC-15: 書き込んだ範囲の外を利用者が編集したら入力欄に触れずにやめ、完了時に全体をプレビューに出す")
@@ -227,13 +257,13 @@ final class RealtimeDirectWriterTests {
         == .sensitiveInput([.excludedApp]))
   }
 
-  @Test("AC-15: 認識に失敗したら、それまでの書き込みを確定済みとして残す")
+  @Test("AC-15: 認識に失敗したら、それまでに書き込んだ途中経過を残す")
   func keepsWrittenTextOnFailure() throws {
     let writer = try started()
 
     send([.confirmed("こんにちは。"), .partial("今日"), .failed(.engineFailed)], to: writer)
 
-    #expect(field.value == "メモ: こんにちは。")
+    #expect(field.value == "メモ: こんにちは。今日")
     #expect(writer.session?.state == .finished)
     #expect(log.previews.isEmpty)
   }
