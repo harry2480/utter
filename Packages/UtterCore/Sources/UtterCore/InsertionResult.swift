@@ -46,7 +46,10 @@ extension InsertionResult {
   /// 経路の応答と読み戻しの結果から、挿入結果を決める（INS-05）。
   ///
   /// 成功応答だけでは信用せず、読み戻しで一致した場合だけ確認済みとする。
-  /// 次の経路を試してよい「失敗」は、送信前の失敗か、読み戻しで変化がないと確かめられた場合に限る。
+  /// 次の経路を試してよい「失敗」は、送信前の失敗か、Accessibility の書き込みで値に変化がない場合に限る。
+  ///
+  /// 貼り付け・キー入力は、送った後に値が変わっていなくても成功不明にする。VS Code のエディタのように、入っても読み取れる値が
+  /// 変わらない入力欄があり、次の経路を試すと同じ文が二重に入るため（INS-03。docs/Phase0検証-Accessibility挿入成功率.md）。
   public static func classify(
     route: InsertionRoute, response: InsertionResponse, readBack: InsertionReadBack
   ) -> InsertionResult {
@@ -55,7 +58,12 @@ extension InsertionResult {
       .verified(route)
     case (.differs, _):
       .unconfirmed(route)
-    case (.unchanged, _), (.unavailable, .rejectedBeforeSend):
+    case (.unchanged, .succeeded), (.unchanged, .failedAfterSend):
+      switch route {
+      case .pasteboard, .keyEvents: .unconfirmed(route)
+      case .accessibility, .textDocumentProxy: .failed(route)
+      }
+    case (.unchanged, .rejectedBeforeSend), (.unavailable, .rejectedBeforeSend):
       .failed(route)
     case (.unavailable, .succeeded), (.unavailable, .failedAfterSend):
       .unconfirmed(route)

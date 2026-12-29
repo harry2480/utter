@@ -176,6 +176,18 @@ struct InsertionPolicyTests {
         == expected)
   }
 
+  @Test(
+    "INS-03: 貼り付け・キー入力は、送った後に値が変わっていなくても成功不明にし、次の経路で入れ直さない",
+    arguments: [InsertionRoute.pasteboard, .keyEvents])
+  func unchangedAfterSendingEventsIsUnconfirmed(_ route: InsertionRoute) {
+    func result(_ response: InsertionResponse) -> InsertionResult {
+      InsertionResult.classify(route: route, response: response, readBack: .unchanged)
+    }
+    #expect(result(.succeeded) == .unconfirmed(route))
+    #expect(result(.failedAfterSend) == .unconfirmed(route))
+    #expect(result(.rejectedBeforeSend) == .failed(route))
+  }
+
   // MARK: INS-04
 
   @Test("INS-04: 他のアプリがクリップボードを更新していなければ復元できる")
