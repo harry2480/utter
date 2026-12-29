@@ -238,6 +238,21 @@ final class RealtimeDirectWriterTests {
     #expect(log.previews.isEmpty)
   }
 
+  @Test("AC-15, AC-09: 書き込みが成功を返して反映されないまま認識に失敗したら、確定済みテキストをプレビューに出す")
+  func previewsUnreflectedWriteOnFailure() throws {
+    let writer = try started()
+    field.axBehavior = .ignored
+
+    send([.confirmed("こんにちは。"), .failed(.engineFailed)], to: writer)
+
+    #expect(field.value == "メモ: ")
+    #expect(log.sentInsertions.count == 1)
+    #expect(
+      log.previews == [
+        .preview("こんにちは。", .realtimeDirectStopped(.fieldChanged, wroteText: true))
+      ])
+  }
+
   @Test("AC-15: 別のセッション・順序の古いイベントは書き込まない")
   func ignoresStaleEvents() throws {
     let writer = try started()

@@ -161,6 +161,8 @@ final class RealtimeDirectWriter {
       write(final)
       finish(previewText: final)
     case .failed:
+      // 失敗した後も次の照合の機会がない。送った分と同じテキストを渡し、新しく書き込まずに反映だけを確かめる（AC-09）
+      if sentWrite { write(transcript.confirmedText) }
       finish(previewText: transcript.confirmedText)
     }
   }
