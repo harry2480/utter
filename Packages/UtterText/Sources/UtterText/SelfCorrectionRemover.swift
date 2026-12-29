@@ -31,7 +31,12 @@ public struct SelfCorrectionRemover: Sendable {
         searched = match.range.upperBound
       }
     }
-    return result.replacing(Self.repeated) { $0.output.phrase }
+    let replaced = result
+    return replaced.replacing(Self.repeated) { match in
+      // 「明日の、日の出」の「日の」は、前の語の途中から一致しただけ
+      replaced[..<match.range.lowerBound].firstMatch(of: Self.trailingWordCharacter) == nil
+        ? match.output.phrase : match.output.0
+    }
   }
 
   /// 言い直す前の語の始まり。言い直しと言えなければ `nil`
@@ -59,11 +64,18 @@ public struct SelfCorrectionRemover: Sendable {
     {
       return needsParticle && !Self.continuesWithParticle(found.rest) ? nil : found.start
     }
+    // 単位が違う数（3時、じゃなくて4人）は、名詞としても取り除かない
+    if after.prefixMatch(of: Self.quantity) != nil,
+      target.firstMatch(of: Self.trailingQuantities) != nil
+    {
+      return nil
+    }
     // 読点のない名詞は、どこまでが言い直しか決められない。
     // 「。」をまたぐ名詞は、別の文の語かもしれない（これは無理。いや、絶対できる）ので、敬称の付いた名前だけにする
     if !hasPause || hasPeriod {
       guard !isInterjection, !(hasPeriod && cue.word?.hasPrefix("いや") == true),
         let previous = target.firstMatch(of: Self.trailingPerson),
+        !Self.isInsideWord(previous.range.lowerBound, in: target),
         let next = after.prefixMatch(of: Self.leadingPerson),
         Self.follows(particle, in: after[next.range.upperBound...]),
         Self.continuesWithParticle(after[next.range.upperBound...])
@@ -85,6 +97,7 @@ public struct SelfCorrectionRemover: Sendable {
     else { return nil }
     return run.output.matches(of: Self.quantity)
       .last { $0.output.unit == next.output.unit }
+      .flatMap { Self.isInsideNumber($0.range.lowerBound, in: target) ? nil : $0 }
       .map { ($0.range.lowerBound, after[next.range.upperBound...]) }
   }
 
@@ -109,6 +122,8 @@ public struct SelfCorrectionRemover: Sendable {
     in target: Substring, after: Substring, particle: Substring, isStrong: Bool
   ) -> String.Index? {
     guard let previous = target.firstMatch(of: Self.trailingNoun),
+      !Self.isInsideNumber(previous.range.lowerBound, in: target),
+      !Self.isInsideWord(previous.range.lowerBound, in: target),
       let next = after.prefixMatch(of: Self.leadingNoun),
       Self.follows(particle, in: after[next.range.upperBound...])
     else { return nil }
@@ -132,6 +147,17 @@ public struct SelfCorrectionRemover: Sendable {
     return bothForeign || !particle.isEmpty || old.last == new.last ? start : nil
   }
 
+  /// 数の途中か。符号・範囲（-3度、3〜4日）や対応しない桁区切りの後ろだけを取り除くと、値が変わる
+  private static func isInsideNumber(_ start: String.Index, in text: Substring) -> Bool {
+    text[..<start].firstMatch(of: /(?:[0-9０-９][,，.．]?|[-−－‐–+＋±〜～~])$/) != nil
+  }
+
+  /// 12文字を超える名前の途中か
+  private static func isInsideWord(_ start: String.Index, in text: Substring) -> Bool {
+    text[start].isASCII && text[start].isLetter
+      ? false : text[..<start].firstMatch(of: /[\p{Script=Han}ァ-ヺー々0-9]$/) != nil
+  }
+
   /// 言い直す前の語に助詞が付いていたら、後の語にも同じ助詞が付いているか
   private static func follows(_ particle: Substring, in rest: Substring) -> Bool {
     particle.isEmpty || rest.hasPrefix(particle) || rest.hasPrefix("半" + particle)
@@ -143,6 +169,7 @@ public struct SelfCorrectionRemover: Sendable {
   }
 
   // MARK: - 規則
+  // `\p{Han}` は「、」「。」「・」にも一致するため、漢字は `\p{Script=Han}` で書く
 
   private typealias CueOutput = (Substring, pause: Substring, word: Substring?)
 
@@ -156,11 +183,11 @@ public struct SelfCorrectionRemover: Sendable {
   }
 
   private static var quantity: Regex<(Substring, unit: Substring)> {
-    /(?:[0-9０-９]+(?:\.[0-9]+)?|[一二三四五六七八九十百千]+)(?<unit>時間|時|分間|分|秒|日間|日|月|年|週間|か月|ヶ月|万円|千円|億円|円|人|個|件|回|本|枚|台|冊|歳|階|番|号|行|倍|度|つ|%|％|パーセント|ページ|キロ|メートル)/
+    /(?:[0-9０-９]+(?:[,，][0-9０-９]{3})*(?:\.[0-9]+)?|[一二三四五六七八九十百千]+)(?<unit>時間|時|分間|分|秒|日間|日|月|年|週間|か月|ヶ月|万円|千円|億円|円|人|個|件|回|本|枚|台|冊|歳|階|番|号|行|倍|度|つ|%|％|パーセント|ページ|キロ|メートル)/
   }
 
   private static var trailingQuantities: Regex<Substring> {
-    /(?:(?:[0-9０-９]+(?:\.[0-9]+)?|[一二三四五六七八九十百千]+)(?:時間|時|分間|分|秒|日間|日|月|年|週間|か月|ヶ月|万円|千円|億円|円|人|個|件|回|本|枚|台|冊|歳|階|番|号|行|倍|度|つ|%|％|パーセント|ページ|キロ|メートル)半?)+$/
+    /(?:(?:[0-9０-９]+(?:[,，][0-9０-９]{3})*(?:\.[0-9]+)?|[一二三四五六七八九十百千]+)(?:時間|時|分間|分|秒|日間|日|月|年|週間|か月|ヶ月|万円|千円|億円|円|人|個|件|回|本|枚|台|冊|歳|階|番|号|行|倍|度|つ|%|％|パーセント|ページ|キロ|メートル)半?)+$/
   }
 
   /// 種類ごとの日付の語。前方・後方の一致で短い語を先に選ばないよう、長い語から並べる
@@ -176,25 +203,27 @@ public struct SelfCorrectionRemover: Sendable {
 
   /// 漢字・カタカナ・数字の並びか、3語までの英字の名前。敬称を含む
   private static var trailingNoun: Regex<Substring> {
-    /(?:[\p{Han}ァ-ヺー々0-9]{1,12}|[A-Za-z][A-Za-z0-9.]*(?: [A-Za-z0-9.]+){0,2})(?:さん|くん|ちゃん|さま)?$/
+    /(?:[\p{Script=Han}ァ-ヺー々0-9]{1,12}|[A-Za-z][A-Za-z0-9.]*(?: [A-Za-z0-9.]+){0,2})(?:さん|くん|ちゃん|さま)?$/
   }
 
   private static var leadingNoun: Regex<Substring> {
-    /(?:[\p{Han}ァ-ヺー々0-9]+|[A-Za-z][A-Za-z0-9.]*(?: [A-Za-z0-9.]+){0,2})(?:さん|くん|ちゃん|さま)?/
+    /(?:[\p{Script=Han}ァ-ヺー々0-9]+|[A-Za-z][A-Za-z0-9.]*(?: [A-Za-z0-9.]+){0,2})(?:さん|くん|ちゃん|さま)?/
   }
 
   private static var trailingPerson: Regex<Substring> {
-    /[\p{Han}ァ-ヺー々]{1,12}(?:さん|くん|ちゃん|さま|様)$/
+    /[\p{Script=Han}ァ-ヺー々]{1,12}(?:さん|くん|ちゃん|さま|様)$/
   }
 
   private static var leadingPerson: Regex<Substring> {
-    /[\p{Han}ァ-ヺー々]{1,12}(?:さん|くん|ちゃん|さま|様)/
+    /[\p{Script=Han}ァ-ヺー々]{1,12}(?:さん|くん|ちゃん|さま|様)/
   }
 
   private static var foreignName: Regex<Substring> { /[ァ-ヺー]+|[A-Za-z0-9. ]+/ }
 
+  private static var trailingWordCharacter: Regex<Substring> { /[\p{Script=Han}ァ-ヺー々A-Za-z0-9]$/ }
+
   /// 助詞で終わる同じ語句の繰り返し
   private static var repeated: Regex<(Substring, phrase: Substring)> {
-    /(?<phrase>[\p{Han}ァ-ヺーA-Za-z0-9]{1,12}(?:さん)?(?:から|まで|[をはがにでとへの]))(?:[、，, ]+\k<phrase>)+/
+    /(?<phrase>[\p{Script=Han}ァ-ヺーA-Za-z0-9]{1,12}(?:さん)?(?:から|まで|[をはがにでとへの]))(?:[、，, ]+\k<phrase>)+/
   }
 }

@@ -4,7 +4,7 @@
 public enum NumberSpacing {
   public static func removingSpaces(from text: String) -> String {
     text
-      .replacing(/([\p{Han}ぁ-んァ-ヺー々、。])[ 　]+(?=[0-9０-９])/) { $0.output.1 }
-      .replacing(/([0-9０-９])[ 　]+(?=[\p{Han}ぁ-んァ-ヺー々、。])/) { $0.output.1 }
+      .replacing(/([\p{Script=Han}ぁ-ゖゝゞァ-ヺヽヾー々、。])[ 　]+(?=[0-9０-９])/) { $0.output.1 }
+      .replacing(/([0-9０-９])[ 　]+(?=[\p{Script=Han}ぁ-ゖゝゞァ-ヺヽヾー々、。])/) { $0.output.1 }
   }
 }
