@@ -100,7 +100,8 @@ final class InsertionPreviewPanel: NSObject, InsertionPreviewPresenting, NSWindo
       contentRect: NSRect(x: 0, y: 0, width: 420, height: 240),
       styleMask: [.titled, .closable, .resizable, .nonactivatingPanel, .utilityWindow],
       backing: .buffered, defer: true)
-    panel.title = "utter — 入力しなかった文字列"
+    // 入ったかを確かめられないときにも出すため、入らなかったとは書かない
+    panel.title = "utter — 入力内容の確認"
     panel.isFloatingPanel = true
     panel.level = .floating
     panel.hidesOnDeactivate = false
