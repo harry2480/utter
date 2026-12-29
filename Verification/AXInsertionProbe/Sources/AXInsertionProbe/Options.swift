@@ -87,6 +87,7 @@ enum Command {
   case check(prompt: Bool)
   case inspect(delay: Double)
   case run(RunOptions)
+  case stream(StreamOptions)
   case help
 }
 
@@ -114,11 +115,49 @@ enum ArgumentParser {
       return .inspect(delay: delay)
     case "run":
       return .run(try parseRun(rest))
+    case "stream":
+      return .stream(try parseStream(rest))
     case "help", "-h", "--help":
       return .help
     default:
       throw UsageError(description: "不明なサブコマンド: \(subcommand)")
     }
+  }
+
+  private static func parseStream(_ arguments: [String]) throws -> StreamOptions {
+    var options = StreamOptions()
+    var iterator = arguments.makeIterator()
+    while let flag = iterator.next() {
+      if flag == "--find" {
+        options.opensFind = true
+        continue
+      }
+      if flag == "--direct" {
+        options.usesDirect = true
+        continue
+      }
+      if flag == "--plan" {
+        options.usesPlan = true
+        continue
+      }
+      guard let value = iterator.next() else {
+        throw UsageError(description: "\(flag) に値がありません")
+      }
+      switch flag {
+      case "--pid": options.pid = pid_t(value) ?? 0
+      case "--title": options.title = value
+      case "--file": options.file = value
+      case "--label": options.label = value
+      case "--runs": options.runs = max(1, Int(value) ?? 0)
+      case "--interval": options.interval = try double(value, for: flag)
+      case "--out": options.outputDirectory = value
+      default: throw UsageError(description: "不明な引数: \(flag)")
+      }
+    }
+    guard options.pid > 0, !options.title.isEmpty else {
+      throw UsageError(description: "stream には --pid と --title が必要です")
+    }
+    return options
   }
 
   private static func parseRun(_ arguments: [String]) throws -> RunOptions {
@@ -187,6 +226,7 @@ enum ArgumentParser {
       check [--prompt]       Accessibility とイベント送信の権限を確認する（--prompt で許可ダイアログを出す）
       inspect [--delay 秒]   指定秒数後にフォーカス中の要素の属性を表示する（値の中身は表示しない）
       run [オプション]        指定秒数後にフォーカス中の入力欄へダミー文字列を挿入し、結果を記録する
+      stream --pid N --title 文字列   3つに分けて貼り付け、語を直し、⌘Z で戻す（stream.sh から使う）
       help                   この説明を表示する
 
     run のオプション:
