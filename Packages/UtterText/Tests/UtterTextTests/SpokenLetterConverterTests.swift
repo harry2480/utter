@@ -96,7 +96,7 @@ struct SpokenLetterConverterTests {
       "エースで4番", "シーズを探す", "ビールを飲む", "テストを書く", "エアーを入れる", "アイスを食べる", "ケースに入れる",
       "データを送る", "エイトビート", "ケーキを焼く", "オーケストラ", "ジーパンをはく", "エムサイズ", "ティーシャツ",
       // 2文字だけの並び
-      "エーアイを使う", "ユーアイを直す", "ピーシーを買う", "オーケーです", "アイティー企業", "シーディーを借りる",
+      "エーアイを使う", "ピーシーを買う", "オーケーです", "アイティー企業", "シーディーを借りる",
       // 同じ並びの繰り返し・語のまま残す語
       "ピーピーピーと鳴る", "オーケーオーケー", "エイエイオー",
       // 「ドット」を使う日本語の文
@@ -179,5 +179,17 @@ struct SpokenLetterConverterTests {
     let result = converter.convert("エーダブリューエス")
     #expect(!String(describing: result).contains("AWS"))
     #expect(!String(reflecting: result).contains("AWS"))
+  }
+
+  @Test("TXT-05: 2文字の略語のうち、ほかの意味で使わない語（ユーアイ）は英字にする")
+  func convertsShortWords() {
+    #expect(converter.convert("入力中のユーアイは消す").text == "入力中のUIは消す")
+  }
+
+  @Test(
+    "TXT-05: ユーアイが人名・会社名や、空白で切れた製品名の一部なら変えない",
+    arguments: ["ユーアイさんに連絡", "ユーアイ株式会社", "スイフト ユーアイで画面を作る"])
+  func keepsShortWordsInNames(_ text: String) {
+    #expect(converter.convert(text).text == text)
   }
 }
