@@ -38,6 +38,14 @@ struct ProductNameConverterTests {
       ("ReactとSupabaseのコードをカーソルで書いた", "ReactとSupabaseのコードをCursorで書いた"),
       ("ストライプの決済を入れる", "Stripeの決済を入れる"),
       ("明日の打ち合わせはズームでやります", "明日の打ち合わせはZoomでやります"),
+      ("会議ではズームしか使いません", "会議ではZoomしか使いません"),
+      ("会議ではズームさえ使えればよい", "会議ではZoomさえ使えればよい"),
+      ("リアクトの実装をカーソル で書く", "Reactの実装をCursor で書く"),
+      ("リアクトの実装をカーソル　で書く", "Reactの実装をCursor　で書く"),
+      ("カーソルで書く。ギットハブのデプロイは明日", "Cursorで書く。GitHubのデプロイは明日"),
+      ("ギットハブのデプロイ後にストライプを導入する", "GitHubのデプロイ後にStripeを導入する"),
+      ("ギットハブのデプロイの件をズームで話す", "GitHubのデプロイの件をZoomで話す"),
+      ("ルビーリアクトの実装", "Ruby Reactの実装"),
     ])
   func convertsAmbiguousNamesInContext(_ spoken: String, _ expected: String) {
     #expect(ProductNameConverter().convert(spoken) == expected)
@@ -54,6 +62,9 @@ struct ProductNameConverterTests {
       ("カーソルが見つからない", "カーソルが見つからない"),
       ("レコードのストライプが好き", "レコードのストライプが好き"),
       ("ズームカーソル", "ズームカーソル"),
+      ("カーソルで範囲を選ぶ。ギットハブのデプロイは明日", "カーソルで範囲を選ぶ。GitHubのデプロイは明日"),
+      ("会議の資料をズームしながら話す", "会議の資料をズームしながら話す"),
+      ("会議の資料はズームすれば読める", "会議の資料はズームすれば読める"),
     ])
   func keepsAmbiguousWords(_ spoken: String, _ expected: String) {
     #expect(ProductNameConverter().convert(spoken) == expected)

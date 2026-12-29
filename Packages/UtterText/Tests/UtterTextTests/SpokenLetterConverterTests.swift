@@ -188,7 +188,10 @@ struct SpokenLetterConverterTests {
 
   @Test(
     "TXT-05: ユーアイが人名・会社名や、空白で切れた製品名の一部なら変えない",
-    arguments: ["ユーアイさんに連絡", "ユーアイ株式会社", "スイフト ユーアイで画面を作る"])
+    arguments: [
+      "ユーアイさんに連絡", "ユーアイ株式会社", "ユーアイ合同会社に連絡", "ユーアイ有限会社に連絡", "合同会社ユーアイに連絡",
+      "スイフト ユーアイで画面を作る", "スイフト  ユーアイで画面を作る", "スイフト　ユーアイで画面を作る",
+    ])
   func keepsShortWordsInNames(_ text: String) {
     #expect(converter.convert(text).text == text)
   }

@@ -11,8 +11,11 @@ struct AmbiguousProductName: Sendable {
   /// 確かな製品名と並んでいるときも、`usage` を求めるか
   var needsUsageInList = false
 
+  /// 「で」だけでは画面の操作（カーソルで範囲を選ぶ）にも当たるため、動詞まで含めて書く
   private static let toolUsage = [
-    "で", "を使", "を契約", "を導入", "を入れ", "を開", "を試", "をつな", "もつな", "につな", "と連携", "に課金", "のAPI", "の料金",
+    "で書", "で実装", "で開発", "で整形", "で作", "で直す", "で直し", "で修正", "でコード", "でコーディング", "でレビュー",
+    "でリファクタ", "でデバッグ", "を使", "を契約", "を導入", "を入れ", "を開", "を試", "をつな", "もつな", "につな", "と連携", "に課金",
+    "のAPI", "の料金",
     "のプラン", "の契約",
   ]
 
@@ -29,11 +32,14 @@ struct AmbiguousProductName: Sendable {
       name: "Rust", reading: "ラスト",
       usage: ["で書", "で実装", "で開発", "で作り直", "に移植", "に書き換", "に書き直", "製の"],
       needsUsageInList: true),
-    .init(name: "Stripe", reading: "ストライプ", cues: ["決済", "課金", "サブスク"], usage: toolUsage),
+    .init(
+      name: "Stripe", reading: "ストライプ", cues: ["決済", "課金", "サブスク"],
+      usage: toolUsage + ["で支払", "で請求"]),
     .init(name: "Swift", reading: "スイフト"),
     .init(
       name: "Zoom", reading: "ズーム",
-      cues: ["打ち合わせ", "会議", "ミーティング", "面談", "ウェビナー"], usage: toolUsage),
+      cues: ["打ち合わせ", "会議", "ミーティング", "面談", "ウェビナー"],
+      usage: toolUsage + ["で話す", "で話し", "で通話", "で録画", "で参加"]),
   ]
 
   /// 開発の話題とみなすカタカナの語。かたまり全体が同じときだけ数える（レコード・バーコードを「コード」と数えない）

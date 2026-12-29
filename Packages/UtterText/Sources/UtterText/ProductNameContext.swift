@@ -15,7 +15,10 @@ struct ProductNameContext {
   private struct Mention {
     let range: Range<String.Index>
     let names: Set<String>
-    let isCertain: Bool
+    /// `names` のうち、普通の語にはならない名前
+    let certainNames: Set<String>
+
+    var isCertain: Bool { names == certainNames }
   }
 
   private static let minimumContext = 2
@@ -39,7 +42,9 @@ struct ProductNameContext {
       return
     }
     let spoken = runs.map {
-      Mention(range: $0.range, names: Set($0.names.map(\.baseName)), isCertain: !$0.isAmbiguous)
+      Mention(
+        range: $0.range, names: Set($0.names.map(\.baseName)),
+        certainNames: Set($0.names.filter { !$0.isAmbiguous }.map(\.baseName)))
     }
     mentions = (spoken + Self.writtenMentions(in: text)).sorted {
       $0.range.lowerBound < $1.range.lowerBound
@@ -53,7 +58,8 @@ struct ProductNameContext {
   /// かたまりを正式な表記にしてよいか
   func supports(_ run: ProductNameRun) -> Bool {
     guard run.isAmbiguous else { return true }
-    let following = text[run.range.upperBound...]
+    // 認識が語の間に入れる空白は無視して比べる
+    let following = String(text[run.range.upperBound...].filter { !$0.isWhitespace })
     let isListed = isListed(run)
     return run.names.allSatisfy { entry in
       guard entry.isAmbiguous,
@@ -63,10 +69,12 @@ struct ProductNameContext {
       let isUsed = definition.usage.contains(where: following.hasPrefix)
       if isListed, isUsed || !definition.needsUsageInList { return true }
 
-      let others = mentions.filter { !$0.names.contains(entry.name) }
-      let count = others.reduce(into: topics) { $0.formUnion($1.names) }.count
-      guard count >= Self.minimumContext else { return false }
-      return definition.usage.isEmpty || (isUsed && others.contains(where: \.isCertain))
+      // 同じかたまりにある別の名前（ルビーリアクトの React）も数える
+      let others = mentions.reduce(into: Set<String>()) { $0.formUnion($1.names) }
+        .subtracting([entry.name])
+      guard others.union(topics).count >= Self.minimumContext else { return false }
+      let hasCertain = mentions.contains { !$0.certainNames.subtracting([entry.name]).isEmpty }
+      return definition.usage.isEmpty || (isUsed && hasCertain)
     }
   }
 
@@ -114,7 +122,7 @@ struct ProductNameContext {
         guard !neighbors.contains(where: { $0.map { $0.isASCII && $0.isLetter } ?? false }),
           !mentions.contains(where: { $0.range.overlaps(range) })
         else { continue }
-        mentions.append(Mention(range: range, names: [name], isCertain: true))
+        mentions.append(Mention(range: range, names: [name], certainNames: [name]))
       }
     }
     return mentions

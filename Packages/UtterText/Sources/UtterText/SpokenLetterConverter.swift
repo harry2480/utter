@@ -186,9 +186,10 @@ extension SpokenLetterConverter {
   private func isShortWord(_ range: Range<Int>, in characters: [Character]) -> Bool {
     let before = String(characters[..<range.lowerBound])
     let after = String(characters[range.upperBound...])
+    let previousWord = before.trimmingCharacters(in: .whitespaces)
     return SpokenLetterTable.shortWords.contains(String(characters[range]))
-      && !before.hasSuffix("スイフト ") && !before.hasSuffix("会社")
-      && !["さん", "様", "株式会社"].contains(where: after.hasPrefix)
+      && !previousWord.hasSuffix("スイフト") && !before.hasSuffix("会社")
+      && !["さん", "様", "株式会社", "合同会社", "有限会社"].contains(where: after.hasPrefix)
   }
 
   /// かたまりの前（空白を除く）の「ドット」
