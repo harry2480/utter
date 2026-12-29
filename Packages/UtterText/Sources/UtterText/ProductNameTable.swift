@@ -102,6 +102,7 @@ public enum ProductNameTable {
           }
       }
     })
+
   struct Entry: Sendable {
     let reading: [Character]
     let name: String
@@ -120,7 +121,12 @@ public enum ProductNameTable {
   static func names(
     in characters: [Character], dictionary: [String: Set<String>] = [:]
   ) -> [Entry]? {
-    decompose(characters, with: entries, dictionary: dictionary)
+    guard let names = decompose(characters, with: entries, dictionary: dictionary) else {
+      return nil
+    }
+    // 名前の並び全体と同じ読みの辞書語も、表記が違えば優先する
+    let name = names.map(\.name).joined(separator: " ")
+    return dictionary[String(characters), default: [name]] == [name] ? names : nil
   }
 
   /// 各位置で長い読みから試し、残りを分解できなければ短い読みに戻る。

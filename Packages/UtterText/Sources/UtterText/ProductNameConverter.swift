@@ -58,7 +58,7 @@ public struct ProductNameConverter: Sendable {
   private func nameRuns(in text: String) -> [ProductNameRun] {
     let protected = extractor.extract(from: text)
       .filter { [.codeBlock, .inlineCode, .url, .dictionaryTerm].contains($0.kind) }
-      .map(\.range)
+      .map { $0.kind == .url ? Self.extendingURL($0.range, in: text) : $0.range }
     return text.katakanaRuns.compactMap { range in
       guard !protected.contains(where: { $0.overlaps(range) }),
         let names = ProductNameTable.names(in: Array(text[range]), dictionary: dictionary),
@@ -69,6 +69,21 @@ public struct ProductNameConverter: Sendable {
       else { return nil }
       return ProductNameRun(range: range, names: names)
     }
+  }
+}
+
+extension ProductNameConverter {
+  /// URL の範囲を、日本語を含むパス・クエリまで広げる。抽出は ASCII までなので（日本語の文が続く形と区別できないため）、
+  /// 区切りの記号で終わる URL に続く文字は、空白・句読点・括弧の手前まで URL の続きとみなす
+  private static func extendingURL(
+    _ range: Range<String.Index>, in text: String
+  ) -> Range<String.Index> {
+    guard let last = text[range].last, "/=&#-_".contains(last) else { return range }
+    let end =
+      text[range.upperBound...].firstIndex {
+        $0.isWhitespace || "、。，．！？「」『』（）()<>\"".contains($0)
+      } ?? text.endIndex
+    return range.lowerBound..<end
   }
 }
 

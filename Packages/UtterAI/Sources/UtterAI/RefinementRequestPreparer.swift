@@ -14,6 +14,8 @@ public struct RefinementRequestPreparer: Sendable {
   public let spokenSymbols: SpokenSymbolSettings
   /// 利用者が設定に書いたカスタム指示（#298）。Raw では使わない
   public let customInstruction: String?
+  /// カタカナの製品名を正式な表記にするか（TXT-06）。発話の一部だけを渡すときは、会社名かどうかなどを前後の語で判定できないため `false` にする
+  public var convertsProductNames = true
   /// 定義順に重複を除いた辞書語
   private let dictionaryTerms: [String]
   /// 辞書語の読み（表記 → 読み）。同じ表記が複数あれば先の語の読み
@@ -80,11 +82,15 @@ public struct RefinementRequestPreparer: Sendable {
       options: SpokenSymbolConverter.Options(preservesCommands: style == .command))
     let converted = converter.convert(letters.text, preserving: letters.preservedRanges)
     // 置換ルールの結果は、同じ表記の語ごと残す（利用者が選んだ表記のため）
-    let text = ProductNameConverter(
-      settings: spokenSymbols,
-      dictionaryTerms: dictionaryTerms + replaced.replacedRanges.map { String(replaced.text[$0]) },
-      termReadings: termReadings
-    ).convert(converted.text)
+    let text =
+      convertsProductNames
+      ? ProductNameConverter(
+        settings: spokenSymbols,
+        dictionaryTerms: dictionaryTerms
+          + replaced.replacedRanges.map { String(replaced.text[$0]) },
+        termReadings: termReadings
+      ).convert(converted.text)
+      : converted.text
     return RefinementRequest(
       text: text,
       mode: mode,

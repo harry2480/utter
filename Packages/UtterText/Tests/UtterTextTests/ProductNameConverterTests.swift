@@ -34,6 +34,7 @@ struct ProductNameConverterTests {
       "東京エレクトロンの株価が上がった", "日本マイクロソフトの社長", "スケジュールにスラックを持たせる",
       "宅配のドロップボックスに入れる", "すぐにリアクトする",
       "予定にスラックをもたせる", "予定にスラック を 持たせる", "スケジュールにスラックを待たせる",
+      "予定にスラックを持っておく", "予定にスラックをもっておく",
     ])
   func keepsOrdinaryUsesOfCertainNames(_ text: String) {
     #expect(ProductNameConverter().convert(text) == text)
@@ -51,6 +52,19 @@ struct ProductNameConverterTests {
     #expect(ProductNameConverter().convert(spoken) == expected)
   }
 
+  @Test(
+    "TXT-06: 日本語を含む URL のパス・クエリは変えず、URL の後の文は変える",
+    arguments: [
+      ("https://example.com/スラック", "https://example.com/スラック"),
+      ("https://example.com/資料/スラック を見る", "https://example.com/資料/スラック を見る"),
+      ("https://example.com/?q=スラック", "https://example.com/?q=スラック"),
+      ("https://example.com/ をスラックに貼る", "https://example.com/ をSlackに貼る"),
+      ("https://example.com/docs、スラックに貼る", "https://example.com/docs、Slackに貼る"),
+    ])
+  func keepsURLs(_ text: String, _ expected: String) {
+    #expect(ProductNameConverter().convert(text) == expected)
+  }
+
   @Test("TXT-06: 記号の変換の全体の設定がオフなら変えない")
   func followsSetting() {
     var settings = SpokenSymbolSettings()
@@ -64,6 +78,8 @@ struct ProductNameConverterTests {
     #expect(bySpelling.convert("バーセルとスラック") == "バーセルとSlack")
     let byReading = ProductNameConverter(termReadings: ["馬瀬る": "ばーせる"])
     #expect(byReading.convert("バーセルとスラック") == "バーセルとSlack")
+    let wholeRun = ProductNameConverter(termReadings: ["Slack・Google": "すらっくぐーぐる"])
+    #expect(wholeRun.convert("スラックグーグルとスラック") == "スラックグーグルとSlack")
   }
 
   @Test("TXT-03, TXT-06: 辞書に同じ読み・同じ表記の語があるときは変える。違う表記の語もあれば変えない")
