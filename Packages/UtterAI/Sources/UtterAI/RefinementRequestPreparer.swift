@@ -1,9 +1,9 @@
 import UtterCore
 import UtterText
 
-/// STT テキストから整形プロバイダーへの入力を組み立てる（TXT-03, TXT-05, CTX-01, CTX-02, CTX-03）。
+/// STT テキストから整形プロバイダーへの入力を組み立てる（TXT-03, TXT-05, TXT-06, CTX-01, CTX-02, CTX-03）。
 ///
-/// ユーザー辞書の置換ルールを適用し、話した英字の読みを英字に、記号の名前を記号にし、辞書語を添え、前面アプリの bundle ID からスタイル区分を決める。
+/// ユーザー辞書の置換ルールを適用し、カタカナの製品名を正式な表記に、話した英字の読みを英字に、記号の名前を記号にし、辞書語を添え、前面アプリの bundle ID からスタイル区分を決める。
 /// bundle ID はスタイルの判定にだけ使い、組み立てた `RefinementRequest` には含めない（CTX-03）。
 /// クラウド整形でもローカルへの退避でも、同じ置換・変換後の本文が使われる。
 public struct RefinementRequestPreparer: Sendable {
@@ -58,6 +58,8 @@ public struct RefinementRequestPreparer: Sendable {
   /// - 置換ルールを適用した後に英字の読みを英字にし（`SpokenLetterConverter`）、その後に記号の名前を記号にする。
   ///   英字を先に直すので、直した英字の隣の「ドット」が `.` になる。置換結果と辞書語は変えない。ターミナル（`command`）では
   ///   オプションの `-` の前の空白を残す。英字の変換のオン・オフは記号の変換の全体の設定に従う
+  /// - カタカナの製品名は最後に正式な表記にする（`ProductNameConverter`, TXT-06）。新しい英字の隣の「プラス」「どっと」を記号にしないため。
+  ///   言い直しで名前を除いた整形を検証で弾かないよう、`protectedTerms` には入れない
   /// - 記号・英字を含むようになった語は `protectedTerms` に入れ、Local Basic と応答の検証で保護する（TXT-02）
   /// - 辞書語は定義順に、重複を除いて入れる
   public func prepare(
@@ -77,15 +79,21 @@ public struct RefinementRequestPreparer: Sendable {
       settings: spokenSymbols, dictionaryTerms: dictionaryTerms,
       options: SpokenSymbolConverter.Options(preservesCommands: style == .command))
     let converted = converter.convert(letters.text, preserving: letters.preservedRanges)
+    // 置換ルールの結果は、同じ表記の語ごと残す（利用者が選んだ表記のため）
+    let text = ProductNameConverter(
+      settings: spokenSymbols,
+      dictionaryTerms: dictionaryTerms + replaced.replacedRanges.map { String(replaced.text[$0]) },
+      termReadings: termReadings
+    ).convert(converted.text)
     return RefinementRequest(
-      text: converted.text,
+      text: text,
       mode: mode,
       style: style,
       dictionaryTerms: dictionaryTerms,
       termReadings: termReadings,
       protectedTerms: Self.merge(
         symbolTerms: converted.protectedTerms, letterTerms: letters.protectedTerms,
-        in: converted.text),
+        in: text),
       customInstruction: customInstruction)
   }
 
