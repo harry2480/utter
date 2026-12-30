@@ -286,6 +286,34 @@ public struct RealtimeDirectSession: Hashable, Sendable {
     return edit.map(RealtimeDirectUndo.revert) ?? .nothingToRevert
   }
 
+  /// 入力対象が同じで、値が書き込みを始める前のままか。成功を返しても反映しないアプリ（INS-05）を見分けるのに使う。
+  /// 読み取れなければ、変わっていないとは言えないため `false`
+  public func isUntouched(_ observation: RealtimeDirectFieldObservation) -> Bool {
+    guard observation.target == target, let value = observation.value else { return false }
+    return Self.isSame(value, initialValue)
+  }
+
+  /// 読み取った値が、これまでに書き込んだテキストを挟んだ値になっているか
+  public func isWritten(_ value: String) -> Bool {
+    Self.isSame(value, self.value(writing: writtenText))
+  }
+
+  /// 書き込みが反映されなかったことを呼び出し側が確かめたときに、記録を書き込む前に戻す。書き込み中でなければ何もしない
+  public mutating func discardWrites() {
+    if state == .writing {
+      writtenText = ""
+    }
+  }
+
+  /// 値が同じか。UTF-16 のコード単位で比べ、末尾の改行の有無だけは無視する。Web の書式付きの入力欄は、中身に応じて
+  /// 末尾の改行が付いたり消えたりするため。利用者が末尾で改行したときは、カーソル位置の照合で見分ける
+  private static func isSame(_ lhs: String, _ rhs: String) -> Bool {
+    lhs.utf16.elementsEqual(rhs.utf16)
+      || lhs.reversed().drop(while: \.isNewline).elementsEqual(
+        rhs.reversed().drop(while: \.isNewline),
+        by: { $0.unicodeScalars.elementsEqual($1.unicodeScalars) })
+  }
+
   /// 読み取った入力欄の状態が記録と合わなければ、その理由を返す。
   private func mismatch(_ observation: RealtimeDirectFieldObservation) -> RealtimeDirectStopReason?
   {
@@ -302,10 +330,7 @@ public struct RealtimeDirectSession: Hashable, Sendable {
     }
     // 範囲の外の変更（前後での入力・同じ長さの書き換え）も検出するため、値全体を比べる。
     // アプリによる正規化（NFC など）も外部の変更として扱うため、UTF-16 のコード単位で比べる
-    let initial = initialValue.utf16
-    let split = initial.index(initial.startIndex, offsetBy: anchor)
-    let expected = [initial[..<split], Substring(writtenText).utf16, initial[split...]].joined()
-    guard value.utf16.elementsEqual(expected) else { return .fieldChanged }
+    guard isWritten(value) else { return .fieldChanged }
     guard selection == UTF16TextRange(validLocation: caretLocation, length: 0) else {
       return .selectionMoved
     }

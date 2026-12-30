@@ -156,6 +156,8 @@ protocol SessionRealtimeDirectWriting: AnyObject {
     -> RealtimeDirectStartFailure?
   /// 認識イベントを受け取る。途中経過と終端のイベントで書き込む
   func handle(_ event: RecognitionEvent)
+  /// 認識の完了後、`completion` を読む前に呼ぶ。書き込みが反映されたかわからなければ、待って確かめる
+  func settle() async
   /// 認識を終えたセッションの結果。始めていない・認識の途中・取り消した後は `nil`
   var completion: RealtimeDirectCompletion? { get }
   /// セッションのキャンセル。書き込んだテキストを照合のうえ取り除く。別のセッションなら何もせず `nil`

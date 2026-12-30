@@ -73,6 +73,7 @@ struct SessionRealtimeDirectTests {
       field: StubFieldAccess(field: field, target: Self.fieldID, log: log),
       preview: StubPreview(log: log),
       exclusions: exclusions,
+      clock: StubClock(log: InsertionLog()),
       sensitivePolicy: { SensitiveInputPolicy(excludedApps: excludedApps) })
   }
 
@@ -290,6 +291,24 @@ struct SessionRealtimeDirectTests {
     #expect(field.value == "メモ: ")
     #expect(log.previews.isEmpty)
     #expect(inserter.inserted.map(\.text) == ["こんにちは。"])
+    #expect(showedNotice("入力欄の変更などを検知したため、「話しながら入れる」をやめて停止後にまとめて入力します"))
+  }
+
+  @Test("AC-15, INS-05: 書き込みが成功を返しても反映されないアプリでは、停止後に一括挿入して HUD で知らせる")
+  func unlandedWritesFallBackToInstant() async {
+    let session = coordinator(writer: writer())
+    field.axBehavior = .ignored
+    await start(session)
+
+    recognizer.send(.confirmed("こんにちは。"), to: 0)
+    session.toggle()
+    recognizer.send(.completed("こんにちは。"), to: 0)
+    #expect(await eventually { session.phase == .idle })
+
+    #expect(field.value == "メモ: ")
+    #expect(log.previews.isEmpty)
+    #expect(inserter.inserted.map(\.text) == ["こんにちは。"])
+    #expect(!session.canUndoRealtimeDirect)
     #expect(showedNotice("入力欄の変更などを検知したため、「話しながら入れる」をやめて停止後にまとめて入力します"))
   }
 
