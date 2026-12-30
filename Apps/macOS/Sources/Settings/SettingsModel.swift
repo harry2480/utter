@@ -37,7 +37,7 @@ final class SettingsModel {
   private(set) var issues: [SettingsIssue] = []
   /// 直前の保存に失敗した（書き込めなかった）か
   private(set) var saveFailed = false
-  /// 保存済みの予算・単価表・為替レートが変わるたびに増える番号。画面が推定費用を読み直す契機に使う
+  /// 保存済みの予算・単価表・為替レート・使用量の記録の有無が変わるたびに増える番号。画面が推定費用を読み直す契機に使う
   private(set) var costInputsVersion = 0
   private(set) var cost: CostState = .loading
 
@@ -140,6 +140,7 @@ final class SettingsModel {
       if saved.monthlyBudget != oldValue.monthlyBudget || saved.priceTable != oldValue.priceTable
         || saved.yenPerDollar != oldValue.yenPerDollar
         || saved.yenPerDollarPublishedOn != oldValue.yenPerDollarPublishedOn
+        || saved.usageStatisticsEnabled != oldValue.usageStatisticsEnabled
       {
         costInputsVersion += 1
       }

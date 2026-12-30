@@ -232,6 +232,16 @@ struct SettingsModelTests {
     #expect(model.costInputsVersion == before + 1)
   }
 
+  @Test("AI-05: 使用量の記録の有無を変えて保存したら、費用を読み直す印を進める")
+  func statisticsToggleRequestsCostRefresh() {
+    let model = makeModel()
+    let before = model.costInputsVersion
+
+    model.form.usageStatisticsEnabled.toggle()
+    #expect(model.save())
+    #expect(model.costInputsVersion == before + 1)
+  }
+
   @Test("AI-04, AC-12: 予算や除外アプリを打ち直す途中の値は保存せず、打ち終えたときに保存する")
   func savesTextWhenEditingEnds() throws {
     let budget = MonthlyBudgetSetting(limitAmount: 5000, currencyCode: "JPY")
