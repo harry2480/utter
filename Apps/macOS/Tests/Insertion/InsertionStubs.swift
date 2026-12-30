@@ -57,6 +57,7 @@ final class InsertionLog {
     case pasteboardWrite(String, markers: [String])
     case pasteboardRestore
     case commandV
+    case deleteKey
     case typed(String)
     case preview(String, InsertionPreviewCause)
     case sleep(Duration)
@@ -67,7 +68,7 @@ final class InsertionLog {
   var sentInsertions: [Event] {
     events.filter {
       switch $0 {
-      case .axInsert, .axReplace, .commandV, .typed: true
+      case .axInsert, .axReplace, .commandV, .deleteKey, .typed: true
       default: false
       }
     }
@@ -235,6 +236,12 @@ final class StubKeyEvents: InsertionKeyEvents {
     if let text = pasteboard.plainText {
       field.receive(text, behavior: field.pasteBehavior)
     }
+    return true
+  }
+
+  func sendDelete() -> Bool {
+    log.events.append(.deleteKey)
+    field.receive("", behavior: .applies)
     return true
   }
 

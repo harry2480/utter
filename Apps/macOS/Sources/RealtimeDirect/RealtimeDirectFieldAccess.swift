@@ -15,4 +15,6 @@ protocol RealtimeDirectFieldAccess: InsertionFieldAccess {
     _ range: UTF16TextRange, with replacement: String, caretLocation: Int,
     in target: InsertionTargetID
   ) -> InsertionResponse
+  /// 選択範囲を変える（UTF-16）。変えられたら `true`。反映は読み戻して確かめる
+  func select(_ range: FieldSnapshot.Selection, in target: InsertionTargetID) -> Bool
 }

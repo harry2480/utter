@@ -170,7 +170,11 @@ private func keyEventTapCallback(
   event: CGEvent,
   userInfo: UnsafeMutableRawPointer?
 ) -> Unmanaged<CGEvent>? {
-  guard let userInfo else { return Unmanaged.passUnretained(event) }
+  // utter が送ったキー（Realtime Direct の Cmd+V など）は、利用者の操作ではないため判定に使わずに通す。
+  // 修飾キー単独のショートカットを押している間に送ると、他のキーとの組み合わせとみなされて録音を止められなくなる
+  guard let userInfo,
+    event.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid())
+  else { return Unmanaged.passUnretained(event) }
   let tapEvent = CGKeyEventTap.kind(for: type).map { kind in
     // マウス操作は種類だけを渡す（位置・キーコードは読まない）
     kind == .pointer

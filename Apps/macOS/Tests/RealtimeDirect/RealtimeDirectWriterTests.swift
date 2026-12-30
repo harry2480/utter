@@ -21,6 +21,12 @@ extension StubFieldAccess: RealtimeDirectFieldAccess {
     field.selection = FieldSnapshot.Selection(location: caretLocation, length: 0)
     return .succeeded
   }
+
+  func select(_ range: FieldSnapshot.Selection, in target: InsertionTargetID) -> Bool {
+    guard target == self.target else { return false }
+    field.selection = range
+    return true
+  }
 }
 
 /// 認識イベントの列 → AX の書き込みの列（2.2節 Realtime Direct, AC-15, AC-09）。OS の機能は Stub に置き換える。

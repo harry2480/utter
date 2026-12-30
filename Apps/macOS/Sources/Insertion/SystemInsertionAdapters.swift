@@ -58,14 +58,23 @@ final class SystemInsertionPasteboard: InsertionPasteboard {
 final class CGEventInsertionKeyEvents: InsertionKeyEvents {
   /// ANSI / JIS 配列の V キー。Dvorak など別配列では V にならない（既知の制限）
   private static let keyV: CGKeyCode = 9
+  private static let keyDelete: CGKeyCode = 51
 
   func sendPaste() -> Bool {
+    send(Self.keyV, flags: .maskCommand)
+  }
+
+  func sendDelete() -> Bool {
+    send(Self.keyDelete, flags: [])
+  }
+
+  private func send(_ key: CGKeyCode, flags: CGEventFlags) -> Bool {
     guard let source = CGEventSource(stateID: .hidSystemState),
-      let down = CGEvent(keyboardEventSource: source, virtualKey: Self.keyV, keyDown: true),
-      let up = CGEvent(keyboardEventSource: source, virtualKey: Self.keyV, keyDown: false)
+      let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
+      let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
     else { return false }
-    down.flags = .maskCommand
-    up.flags = .maskCommand
+    down.flags = flags
+    up.flags = flags
     down.post(tap: .cghidEventTap)
     up.post(tap: .cghidEventTap)
     return true
