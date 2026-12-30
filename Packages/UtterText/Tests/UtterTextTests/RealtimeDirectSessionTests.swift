@@ -176,6 +176,165 @@ struct RealtimeDirectSessionTests {
 
   // MARK: - 書き込み
 
+  /// 値では末尾（4）にあるカーソルを、選択範囲では 2 と答える入力欄に「はい」を書き込んだ記録
+  private static func writingWithShiftedSelection() throws -> RealtimeDirectSession {
+    var session = try RealtimeDirectSession(
+      requirements: supported, observation: shifted("前\n\n後", caret: 2))
+    _ = try session.update(to: "はい", observation: shifted("前\n\n後", caret: 2))
+    return session
+  }
+
+  private static func shifted(_ value: String, caret: Int) -> RealtimeDirectFieldObservation {
+    RealtimeDirectFieldObservation(
+      target: target, value: value, selectedRange: UTF16TextRange(location: caret, length: 0))
+  }
+
+  /// 書き込みの直後の読み戻し。呼び出し側は反映を待って読み直すため、同じ値を2回渡す
+  private static func readBack(_ value: String, into session: inout RealtimeDirectSession) -> Bool {
+    _ = session.confirmWritten(value)
+    return session.confirmWritten(value)
+  }
+
+  @Test("AC-15: 最初の書き込みが記録と違う位置に1回だけ入っていたら、その位置に合わせて続きを書き込める")
+  func realignsToWhereFirstWriteLanded() throws {
+    var session = try Self.writingWithShiftedSelection()
+
+    #expect(Self.readBack("前\n\n後はい", into: &session))
+    #expect(session.anchor == 2 && session.valueAnchor == 4)
+    #expect(session.rebase == RealtimeDirectRebase(shift: 2, lengthChange: 0))
+    let step = try session.update(
+      to: "はいはい", observation: Self.shifted("前\n\n後はい", caret: 4))
+    #expect(
+      step
+        == .write(
+          RealtimeDirectEdit(
+            range: UTF16TextRange(validLocation: 4, length: 0), expectedText: "",
+            replacement: "はい", caretLocation: 6)))
+  }
+
+  @Test(
+    "AC-15, INS-03: 二重に入った・別の文字が混ざった・反映されていない値は、基準に取り直さない",
+    arguments: ["前\n\n後はいはい", "前\n\nは後はい", "前\n\n後いは", "前\n\n後", "前\n\nは後い", "はいはい"])
+  func doesNotRebaseOntoUnexpectedValue(value: String) throws {
+    var session = try Self.writingWithShiftedSelection()
+
+    #expect(!Self.readBack(value, into: &session))
+    #expect(session.valueAnchor == 2 && session.rebase == nil)
+  }
+
+  @Test("AC-15, INS-03: 書き込む文字がもとから入力欄にあっても、増えていなければ反映されたとみなさない")
+  func doesNotRebaseWhenTextWasAlreadyThere() throws {
+    var session = try RealtimeDirectSession(
+      requirements: Self.supported, observation: Self.shifted("はい\n\n後", caret: 2))
+    _ = try session.update(to: "はい", observation: Self.shifted("はい\n\n後", caret: 2))
+
+    #expect(!Self.readBack("はい\n後", into: &session))
+    #expect(session.rebase == nil)
+  }
+
+  @Test("AC-15: 反映の途中の値を基準にしないよう、同じ値を続けて読み取るまで取り直さない")
+  func rebasesOnlyOntoSettledValue() throws {
+    var session = try Self.writingWithShiftedSelection()
+
+    let first = session.confirmWritten("前\n\n後はい")
+    let changed = session.confirmWritten("前\n後はい")
+    let settled = session.confirmWritten("前\n後はい")
+    #expect(!first && !changed && settled)
+    #expect(session.rebase == RealtimeDirectRebase(shift: 1, lengthChange: -1))
+  }
+
+  @Test("AC-15: 基準を取り直すのは最初の書き込みだけで、2回目以降の書き込みが別の位置に入っていたら認めない")
+  func rebasesOnlyFirstWrite() throws {
+    var session = try Self.writingWithShiftedSelection()
+    #expect(Self.readBack("前\n\n後はい", into: &session))
+    _ = try session.update(to: "はいはい", observation: Self.shifted("前\n\n後はい", caret: 4))
+
+    #expect(!Self.readBack("前はいはい\n\n後", into: &session))
+    #expect(session.valueAnchor == 4)
+  }
+
+  @Test("AC-15: 最初の書き込みで空の行の改行が消える入力欄でも、読み取った値を基準に取り直して続きを書き込める")
+  func rebasesWhenEmptyLineBreakDisappears() throws {
+    var session = try RealtimeDirectSession(
+      requirements: Self.supported, observation: Self.shifted("一行目\n\n", caret: 5))
+    _ = try session.update(to: "はい", observation: Self.shifted("一行目\n\n", caret: 5))
+
+    #expect(Self.readBack("一行目\nはい", into: &session))
+    #expect(session.valueAnchor == 4)
+    #expect(session.rebase == RealtimeDirectRebase(shift: -1, lengthChange: -1))
+    let step = try session.update(to: "はいはい", observation: Self.shifted("一行目\nはい", caret: 7))
+    #expect(
+      step
+        == .write(
+          RealtimeDirectEdit(
+            range: UTF16TextRange(validLocation: 7, length: 0), expectedText: "",
+            replacement: "はい", caretLocation: 9)))
+  }
+
+  @Test("AC-15: 空欄の案内文を値として答える入力欄でも、文字が入って案内文が消えた値を基準に取り直して続きを書き込める")
+  func rebasesWhenPlaceholderDisappears() throws {
+    var session = try RealtimeDirectSession(
+      requirements: Self.supported, observation: Self.shifted("Ask anything", caret: 0))
+    _ = try session.update(to: "はい", observation: Self.shifted("Ask anything", caret: 0))
+
+    #expect(Self.readBack("はい\n", into: &session))
+    #expect(session.rebase == RealtimeDirectRebase(shift: 0, lengthChange: -11))
+    let step = try session.update(to: "はいはい", observation: Self.shifted("はい", caret: 2))
+    #expect(
+      step
+        == .write(
+          RealtimeDirectEdit(
+            range: UTF16TextRange(validLocation: 2, length: 0), expectedText: "",
+            replacement: "はい", caretLocation: 4)))
+  }
+
+  /// 「前|後」のカーソル位置に「はい」を書き込んだ記録
+  private static func writingBetween() throws -> RealtimeDirectSession {
+    let field = Field("前後", caret: 1)
+    var session = try start(field)
+    _ = try session.update(to: "はい", observation: field.observation)
+    return session
+  }
+
+  @Test("AC-15: 反映されていない入力欄は、開始時のままと分かり、長さと位置を調べられる")
+  func diagnosesUntouchedField() throws {
+    let found = try Self.writingBetween().diagnose(Field("前後", caret: 1).observation)
+
+    #expect(found.isUntouched && !found.isWritten && found.isSameTarget)
+    #expect(found.anchor == 1 && found.initialLength == 2)
+    #expect(found.expectedLength == 4 && found.actualLength == 2)
+    #expect(found.matchingPrefixLength == 1 && found.matchingSuffixLength == 1)
+    #expect(found.expectedCaretLocation == 3)
+    #expect(found.selection == UTF16TextRange(location: 1, length: 0))
+  }
+
+  @Test("AC-15: 別の位置に入った値は、長さが同じでも、一致が途中で切れる位置で見分けられる")
+  func diagnosesMisplacedText() throws {
+    let found = try Self.writingBetween().diagnose(Field("前後はい").observation)
+
+    #expect(!found.isUntouched && !found.isWritten)
+    #expect(found.actualLength == found.expectedLength)
+    #expect(found.matchingPrefixLength == 1 && found.matchingSuffixLength == 0)
+  }
+
+  @Test("AC-15: 遅れて記録どおりに入った値は、記録どおりと分かる")
+  func diagnosesWrittenText() throws {
+    let found = try Self.writingBetween().diagnose(Field("前はい後", caret: 3).observation)
+
+    #expect(found.isWritten && !found.isUntouched)
+    #expect(found.matchingPrefixLength == 4 && found.matchingSuffixLength == 0)
+  }
+
+  @Test("AC-15: 読み取れない入力欄・別の入力対象は、長さと位置を持たない")
+  func diagnosesUnreadableField() throws {
+    let found = try Self.writingBetween().diagnose(
+      RealtimeDirectFieldObservation(target: nil, value: nil, selectedRange: nil))
+
+    #expect(!found.isSameTarget && !found.isWritten && !found.isUntouched)
+    #expect(found.actualLength == nil && found.matchingPrefixLength == nil)
+    #expect(found.matchingSuffixLength == nil && found.selection == nil)
+  }
+
   @Test("AC-15: 末尾の改行が付いた・消えただけの値は記録と同じとみなし、反映されなかった書き込みは記録から消せる")
   func ignoresTrailingNewline() throws {
     // 空の書式付きの入力欄は「改行だけ」に見え、入力すると改行が消えることがある

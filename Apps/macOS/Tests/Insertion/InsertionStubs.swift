@@ -23,6 +23,10 @@ final class FakeTextField {
   var typeBehavior = Behavior.applies
   /// 空の行に見えない文字（U+FEFF）を置き、文字が入ると末尾の改行とともに取り除く入力欄（Discord）
   var marksEmptyLines = false
+  /// 選択範囲の設定に成功を返すが、選択が変わらない
+  var ignoresSelection = false
+  /// 選択範囲の位置を、値の中の位置よりこの数だけ小さく答える（行の区切りを値にだけ数える入力欄）
+  var selectionOffset = 0
 
   init(value: String = "", selection: FieldSnapshot.Selection? = nil) {
     self.value = value
@@ -148,7 +152,12 @@ final class StubFieldAccess: InsertionFieldAccess {
     guard target == self.target, field.readable else {
       return FieldSnapshot(value: nil, selection: nil)
     }
-    return FieldSnapshot(value: field.value, selection: field.selection)
+    return FieldSnapshot(
+      value: field.value,
+      selection: field.selection.map {
+        FieldSnapshot.Selection(
+          location: $0.location - field.selectionOffset, length: $0.length)
+      })
   }
 
   func value(of target: InsertionTargetID) -> String? {

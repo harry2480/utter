@@ -126,10 +126,20 @@ public struct RealtimeDirectSession: Hashable, Sendable {
 
   /// 書き込み先の入力対象
   public let target: InsertionTargetID
-  /// 書き込みを始めた位置（開始時のカーソル位置, UTF-16）
+  /// 書き込みを始めた位置（開始時のカーソル位置, UTF-16）。選択範囲の数え方での位置
   public let anchor: Int
+  /// 書き込みを始めた位置の、入力欄の値の中での位置。値と選択範囲で数え方が違う入力欄（複数行の Web の入力欄は、
+  /// 行の区切りを値にだけ数えることがある）では `anchor` と違う。最初の書き込みが入った位置を測って合わせる
+  public private(set) var valueAnchor: Int
+  /// 次に読み取った値で、入った位置を測り直してよいか。何も書き込んでいない状態からの最初の書き込みの後だけ
+  private var canRealign = false
+  /// 基準に取り直す候補として、直前に読み取った値。同じ値を続けて読み取るまで取り直さない
+  private var unsettledValue: String?
   /// 書き込みを始める前の入力欄の値。照合だけに使う
-  let initialValue: String
+  private(set) var initialValue: String
+  /// 最初の書き込みの後に、読み取った値を基準に取り直した内容。取り直していなければ `nil`。
+  /// 取り直した後の `initialValue` は、読み取った値から書き込んだテキストを除いたもの
+  public private(set) var rebase: RealtimeDirectRebase?
   /// これまでに入力欄へ書き込んだテキスト。`anchor` から始まる
   public private(set) var writtenText = ""
   public private(set) var state = State.writing
@@ -162,6 +172,7 @@ public struct RealtimeDirectSession: Hashable, Sendable {
     }
     self.target = target
     anchor = selection.location
+    valueAnchor = selection.location
     initialValue = value
   }
 
@@ -213,6 +224,8 @@ public struct RealtimeDirectSession: Hashable, Sendable {
       state = .stopped(.rangeSplitsCharacter)
       return .showPreview(.rangeSplitsCharacter)
     }
+    canRealign = writtenText.isEmpty
+    unsettledValue = nil
     writtenText = text
     return .write(edit)
   }
@@ -223,17 +236,19 @@ public struct RealtimeDirectSession: Hashable, Sendable {
     let current = value(writing: writtenText)
     let next = value(writing: text)
     let replacedEnd = edit.range.location + edit.replacement.utf16.count
+    // 置き換えの範囲は選択範囲の数え方のため、値の中の位置に直して確かめる
+    let shift = valueAnchor - anchor
     return [edit.range.location, edit.range.upperBound].allSatisfy {
-      Self.isCharacterBoundary($0, in: current)
+      Self.isCharacterBoundary($0 + shift, in: current)
     }
       && [anchor, edit.range.location, replacedEnd, edit.caretLocation].allSatisfy {
-        Self.isCharacterBoundary($0, in: next)
+        Self.isCharacterBoundary($0 + shift, in: next)
       }
   }
 
-  /// 開始時の値の `anchor` の位置に `text` を挟んだ値。
+  /// 開始時の値の `valueAnchor` の位置に `text` を挟んだ値。
   private func value(writing text: String) -> String {
-    let split = String.Index(utf16Offset: anchor, in: initialValue)
+    let split = String.Index(utf16Offset: valueAnchor, in: initialValue)
     return String(initialValue[..<split]) + text + String(initialValue[split...])
   }
 
@@ -296,6 +311,110 @@ public struct RealtimeDirectSession: Hashable, Sendable {
   /// 読み取った値が、これまでに書き込んだテキストを挟んだ値になっているか
   public func isWritten(_ value: String) -> Bool {
     Self.isSame(value, self.value(writing: writtenText))
+  }
+
+  /// 読み取った入力欄の状態が、記録とどこで食い違うかを調べる。書き込みを確かめられなかった原因の調査に使う
+  public func diagnose(_ observation: RealtimeDirectFieldObservation)
+    -> RealtimeDirectWriteDiagnosis
+  {
+    let expected = Array(value(writing: writtenText).utf16)
+    let actual = observation.value.map { Array($0.utf16) }
+    let prefix = actual.map { zip($0, expected).prefix { $0 == $1 }.count }
+    let suffix = actual.flatMap { actual in
+      prefix.map { prefix in
+        zip(actual.dropFirst(prefix).reversed(), expected.dropFirst(prefix).reversed())
+          .prefix { $0 == $1 }.count
+      }
+    }
+    return RealtimeDirectWriteDiagnosis(
+      isSameTarget: observation.target == target,
+      anchor: anchor,
+      valueAnchor: valueAnchor,
+      writtenOccurrences: observation.value.map {
+        Self.positions(of: Array(writtenText.utf16), in: Array($0.utf16)).count
+      },
+      initialLength: initialValue.utf16.count,
+      expectedLength: expected.count,
+      actualLength: actual?.count,
+      matchingPrefixLength: prefix,
+      matchingSuffixLength: suffix,
+      isWritten: observation.value.map(isWritten) ?? false,
+      isUntouched: isUntouched(observation),
+      expectedCaretLocation: caretLocation,
+      selection: observation.selectedRange)
+  }
+
+  /// 書き込みの直後に読み取った値が、書き込んだテキストを挟んだ値になっているか。`isWritten` と違い、最初の書き込みに
+  /// 限って、読み取った値を基準に取り直す（`rebase`）。以後の照合は、取り直した値と位置（`valueAnchor`）で行う。
+  ///
+  /// 入力欄の値の出し方はアプリごとに違い、開始時の値に書き込んだテキストを挟んだ形になるとは限らない（値と選択範囲で
+  /// 数え方が違う・空の行の改行が消える・空欄の案内文が値として読めていて消える、など）。値の形は予想せず、
+  /// 書き込んだテキストが1回だけ増えていることだけを確かめ、それを除いた残りをそのまま以後の基準にする。
+  /// 二重に入った値と、まだ反映されていない値は認めない。残りが開始時の値より長ければ、遅れて反映された前の書き込みや
+  /// 利用者の入力が混ざっているため認めない（INS-03）。
+  ///
+  /// 反映の途中の値を基準にしないよう、同じ値を続けて2回読み取ってから取り直す（呼び出し側は間を置いて読み直す）
+  public mutating func confirmWritten(_ value: String) -> Bool {
+    if isWritten(value) {
+      canRealign = false
+      return true
+    }
+    guard canRealign, state == .writing else { return false }
+    guard unsettledValue == value else {
+      unsettledValue = value
+      return false
+    }
+    guard let found = landing(in: value),
+      Self.lengthWithoutTrailingNewlines(found.rest)
+        <= Self.lengthWithoutTrailingNewlines(initialValue)
+    else { return false }
+    rebase = RealtimeDirectRebase(
+      shift: found.position - anchor,
+      lengthChange: found.rest.utf16.count - initialValue.utf16.count)
+    initialValue = found.rest
+    valueAnchor = found.position
+    canRealign = false
+    unsettledValue = nil
+    return true
+  }
+
+  /// 末尾の改行を除いた長さ（UTF-16）。末尾の改行は入力欄の都合で付いたり消えたりする（`isSame`）
+  private static func lengthWithoutTrailingNewlines(_ value: String) -> Int {
+    value.utf16.count - value.reversed().prefix(while: \.isNewline).map(\.utf16.count).reduce(0, +)
+  }
+
+  /// 入った位置の候補として調べる数。同じ文字が長く続く値でも重くならないよう、食い違い始める位置に近いものだけを調べる
+  private static let landingCandidateLimit = 8
+
+  /// `value` の中で `writtenText` が入った位置と、それを除いた残りの値。`writtenText` の現れる回数が開始時の値より
+  /// 増えていて（反映されている）、除いた残りでは増えていない（二重に入っていない）ときだけ返す。当てはまる位置が
+  /// いくつもあれば（前後に同じ文字が続く）、開始時の値と食い違い始める位置に最も近いもの
+  private func landing(in value: String) -> (position: Int, rest: String)? {
+    let actual = Array(value.utf16)
+    let initial = Array(initialValue.utf16)
+    let text = Array(writtenText.utf16)
+    let before = Self.positions(of: text, in: initial).count
+    let positions = Self.positions(of: text, in: actual)
+    guard positions.count > before else { return nil }
+    let changedAt = zip(actual, initial).prefix { $0 == $1 }.count
+    let nearest = positions.sorted { abs($0 - changedAt) < abs($1 - changedAt) }
+    for position in nearest.prefix(Self.landingCandidateLimit) {
+      let rest = Array(actual[..<position]) + actual[(position + text.count)...]
+      guard Self.positions(of: text, in: rest).count <= before else { continue }
+      let restValue = String(decoding: rest, as: UTF16.self)
+      if Self.isCharacterBoundary(position, in: restValue) {
+        return (position, restValue)
+      }
+    }
+    return nil
+  }
+
+  /// `units` の中で `sought` が現れる位置（重なりも数える）
+  private static func positions(of sought: [UInt16], in units: [UInt16]) -> [Int] {
+    guard let first = sought.first, units.count >= sought.count else { return [] }
+    return (0...(units.count - sought.count)).filter {
+      units[$0] == first && units[$0..<($0 + sought.count)].elementsEqual(sought)
+    }
   }
 
   /// 書き込みが反映されなかったことを呼び出し側が確かめたときに、記録を書き込む前に戻す。書き込み中でなければ何もしない
@@ -387,6 +506,46 @@ public struct RealtimeDirectEdit: Hashable, Sendable {
   public let replacement: String
   /// 置き換えた後に置くカーソルの位置（UTF-16）
   public let caretLocation: Int
+}
+
+/// 最初の書き込みの後に、読み取った値を基準に取り直した内容。本文は持たない（ログに出せる）。
+public struct RealtimeDirectRebase: Hashable, Sendable {
+  /// 値の中で入った位置と、選択範囲の数え方での開始位置の差（UTF-16）
+  public let shift: Int
+  /// 書き込んだテキストを除いた値の長さが、開始時の値から増えた数（UTF-16）。改行や空欄の案内文が消えていれば負
+  public let lengthChange: Int
+}
+
+/// 書き込みを確かめられなかったときの、入力欄の状態と記録の食い違い（原因の調査用）。
+///
+/// 入力欄の値・書き込んだテキストは持たず、UTF-16 のコード単位で数えた長さと位置だけを持つ（ログに出せる）。
+public struct RealtimeDirectWriteDiagnosis: Hashable, Sendable {
+  /// フォーカスのある入力対象が、書き込み先と同じか
+  public let isSameTarget: Bool
+  /// 書き込みを始めた位置（選択範囲の数え方）
+  public let anchor: Int
+  /// 書き込みを始めた位置（値の中での位置）
+  public let valueAnchor: Int
+  /// 読み取った値の中に、書き込んだテキストが現れる回数。読み取れなければ `nil`
+  public let writtenOccurrences: Int?
+  /// 書き込みを始める前の値の長さ
+  public let initialLength: Int
+  /// 記録どおりなら入っているはずの値の長さ
+  public let expectedLength: Int
+  /// 読み取った値の長さ。読み取れなければ `nil`
+  public let actualLength: Int?
+  /// 読み取った値と、入っているはずの値が、先頭から一致している長さ
+  public let matchingPrefixLength: Int?
+  /// 先頭の一致を除いた残りが、末尾から一致している長さ
+  public let matchingSuffixLength: Int?
+  /// 読み取った値が記録どおりか（調べた時点。待ち時間の後に遅れて反映された場合は `true`）
+  public let isWritten: Bool
+  /// 読み取った値が、書き込みを始める前のままか
+  public let isUntouched: Bool
+  /// 記録どおりならカーソルがある位置
+  public let expectedCaretLocation: Int
+  /// 読み取った選択範囲。読み取れなければ `nil`
+  public let selection: UTF16TextRange?
 }
 
 /// 新しいテキストを受け取った後に行うこと。

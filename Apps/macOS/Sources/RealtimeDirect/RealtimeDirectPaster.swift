@@ -1,3 +1,4 @@
+import OSLog
 import UtterCore
 import UtterText
 
@@ -75,8 +76,10 @@ final class RealtimeDirectPaster {
   ) async -> RealtimeDirectPasteOutcome {
     let before = field.visibleSnapshot(of: target).value
     let range = FieldSnapshot.Selection(location: edit.range.location, length: edit.range.length)
+    let startedAt = clock.elapsed()
     // 選択の反映に時間がかかるアプリがあるため、選べたことを読み戻して確かめる
-    guard await select(range, in: target) else { return .notSent }
+    guard await select(range, in: target) else { return notSent("範囲を選べない") }
+    let selectedAt = clock.elapsed()
     // 選ぶ間に利用者が入力した・別の入力欄へ移った場合は送らない
     func isReady() -> Bool {
       isStillTargeting()
@@ -87,6 +90,7 @@ final class RealtimeDirectPaster {
       ? await delete(in: target, isReady: isReady, isWritten: isWritten)
       : await paste(edit.replacement, in: target, isReady: isReady, isWritten: isWritten)
     guard outcome == .landed else { return outcome }
+    let landedAt = clock.elapsed()
     // 送った後に利用者がカーソルを動かした・入力した・別の入力欄へ移った場合は、選び直さない。次の照合で止まる
     let sentEnd = FieldSnapshot.Selection(
       location: edit.range.location + edit.replacement.utf16.count, length: 0)
@@ -98,13 +102,22 @@ final class RealtimeDirectPaster {
     // 途中だけを直したときは、カーソルを書き込んだ範囲の末尾に戻す。戻らなければ次の照合で止まる
     _ = await select(
       FieldSnapshot.Selection(location: edit.caretLocation, length: 0), in: target)
+    // 途切れの調査用に、手順ごとの所要時間を残す（本文は出さない）
+    AppLog.session.notice(
+      """
+      Realtime Direct: 貼り付けの内訳ms: \
+      範囲の選択=\(RealtimeDirectWriter.milliseconds(selectedAt - startedAt), privacy: .public) \
+      貼り付けと復元=\(RealtimeDirectWriter.milliseconds(landedAt - selectedAt), privacy: .public) \
+      カーソル=\(RealtimeDirectWriter.milliseconds(self.clock.elapsed() - landedAt), privacy: .public)
+      """)
     return .landed
   }
 
   private func delete(
     in target: InsertionTargetID, isReady: () -> Bool, isWritten: (String) -> Bool
   ) async -> RealtimeDirectPasteOutcome {
-    guard isReady(), keyEvents.sendDelete() else { return .notSent }
+    guard isReady() else { return notSent("選んだ後に入力欄が変わった") }
+    guard keyEvents.sendDelete() else { return notSent("Delete を送れない") }
     return await waitUntilWritten(in: target, isWritten) ? .landed : .unconfirmed
   }
 
@@ -115,19 +128,29 @@ final class RealtimeDirectPaster {
     let changeCount = pasteboard.changeCount
     let snapshot = pasteboard.capture()
     // 退避の途中で書き換えられていたら、退避した内容は最新ではないため上書きしない
-    guard pasteboard.changeCount == changeCount else { return .notSent }
+    guard pasteboard.changeCount == changeCount else {
+      return notSent("退避の途中でクリップボードが変わった")
+    }
     let wrote = pasteboard.write(text, markers: ClipboardMarker.all)
     let pending = PendingClipboardRestore(
       snapshot: snapshot,
       policy: ClipboardRestorePolicy(changeCountAfterWrite: pasteboard.changeCount))
-    guard wrote, isReady(), keyEvents.sendPaste() else {
+    let ready = wrote && isReady()
+    guard ready, keyEvents.sendPaste() else {
       _ = pending.restore(on: pasteboard)
-      return .notSent
+      return notSent(
+        !wrote ? "クリップボードに書けない" : ready ? "貼り付けを送れない" : "選んだ後に入力欄が変わった")
     }
     let landed = await waitUntilWritten(in: target, isWritten)
     await clock.sleep(for: timing.clipboardRestoreDelay)
     _ = pending.restore(on: pasteboard)
     return landed ? .landed : .unconfirmed
+  }
+
+  /// 送らなかった理由を残す（原因の調査用。本文は出さない）
+  private func notSent(_ reason: StaticString) -> RealtimeDirectPasteOutcome {
+    AppLog.session.notice("Realtime Direct: 貼り付けを送りませんでした: \(reason.description, privacy: .public)")
+    return .notSent
   }
 
   /// `selection` を選び、選べたことを確かめる。すでに選んでいれば何もしない

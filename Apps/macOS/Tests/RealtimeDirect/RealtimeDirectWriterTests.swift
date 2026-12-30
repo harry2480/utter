@@ -24,7 +24,10 @@ extension StubFieldAccess: RealtimeDirectFieldAccess {
 
   func select(_ range: FieldSnapshot.Selection, in target: InsertionTargetID) -> Bool {
     guard target == self.target else { return false }
-    field.selection = range
+    if !field.ignoresSelection {
+      field.selection = FieldSnapshot.Selection(
+        location: range.location + field.selectionOffset, length: range.length)
+    }
     return true
   }
 }
@@ -425,6 +428,44 @@ final class RealtimeDirectWriterTests {
       log.previews == [
         .preview("こんにちは。今日は", .realtimeDirectStopped(.writeFailed, wroteText: true))
       ])
+  }
+
+  @Test("AC-15: 値と選択範囲で数え方が違う入力欄でも、最初の貼り付けが入った位置に合わせて、訂正も取り消しもできる")
+  func pastesIntoFieldCountingLinesDifferently() async throws {
+    // 行の区切り2つを値にだけ数える入力欄。カーソルは末尾（値では 7、選択範囲では 5）
+    field.value = "一行目\n\n二行"
+    field.selection = FieldSnapshot.Selection(location: 7, length: 0)
+    field.selectionOffset = 2
+    let writer = try startedPasting()
+    field.axSettable = false
+    send([.confirmed("今日は")], to: writer)
+    await writer.settle()
+    send([.completed("今日も晴れ")], to: writer)
+    await writer.settle()
+
+    #expect(field.value == "一行目\n\n二行今日も晴れ")
+    #expect(writer.completion == .finished)
+    #expect(log.previews.isEmpty)
+    #expect(writer.undo() == .reverting)
+    await writer.settle()
+    #expect(field.value == "一行目\n\n二行")
+  }
+
+  @Test("AC-15, AC-09: 途中の訂正で範囲を選べなければ、貼り付けを送らずにやめて全体をプレビューに出す")
+  func stopsWhenCorrectionCannotSelect() async throws {
+    let writer = try startedPasting()
+    field.axSettable = false
+    send([.confirmed("今日は")], to: writer)
+    await writer.settle()
+    field.ignoresSelection = true
+    send([.completed("今日も")], to: writer)
+    await writer.settle()
+
+    #expect(log.sentInsertions.filter { $0 == .commandV }.count == 1)
+    #expect(field.value == "メモ: 今日は")
+    #expect(writer.completion == .stoppedAfterWriting(.writeFailed))
+    #expect(
+      log.previews == [.preview("今日も", .realtimeDirectStopped(.writeFailed, wroteText: true))])
   }
 
   @Test("AC-15: 貼り付ける前に利用者が書き足したら、送らずに一括の挿入を呼び出し側に任せる")
