@@ -8,7 +8,7 @@
 #
 # 使い方: scripts/install-ios-device.sh [-d <端末の UDID>] [--allow-behind]
 #   -d を省くと、ペアリング済みの実機（シミュレータ以外の iOS 端末）がちょうど1台のときにそれを使う。
-#   成果物は build/device/Build/Products/Debug-iphoneos/utter.app。
+#   成果物は build/device.noindex/Build/Products/Debug-iphoneos/utter.app。
 #   入れた後に、キーボード拡張のバイナリの UUID を出す。クラッシュログ（.ips の usedImages）と比べると、
 #   どのビルドで落ちたかが分かる。
 set -euo pipefail
@@ -104,7 +104,8 @@ PY
   device="$candidates"
 fi
 
-derived_data="build/device"
+# .noindex で終わる名前は Spotlight の対象にならない（macOS の utter と並んで出ないようにする）
+derived_data="build/device.noindex"
 echo "==> プロジェクトを生成"
 xcodegen generate --spec Apps/iOS/project.yml --quiet
 
@@ -123,6 +124,8 @@ if [[ ! -d "$app" ]]; then
   echo "ビルド成果物が見つかりません: $app" >&2
   exit 1
 fi
+
+scripts/unregister-build-app.sh "$app"
 
 echo "==> iPhone に入れる"
 xcrun devicectl device install app --device "$device" "$app" >/dev/null
