@@ -23,7 +23,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 # 消さずに残すファイル。scripts/resign-all.sh が、iOS の署名の失効日をここから読む
-KEPT_FILES = ("build/device/Build/Products/Debug-iphoneos/utter.app/embedded.mobileprovision",)
+# （build/device は、置き場所を build/device.noindex に変える前のもの）
+KEPT_FILES = tuple(f"{directory}/Build/Products/Debug-iphoneos/utter.app/embedded.mobileprovision"
+                   for directory in ("build/device.noindex", "build/device"))
 BUILD_PATTERNS = ("build", ".build", "Packages/*/.build", "Apps/*/*/.build", "Verification/*/.build")
 APP_NAME = "utter.app"
 LSREGISTER = ("/System/Library/Frameworks/CoreServices.framework/Frameworks/"
@@ -57,6 +59,12 @@ def is_missing(path):
     except OSError:
         return False
     return False
+
+
+def is_missing_app(path):
+    """アプリが無いか、フォルダだけが残って中身（Info.plist）が無いとき True。一時フォルダの自動の掃除で、フォルダだけが残る"""
+    return is_missing(path) or all(
+        is_missing(os.path.join(path, name)) for name in ("Contents/Info.plist", "Info.plist"))
 
 
 def open_paths():
@@ -178,7 +186,7 @@ def stale_registrations(dump):
             path = line[len("path:"):].strip().rpartition(" (0x")[0]
             if path.endswith("/" + APP_NAME) and not path.startswith("/Volumes/"):
                 paths.add(path)
-    return sorted(path for path in paths if is_missing(path))
+    return sorted(path for path in paths if is_missing_app(path))
 
 
 def clean_registrations(delete):

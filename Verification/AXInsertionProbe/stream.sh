@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 確定した分ごとに貼り付ける方式（Realtime Direct の Pasteboard 案, AC-15）を Safari・Chrome・VS Code で計測する。
 # 使い方: stream.sh [回数] [all|retry|plan|direct]（retry は Safari の1行の欄と VS Code のエディタだけ。plan は VS Code のエディタで本体と同じ経路の順を試し、二重に入らないかを見る。direct は本体の Realtime Direct と同じ順を Safari・Chrome で試す）
+# 計測が1つでも失敗したら（記録の書き込みの失敗・不一致）、残りを続けたうえで、最後に 1 で終わる。
 # アクセシビリティを許可したターミナルから実行する。検証用のページ・文書だけに書き、Chrome と VS Code は一時プロファイルで開く。
 set -uo pipefail
 cd "$(dirname -- "$0")" || exit 1
@@ -14,6 +15,7 @@ bin="$(swift build -c release --show-bin-path)/ax-insertion-probe"
 work="$(mktemp -d)"
 out="results/stream-$(date +%Y%m%d-%H%M%S)"
 pids=()
+failed=0
 cleanup() {
   # このスクリプトが起動したアプリだけを終える
   for pid in ${pids[@]+"${pids[@]}"}; do kill "$pid" 2>/dev/null; done
@@ -33,7 +35,8 @@ measure() { # pid ラベル タイトル [追加の引数]
   local pid="$1" label="$2" window="$3"
   shift 3
   [[ "$scope" == direct ]] && set -- --direct "$@"
-  "$bin" stream --pid "$pid" --title "$window" --label "$label" --runs "$runs" --out "$out" "$@"
+  "$bin" stream --pid "$pid" --title "$window" --label "$label" --runs "$runs" --out "$out" "$@" ||
+    failed=$((failed + 1))
 }
 
 echo "終わるまで（数分）キーボードとマウスに触れないでください"
@@ -86,3 +89,7 @@ fi
 
 echo "計測が終わりました。Safari に残った「${title}」のタブは閉じて構いません"
 echo "結果: $(pwd)/$out/stream.jsonl"
+if ((failed > 0)); then
+  echo "失敗した計測が ${failed} 件あります（不一致か、記録の書き込みの失敗）" >&2
+  exit 1
+fi

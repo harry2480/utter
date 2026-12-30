@@ -64,6 +64,16 @@ struct RealtimeDirectPasterTests {
     #expect(pasteboard.contents == Self.original)
   }
 
+  @Test("AC-15: クリップボードを戻すまでの間に利用者がカーソルを動かしたら、その位置のままにする")
+  func keepsCaretMovedByUser() async throws {
+    let moved = FieldSnapshot.Selection(location: 0, length: 0)
+    clock.onSleep = { [field] in field.selection = moved }
+    #expect(try await rewrite(to: "四時に") == .landed)
+    #expect(field.value == "メモ: 四時に")
+    #expect(field.selection == moved)
+    #expect(pasteboard.contents == Self.original)
+  }
+
   @Test("AC-15: 消すだけなら、クリップボードに触れずに Delete を送る")
   func deletesRange() async throws {
     #expect(try await rewrite(to: "に") == .landed)

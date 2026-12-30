@@ -3,7 +3,7 @@ import SwiftUI
 
 /// メニューバーのメニュー（ウインドウ形式）。
 ///
-/// 上に今の状態と録音ショートカット、中に文体と整形の実行先、下に「utter を開く」「設定…」「その他」「終了」を並べる。
+/// 上に今の状態と録音ショートカット、中に文体と整形の実行先、下に「utter を開く」「設定…」「その他」「再起動」「終了」を並べる。
 /// たまにしか使わない項目（辞書・履歴・同意・初回セットアップ・アップデート・GitHub）は「その他」のサブメニューにまとめる。
 /// Edit Mode の行は、ショートカットを割り当てたときだけ出す。項目は機能のディレクトリに置き、ここには1機能1行で並べるだけにする。
 ///
@@ -60,6 +60,7 @@ struct AppMenu: View {
         AskMenuItems()
         SettingsMenuItem()
         OtherMenuItems()
+        RelaunchMenuItem()
         QuitMenuItem()
       }
       .buttonStyle(MenuRowButtonStyle())
@@ -118,6 +119,19 @@ private struct MenuRowButtonStyle: ButtonStyle {
 func bringToFront() {
   closeMenuBarPanel()
   NSApplication.shared.activate()
+}
+
+/// アプリの再起動。録音中・処理中と Edit Mode の間は、話した内容を失わないよう押せない
+/// （Edit Mode の間も録音のセッションは待機中のままのため、別に見る）
+private struct RelaunchMenuItem: View {
+  @Environment(AppComposition.self) private var composition
+
+  var body: some View {
+    Button("utter を再起動") {
+      AppRelauncher.relaunch()
+    }
+    .disabled(composition.session.phase != .idle || composition.editMode.phase != .idle)
+  }
 }
 
 /// アプリの終了

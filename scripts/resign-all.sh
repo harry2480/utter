@@ -45,7 +45,15 @@ platform_macos_resign() {
 
 # --- iOS ------------------------------------------------------------------
 platform_ios_label() { echo "iOS"; }
-platform_ios_profile() { echo "$repo_root/build/device/Build/Products/Debug-iphoneos/utter.app/embedded.mobileprovision"; }
+platform_ios_profile() {
+  local product="Build/Products/Debug-iphoneos/utter.app/embedded.mobileprovision"
+  # 置き場所を build/device.noindex に変える前に入れたものは、次に入れ直すまで元の場所から読む
+  if [[ ! -f "$repo_root/build/device.noindex/$product" && -f "$repo_root/build/device/$product" ]]; then
+    echo "$repo_root/build/device/$product"
+  else
+    echo "$repo_root/build/device.noindex/$product"
+  fi
+}
 platform_ios_app_ids() { printf '%s\n' ios ios.keyboard ios.share; }
 platform_ios_resign() {
   local args=()
@@ -220,6 +228,8 @@ for platform in "${selected[@]}"; do
     continue
   fi
   if "platform_${platform}_resign"; then
+    # 入れ直した後は、置き場所が変わっていることがある
+    profile="$("platform_${platform}_profile")"
     line="$label: 成功 — $(expiry_of "$profile")"
     if [[ -n "$before" && "$(expiry_raw "$profile")" == "$before" ]]; then
       line+=" ※失効日は延びていません（手元のプロファイルを使い回しました。延ばすときは --renew）"
