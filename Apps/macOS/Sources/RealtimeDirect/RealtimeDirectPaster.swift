@@ -64,6 +64,14 @@ final class RealtimeDirectPaster {
       ? await delete(in: target, isReady: isReady, isWritten: isWritten)
       : await paste(edit.replacement, in: target, isReady: isReady, isWritten: isWritten)
     guard outcome == .landed else { return outcome }
+    // 送った後に利用者がカーソルを動かした・入力した・別の入力欄へ移った場合は、選び直さない。次の照合で止まる
+    let sentEnd = FieldSnapshot.Selection(
+      location: edit.range.location + edit.replacement.utf16.count, length: 0)
+    let isUntouched = await poll {
+      let current = field.snapshot(of: target)
+      return current.selection == sentEnd && current.value.map(isWritten) == true
+    }
+    guard isUntouched, isStillTargeting() else { return .landed }
     // 途中だけを直したときは、カーソルを書き込んだ範囲の末尾に戻す。戻らなければ次の照合で止まる
     _ = await select(
       FieldSnapshot.Selection(location: edit.caretLocation, length: 0), in: target)
