@@ -145,7 +145,7 @@ public enum RealtimeDirectFallbackNotice: Hashable, Sendable, CaseIterable {
   case unsupportedTarget
   /// 入力先がパスワード欄・セキュア入力・機密アプリ・除外アプリ、または判定できない（7章）
   case sensitiveInput
-  /// クラウド STT（#188）は一括認識で、確定済みチャンクを録音中に流さない
+  /// クラウド STT（#188）は一括認識で、途中経過を録音中に流さない
   case cloudSpeechRecognition
   /// 書き込む前の照合で、入力欄の変更・フォーカスの移動などを検知した。入力欄には何も書き込んでいない
   case stoppedBeforeWriting

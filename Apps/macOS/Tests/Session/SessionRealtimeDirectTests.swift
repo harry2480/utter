@@ -113,7 +113,7 @@ struct SessionRealtimeDirectTests {
 
   // MARK: - 書き込み
 
-  @Test("AC-15: 確定済みチャンクを入力欄へ逐次書き込み、停止後に整形・一括挿入をしない")
+  @Test("AC-15: 途中経過を入力欄へ逐次書き込み、停止後に整形・一括挿入をしない")
   func writesConfirmedChunksDirectly() async {
     let history = RecordingHistory()
     let session = coordinator(writer: writer(), history: history)
@@ -122,8 +122,8 @@ struct SessionRealtimeDirectTests {
     recognizer.send(.partial("こんに"), to: 0)
     recognizer.send(.confirmed("こんにちは。"), to: 0)
     #expect(await eventually { field.value == "メモ: こんにちは。" })
-    // 暫定の結果は書き込まず、HUD にも認識テキストを出さない
-    #expect(log.sentInsertions.count == 1)
+    // 暫定の結果から書き込み、HUD には認識テキストを出さない
+    #expect(log.sentInsertions.count == 2)
     #expect(presenter.current?.transcript == nil)
 
     session.toggle()

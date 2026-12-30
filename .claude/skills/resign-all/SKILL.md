@@ -13,7 +13,7 @@ OS ごとの処理は既存のスクリプトに任せる。
 | OS | 署名して入れるスクリプト | 入れる先 | 失効日を読むプロファイル |
 |---|---|---|---|
 | macOS | `scripts/build-local.sh --install --replace` | `~/Applications/utter.app` | `~/Applications/utter.app/Contents/embedded.provisionprofile` |
-| iOS | `scripts/install-ios-device.sh` | ペアリング済みの iPhone | `build/device/Build/Products/Debug-iphoneos/utter.app/embedded.mobileprovision` |
+| iOS | `scripts/install-ios-device.sh` | ペアリング済みの iPhone | `build/device.noindex/Build/Products/Debug-iphoneos/utter.app/embedded.mobileprovision` |
 
 今の一覧は `scripts/resign-all.sh --list` で出せる。
 
