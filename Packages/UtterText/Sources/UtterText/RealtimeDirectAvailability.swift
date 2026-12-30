@@ -2,7 +2,7 @@ import UtterCore
 
 /// Realtime Direct を使えない理由（AC-15）。
 public enum RealtimeDirectUnavailableReason: Hashable, Sendable, CaseIterable {
-  /// 利用者が実験機能を有効にしていない
+  /// 利用者が Realtime Direct を選んでいない
   case disabledByUser
   /// 前面アプリが、問題が出たため除外しているアプリ、または特定できない
   case excludedApp
@@ -21,7 +21,7 @@ public enum RealtimeDirectUnavailableReason: Hashable, Sendable, CaseIterable {
 /// アプリごとの事前の確認は求めない。入力欄を安全に追跡できるかは、`RealtimeDirectSession` が開始時の読み取りと
 /// 書き込む直前ごとの照合で判定する。使えない場合、呼び出し側は Realtime Preview（停止後に一括挿入）で処理する。
 public struct RealtimeDirectRequirements: Hashable, Sendable {
-  /// 利用者が実験機能を有効にした
+  /// 利用者が Realtime Direct を選んだ
   public var isEnabled: Bool
   /// 問題が出たため除外しているアプリ（特定できないアプリを含む）。呼び出し側が除外リストから決める
   public var isExcludedApp: Bool

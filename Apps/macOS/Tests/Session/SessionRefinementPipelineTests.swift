@@ -297,6 +297,27 @@ struct SessionRefinementPipelineTests {
     #expect(body.contains("Utterly"))
   }
 
+  @Test("AC-15, TXT-02, TXT-03, TXT-05, TXT-06: 話しながら入れる前の変換は、端末の中で辞書・英字・記号・製品名とフィラー・言い直しを直す")
+  func directConversionStaysLocal() async throws {
+    let dictionary = DictionaryStore(database: database)
+    try dictionary.saveRule(StoredReplacementRule(pattern: "うったー", replacement: "utter"))
+    let transport = CountingTransport()
+    var settings = RefinementSettings.ready()
+
+    let convert = try #require(
+      await pipeline(settings, transport: transport).directConversion())
+    #expect(
+      convert("えーと、うったーをクラウドフレアに置いて、エーピーアイは src スラッシュ app")
+        == "utterをCloudflareに置いて、APIは src/app")
+    #expect(convert("会議は、えーと、3時、いや4時からです") == "会議は、4時からです")
+    #expect(convert("締め切りは 5月 5日いや 5月 4日に変えます。") == "締め切りは5月4日に変えます。")
+    #expect(convert("会議は 3時違う違う。 4時からです。") == "会議は4時からです。")
+    #expect(transport.count == 0)
+
+    settings.refinementMode = .raw
+    #expect(try await pipeline(settings, transport: transport).directConversion() == nil)
+  }
+
   @Test("4.1節: 辞書を読めなくても、置換なしで整形を続ける")
   func unreadableDictionaryStillRefines() async throws {
     var settings = RefinementSettings.ready()

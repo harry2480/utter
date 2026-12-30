@@ -4,7 +4,7 @@ import UtterText
 
 /// Realtime Direct を始められなかった理由（AC-15）。呼び出し側は Realtime Preview（停止後に一括挿入）で処理する。
 enum RealtimeDirectStartFailure: Hashable, Sendable {
-  /// 使える条件（実験機能の有効化・除外リスト・ターミナル系・入力欄の状態）を満たさない
+  /// 使える条件（利用者の選択・除外リスト・ターミナル系・入力欄の状態）を満たさない
   case unavailable(Set<RealtimeDirectUnavailableReason>)
   /// パスワード欄・セキュア入力・機密アプリ・除外アプリ、または判定できない（7章, AC-12）
   case sensitiveInput(Set<SensitiveInputReason>)
@@ -36,6 +36,9 @@ enum RealtimeDirectCompletion: Hashable, Sendable {
   case stoppedBeforeWriting(RealtimeDirectStopReason)
 }
 
+/// 認識したテキスト全体を、書き込むテキストに変える処理（辞書の置換・英字・記号・製品名・フィラー・言い直し）。端末の中だけで行う
+typealias RealtimeDirectConversion = @Sendable (String) -> String
+
 /// 認識イベントの列を受けて、認識の途中経過を入力欄へ逐次書き込む（2.2節 Realtime Direct, AC-15）。
 ///
 /// 範囲の追跡・差分・照合は UtterText の `RealtimeDirectSession` が決め、この型は AX での読み書きと
@@ -44,6 +47,8 @@ enum RealtimeDirectCompletion: Hashable, Sendable {
 /// - 録音中は、確定済みテキストと暫定の認識結果をつなげた全体を、認識結果が届くたびに書き込む（SpeechAnalyzer は約2秒
 ///   黙るまで確定しないため、確定を待つと話している間は何も入らない）。`completed` では全体の確定テキストを渡す。
 ///   どれも差分だけを置き換え、後の結果で変わった部分は直す
+/// - 書き込む前に、毎回テキスト全体へ `RealtimeDirectConversion` をかける（TXT-03, TXT-05, TXT-06）。前の語の扱いが後の語で
+///   決まる変換があるため、変わった部分は差分で直る。暫定の末尾のカタカナは語の途中かもしれないため、続きが出るまで変えない
 /// - 書き込む直前ごとに、フォーカス中の入力対象・値全体・カーソル位置を読み、記録と合わなければ（範囲外の編集・
 ///   フォーカスの移動など）入力欄に触れずに直接の書き込みをやめる。機密入力（7章）に変わった場合も同じ
 /// - やめた後も認識は続け、入力欄へ書き込みを送っていたら、終わったときに確定テキスト全体をコピー可能なプレビューに出す
@@ -79,7 +84,13 @@ final class RealtimeDirectWriter {
 
   private var filter = RecognitionEventFilter()
   private var transcript = TranscriptPreview()
-  /// 録音中に書き込みを頼んだ最新のテキスト全体
+  /// 変換を用意する処理。設定と辞書を反映するため、セッションの開始ごとに呼ぶ
+  private let makeConversion: @MainActor () async -> RealtimeDirectConversion?
+  /// このセッションの変換。用意できるまで（最初の認識結果より十分に早い）と、変換しない設定では `nil`
+  private var conversion: RealtimeDirectConversion?
+  /// 受け取った最新の認識テキスト全体（変換する前）
+  private var recognizedText = ""
+  /// 録音中に書き込みを頼んだ最新のテキスト全体（変換した後）
   private var submittedText = ""
   /// 書き込み中・書き込み後のセッション。始められなかった・取り消した後は `nil`
   private(set) var session: RealtimeDirectSession?
@@ -115,7 +126,8 @@ final class RealtimeDirectWriter {
     policy: InsertionPolicy = InsertionPolicy(),
     clock: any InsertionClock = ContinuousInsertionClock(),
     timing: InsertionTiming = InsertionTiming(),
-    sensitivePolicy: @escaping @MainActor () -> SensitiveInputPolicy = { SensitiveInputPolicy() }
+    sensitivePolicy: @escaping @MainActor () -> SensitiveInputPolicy = { SensitiveInputPolicy() },
+    conversion: @escaping @MainActor () async -> RealtimeDirectConversion? = { nil }
   ) {
     self.inspector = inspector
     self.field = field
@@ -126,7 +138,11 @@ final class RealtimeDirectWriter {
     self.clock = clock
     self.timing = timing
     makeSensitivePolicy = sensitivePolicy
+    makeConversion = conversion
   }
+
+  /// 全体を書き込んで終えたときの、変換した後のテキスト（入力欄に入っているもの）
+  var finishedText: String? { completion == .finished ? submittedText : nil }
 
   /// セッションの結果。始めていない・書き込みの途中・取り消した後は `nil`。途中でやめたら、認識の途中でも停止の結果を返す
   var completion: RealtimeDirectCompletion? {
@@ -147,7 +163,7 @@ final class RealtimeDirectWriter {
   /// - Parameters:
   ///   - sessionID: 認識イベントのセッション
   ///   - recordedTarget: 録音開始時に `InsertionTargetInspector.recordTarget()` で記録した入力対象
-  ///   - isEnabled: 利用者が実験機能を有効にしたか
+  ///   - isEnabled: 利用者が Realtime Direct を選んだか
   func begin(sessionID: SessionID, recordedTarget: InsertionTargetID?, isEnabled: Bool)
     -> RealtimeDirectStartFailure?
   {
@@ -159,7 +175,9 @@ final class RealtimeDirectWriter {
     isCancelled = false
     resetLanding()
     transcript = TranscriptPreview()
+    recognizedText = ""
     submittedText = ""
+    conversion = nil
     filter = RecognitionEventFilter()
     sensitivePolicy = makeSensitivePolicy()
 
@@ -187,6 +205,11 @@ final class RealtimeDirectWriter {
     app = focused?.app
     usesPaste = canPaste && pasteApps.contains(app)
     filter.begin(sessionID)
+    let current = generation
+    Task {
+      let conversion = await makeConversion()
+      if generation == current { self.conversion = conversion }
+    }
     return nil
   }
 
@@ -199,12 +222,15 @@ final class RealtimeDirectWriter {
     case .partial, .confirmed:
       let text = transcript.confirmedText + transcript.provisionalText
       // 後ろが欠けただけなら、書き込んだ文字を消さない（確定の直後に残りの暫定が届き直す。消すべきかは完了の確定テキストで決まる）
-      guard !submittedText.hasPrefix(text) else { return }
-      submittedText = text
-      submit(text)
+      guard !recognizedText.hasPrefix(text) else { return }
+      recognizedText = text
+      let converted = convert(text, isProvisional: !transcript.provisionalText.isEmpty)
+      guard converted != submittedText else { return }
+      submittedText = converted
+      submit(converted)
     case .completed(let text):
       // 確定済みのチャンクがあるのに完了の確定テキストが空なら、確定した文字を消さない
-      let final = text.isEmpty ? confirmedBefore : text
+      let final = convert(text.isEmpty ? confirmedBefore : text, isProvisional: false)
       submittedText = final
       submit(final)
       if queue != nil {
@@ -281,6 +307,21 @@ final class RealtimeDirectWriter {
         in: session.target)
       return response == .succeeded ? .reverted : .writeFailed
     }
+  }
+
+  // MARK: - 変換
+
+  /// 暫定のテキストの末尾のカタカナは、語の途中（「スラック」→「スラックチャンネル」）で何度も書き換わらないよう変えずに残す
+  private func convert(_ text: String, isProvisional: Bool) -> String {
+    guard let conversion else { return text }
+    guard isProvisional else { return conversion(text) }
+    let tail = text.reversed().prefix(while: Self.isKatakana).count
+    return conversion(String(text.dropLast(tail))) + text.suffix(tail)
+  }
+
+  /// カタカナ（長音記号を含む）か
+  private static func isKatakana(_ character: Character) -> Bool {
+    character.unicodeScalars.allSatisfy { (0x30A1...0x30FE).contains($0.value) }
   }
 
   // MARK: - 書き込み
@@ -543,7 +584,8 @@ extension RealtimeDirectWriter {
     target: AccessibilityInsertionTarget,
     preview: any InsertionPreviewPresenting,
     exclusions: RealtimeDirectExclusions = .known,
-    sensitivePolicy: @escaping @MainActor () -> SensitiveInputPolicy = { SensitiveInputPolicy() }
+    sensitivePolicy: @escaping @MainActor () -> SensitiveInputPolicy = { SensitiveInputPolicy() },
+    conversion: @escaping @MainActor () async -> RealtimeDirectConversion? = { nil }
   ) -> RealtimeDirectWriter {
     RealtimeDirectWriter(
       inspector: target, field: target, preview: preview,
@@ -553,6 +595,6 @@ extension RealtimeDirectWriter {
         clock: ContinuousInsertionClock()),
       exclusions: exclusions,
       policy: InsertionPolicy(profiles: KnownTerminalApps.profiles),
-      sensitivePolicy: sensitivePolicy)
+      sensitivePolicy: sensitivePolicy, conversion: conversion)
   }
 }

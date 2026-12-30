@@ -27,7 +27,7 @@ struct VoiceInputSettingsTab: View {
 
   /// Realtime Direct の説明（2.2節, AC-15）
   static let realtimeDirectCaption = [
-    "実験機能です。認識した言葉を、整えずに話すそばから入力欄へ入れ、後から変わった部分は直します。",
+    "認識した言葉を、話すそばから入力欄へ入れ、後から変わった部分は直します。「えーと」などと言い直し、記号・製品名は直しますが、AI では整えません。",
     "使えるかどうかは入力欄ごとに自動で判定します。",
     "入力欄を読み取れないアプリ・ターミナル・クラウド音声認識では使わず、停止後にまとめて入力します。",
     "パスワード欄などでは録音しません。",
@@ -94,7 +94,7 @@ struct VoiceInputSettingsTab: View {
         ) {
           Picker("入れ方", selection: $settings.form.insertsWhileSpeaking) {
             Text("話し終えてから、まとめて入れる").tag(false)
-            Text("話しながら入れる（実験中）").tag(true)
+            Text("話しながら入れる").tag(true)
           }
           .labelsHidden()
           .fixedSize()

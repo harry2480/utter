@@ -28,7 +28,7 @@ import UtterText
 /// 録音の設定（録音ショートカット・録音の操作方式・最大録音時間・入力モード）は起動時に保存値を読み、
 /// 設定画面で変わったら次のセッションから使う（`followRecordingSettings`）。
 /// 端末の状態（メモリ圧迫・低電力モード・電源）は起動から終了まで監視し、STT Worker へ送る（`DeviceResourceMonitoring`, 6章, AC-11）。
-/// 入力モードが Realtime Direct（AC-15, 実験機能・MVP 外。既定は Instant）のセッションは、
+/// 入力モードが Realtime Direct（AC-15, MVP 外。既定は Instant）のセッションは、
 /// 挿入と同じ `AccessibilityInsertionTarget` を使う `RealtimeDirectWriter` で認識の途中経過を書き込む。
 /// 使えるかは入力欄ごとに自動で判定し、除外リスト（`RealtimeDirectExclusions.known`）のアプリでは使わない。
 /// Edit Mode（AC-14）は録音のセッションと同じ録音・STT Worker・API キー・データベースを使い、`EditModeController` で
@@ -153,14 +153,15 @@ final class AppComposition {
     let inputHistory = InputHistoryRecorder.standard(database: openDatabase)
     // 保存期間を過ぎた入力履歴を起動時に消す（7章。既定は無期限で消さない）
     Task { await inputHistory.removeExpired() }
+    let refinement = SessionRefinementPipeline(
+      settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, database: openDatabase,
+      chatGPTAccount: chatGPTAccount, openAIAPIKeyStore: openAIAPIKeyStore, measurer: measurer,
+      usage: usage)
     let session = SessionCoordinator(
       configuration: sessionSettings.configuration,
       recorder: recorder,
       recognizer: recognizer,
-      refiner: SessionRefinementPipeline(
-        settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore, database: openDatabase,
-        chatGPTAccount: chatGPTAccount, openAIAPIKeyStore: openAIAPIKeyStore, measurer: measurer,
-        usage: usage),
+      refiner: refinement,
       inputMode: sessionSettings.inputMode,
       sounds: SystemSessionSoundPlayer(),
       playsSounds: sessionSettings.playsSounds,
@@ -174,7 +175,8 @@ final class AppComposition {
         settingsStore: settingsStore, apiKeyStore: openAIAPIKeyStore, database: openDatabase,
         usage: usage),
       realtimeDirect: RealtimeDirectWriter.system(
-        target: target, preview: preview, sensitivePolicy: Self.savedSensitivePolicy),
+        target: target, preview: preview, sensitivePolicy: Self.savedSensitivePolicy,
+        conversion: { await refinement.directConversion() }),
       sensitivePolicy: Self.savedSensitivePolicy,
       measurer: measurer,
       appDisplayName: Self.appDisplayName,

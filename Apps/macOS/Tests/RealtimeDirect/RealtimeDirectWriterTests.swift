@@ -161,6 +161,29 @@ final class RealtimeDirectWriterTests {
     #expect(writer.session?.state == .finished)
   }
 
+  @Test("AC-15, TXT-06: 書き込む前に全文を変換し、暫定の末尾のカタカナは続きが出るまで変えない")
+  func convertsBeforeWriting() async throws {
+    let writer = RealtimeDirectWriter(
+      inspector: inspector, field: fieldAccess, preview: StubPreview(log: log),
+      exclusions: .known, clock: clock,
+      conversion: { { $0.replacingOccurrences(of: "スラック", with: "Slack") } })
+    try #require(
+      writer.begin(sessionID: session, recordedTarget: Self.recorded, isEnabled: true) == nil)
+    // 変換の用意（設定と辞書の読み込み）が終わるのを待つ
+    for _ in 0..<10 { await Task.yield() }
+
+    send([.partial("今日スラック")], to: writer)
+    #expect(field.value == "メモ: 今日スラック")
+    send([.partial("今日スラックで")], to: writer)
+    #expect(field.value == "メモ: 今日Slackで")
+    send([.completed("今日スラックで送る。")], to: writer)
+
+    #expect(field.value == "メモ: 今日Slackで送る。")
+    #expect(writer.finishedText == "今日Slackで送る。")
+    #expect(writer.undo() == .reverted)
+    #expect(field.value == "メモ: ")
+  }
+
   @Test("AC-15: 反映されないと分かっているアプリでは待たずに貼り付け、続けて届く途中経過は1回にまとめる")
   func pastesImmediatelyInKnownApps() async throws {
     inspector.targets = [Self.target(Self.recorded, app: "com.google.Chrome")]
@@ -644,7 +667,7 @@ final class RealtimeDirectWriterTests {
     #expect(log.events.isEmpty)
   }
 
-  @Test("AC-15: 実験機能が無効、またはターミナル系のアプリでは始めない")
+  @Test("AC-15: 選んでいない、またはターミナル系のアプリでは始めない")
   func unavailableWhenDisabledOrTerminal() {
     var writer = makeWriter()
     #expect(
