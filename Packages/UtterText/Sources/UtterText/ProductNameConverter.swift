@@ -6,12 +6,14 @@ import Foundation
 /// 迷う形は語のまま残す。カタカナが続くかたまりごとに、かたまり全体を `ProductNameTable` の名前に分解できるときだけ変える
 /// （クラウドフレア → `Cloudflare`。スラックチャンネル・ユーチューバーは変えない）。次も変えない。
 /// - 中黒でつながる語（クロード・モネ）、会社名の一部（東京エレクトロン・日本マイクロソフト）
-/// - 普通の使い方の語（`ProductNameUsage`。スラックを持たせる）
+/// - 普通の使い方の語（`ProductNameUsage`。スラックを持たせる・カーソルを動かす）
 /// - 利用者の辞書に、同じ読みで違う表記の語がある名前（辞書を優先する, TXT-03。同じ表記の語なら変える）
 /// - 辞書語・URL・コードに重なるかたまり
 ///
 /// 版を付けて呼ぶ名前は、続く数字の読みも変える（クロードオーパスファイブ → `Claude Opus 5`）。
 /// 変えた名前の前後が英数字なら、空白を1つ入れる（スラックAPI → `Slack API`）。
+///
+/// 普通の語にもなる名前（`AmbiguousProductName`。ズーム・ストライプ・カーソル など）は、同じ発話の中の語で決める（`ProductNameContext`）。
 ///
 /// オン・オフは記号の名前の変換の全体の設定に従う。発話本文はログ・エラーに出さない。
 public struct ProductNameConverter: Sendable {
@@ -42,9 +44,10 @@ public struct ProductNameConverter: Sendable {
     guard isEnabled else { return text }
     let runs = nameRuns(in: text)
     guard !runs.isEmpty else { return text }
+    let context = ProductNameContext(text: text, runs: runs)
     var result = ""
     var index = text.startIndex
-    for run in runs {
+    for run in runs where context.supports(run) {
       result += text[index..<run.range.lowerBound]
       if result.last?.isASCIIAlphanumeric == true { result += " " }
       result += run.names.map(\.name).joined(separator: " ")
@@ -91,6 +94,8 @@ extension ProductNameConverter {
 struct ProductNameRun {
   let range: Range<String.Index>
   let names: [ProductNameTable.Entry]
+
+  var isAmbiguous: Bool { names.contains(where: \.isAmbiguous) }
 }
 
 extension String {
