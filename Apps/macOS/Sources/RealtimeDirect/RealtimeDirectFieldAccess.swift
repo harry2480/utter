@@ -42,7 +42,8 @@ extension RealtimeDirectFieldAccess {
 
   /// `visibleSnapshot(of:)` の位置の範囲を選ぶ
   func selectVisible(_ range: FieldSnapshot.Selection, in target: InsertionTargetID) -> Bool {
-    select(fieldRange(range, in: target), in: target)
+    guard let actual = fieldRange(range, in: target) else { return false }
+    return select(actual, in: target)
   }
 
   /// `visibleSnapshot(of:)` の位置の範囲を置き換える
@@ -50,9 +51,11 @@ extension RealtimeDirectFieldAccess {
     _ range: UTF16TextRange, with replacement: String, caretLocation: Int,
     in target: InsertionTargetID
   ) -> InsertionResponse {
-    let actual = fieldRange(
-      FieldSnapshot.Selection(location: range.location, length: range.length), in: target)
-    guard let actualRange = UTF16TextRange(location: actual.location, length: actual.length) else {
+    guard
+      let actual = fieldRange(
+        FieldSnapshot.Selection(location: range.location, length: range.length), in: target),
+      let actualRange = UTF16TextRange(location: actual.location, length: actual.length)
+    else {
       return .rejectedBeforeSend
     }
     return replace(
@@ -62,9 +65,10 @@ extension RealtimeDirectFieldAccess {
 
   private static var filler: UInt16 { 0xFEFF }
 
-  /// 見えない文字を除いた位置の範囲を、入力欄の位置に戻す。始まりは見えない文字の後ろに置く（カーソルが置かれる位置）
+  /// 見えない文字を除いた位置の範囲を、入力欄の位置に戻す。始まりは見えない文字の後ろに置く（カーソルが置かれる位置）。
+  /// 照合した後に入力欄が短くなり、範囲の終わりが文字の外に出たら、別の文字を置き換えないよう `nil`
   private func fieldRange(_ range: FieldSnapshot.Selection, in target: InsertionTargetID)
-    -> FieldSnapshot.Selection
+    -> FieldSnapshot.Selection?
   {
     guard let units = value(of: target).map({ Array($0.utf16) }), units.contains(Self.filler)
     else { return range }
@@ -72,7 +76,7 @@ extension RealtimeDirectFieldAccess {
     let start = range.location < visible.count ? visible[range.location] : units.count
     guard range.length > 0 else { return FieldSnapshot.Selection(location: start, length: 0) }
     let last = range.location + range.length - 1
-    let end = last < visible.count ? visible[last] + 1 : units.count
-    return FieldSnapshot.Selection(location: start, length: end - start)
+    guard last < visible.count else { return nil }
+    return FieldSnapshot.Selection(location: start, length: visible[last] + 1 - start)
   }
 }
