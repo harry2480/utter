@@ -276,7 +276,7 @@ final class RealtimeDirectWriter {
         }
         return .reverting
       }
-      let response = field.replace(
+      let response = field.replaceVisible(
         edit.range, with: edit.replacement, caretLocation: edit.caretLocation,
         in: session.target)
       return response == .succeeded ? .reverted : .writeFailed
@@ -421,7 +421,7 @@ final class RealtimeDirectWriter {
       return
     }
     guard case .write(let edit) = step else { return }
-    let response = field.replace(
+    let response = field.replaceVisible(
       edit.range, with: edit.replacement, caretLocation: edit.caretLocation, in: session.target)
     if response == .rejectedBeforeSend, !sentWrite, canPaste {
       // AX で書き込めない入力欄。何も送っていないため、待たずに貼り付けに切り替える
@@ -512,7 +512,7 @@ final class RealtimeDirectWriter {
     guard let focused, session.map({ $0.target == focused }) ?? true else {
       return RealtimeDirectFieldObservation(target: focused, value: nil, selectedRange: nil)
     }
-    let snapshot = field.snapshot(of: focused)
+    let snapshot = field.visibleSnapshot(of: focused)
     return RealtimeDirectFieldObservation(
       target: focused, value: snapshot.value,
       selectedRange: snapshot.selection.flatMap {

@@ -73,14 +73,14 @@ final class RealtimeDirectPaster {
     _ edit: RealtimeDirectEdit, in target: InsertionTargetID,
     isStillTargeting: () -> Bool, isWritten: (String) -> Bool
   ) async -> RealtimeDirectPasteOutcome {
-    let before = field.snapshot(of: target).value
+    let before = field.visibleSnapshot(of: target).value
     let range = FieldSnapshot.Selection(location: edit.range.location, length: edit.range.length)
     // 選択の反映に時間がかかるアプリがあるため、選べたことを読み戻して確かめる
     guard await select(range, in: target) else { return .notSent }
     // 選ぶ間に利用者が入力した・別の入力欄へ移った場合は送らない
     func isReady() -> Bool {
       isStillTargeting()
-        && field.snapshot(of: target) == FieldSnapshot(value: before, selection: range)
+        && field.visibleSnapshot(of: target) == FieldSnapshot(value: before, selection: range)
     }
     let outcome =
       edit.replacement.isEmpty
@@ -124,15 +124,15 @@ final class RealtimeDirectPaster {
 
   /// `selection` を選び、選べたことを確かめる。すでに選んでいれば何もしない
   func select(_ selection: FieldSnapshot.Selection, in target: InsertionTargetID) async -> Bool {
-    if field.snapshot(of: target).selection == selection { return true }
-    guard field.select(selection, in: target) else { return false }
-    return await poll { field.snapshot(of: target).selection == selection }
+    if field.visibleSnapshot(of: target).selection == selection { return true }
+    guard field.selectVisible(selection, in: target) else { return false }
+    return await poll { field.visibleSnapshot(of: target).selection == selection }
   }
 
   private func waitUntilWritten(in target: InsertionTargetID, _ isWritten: (String) -> Bool) async
     -> Bool
   {
-    await poll { field.snapshot(of: target).value.map(isWritten) ?? false }
+    await poll { field.visibleSnapshot(of: target).value.map(isWritten) ?? false }
   }
 
   private func poll(_ condition: () -> Bool) async -> Bool {

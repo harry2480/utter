@@ -177,6 +177,27 @@ final class RealtimeDirectWriterTests {
     #expect(writer.completion == .finished)
   }
 
+  @Test("AC-15: 空の行に見えない文字を置く入力欄（Discord）でも、最後まで書き込み、訂正も取り消しもできる", arguments: ["", "一行目\n"])
+  func writesIntoFieldsMarkingEmptyLines(before: String) async throws {
+    field.value = before + "\u{FEFF}\n"
+    field.selection = FieldSnapshot.Selection(location: before.utf16.count + 1, length: 0)
+    field.marksEmptyLines = true
+    let writer = try startedPasting()
+
+    send([.partial("今日は言い")], to: writer)
+    await writer.settle()
+    #expect(field.value == before + "今日は言い")
+    send([.partial("今日は良い天気"), .completed("今日は良い天気です。")], to: writer)
+    await writer.settle()
+
+    #expect(field.value == before + "今日は良い天気です。")
+    #expect(writer.completion == .finished)
+    #expect(log.previews.isEmpty)
+    #expect(writer.undo() == .reverting)
+    await writer.settle()
+    #expect(!field.value.contains("今日"))
+  }
+
   @Test("AC-15: 一度反映されないと分かったアプリでは、次のセッションから待たずに貼り付ける")
   func remembersAppsThatNeedPaste() async throws {
     let writer = try startedPasting()

@@ -18,3 +18,61 @@ protocol RealtimeDirectFieldAccess: InsertionFieldAccess {
   /// 選択範囲を変える（UTF-16）。変えられたら `true`。反映は読み戻して確かめる
   func select(_ range: FieldSnapshot.Selection, in target: InsertionTargetID) -> Bool
 }
+
+/// 空の行に入る見えない文字（U+FEFF）を除いた読み書き。
+///
+/// Discord などの書式付きの入力欄は、空の行に U+FEFF を1つ置いてカーソルをその後ろに置き、文字が入ると取り除く。
+/// そのまま比べると、書き込みが反映されても値と位置が記録と合わないため、除いた値と位置で照合し、選ぶときに元の位置へ戻す。
+extension RealtimeDirectFieldAccess {
+  func visibleSnapshot(of target: InsertionTargetID) -> FieldSnapshot {
+    let snapshot = snapshot(of: target)
+    guard let value = snapshot.value, value.utf16.contains(Self.filler) else { return snapshot }
+    let units = Array(value.utf16)
+    func visible(_ offset: Int) -> Int {
+      offset - units.prefix(max(offset, 0)).count { $0 == Self.filler }
+    }
+    return FieldSnapshot(
+      value: String(decoding: units.filter { $0 != Self.filler }, as: UTF16.self),
+      selection: snapshot.selection.map {
+        let start = visible($0.location)
+        return FieldSnapshot.Selection(
+          location: start, length: visible($0.location + $0.length) - start)
+      })
+  }
+
+  /// `visibleSnapshot(of:)` の位置の範囲を選ぶ
+  func selectVisible(_ range: FieldSnapshot.Selection, in target: InsertionTargetID) -> Bool {
+    select(fieldRange(range, in: target), in: target)
+  }
+
+  /// `visibleSnapshot(of:)` の位置の範囲を置き換える
+  func replaceVisible(
+    _ range: UTF16TextRange, with replacement: String, caretLocation: Int,
+    in target: InsertionTargetID
+  ) -> InsertionResponse {
+    let actual = fieldRange(
+      FieldSnapshot.Selection(location: range.location, length: range.length), in: target)
+    guard let actualRange = UTF16TextRange(location: actual.location, length: actual.length) else {
+      return .rejectedBeforeSend
+    }
+    return replace(
+      actualRange, with: replacement,
+      caretLocation: caretLocation + actual.location - range.location, in: target)
+  }
+
+  private static var filler: UInt16 { 0xFEFF }
+
+  /// 見えない文字を除いた位置の範囲を、入力欄の位置に戻す。始まりは見えない文字の後ろに置く（カーソルが置かれる位置）
+  private func fieldRange(_ range: FieldSnapshot.Selection, in target: InsertionTargetID)
+    -> FieldSnapshot.Selection
+  {
+    guard let units = value(of: target).map({ Array($0.utf16) }), units.contains(Self.filler)
+    else { return range }
+    let visible = units.indices.filter { units[$0] != Self.filler }
+    let start = range.location < visible.count ? visible[range.location] : units.count
+    guard range.length > 0 else { return FieldSnapshot.Selection(location: start, length: 0) }
+    let last = range.location + range.length - 1
+    let end = last < visible.count ? visible[last] + 1 : units.count
+    return FieldSnapshot.Selection(location: start, length: end - start)
+  }
+}
