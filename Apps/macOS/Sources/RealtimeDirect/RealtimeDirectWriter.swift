@@ -97,6 +97,12 @@ final class RealtimeDirectWriter {
   private var app: String?
   /// 順に書き込む処理。反映を確かめる間と、貼り付けの間だけある
   private var queue: Task<Void, Never>?
+  /// `queue` が認識の途中経過・確定を書き込んでいるか（取り消しの処理なら `false`）
+  private var isDraining = false
+  /// 始めたセッション。認識が終わった後も、残っている貼り付けをキャンセルできるように持つ
+  private var sessionID: SessionID?
+  /// 送った AX の書き込みが反映されないまま、貼り付けに切り替えたか。後から反映されたら二重に入れないようにする（INS-03）
+  private var hasAbandonedWrite = false
   /// 次に書き込む確定テキスト全体。待つ間に新しい確定が届いたら置き換える
   private var queuedText: String?
   /// 認識が終わったときの確定テキスト全体。`queue` が書き終えたら締める
@@ -155,6 +161,8 @@ final class RealtimeDirectWriter {
     session = nil
     sentWrite = false
     usesPaste = false
+    hasAbandonedWrite = false
+    self.sessionID = nil
     app = nil
     isCancelled = false
     resetLanding()
@@ -187,6 +195,7 @@ final class RealtimeDirectWriter {
     app = focused?.app
     usesPaste = canPaste && pasteApps.contains(app)
     filter.begin(sessionID)
+    self.sessionID = sessionID
     return nil
   }
 
@@ -229,7 +238,9 @@ final class RealtimeDirectWriter {
   /// セッションをキャンセルし、書き込んだテキストを取り除く。別のセッションなら何もせず `nil` を返す。
   @discardableResult
   func cancel(_ sessionID: SessionID) -> RealtimeDirectUndoOutcome? {
-    guard filter.cancel(sessionID) else { return nil }
+    // 認識が終わっていても、書き込みが残っている間は受け付ける
+    let isPending = isDraining && self.sessionID == sessionID
+    guard filter.cancel(sessionID) || isPending else { return nil }
     if usesPaste, queue != nil {
       // 送った貼り付けとクリップボードの復元を終えてから取り除く
       queuedText = nil
@@ -272,7 +283,11 @@ final class RealtimeDirectWriter {
       if usesPaste, let paster {
         let reverted = session
         queue = Task {
-          _ = await apply(edit, of: reverted, with: paster)
+          // 照合してからここまでに利用者が編集していたら、古い範囲を消さないよう入力欄に触れない
+          let current = observe(inspector.focusedTarget()?.id)
+          if current.target == observation.target, current.value == observation.value {
+            _ = await apply(edit, of: reverted, with: paster)
+          }
           queue = nil
         }
         return .reverting
@@ -299,6 +314,7 @@ final class RealtimeDirectWriter {
     queuedText = text
     if queue == nil {
       let current = generation
+      isDraining = true
       queue = Task { await drain(current) }
     }
   }
@@ -322,7 +338,12 @@ final class RealtimeDirectWriter {
         write(text)
       }
     }
+    // 切り替える前の書き込みが遅れて反映されていないかを、締める前に確かめる
+    if usesPaste {
+      noteLateLanding()
+    }
     queue = nil
+    isDraining = false
     if isCancelled {
       isCancelled = false
       undo()
@@ -344,6 +365,7 @@ final class RealtimeDirectWriter {
         usesPaste = true
         pasteApps.insert(app)
         AppLog.session.notice("Realtime Direct: 書き込みが反映されないため、貼り付けに切り替えます")
+        hasAbandonedWrite = sentWrite
         sentWrite = false
         unlandedSince = nil
         self.session?.discardWrites()
@@ -494,16 +516,21 @@ final class RealtimeDirectWriter {
   /// 後で利用者が送信して元の値に戻っても、反映されなかったと取り違えない（INS-03）。
   /// フォーカスが外れているなどで読めないときは決めない
   private func noteLateLanding() {
-    guard unlandedSince != nil, let session, inspector.focusedTarget()?.id == session.target,
-      !isUntouched(session)
+    guard unlandedSince != nil || hasAbandonedWrite, let session,
+      inspector.focusedTarget()?.id == session.target, !isUntouched(session)
     else { return }
     unlandedSince = nil
+    if hasAbandonedWrite {
+      hasAbandonedWrite = false
+      sentWrite = true
+    }
   }
 
   private func resetLanding() {
     unlandedSince = nil
     unsettledText = nil
     queue = nil
+    isDraining = false
     queuedText = nil
     endingText = nil
     generation += 1

@@ -93,6 +93,19 @@ final class RealtimeDirectWriterTests {
     return writer
   }
 
+  /// 待つたびに `condition`（経過した時間を渡す）を確かめ、初めて満たしたときに `action` を行う
+  private func runOnSleep(
+    when condition: @escaping (Duration) -> Bool, perform action: @escaping () -> Void
+  ) {
+    clock.onSleep = { [self] in
+      if condition(clock.now) {
+        action()
+      } else {
+        runOnSleep(when: condition, perform: action)
+      }
+    }
+  }
+
   /// 順序番号を振ってイベントを渡す
   private func send(
     _ kinds: [RecognitionEvent.Kind], to writer: RealtimeDirectWriter, session: SessionID? = nil
@@ -403,6 +416,64 @@ final class RealtimeDirectWriterTests {
     #expect(restart == .unavailable([.fieldUnreadable]))
     #expect(field.value == "メモ: ")
     #expect(log.previews.isEmpty)
+  }
+
+  @Test("AC-15, REC-01: 認識が終わった後、貼り付ける前にキャンセルしたら貼り付けない")
+  func cancelAfterCompletionStopsPendingPaste() async throws {
+    let writer = try startedPasting()
+    send([.completed("こんにちは。")], to: writer)
+    runOnSleep(when: { $0 > .zero }, perform: { [session] in writer.cancel(session) })
+    await writer.settle()
+    await writer.settle()
+
+    #expect(!log.events.contains(.commandV))
+    #expect(field.value == "メモ: ")
+    #expect(log.previews.isEmpty)
+  }
+
+  @Test("AC-15, REC-01: 認識が終わった後、貼り付けを送ってからキャンセルしたら、終えてから取り除く")
+  func cancelAfterCompletionRevertsSentPaste() async throws {
+    let writer = try startedPasting()
+    send([.completed("こんにちは。")], to: writer)
+    runOnSleep(
+      when: { [log] _ in log.events.contains(.commandV) },
+      perform: { [session] in writer.cancel(session) })
+    await writer.settle()
+    await writer.settle()
+
+    #expect(log.events.contains(.deleteKey))
+    #expect(field.value == "メモ: ")
+    #expect(log.previews.isEmpty)
+  }
+
+  @Test("AC-15: 取り消しを始める前に利用者が書き込んだ範囲を編集したら、入力欄に触れない")
+  func undoDoesNotDeleteEditedText() async throws {
+    let writer = try startedPasting()
+    send([.completed("こんにちは。")], to: writer)
+    await writer.settle()
+
+    #expect(writer.undo() == .reverting)
+    field.value = "メモ: こXんにちは。"
+    await writer.settle()
+
+    #expect(field.value == "メモ: こXんにちは。")
+    #expect(!log.events.contains(.deleteKey))
+  }
+
+  @Test("AC-15, INS-03: 貼り付けに切り替えた後で AX の書き込みが遅れて反映されたら、一括の挿入をせず全体をプレビューに出す")
+  func previewsWhenWriteLandsAfterSwitching() async throws {
+    let writer = try startedPasting()
+    send([.confirmed("こんにちは。")], to: writer)
+    runOnSleep(
+      when: { $0 > InsertionTiming().readBackTimeout },
+      perform: { [field] in field.value = "メモ: こんにちは。" })
+    await writer.settle()
+    send([.completed("こんにちは。今日は")], to: writer)
+    await writer.settle()
+
+    #expect(!log.events.contains(.commandV))
+    #expect(writer.completion == .stoppedAfterWriting(.fieldChanged))
+    #expect(log.previews.count == 1)
   }
 
   @Test("INS-03: Electron 製のアプリへは、改行を含む文を貼り付けない")
