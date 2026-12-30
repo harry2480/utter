@@ -21,4 +21,6 @@ case .inspect(let delay):
   exit(Probe.inspect(delay: delay))
 case .run(let options):
   exit(Probe.run(options))
+case .stream(let options):
+  exit(Stream.run(options))
 }
