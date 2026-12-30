@@ -474,6 +474,39 @@ final class RealtimeDirectWriterTests {
     #expect(!log.events.contains(.commandV))
   }
 
+  @Test("AC-15, INS-03: 書き込みをやめた後に遅れて反映され、利用者が送信して空に戻っても、反映されなかったとは扱わない")
+  func keepsWritesLandedAfterStop() async throws {
+    let writer = try started()
+    field.axBehavior = .ignored
+    send([.partial("こん"), .partial("こんにちは")], to: writer)
+    field.value = "メモ: こん"
+    send([.partial("こんにちは。今日")], to: writer)
+    field.value = "メモ: "
+    send([.completed("こんにちは。今日は")], to: writer)
+
+    await writer.settle()
+
+    #expect(writer.completion == .stoppedAfterWriting(.fieldChanged))
+    #expect(log.previews.count == 1)
+  }
+
+  @Test("AC-15, INS-05: 書き込みをやめた後にフォーカスが一時的に外れただけなら、反映されたとは扱わない")
+  func ignoresFocusLossAfterStop() async throws {
+    let writer = try started()
+    field.axBehavior = .ignored
+    send([.partial("こん"), .partial("こんにちは")], to: writer)
+    let targets = inspector.targets
+    inspector.targets = [nil]
+    send([.partial("こんにちは。今日")], to: writer)
+    inspector.targets = targets
+    send([.completed("こんにちは。今日は")], to: writer)
+
+    await writer.settle()
+
+    #expect(writer.completion == .stoppedBeforeWriting(.fieldChanged))
+    #expect(log.previews.isEmpty)
+  }
+
   @Test("AC-15: 完了の確定テキストが空なら、書き込んだ確定済みチャンクを消さない")
   func keepsWrittenTextOnEmptyCompletion() throws {
     let writer = try started()

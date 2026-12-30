@@ -66,14 +66,15 @@ struct SessionRealtimeDirectTests {
   }
 
   private func writer(
-    exclusions: RealtimeDirectExclusions = .known, excludedApps: Set<String> = []
+    exclusions: RealtimeDirectExclusions = .known, excludedApps: Set<String> = [],
+    clock: StubClock? = nil
   ) -> RealtimeDirectWriter {
     RealtimeDirectWriter(
       inspector: inspector,
       field: StubFieldAccess(field: field, target: Self.fieldID, log: log),
       preview: StubPreview(log: log),
       exclusions: exclusions,
-      clock: StubClock(log: InsertionLog()),
+      clock: clock ?? StubClock(log: InsertionLog()),
       sensitivePolicy: { SensitiveInputPolicy(excludedApps: excludedApps) })
   }
 
@@ -310,6 +311,30 @@ struct SessionRealtimeDirectTests {
     #expect(inserter.inserted.map(\.text) == ["こんにちは。"])
     #expect(!session.canUndoRealtimeDirect)
     #expect(showedNotice("入力欄の変更などを検知したため、「話しながら入れる」をやめて停止後にまとめて入力します"))
+  }
+
+  @Test("AC-15, REC-01: 反映を待つ間にキャンセルしたら、遅れて反映されてもプレビューに出さず、一括挿入もしない")
+  func cancelWhileSettlingInsertsNothing() async {
+    let writerClock = StubClock(log: InsertionLog())
+    let session = coordinator(writer: writer(clock: writerClock))
+    field.axBehavior = .ignored
+    await start(session)
+    var cancelled = false
+    writerClock.onSleep = { [field] in
+      session.cancel()
+      field.value = "メモ: こんにちは。"
+      cancelled = true
+    }
+
+    recognizer.send(.confirmed("こんにちは。"), to: 0)
+    session.toggle()
+    recognizer.send(.completed("こんにちは。"), to: 0)
+    #expect(await eventually { cancelled })
+    for _ in 0..<20 { await Task.yield() }
+
+    #expect(session.phase == .idle)
+    #expect(log.previews.isEmpty)
+    #expect(inserter.inserted.isEmpty)
   }
 
   @Test("AC-15, AC-09, AI-08, AC-28: 書き込んだ後に範囲外を編集されたら書き込みを残し、全体をプレビューに出して一括挿入せず、音声入力を記録しない")
