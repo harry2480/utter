@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import UtterAI
+import UtterCore
 import UtterPersistence
 
 struct CloudCostBridgeTests {
@@ -122,6 +123,43 @@ struct CloudCostBridgeTests {
     #expect(throws: CloudCostBridge.Unavailable.priceTableIncomplete) {
       try self.configuration(AppSettings())
     }
+  }
+
+  @Test("AI-05: 更新日だけがあって単価が1つもないときも、表示では推定費用を出さず、送信は許す")
+  func priceTableWithoutPricesIsIncompleteOnlyForDisplay() throws {
+    var settings = try settings()
+    settings.monthlyBudget = nil
+    settings.priceTable = PriceTableSetting(
+      currencyCode: "USD", updatedOn: CalendarDay(year: 2026, month: 10, day: 1), prices: [])
+    #expect(throws: CloudCostBridge.Unavailable.priceTableIncomplete) {
+      try configuration(settings)
+    }
+    #expect(try configuration(settings, sending: true).budget.isUnlimited)
+  }
+
+  @Test("AI-05: 今月に単価なしの送信があれば、推定費用に含まない分があると分かる", arguments: [true, false])
+  func summaryTellsUnpricedUsage(isPriced: Bool) throws {
+    let database = try UtterDatabase.inMemory()
+    let configuration = try configuration(try settings())
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+    let date = try #require(
+      calendar.date(from: DateComponents(year: 2026, month: 10, day: 5)))
+    try UsageEventStore(database: database).record(
+      UsageEvent(
+        occurredAt: date, purpose: .translation, destination: .claude, model: "m",
+        inputTokens: 10, outputTokens: 5,
+        estimatedCost: isPriced
+          ? .init(
+            amount: 1, currencyCode: "USD",
+            priceTableUpdatedOn: try #require(UsageDate(year: 2026, month: 10, day: 1))) : nil,
+        outcome: .succeeded),
+      calendar: calendar)
+
+    let summary = try CloudCostBridge.estimatedCostSummary(
+      configuration: configuration, usageStore: MonthlyUsageStore(database: database))
+
+    #expect(summary.excludesUnpricedUsage == !isPriced)
   }
 
   @Test("AI-05: 円の予算はレートでドルに直し、多めに許さないよう切り捨てる")

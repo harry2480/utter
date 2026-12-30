@@ -68,6 +68,25 @@ public struct UsageEventStore: Sendable {
     UsageEventTotal.totals(of: try records(from: start, through: end), by: grouping)
   }
 
+  /// `month` に、単価がなく推定費用を出せなかった送信があるか。条件は `UsageStatisticsReport.isUnpriced` と同じ
+  public func hasUnpricedEvents(in month: UsageMonth) throws -> Bool {
+    try database.writer.read { db in
+      try Bool.fetchOne(
+        db,
+        sql: """
+          SELECT EXISTS (
+            SELECT 1 FROM usageEvent
+            WHERE monthIndex = ? AND purpose <> ? AND destination <> ? AND costAmount IS NULL
+              AND COALESCE(inputTokens, outputTokens, audioSeconds) IS NOT NULL
+          )
+          """,
+        arguments: [
+          month.index, UsageEvent.Purpose.dictation.rawValue,
+          UsageEvent.Destination.chatGPTSignIn.rawValue,
+        ]) ?? false
+    }
+  }
+
   /// `date` の月（`calendar` で区切る）を含めて `retainedMonths` か月より古い記録を消す
   public func removeExpired(asOf date: Date, calendar: Calendar) throws {
     let components = calendar.dateComponents([.year, .month], from: date)

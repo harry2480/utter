@@ -21,7 +21,7 @@ enum CloudCostBridge {
   enum Unavailable: Error, Hashable, Sendable {
     /// 円の月次予算をドルに直すレートを、まだ取れていない
     case exchangeRateUnavailable
-    /// 単価表の通貨か更新日が未設定
+    /// 単価表の通貨か更新日が未設定、または単価が1つもない
     case priceTableIncomplete
     /// 予算と単価表の通貨が異なる（為替換算はしない）
     case currencyMismatch
@@ -42,7 +42,7 @@ enum CloudCostBridge {
 
   /// 設定と現在時刻から、今月の予算判定に使う値を作る。
   ///
-  /// - Parameter sending: 送信の判定に使うか。月次予算も単価表もないとき、送信では空のドルの単価表で上限なしにして送る
+  /// - Parameter sending: 送信の判定に使うか。月次予算も単価もないとき、送信では空のドルの単価表で上限なしにして送る
   ///   （AI-04）。表示では推定費用を 0 として出さないよう `priceTableIncomplete` を投げる
   static func configuration(
     for settings: AppSettings, at date: Date, in calendar: Calendar, sending: Bool = false
@@ -60,6 +60,8 @@ enum CloudCostBridge {
     }
     let budget = try budget(from: settings, priceCurrency: priceTable.currency)
     guard budget.currency == priceTable.currency else { throw .currencyMismatch }
+    // 更新日だけで単価が1つもない表では、表示する推定費用を出せない
+    guard sending || !priceTable.prices.isEmpty else { throw .priceTableIncomplete }
     let components = calendar.dateComponents([.year, .month], from: date)
     guard let year = components.year, let monthNumber = components.month,
       let month = try? YearMonth(year: year, month: monthNumber),
@@ -157,7 +159,8 @@ enum CloudCostBridge {
     let ledger = try ledger(currency: currency, entries: entries)
     return try EstimatedCostSummary(
       month: configuration.month, budget: configuration.budget, ledger: ledger,
-      priceTable: configuration.priceTable)
+      priceTable: configuration.priceTable,
+      excludesUnpricedUsage: try usageStore.excludesUnpricedUsage(in: configuration.usageMonth))
   }
 
   /// 送信前の予算判定と推定費用の記録を行う `BudgetGuard` を、保存済みの累計から作る（AI-04, AI-05）。

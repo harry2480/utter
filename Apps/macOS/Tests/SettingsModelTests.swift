@@ -446,7 +446,10 @@ struct SettingsModelTests {
 
   @Test("AI-05: 円で保存した予算を、取ったレートでドルに直して推定費用の表示に使う")
   func savedBudgetIsUsedForCost() async throws {
-    try store.save(AppSettings(yenPerDollar: 150))
+    var settings = try costSettings()
+    settings.monthlyBudget = nil
+    settings.yenPerDollar = 150
+    try store.save(settings)
     let model = makeModel()
     model.form.budgetLimit = "3000"
     model.form.priceUpdatedOn = CalendarDay(year: 2026, month: 10, day: 20)

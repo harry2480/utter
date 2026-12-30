@@ -52,11 +52,12 @@ public actor BudgetGuard {
     let result = budget.decide(
       model: model, expectedUsage: expectedUsage, estimator: estimator, ledger: ledger, in: month,
       reserved: reserved)
-    guard result.decision == .allowed, let pending = result.pending else {
+    guard result.decision == .allowed else {
       throw result.decision.providerError
     }
     let reservation = BudgetReservation(
-      id: UUID(), model: model, month: month, amount: pending.amount)
+      id: UUID(), model: model, month: month, amount: result.pending?.amount ?? 0,
+      isPriced: result.pending != nil)
     reservations[reservation.id] = reservation
     return reservation
   }
@@ -64,6 +65,7 @@ public actor BudgetGuard {
   /// 送信後に予約を確定し、推定費用を台帳に記録する。
   ///
   /// 実際の使用量がわからない、または推定できない（数値で表せない額を含む）場合は、課金されている可能性があるため予約した見込み費用を記録する。
+  /// 上限なしで単価がなく、見込み費用も実際の費用も推定できない場合は、0 と区別するため記録しない。
   /// 確定済み・取り消し済みの予約や、別の `BudgetGuard` の予約は何もしない。
   ///
   /// - Returns: 台帳に記録した推定費用と計上した月。記録しなかった場合は `nil`。記録した場合は `onRecord` にも同じ値を渡す
@@ -81,6 +83,7 @@ public actor BudgetGuard {
     {
       amount = cost.amount
     } else {
+      guard reservation.isPriced else { return nil }
       amount = reservation.amount
     }
     // 予約時に通貨の一致を確認済みのため、記録は失敗しない。
@@ -159,8 +162,10 @@ public struct BudgetReservation: Hashable, Sendable {
   let id: UUID
   public let model: String
   public let month: YearMonth
-  /// 予約した見込みの推定費用
+  /// 予約した見込みの推定費用。推定できなければ（`isPriced` が `false`）0
   public let amount: Decimal
+  /// 見込み費用を単価表から推定できたか。上限なしで単価がないモデルへ送るときだけ `false`
+  let isPriced: Bool
 }
 
 /// `BudgetGuard.settle` が台帳に記録した推定費用と、計上した月（AI-05）。
