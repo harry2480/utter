@@ -91,7 +91,7 @@ final class RealtimeDirectPaster {
     let sentEnd = FieldSnapshot.Selection(
       location: edit.range.location + edit.replacement.utf16.count, length: 0)
     let isUntouched = await poll {
-      let current = field.snapshot(of: target)
+      let current = field.visibleSnapshot(of: target)
       return current.selection == sentEnd && current.value.map(isWritten) == true
     }
     guard isUntouched, isStillTargeting() else { return .landed }
