@@ -497,6 +497,11 @@ final class SessionCoordinator {
       "音声認識を終えました: 文字数=\(text.count, privacy: .public) 認識し直し=\(recognizesAgain, privacy: .public)"
     )
     // Realtime Direct で書き込んだら、整形・一括挿入をしない。何も書き込まないうちにやめたら Instant と同じく続ける
+    // 書き込みが反映されたかわからなければ、待って確かめる
+    if writesDirectly {
+      await realtimeDirect?.settle()
+      guard isActive(session), machine.phase == .recognizing else { return }
+    }
     let directCompletion = writesDirectly ? realtimeDirect?.completion : nil
     if case .stoppedBeforeWriting = directCompletion {
       hud.recordRealtimeDirectFallback(.stoppedBeforeWriting, for: session)

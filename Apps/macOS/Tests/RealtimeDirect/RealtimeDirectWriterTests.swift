@@ -41,10 +41,12 @@ final class RealtimeDirectWriterTests {
   let field = FakeTextField(value: "メモ: ")
   let inspector: StubInspector
   let fieldAccess: StubFieldAccess
+  let clock: StubClock
   let session = SessionID()
   private var sequence: UInt64 = 0
 
   init() {
+    clock = StubClock(log: log)
     inspector = StubInspector(targets: [Self.target(Self.recorded)], recorded: Self.recorded)
     fieldAccess = StubFieldAccess(field: field, target: Self.recorded, log: log)
   }
@@ -60,7 +62,8 @@ final class RealtimeDirectWriterTests {
   {
     RealtimeDirectWriter(
       inspector: inspector, field: fieldAccess, preview: StubPreview(log: log),
-      exclusions: exclusions, policy: InsertionPolicy(profiles: KnownTerminalApps.profiles))
+      exclusions: exclusions, policy: InsertionPolicy(profiles: KnownTerminalApps.profiles),
+      clock: clock)
   }
 
   /// 始めて、使えることを確かめる
@@ -171,6 +174,99 @@ final class RealtimeDirectWriterTests {
       log.previews == [
         .preview("こんにちは。今日は", .realtimeDirectStopped(.fieldChanged, wroteText: true))
       ])
+  }
+
+  // MARK: - 反映されない書き込み（INS-05）
+
+  @Test("AC-15, INS-05: 書き込みが一度も反映されなければ、待って確かめてから一括の挿入を呼び出し側に任せる")
+  func leavesUnlandedWritesToCaller() async throws {
+    let writer = try started()
+    field.axBehavior = .ignored
+    send([.confirmed("こんにちは。"), .completed("こんにちは。今日は")], to: writer)
+
+    await writer.settle()
+
+    #expect(clock.now == InsertionTiming().readBackTimeout)
+    #expect(writer.completion == .stoppedBeforeWriting(.fieldChanged))
+    #expect(field.value == "メモ: ")
+    #expect(log.previews.isEmpty)
+  }
+
+  @Test("AC-15, INS-05: 送ってから十分な時間が過ぎていれば、待たずに決める")
+  func settlesWithoutWaitingAfterTimeout() async throws {
+    let writer = try started()
+    field.axBehavior = .ignored
+    send([.confirmed("こんにちは。")], to: writer)
+    clock.advance(by: .seconds(5))
+    send([.completed("こんにちは。")], to: writer)
+
+    await writer.settle()
+
+    #expect(clock.now == .seconds(5))
+    #expect(writer.completion == .stoppedBeforeWriting(.fieldChanged))
+  }
+
+  @Test("AC-15, INS-03: 待つ間に遅れて反映されたら、二重に入れないよう全体をプレビューに出す")
+  func previewsWhenWriteLandsLate() async throws {
+    let writer = try started()
+    field.axBehavior = .ignored
+    send([.completed("こんにちは。")], to: writer)
+    clock.onSleep = { [field] in field.value = "メモ: こんにちは。" }
+
+    await writer.settle()
+
+    #expect(writer.completion == .stoppedAfterWriting(.fieldChanged))
+    #expect(
+      log.previews == [
+        .preview("こんにちは。", .realtimeDirectStopped(.fieldChanged, wroteText: true))
+      ])
+  }
+
+  @Test("AC-15, INS-03: 反映された後に利用者が消して元の値に戻っても、反映されなかったとは扱わない")
+  func keepsLandedWritesEvenIfReverted() async throws {
+    let writer = try started()
+    send([.confirmed("こんにちは。")], to: writer)
+    field.value = "メモ: "
+    field.selection = FieldSnapshot.Selection(location: 4, length: 0)
+    send([.completed("こんにちは。")], to: writer)
+
+    await writer.settle()
+
+    #expect(writer.completion == .stoppedAfterWriting(.fieldChanged))
+    #expect(log.previews.count == 1)
+  }
+
+  @Test("AC-15, INS-03: 書き込みをやめた後に遅れて反映され、利用者が送信して空に戻っても、反映されなかったとは扱わない")
+  func keepsWritesLandedAfterStop() async throws {
+    let writer = try started()
+    field.axBehavior = .ignored
+    send([.partial("こん"), .partial("こんにちは")], to: writer)
+    field.value = "メモ: こん"
+    send([.partial("こんにちは。今日")], to: writer)
+    field.value = "メモ: "
+    send([.completed("こんにちは。今日は")], to: writer)
+
+    await writer.settle()
+
+    #expect(writer.completion == .stoppedAfterWriting(.fieldChanged))
+    #expect(log.previews.count == 1)
+  }
+
+  @Test("AC-15, INS-05: 書き込みをやめた後にフォーカスが一時的に外れただけなら、反映されたとは扱わない")
+  func ignoresFocusLossAfterStop() async throws {
+    let writer = try started()
+    field.axBehavior = .ignored
+    send([.partial("こん"), .partial("こんにちは")], to: writer)
+    let targets = inspector.targets
+    inspector.targets = [nil]
+    send([.partial("こんにちは。今日")], to: writer)
+    inspector.targets = targets
+    send([.completed("こんにちは。今日は")], to: writer)
+
+    await writer.settle()
+
+    #expect(writer.completion == .stoppedBeforeWriting(.fieldChanged))
+    #expect(log.previews.isEmpty)
   }
 
   @Test("AC-15: 完了の確定テキストが空なら、書き込んだ確定済みチャンクを消さない")
