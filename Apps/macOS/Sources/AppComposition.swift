@@ -30,7 +30,7 @@ import UtterText
 /// 端末の状態（メモリ圧迫・低電力モード・電源）は起動から終了まで監視し、STT Worker へ送る（`DeviceResourceMonitoring`, 6章, AC-11）。
 /// 入力モードが Realtime Direct（AC-15, 実験機能・MVP 外。既定は Instant）のセッションは、
 /// 挿入と同じ `AccessibilityInsertionTarget` を使う `RealtimeDirectWriter` で確定済みチャンクを書き込む。
-/// 許可リスト（`RealtimeDirectAllowlist.launchConfigured()`）にないアプリでは使わない。
+/// 使えるかは入力欄ごとに自動で判定し、除外リスト（`RealtimeDirectExclusions.known`）のアプリでは使わない。
 /// Edit Mode（AC-14）は録音のセッションと同じ録音・STT Worker・API キー・データベースを使い、`EditModeController` で
 /// 録音のセッションと1つずつ調停する。Edit Mode のショートカットは録音とは別のキーで、未割り当て（既定）なら何も登録しない。
 @MainActor

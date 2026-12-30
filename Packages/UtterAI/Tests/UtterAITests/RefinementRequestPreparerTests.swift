@@ -53,6 +53,46 @@ struct RefinementRequestPreparerTests {
     #expect(request.termReadings == ["畔崎": "くろさき"])
   }
 
+  @Test("TXT-06: カタカナの製品名は整形の前に正式な表記にし、Raw と置換ルールの結果は変えない")
+  func convertsProductNames() throws {
+    let transcript = "クラウドフレアとバーセル"
+    let preparer = RefinementRequestPreparer(dictionary: nil)
+    #expect(preparer.prepare(transcript: transcript, mode: .natural).text == "CloudflareとVercel")
+    #expect(preparer.prepare(transcript: transcript, mode: .raw).text == transcript)
+
+    let dictionary = try UserDictionary(
+      rules: [ReplacementRule(pattern: "うちの基盤", replacement: "クラウドフレア")])
+    #expect(
+      RefinementRequestPreparer(dictionary: dictionary)
+        .prepare(transcript: "うちの基盤とバーセル", mode: .natural).text == "クラウドフレアとVercel")
+  }
+
+  @Test(
+    "TXT-05, TXT-06: 製品名を直しても、隣の普通の語を記号にせず、保護対象にもしない",
+    arguments: [
+      ("今日はノーション どっと疲れた", "今日はNotion どっと疲れた"),
+      ("スラック プラス ノーションで月額いくら", "Slack プラス Notionで月額いくら"),
+    ])
+  func productNamesDoNotTriggerSymbols(_ spoken: String, _ expected: String) {
+    let request = RefinementRequestPreparer(dictionary: nil)
+      .prepare(transcript: spoken, mode: .natural)
+    #expect(request.text == expected)
+    #expect(request.protectedTerms.isEmpty)
+  }
+
+  @Test("TXT-03, TXT-06: 製品名の変換は、辞書の読みと、記号の変換のオフに従う")
+  func productNamesFollowDictionaryAndSettings() throws {
+    let dictionary = try UserDictionary(terms: [DictionaryTerm("馬瀬る", reading: "ばーせる")])
+    #expect(
+      RefinementRequestPreparer(dictionary: dictionary)
+        .prepare(transcript: "バーセルとスラック", mode: .natural).text == "バーセルとSlack")
+    var settings = SpokenSymbolSettings()
+    settings.isEnabled = false
+    #expect(
+      RefinementRequestPreparer(dictionary: nil, spokenSymbols: settings)
+        .prepare(transcript: "バーセル", mode: .natural).text == "バーセル")
+  }
+
   @Test("CTX-02, AC-07: 利用者のアプリ別上書きが既定の対応表に優先する")
   func overrideTakesPrecedence() throws {
     let preparer = try makePreparer(overrides: [slackBundleID: .polite])

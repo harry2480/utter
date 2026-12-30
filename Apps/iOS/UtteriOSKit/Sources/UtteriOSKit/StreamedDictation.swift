@@ -16,6 +16,9 @@ struct StreamedDictation {
   private var confirmed = ""
 
   init(preparer: RefinementRequestPreparer, refiner: any LocalRefiner, mode: RefinementMode) {
+    // 部分の境目が会社名などの途中に来ると（「東京」「エレクトロン」）判定を誤り、後から直せないため、製品名は変えない（TXT-06）
+    var preparer = preparer
+    preparer.convertsProductNames = false
     self.preparer = preparer
     self.refiner = refiner
     self.mode = mode

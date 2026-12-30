@@ -5,7 +5,7 @@
 /// 1. 「ドット」の直後（段階1）: 読みが2文字以上なら小文字にする（ドットジーエス → ドットgs → 記号の変換で `.gs`）。
 ///    1文字（ドットシー）は「ドット」の直前（空白を除く）が英数字のときだけ変える（main ドットシー → `main.c`）
 /// 2. 「ドット」の後でない部分（段階2）: 読みが3文字以上なら大文字にする（エーダブリューエス → `AWS`）。
-///    2文字だけの並び（エーアイ）、同じ読みの繰り返し（ピーピーピー、オーケーオーケー）、表の `keptWords` は変えない
+///    2文字だけの並び（エーアイ。表の `shortWords` は除く）、同じ読みの繰り返し（ピーピーピー、オーケーオーケー）、表の `keptWords` は変えない
 ///
 /// かたまりの前に空白を挟んで「ドット」「どっと」があるときは、かたまりの先頭も「ドット」の直後とみなす（ドット ジーエス）。
 /// 記号の変換でその「ドット」が `.` にならない形は拡張子の起点にせず、かたまり全体を変えない。
@@ -171,13 +171,25 @@ extension SpokenLetterConverter {
         replacements.append(
           Replacement(range: segment.range, letters: String(letters).lowercased()))
       } else {
-        guard letters.count >= 3, !Self.isRepetition(letters),
-          !SpokenLetterTable.keptWords.contains(String(characters[segment.range]))
+        let word = String(characters[segment.range])
+        guard letters.count >= 3 || isShortWord(segment.range, in: characters),
+          !Self.isRepetition(letters),
+          !SpokenLetterTable.keptWords.contains(word)
         else { return [] }
         replacements.append(Replacement(range: segment.range, letters: String(letters)))
       }
     }
     return replacements
+  }
+
+  /// 2文字でも英字にする略語か。人名・会社名（ユーアイさん）と、空白で切れた製品名の一部（スイフト ユーアイ）は除く
+  private func isShortWord(_ range: Range<Int>, in characters: [Character]) -> Bool {
+    let before = String(characters[..<range.lowerBound])
+    let after = String(characters[range.upperBound...])
+    let previousWord = before.trimmingCharacters(in: .whitespaces)
+    return SpokenLetterTable.shortWords.contains(String(characters[range]))
+      && !previousWord.hasSuffix("スイフト") && !before.hasSuffix("会社")
+      && !["さん", "様", "株式会社", "合同会社", "有限会社"].contains(where: after.hasPrefix)
   }
 
   /// かたまりの前（空白を除く）の「ドット」

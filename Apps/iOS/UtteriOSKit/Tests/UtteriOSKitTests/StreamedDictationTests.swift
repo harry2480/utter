@@ -50,6 +50,14 @@ struct StreamedDictationTests {
     return model
   }
 
+  @Test("iOS-13, TXT-06: 前後の語がそろわない部分ごとの処理では、製品名を変えない")
+  func keepsProductNamesInChunks() {
+    var dictation = dictation()
+    dictation.append(confirmed: "東京")
+    dictation.append(confirmed: "エレクトロンの株価")
+    #expect(dictation.text == "東京エレクトロンの株価")
+  }
+
   @Test("iOS-13: 確定した部分ごとにフィラーを除いて後ろに足し、文の終わりを補わない")
   func appendsProcessedChunks() {
     var dictation = dictation()

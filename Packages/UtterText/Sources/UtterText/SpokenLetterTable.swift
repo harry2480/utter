@@ -36,6 +36,9 @@ public enum SpokenLetterTable {
   /// 英字の読みに分解できても、語のまま残すカタカナの語
   public static let keptWords: Set<String> = ["エイエイオー"]
 
+  /// 読みが2文字だけでも英字にする語。ほかの意味で使わない略語だけを入れる
+  public static let shortWords: Set<String> = ["ユーアイ"]
+
   /// 読みと英字。長い読みから順に並べる（最長一致で分解するため）
   static let entries: [(reading: [Character], letter: Character)] =
     readings
