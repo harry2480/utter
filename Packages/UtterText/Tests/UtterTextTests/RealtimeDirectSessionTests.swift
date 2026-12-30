@@ -176,6 +176,30 @@ struct RealtimeDirectSessionTests {
 
   // MARK: - 書き込み
 
+  @Test("AC-15: 末尾の改行が付いた・消えただけの値は記録と同じとみなし、反映されなかった書き込みは記録から消せる")
+  func ignoresTrailingNewline() throws {
+    // 空の書式付きの入力欄は「改行だけ」に見え、入力すると改行が消えることがある
+    var session = try RealtimeDirectSession(
+      requirements: Self.supported,
+      observation: RealtimeDirectFieldObservation(
+        target: Self.target, value: "\n", selectedRange: UTF16TextRange(location: 0, length: 0)))
+    func observation(_ value: String, caret: Int) -> RealtimeDirectFieldObservation {
+      RealtimeDirectFieldObservation(
+        target: Self.target, value: value,
+        selectedRange: UTF16TextRange(location: caret, length: 0))
+    }
+    _ = try session.update(to: "はい", observation: observation("\n", caret: 0))
+    #expect(session.isWritten("はい"))
+    #expect(!session.isWritten("はいはい"))
+    session.discardWrites()
+    #expect(session.writtenText.isEmpty)
+    _ = try session.update(to: "はい", observation: observation("", caret: 0))
+    // 利用者が末尾で改行したら、カーソルの位置で見分ける
+    #expect(
+      try session.update(to: "はい。", observation: observation("はい\n", caret: 3))
+        == .showPreview(.selectionMoved))
+  }
+
   @Test("2.2節: 確定済みチャンクの連結を受け取るたびに、増えた部分だけをカーソル位置へ書き込む")
   func appendsConfirmedChunks() throws {
     var field = Field("宛先: ", caret: 4)

@@ -145,7 +145,7 @@ enum CloudSpeechRecognitionPreparation: Sendable {
   case unavailable(CloudSpeechRecognitionNotice)
 }
 
-/// 入力モードが Realtime Direct（実験機能・MVP 外）のセッションで、確定済みチャンクを入力欄へ逐次書き込む（2.2節, AC-15）。
+/// 入力モードが Realtime Direct（実験機能・MVP 外）のセッションで、認識の途中経過を入力欄へ逐次書き込む（2.2節, AC-15）。
 ///
 /// 本番は `RealtimeDirectWriter`（除外リスト・機密入力・範囲の照合を行い、AX で書き込む）。
 /// 録音開始時の入力対象の記録は、挿入（`SessionTextInserting`）と同じ `AccessibilityInsertionTarget` で共有する。
@@ -154,8 +154,10 @@ protocol SessionRealtimeDirectWriting: AnyObject {
   /// 録音開始時に呼び、使えるか確かめて始める。使えなければ理由を返し、以後のイベントを書き込まない
   func begin(sessionID: SessionID, recordedTarget: InsertionTargetID?, isEnabled: Bool)
     -> RealtimeDirectStartFailure?
-  /// 認識イベントを受け取る。`confirmed` と終端のイベントで書き込む
+  /// 認識イベントを受け取る。途中経過と終端のイベントで書き込む
   func handle(_ event: RecognitionEvent)
+  /// 認識の完了後、`completion` を読む前に呼ぶ。書き込みが反映されたかわからなければ、待って確かめる
+  func settle() async
   /// 認識を終えたセッションの結果。始めていない・認識の途中・取り消した後は `nil`
   var completion: RealtimeDirectCompletion? { get }
   /// セッションのキャンセル。書き込んだテキストを照合のうえ取り除く。別のセッションなら何もせず `nil`

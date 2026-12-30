@@ -73,6 +73,7 @@ struct SessionRealtimeDirectTests {
       field: StubFieldAccess(field: field, target: Self.fieldID, log: log),
       preview: StubPreview(log: log),
       exclusions: exclusions,
+      clock: StubClock(log: InsertionLog()),
       sensitivePolicy: { SensitiveInputPolicy(excludedApps: excludedApps) })
   }
 
@@ -113,7 +114,7 @@ struct SessionRealtimeDirectTests {
 
   // MARK: - 書き込み
 
-  @Test("AC-15: 確定済みチャンクを入力欄へ逐次書き込み、停止後に整形・一括挿入をしない")
+  @Test("AC-15: 途中経過を入力欄へ逐次書き込み、停止後に整形・一括挿入をしない")
   func writesConfirmedChunksDirectly() async {
     let history = RecordingHistory()
     let session = coordinator(writer: writer(), history: history)
@@ -122,8 +123,8 @@ struct SessionRealtimeDirectTests {
     recognizer.send(.partial("こんに"), to: 0)
     recognizer.send(.confirmed("こんにちは。"), to: 0)
     #expect(await eventually { field.value == "メモ: こんにちは。" })
-    // 暫定の結果は書き込まず、HUD にも認識テキストを出さない
-    #expect(log.sentInsertions.count == 1)
+    // 暫定の結果から書き込み、HUD には認識テキストを出さない
+    #expect(log.sentInsertions.count == 2)
     #expect(presenter.current?.transcript == nil)
 
     session.toggle()
@@ -290,6 +291,24 @@ struct SessionRealtimeDirectTests {
     #expect(field.value == "メモ: ")
     #expect(log.previews.isEmpty)
     #expect(inserter.inserted.map(\.text) == ["こんにちは。"])
+    #expect(showedNotice("入力欄の変更などを検知したため、「話しながら入れる」をやめて停止後にまとめて入力します"))
+  }
+
+  @Test("AC-15, INS-05: 書き込みが成功を返しても反映されないアプリでは、停止後に一括挿入して HUD で知らせる")
+  func unlandedWritesFallBackToInstant() async {
+    let session = coordinator(writer: writer())
+    field.axBehavior = .ignored
+    await start(session)
+
+    recognizer.send(.confirmed("こんにちは。"), to: 0)
+    session.toggle()
+    recognizer.send(.completed("こんにちは。"), to: 0)
+    #expect(await eventually { session.phase == .idle })
+
+    #expect(field.value == "メモ: ")
+    #expect(log.previews.isEmpty)
+    #expect(inserter.inserted.map(\.text) == ["こんにちは。"])
+    #expect(!session.canUndoRealtimeDirect)
     #expect(showedNotice("入力欄の変更などを検知したため、「話しながら入れる」をやめて停止後にまとめて入力します"))
   }
 

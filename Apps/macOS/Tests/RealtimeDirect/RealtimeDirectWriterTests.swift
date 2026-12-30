@@ -41,10 +41,12 @@ final class RealtimeDirectWriterTests {
   let field = FakeTextField(value: "メモ: ")
   let inspector: StubInspector
   let fieldAccess: StubFieldAccess
+  let clock: StubClock
   let session = SessionID()
   private var sequence: UInt64 = 0
 
   init() {
+    clock = StubClock(log: log)
     inspector = StubInspector(targets: [Self.target(Self.recorded)], recorded: Self.recorded)
     fieldAccess = StubFieldAccess(field: field, target: Self.recorded, log: log)
   }
@@ -60,7 +62,8 @@ final class RealtimeDirectWriterTests {
   {
     RealtimeDirectWriter(
       inspector: inspector, field: fieldAccess, preview: StubPreview(log: log),
-      exclusions: exclusions, policy: InsertionPolicy(profiles: KnownTerminalApps.profiles))
+      exclusions: exclusions, policy: InsertionPolicy(profiles: KnownTerminalApps.profiles),
+      clock: clock)
   }
 
   /// 始めて、使えることを確かめる
@@ -84,7 +87,7 @@ final class RealtimeDirectWriterTests {
 
   // MARK: - 書き込み
 
-  @Test("AC-15: 確定済みチャンクだけを差分で逐次書き込み、暫定結果は書き込まない")
+  @Test("AC-15: 途中経過と確定済みチャンクを差分で逐次書き込む")
   func writesConfirmedChunks() throws {
     let writer = try started()
 
@@ -98,8 +101,10 @@ final class RealtimeDirectWriterTests {
 
     #expect(
       log.events == [
-        .axReplace(location: 4, length: 0, "こんにちは。", caret: 10),
-        .axReplace(location: 10, length: 0, "今日はいい", caret: 15),
+        .axReplace(location: 4, length: 0, "こんに", caret: 7),
+        .axReplace(location: 7, length: 0, "ちは。", caret: 10),
+        .axReplace(location: 10, length: 0, "今日", caret: 12),
+        .axReplace(location: 12, length: 0, "はいい", caret: 15),
         .axReplace(location: 15, length: 0, "天気です。", caret: 20),
         .axReplace(location: 13, length: 1, "良", caret: 20),
       ])
@@ -107,6 +112,34 @@ final class RealtimeDirectWriterTests {
     #expect(field.selection == FieldSnapshot.Selection(location: 20, length: 0))
     #expect(writer.session?.state == .finished)
     #expect(log.previews.isEmpty)
+  }
+
+  @Test("AC-15: 確定を待たずに途中経過を書き込み、変わった部分は直し、後ろが欠けただけなら消さない")
+  func writesPartialResults() throws {
+    let writer = try started()
+
+    send([.partial("今日")], to: writer)
+    #expect(field.value == "メモ: 今日")
+    send([.partial("今日は言い天気")], to: writer)
+    #expect(field.value == "メモ: 今日は言い天気")
+    send([.partial("今日は良い天気")], to: writer)
+    #expect(field.value == "メモ: 今日は良い天気")
+    send([.confirmed("今日は")], to: writer)
+    #expect(field.value == "メモ: 今日は良い天気")
+    send([.partial("良い天気です"), .completed("今日は良い天気です。")], to: writer)
+
+    #expect(field.value == "メモ: 今日は良い天気です。")
+    #expect(writer.session?.state == .finished)
+    #expect(log.previews.isEmpty)
+  }
+
+  @Test("AC-15: 何も確定しないまま完了の確定テキストが空なら、書き込んだ途中経過を取り除く")
+  func removesRetractedPartial() throws {
+    let writer = try started()
+    send([.partial("えっ"), .completed("")], to: writer)
+
+    #expect(field.value == "メモ: ")
+    #expect(writer.session?.state == .finished)
   }
 
   @Test("AC-15: 書き込んだ範囲の外を利用者が編集したら入力欄に触れずにやめ、完了時に全体をプレビューに出す")
@@ -141,6 +174,66 @@ final class RealtimeDirectWriterTests {
       log.previews == [
         .preview("こんにちは。今日は", .realtimeDirectStopped(.fieldChanged, wroteText: true))
       ])
+  }
+
+  // MARK: - 反映されない書き込み（INS-05）
+
+  @Test("AC-15, INS-05: 書き込みが一度も反映されなければ、待って確かめてから一括の挿入を呼び出し側に任せる")
+  func leavesUnlandedWritesToCaller() async throws {
+    let writer = try started()
+    field.axBehavior = .ignored
+    send([.confirmed("こんにちは。"), .completed("こんにちは。今日は")], to: writer)
+
+    await writer.settle()
+
+    #expect(clock.now == InsertionTiming().readBackTimeout)
+    #expect(writer.completion == .stoppedBeforeWriting(.fieldChanged))
+    #expect(field.value == "メモ: ")
+    #expect(log.previews.isEmpty)
+  }
+
+  @Test("AC-15, INS-05: 送ってから十分な時間が過ぎていれば、待たずに決める")
+  func settlesWithoutWaitingAfterTimeout() async throws {
+    let writer = try started()
+    field.axBehavior = .ignored
+    send([.confirmed("こんにちは。")], to: writer)
+    clock.advance(by: .seconds(5))
+    send([.completed("こんにちは。")], to: writer)
+
+    await writer.settle()
+
+    #expect(clock.now == .seconds(5))
+    #expect(writer.completion == .stoppedBeforeWriting(.fieldChanged))
+  }
+
+  @Test("AC-15, INS-03: 待つ間に遅れて反映されたら、二重に入れないよう全体をプレビューに出す")
+  func previewsWhenWriteLandsLate() async throws {
+    let writer = try started()
+    field.axBehavior = .ignored
+    send([.completed("こんにちは。")], to: writer)
+    clock.onSleep = { [field] in field.value = "メモ: こんにちは。" }
+
+    await writer.settle()
+
+    #expect(writer.completion == .stoppedAfterWriting(.fieldChanged))
+    #expect(
+      log.previews == [
+        .preview("こんにちは。", .realtimeDirectStopped(.fieldChanged, wroteText: true))
+      ])
+  }
+
+  @Test("AC-15, INS-03: 反映された後に利用者が消して元の値に戻っても、反映されなかったとは扱わない")
+  func keepsLandedWritesEvenIfReverted() async throws {
+    let writer = try started()
+    send([.confirmed("こんにちは。")], to: writer)
+    field.value = "メモ: "
+    field.selection = FieldSnapshot.Selection(location: 4, length: 0)
+    send([.completed("こんにちは。")], to: writer)
+
+    await writer.settle()
+
+    #expect(writer.completion == .stoppedAfterWriting(.fieldChanged))
+    #expect(log.previews.count == 1)
   }
 
   @Test("AC-15: 完了の確定テキストが空なら、書き込んだ確定済みチャンクを消さない")
@@ -233,13 +326,13 @@ final class RealtimeDirectWriterTests {
         == .sensitiveInput([.excludedApp]))
   }
 
-  @Test("AC-15: 認識に失敗したら、それまでの書き込みを確定済みとして残す")
+  @Test("AC-15: 認識に失敗したら、それまでに書き込んだ途中経過を残す")
   func keepsWrittenTextOnFailure() throws {
     let writer = try started()
 
     send([.confirmed("こんにちは。"), .partial("今日"), .failed(.engineFailed)], to: writer)
 
-    #expect(field.value == "メモ: こんにちは。")
+    #expect(field.value == "メモ: こんにちは。今日")
     #expect(writer.session?.state == .finished)
     #expect(log.previews.isEmpty)
   }

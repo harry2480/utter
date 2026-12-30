@@ -37,7 +37,7 @@ import os
 ///   送信の直前には、認識器が同意と入力先の機密入力の判定を確かめ直す（録音中に機密入力へ移っていれば送らない, 7章）。
 ///   クラウド STT の失敗では認識し直さない（Worker の異常終了の再処理は STT Worker のときだけ）
 /// - 入力モードが Realtime Direct（実験機能・MVP 外, AC-15）なら、録音開始時に `SessionRealtimeDirectWriting` で使えるか確かめ、
-///   録音中の認識イベントを渡して確定済みチャンクを入力欄へ逐次書き込む（整形はしない）。入力欄を読めないアプリ・除外したアプリ・機密入力・
+///   録音中の認識イベントを渡して途中経過を入力欄へ逐次書き込む（整形はしない）。入力欄を読めないアプリ・除外したアプリ・機密入力・
 ///   クラウド STT では自動で無効にして HUD で知らせ、Instant と同じく停止後に整形して一括挿入する。書き込む前の照合に
 ///   失敗した場合も同じ。書き込んだ後に照合に失敗したら、書き込みを残して全体をプレビューに出す（書き込み側が出す）。
 ///   キャンセルでは書き込んだ範囲を照合のうえ取り除き、完了後は `undoRealtimeDirect()` で取り除ける。
@@ -428,7 +428,7 @@ final class SessionCoordinator {
       // 録音の中断で認識を止めた後（状態機械はまだ失敗の表示中）に届いたイベントは、書き込みも表示もしない
       guard !Task.isCancelled else { return }
       guard filter.accept(event) == nil else { continue }
-      // Realtime Direct では、確定済みチャンクと終端のイベントで入力欄へ書き込む（暫定の結果は書き込まない）
+      // Realtime Direct では、暫定を含む途中経過と終端のイベントで入力欄へ書き込む
       if writesDirectly { realtimeDirect?.handle(event) }
       switch event.kind {
       case .partial, .confirmed:
@@ -497,6 +497,11 @@ final class SessionCoordinator {
       "音声認識を終えました: 文字数=\(text.count, privacy: .public) 認識し直し=\(recognizesAgain, privacy: .public)"
     )
     // Realtime Direct で書き込んだら、整形・一括挿入をしない。何も書き込まないうちにやめたら Instant と同じく続ける
+    // 書き込みが反映されたかわからなければ、待って確かめる
+    if writesDirectly {
+      await realtimeDirect?.settle()
+      guard isActive(session), machine.phase == .recognizing else { return }
+    }
     let directCompletion = writesDirectly ? realtimeDirect?.completion : nil
     if case .stoppedBeforeWriting = directCompletion {
       hud.recordRealtimeDirectFallback(.stoppedBeforeWriting, for: session)
@@ -641,7 +646,7 @@ final class SessionCoordinator {
     guard inputMode == .realtimeDirect else { return false }
     let notice: RealtimeDirectFallbackNotice
     if usesCloud {
-      // クラウド STT は一括認識で、録音中に確定済みチャンクを流さない（#188）
+      // クラウド STT は一括認識で、録音中に途中経過を流さない（#188）
       notice = .cloudSpeechRecognition
     } else if let realtimeDirect {
       // 入力モードで Realtime Direct を選んだことを、実験機能の有効化とみなす

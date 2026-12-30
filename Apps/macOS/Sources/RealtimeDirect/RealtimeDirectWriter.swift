@@ -34,21 +34,24 @@ enum RealtimeDirectCompletion: Hashable, Sendable {
   case stoppedBeforeWriting(RealtimeDirectStopReason)
 }
 
-/// 認識イベントの列を受けて、確定済みチャンクを入力欄へ逐次書き込む（2.2節 Realtime Direct, AC-15）。
+/// 認識イベントの列を受けて、認識の途中経過を入力欄へ逐次書き込む（2.2節 Realtime Direct, AC-15）。
 ///
 /// 範囲の追跡・差分・照合は UtterText の `RealtimeDirectSession` が決め、この型は AX での読み書きと
 /// 認識イベントの受け付け（`RecognitionEventFilter` / `TranscriptPreview`）をつなぐ。
 ///
-/// - 暫定の認識結果（`partial`）は書き込まない。`confirmed` を受けるたびに確定済みテキスト全体を、`completed` で
-///   全体の確定テキストを渡し、差分だけを置き換える
+/// - 録音中は、確定済みテキストと暫定の認識結果をつなげた全体を、認識結果が届くたびに書き込む（SpeechAnalyzer は約2秒
+///   黙るまで確定しないため、確定を待つと話している間は何も入らない）。`completed` では全体の確定テキストを渡す。
+///   どれも差分だけを置き換え、後の結果で変わった部分は直す
 /// - 書き込む直前ごとに、フォーカス中の入力対象・値全体・カーソル位置を読み、記録と合わなければ（範囲外の編集・
 ///   フォーカスの移動など）入力欄に触れずに直接の書き込みをやめる。機密入力（7章）に変わった場合も同じ
 /// - やめた後も認識は続け、入力欄へ書き込みを送っていたら、終わったときに確定テキスト全体をコピー可能なプレビューに出す
 ///   （AC-09）。それまでの書き込みは入力欄に残す（範囲を確かめられないため取り除かない）。何も送らないうちにやめた場合は
 ///   プレビューに出さず、呼び出し側が `completion` を見て一括で挿入する（Instant と同じ, AC-15）
+/// - 成功を返しても反映しないアプリ（Safari・Chrome など。docs/挿入互換性表.md）では、書き込みが一度も反映されなかったことを
+///   `settle()` で確かめ、何も書き込んでいない扱いにする。呼び出し側が一括で挿入する（INS-05）
 /// - 完了時は書き込んだ直後にもう一度照合し、成功を返して反映しなかった場合もプレビューに出す。完了の確定テキストが
 ///   空なら、確定済みのチャンクを消さない
-/// - 認識の失敗では、それまでの書き込みを確定済みとして残す（Realtime Preview と同じく確定済みテキストは残す）
+/// - 認識の失敗では、それまでに書き込んだ途中経過を残す（見えていた文字を失わせない）
 /// - セッションのキャンセルでは、書き込んだテキストを照合のうえ取り除く。照合に失敗したら入力欄に触れない
 ///
 /// 読み取りと置き換えは `@MainActor` の同期処理の中で続けて行い、間に利用者の入力を挟まない。
@@ -60,6 +63,8 @@ final class RealtimeDirectWriter {
   private let preview: any InsertionPreviewPresenting
   private let exclusions: RealtimeDirectExclusions
   private let policy: InsertionPolicy
+  private let clock: any InsertionClock
+  private let timing: InsertionTiming
   /// 機密入力の判定。利用者の除外アプリを反映するため、セッションの開始ごとに呼んで `sensitivePolicy` にする（7章, AC-12）
   private let makeSensitivePolicy: @MainActor () -> SensitiveInputPolicy
   /// このセッションの機密入力の判定
@@ -67,10 +72,18 @@ final class RealtimeDirectWriter {
 
   private var filter = RecognitionEventFilter()
   private var transcript = TranscriptPreview()
+  /// 録音中に書き込みを頼んだ最新のテキスト全体
+  private var submittedText = ""
   /// 書き込み中・書き込み後のセッション。始められなかった・取り消した後は `nil`
   private(set) var session: RealtimeDirectSession?
   /// このセッションで入力欄へ送った書き込みがあるか（送信後の失敗を含む）。プレビューの文言に使う
   private var sentWrite = false
+  /// 送った書き込みがまだ一度も入力欄に反映されていない間、最初に送った時点（INS-05）。反映を確かめたら `nil`
+  private var unlandedSince: Duration?
+  /// 反映を確かめるまでプレビューに出すのを待っている確定テキスト（`settle()` で決める）
+  private var unsettledText: String?
+  /// 確かめる間に、キャンセルや次のセッションの開始があったかを見分ける
+  private var generation = 0
 
   init(
     inspector: any InsertionTargetInspector,
@@ -78,6 +91,8 @@ final class RealtimeDirectWriter {
     preview: any InsertionPreviewPresenting,
     exclusions: RealtimeDirectExclusions,
     policy: InsertionPolicy = InsertionPolicy(),
+    clock: any InsertionClock = ContinuousInsertionClock(),
+    timing: InsertionTiming = InsertionTiming(),
     sensitivePolicy: @escaping @MainActor () -> SensitiveInputPolicy = { SensitiveInputPolicy() }
   ) {
     self.inspector = inspector
@@ -85,6 +100,8 @@ final class RealtimeDirectWriter {
     self.preview = preview
     self.exclusions = exclusions
     self.policy = policy
+    self.clock = clock
+    self.timing = timing
     makeSensitivePolicy = sensitivePolicy
   }
 
@@ -113,7 +130,9 @@ final class RealtimeDirectWriter {
   {
     session = nil
     sentWrite = false
+    resetLanding()
     transcript = TranscriptPreview()
+    submittedText = ""
     filter = RecognitionEventFilter()
     sensitivePolicy = makeSensitivePolicy()
 
@@ -148,22 +167,23 @@ final class RealtimeDirectWriter {
     let confirmedBefore = transcript.confirmedText
     transcript.apply(event.kind)
     switch event.kind {
-    case .partial:
-      // 暫定の認識結果は後から変わるため、入力欄には書き込まない（2.2節: 確定済みチャンクだけ）
-      break
-    case .confirmed:
-      write(transcript.confirmedText)
+    case .partial, .confirmed:
+      let text = transcript.confirmedText + transcript.provisionalText
+      // 後ろが欠けただけなら、書き込んだ文字を消さない（確定の直後に残りの暫定が届き直す。消すべきかは完了の確定テキストで決まる）
+      guard !submittedText.hasPrefix(text) else { return }
+      submittedText = text
+      write(text)
     case .completed(let text):
-      // 確定済みのチャンクがあるのに完了の確定テキストが空なら、見えていた文字を消さないよう書き換えない
-      let final = text.isEmpty && !confirmedBefore.isEmpty ? confirmedBefore : text
+      // 確定済みのチャンクがあるのに完了の確定テキストが空なら、確定した文字を消さない
+      let final = text.isEmpty ? confirmedBefore : text
       write(final)
       // 完了後は次の照合の機会がないため、書き込みが反映されたかをここで確かめる（成功を返して反映しないアプリ, INS-05）
       write(final)
-      finish(previewText: final)
+      finish(previewText: final, settlesLater: true)
     case .failed:
       // 失敗した後も次の照合の機会がない。送った分と同じテキストを渡し、新しく書き込まずに反映だけを確かめる（AC-09）
-      if sentWrite { write(transcript.confirmedText) }
-      finish(previewText: transcript.confirmedText)
+      if sentWrite { write(submittedText) }
+      finish(previewText: submittedText)
     }
   }
 
@@ -171,6 +191,7 @@ final class RealtimeDirectWriter {
   @discardableResult
   func cancel(_ sessionID: SessionID) -> RealtimeDirectUndoOutcome? {
     guard filter.cancel(sessionID) else { return nil }
+    resetLanding()
     return undo()
   }
 
@@ -211,7 +232,7 @@ final class RealtimeDirectWriter {
 
   // MARK: - 書き込み
 
-  /// 確定済みテキスト全体を受け取り、差分を書き込む。照合に失敗したら直接の書き込みをやめる。
+  /// テキスト全体を受け取り、差分を書き込む。照合に失敗したら直接の書き込みをやめる。
   private func write(_ text: String) {
     guard var session, case .writing = session.state else { return }
     defer { self.session = session }
@@ -231,7 +252,14 @@ final class RealtimeDirectWriter {
     let response = field.replace(
       edit.range, with: edit.replacement, caretLocation: edit.caretLocation, in: session.target)
     if response != .rejectedBeforeSend {
+      if !sentWrite {
+        unlandedSince = clock.elapsed()
+      }
       sentWrite = true
+      // 送った直後に反映されたかを見る。後で利用者が送信・取り消しをして元の値に戻っても、反映されなかったと取り違えない
+      if unlandedSince != nil, !isUntouched(session) {
+        unlandedSince = nil
+      }
     }
     if response != .succeeded {
       session.stop(.writeFailed)
@@ -239,16 +267,59 @@ final class RealtimeDirectWriter {
   }
 
   /// 認識を終え、書き込みを送った後に直接の書き込みをやめていたら確定テキスト全体をプレビューに出す（AC-09）。
-  /// 何も送らないうちにやめていたら、呼び出し側が一括で挿入するためプレビューに出さない
-  private func finish(previewText: String) {
+  /// 何も送らないうちにやめていたら、呼び出し側が一括で挿入するためプレビューに出さない。
+  /// 書き込みが一度も反映されていなければ、`settlesLater` のときはプレビューに出すかを `settle()` で決める
+  private func finish(previewText: String, settlesLater: Bool = false) {
     guard var session else { return }
     try? session.finish()
     self.session = session
-    if case .stopped(let reason) = session.state, sentWrite, !previewText.isEmpty {
-      preview.showPreview(
-        text: previewText,
-        cause: .realtimeDirectStopped(reason, wroteText: sentWrite))
+    guard case .stopped(let reason) = session.state, sentWrite, !previewText.isEmpty else { return }
+    if settlesLater, unlandedSince != nil {
+      unsettledText = previewText
+    } else {
+      showStopped(previewText, reason)
     }
+  }
+
+  private func showStopped(_ text: String, _ reason: RealtimeDirectStopReason) {
+    preview.showPreview(text: text, cause: .realtimeDirectStopped(reason, wroteText: sentWrite))
+  }
+
+  // MARK: - 反映の確認
+
+  /// 認識の完了後、`completion` を読む前に呼ぶ。書き込みが一度も反映されていなければ、反映を待って確かめる（INS-05）。
+  ///
+  /// 送ってから挿入の読み戻しと同じ時間（`InsertionTiming.readBackTimeout`）が過ぎても入力欄が始める前のままなら、
+  /// 何も書き込んでいない扱い（`stoppedBeforeWriting`）にする。途中で変わった・確かめられないなら、二重に入れないよう
+  /// 書き込んだ扱いのまま全体をプレビューに出す。待つ間にキャンセルされたら何もしない
+  func settle() async {
+    guard let text = unsettledText, let since = unlandedSince, let session,
+      case .stopped(let reason) = session.state
+    else { return }
+    unsettledText = nil
+    let current = generation
+    while isUntouched(session) {
+      guard clock.elapsed() < since + timing.readBackTimeout else {
+        sentWrite = false
+        return
+      }
+      await clock.sleep(for: timing.readBackInterval)
+      guard !Task.isCancelled, generation == current else { return }
+    }
+    showStopped(text, reason)
+  }
+
+  private func resetLanding() {
+    unlandedSince = nil
+    unsettledText = nil
+    generation += 1
+  }
+
+  /// 入力欄が、書き込みを始める前のままか。機密入力に変わった入力欄は読まずに `false`（7章）
+  private func isUntouched(_ session: RealtimeDirectSession) -> Bool {
+    let focused = inspector.focusedTarget()
+    guard sensitiveReasons(focused, on: session.target).isEmpty else { return false }
+    return session.isUntouched(observe(focused?.id))
   }
 
   // MARK: - 判定
