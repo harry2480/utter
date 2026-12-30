@@ -61,6 +61,7 @@ public struct SelfCorrectionRemover: Sendable {
 
     if let found = quantityStart(in: target, after: after, particle: particle)
       ?? dateStart(in: target, after: after, particle: particle)
+      ?? dateQuantityStart(in: target, after: after, particle: particle)
     {
       return needsParticle && !Self.continuesWithParticle(found.rest) ? nil : found.start
     }
@@ -83,6 +84,12 @@ public struct SelfCorrectionRemover: Sendable {
       return previous.range.lowerBound
     }
     guard hasPause, !isInterjection else { return nil }
+    // 「見積書、訂正版」「資料、間違えた箇所」は後ろの語の一部。名詞では、合図の後にも読点があるときだけ使う
+    if let word = cue.word, ["訂正", "間違えた", "違った"].contains(word),
+      cue.0.last.map({ "、，,。".contains($0) }) != true
+    {
+      return nil
+    }
     let isStrong = !["いや", "違う", "ちゃう"].contains { cue.word?.hasPrefix($0) == true }
     return nounStart(in: target, after: after, particle: particle, isStrong: isStrong)
   }
@@ -117,6 +124,25 @@ public struct SelfCorrectionRemover: Sendable {
     return nil
   }
 
+  /// 日付の語と数（午前3時、いや午後4時 → 午後4時）。日付の語の種類が同じときだけ
+  private func dateQuantityStart(in target: Substring, after: Substring, particle: Substring)
+    -> (start: String.Index, rest: Substring)?
+  {
+    guard let run = target.firstMatch(of: Self.trailingQuantities) else { return nil }
+    let head = target[..<run.range.lowerBound]
+    for kind in Self.dateKinds {
+      guard let next = kind.first(where: after.hasPrefix),
+        let previous = kind.first(where: head.hasSuffix),
+        let quantity = after.dropFirst(next.count).prefixMatch(of: Self.quantity),
+        Self.follows(particle, in: after[quantity.range.upperBound...])
+      else { continue }
+      return (
+        head.index(head.endIndex, offsetBy: -previous.count), after[quantity.range.upperBound...]
+      )
+    }
+    return nil
+  }
+
   /// 名前・名詞
   private func nounStart(
     in target: Substring, after: Substring, particle: Substring, isStrong: Bool
@@ -135,7 +161,12 @@ public struct SelfCorrectionRemover: Sendable {
       return nil
     }
     // 「来週会議、じゃなくて打ち合わせ」の「来週」は言い直していない
-    while let date = Self.dateKinds.joined().first(where: target[start...].hasPrefix) {
+    // 後の語も同じ種類の日付の語で始まるとき（今日3時、じゃなくて明日）は、前の日付の語も言い直している
+    while let kind = Self.dateKinds.first(where: { $0.contains(where: target[start...].hasPrefix) }
+    ),
+      let date = kind.first(where: target[start...].hasPrefix),
+      !kind.contains(where: after.hasPrefix)
+    {
       start = target.index(start, offsetBy: date.count)
     }
     let old = target[start...]
@@ -195,7 +226,7 @@ public struct SelfCorrectionRemover: Sendable {
     ["明後日", "一昨日", "あさって", "おととい", "あした", "きのう", "今日", "明日", "昨日"],
     ["再来週", "来週", "今週", "先週"],
     ["再来月", "来月", "今月", "先月"],
-    ["再来年", "来年", "今年", "去年", "昨年"],
+    ["再来年", "来年", "今年", "去年", "一昨年", "昨年"],
     ["月", "火", "水", "木", "金", "土", "日"].map { $0 + "曜日" }
       + ["月", "火", "水", "木", "金", "土", "日"].map { $0 + "曜" },
     ["午前", "午後"],
