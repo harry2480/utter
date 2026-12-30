@@ -256,12 +256,14 @@ final class RealtimeDirectWriter {
     case .partial, .confirmed:
       let text = transcript.confirmedText + transcript.provisionalText
       // 後ろが欠けただけなら、書き込んだ文字を消さない（確定の直後に残りの暫定が届き直す。消すべきかは完了の確定テキストで決まる）
-      guard !recognizedText.hasPrefix(text) else {
+      // 同じ本文でも、暫定から確定に変わったら、残しておいた末尾のカタカナを変換する
+      let isProvisional = !transcript.provisionalText.isEmpty
+      guard !recognizedText.hasPrefix(text) || (text == recognizedText && !isProvisional) else {
         logEvent("後ろが欠けたため見送り", length: text.utf16.count)
         return
       }
       recognizedText = text
-      let converted = convert(text, isProvisional: !transcript.provisionalText.isEmpty)
+      let converted = convert(text, isProvisional: isProvisional)
       guard converted != submittedText else {
         logEvent("変換後が同じため見送り", length: converted.utf16.count)
         return

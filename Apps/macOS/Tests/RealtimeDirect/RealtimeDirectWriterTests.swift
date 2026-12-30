@@ -192,7 +192,9 @@ final class RealtimeDirectWriterTests {
 
     send([.partial("今日スラック")], to: writer)
     #expect(field.value == "メモ: 今日スラック")
-    send([.partial("今日スラックで")], to: writer)
+    send([.confirmed("今日スラック")], to: writer)
+    #expect(field.value == "メモ: 今日Slack")
+    send([.partial("で")], to: writer)
     #expect(field.value == "メモ: 今日Slackで")
     send([.completed("今日スラックで送る。")], to: writer)
 
@@ -237,6 +239,22 @@ final class RealtimeDirectWriterTests {
     #expect(writer.undo() == .reverting)
     await writer.settle()
     #expect(!field.value.contains("今日"))
+  }
+
+  @Test("AC-15, INS-03: 照合した後に入力欄が短くなり、範囲が文字の外に出たら、別の文字を選ばず置き換えない")
+  func rejectsRangeOutsideShortenedField() throws {
+    field.value = "私\n\u{FEFF}\n"
+    field.selection = FieldSnapshot.Selection(location: 0, length: 0)
+    let range = try #require(UTF16TextRange(location: 0, length: 5))
+
+    #expect(
+      !fieldAccess.selectVisible(
+        FieldSnapshot.Selection(location: 0, length: 5), in: Self.recorded))
+    #expect(
+      fieldAccess.replaceVisible(range, with: "新", caretLocation: 1, in: Self.recorded)
+        == .rejectedBeforeSend)
+    #expect(field.value == "私\n\u{FEFF}\n")
+    #expect(field.selection == FieldSnapshot.Selection(location: 0, length: 0))
   }
 
   @Test("AC-15: 一度反映されないと分かったアプリでは、次のセッションから待たずに貼り付ける")

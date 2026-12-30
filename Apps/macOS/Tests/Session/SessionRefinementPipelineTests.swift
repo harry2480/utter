@@ -301,6 +301,7 @@ struct SessionRefinementPipelineTests {
   func directConversionStaysLocal() async throws {
     let dictionary = DictionaryStore(database: database)
     try dictionary.saveRule(StoredReplacementRule(pattern: "うったー", replacement: "utter"))
+    try dictionary.saveRule(StoredReplacementRule(pattern: "会議 1", replacement: "定例会"))
     let transport = CountingTransport()
     var settings = RefinementSettings.ready()
 
@@ -312,6 +313,7 @@ struct SessionRefinementPipelineTests {
     #expect(convert("会議は、えーと、3時、いや4時からです") == "会議は、4時からです")
     #expect(convert("締め切りは 5月 5日いや 5月 4日に変えます。") == "締め切りは5月4日に変えます。")
     #expect(convert("会議は 3時違う違う。 4時からです。") == "会議は4時からです。")
+    #expect(convert("会議 1は 3時から") == "定例会は3時から")
     #expect(transport.count == 0)
 
     settings.refinementMode = .raw
