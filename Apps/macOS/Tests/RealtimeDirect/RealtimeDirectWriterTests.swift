@@ -42,11 +42,15 @@ final class RealtimeDirectWriterTests {
   let inspector: StubInspector
   let fieldAccess: StubFieldAccess
   let clock: StubClock
+  let pasteboard: StubPasteboard
+  let permissions = StubPermissions()
   let session = SessionID()
   private var sequence: UInt64 = 0
 
   init() {
     clock = StubClock(log: log)
+    pasteboard = StubPasteboard(
+      contents: PasteboardSnapshot(items: [], unreadableTypeCount: 0), log: log)
     inspector = StubInspector(targets: [Self.target(Self.recorded)], recorded: Self.recorded)
     fieldAccess = StubFieldAccess(field: field, target: Self.recorded, log: log)
   }
@@ -71,6 +75,21 @@ final class RealtimeDirectWriterTests {
     let writer = makeWriter()
     let failure = writer.begin(sessionID: session, recordedTarget: Self.recorded, isEnabled: true)
     try #require(failure == nil)
+    return writer
+  }
+
+  /// AX の書き込みが反映されず、貼り付けに切り替わる入力欄（Safari・Chrome）で始める
+  private func startedPasting() throws -> RealtimeDirectWriter {
+    field.axBehavior = .ignored
+    let writer = RealtimeDirectWriter(
+      inspector: inspector, field: fieldAccess, preview: StubPreview(log: log),
+      paster: RealtimeDirectPaster(
+        field: fieldAccess, pasteboard: pasteboard,
+        keyEvents: StubKeyEvents(field: field, pasteboard: pasteboard, log: log),
+        permissions: permissions, clock: clock),
+      exclusions: .known, clock: clock)
+    try #require(
+      writer.begin(sessionID: session, recordedTarget: Self.recorded, isEnabled: true) == nil)
     return writer
   }
 
@@ -140,6 +159,40 @@ final class RealtimeDirectWriterTests {
 
     #expect(field.value == "メモ: ")
     #expect(writer.session?.state == .finished)
+  }
+
+  @Test("AC-15: 反映されないと分かっているアプリでは待たずに貼り付け、続けて届く途中経過は1回にまとめる")
+  func pastesImmediatelyInKnownApps() async throws {
+    inspector.targets = [Self.target(Self.recorded, app: "com.google.Chrome")]
+    let writer = try startedPasting()
+    send([.partial("今"), .partial("今日"), .partial("今日は")], to: writer)
+    await writer.settle()
+
+    #expect(log.sentInsertions == [.commandV])
+    #expect(clock.now < InsertionTiming().readBackTimeout)
+    #expect(field.value == "メモ: 今日は")
+    send([.completed("今日は晴れ。")], to: writer)
+    await writer.settle()
+    #expect(field.value == "メモ: 今日は晴れ。")
+    #expect(writer.completion == .finished)
+  }
+
+  @Test("AC-15: 一度反映されないと分かったアプリでは、次のセッションから待たずに貼り付ける")
+  func remembersAppsThatNeedPaste() async throws {
+    let writer = try startedPasting()
+    send([.completed("こんにちは。")], to: writer)
+    await writer.settle()
+    let elapsed = clock.now
+
+    let next = SessionID()
+    try #require(
+      writer.begin(sessionID: next, recordedTarget: Self.recorded, isEnabled: true) == nil)
+    send([.partial("今日は")], to: writer, session: next)
+    await writer.settle()
+
+    #expect(field.value == "メモ: こんにちは。今日は")
+    #expect(clock.now - elapsed < InsertionTiming().readBackTimeout)
+    #expect(log.events.count { if case .axReplace = $0 { true } else { false } } == 1)
   }
 
   @Test("AC-15: 書き込んだ範囲の外を利用者が編集したら入力欄に触れずにやめ、完了時に全体をプレビューに出す")
@@ -234,6 +287,147 @@ final class RealtimeDirectWriterTests {
 
     #expect(writer.completion == .stoppedAfterWriting(.fieldChanged))
     #expect(log.previews.count == 1)
+  }
+
+  // MARK: - 貼り付け（反映されないアプリ）
+
+  @Test("AC-15, INS-04: AX の書き込みが反映されなければ貼り付けに切り替え、途中の訂正・削除も行い、クリップボードを戻す")
+  func pastesWhenWritesDoNotLand() async throws {
+    let writer = try startedPasting()
+    pasteboard.simulateOtherAppCopy("元の内容")
+    send([.confirmed("こんにちは。")], to: writer)
+    await writer.settle()
+    #expect(field.value == "メモ: こんにちは。")
+    #expect(clock.now >= InsertionTiming().readBackTimeout)
+
+    // 切り替えた後は AX で書き込まない。待つ間に届いた分はまとめて貼り付ける
+    let axWrites = log.sentInsertions.count { if case .axReplace = $0 { true } else { false } }
+    send([.confirmed("今日はいい"), .confirmed("天気ですね。")], to: writer)
+    await writer.settle()
+    #expect(field.value == "メモ: こんにちは。今日はいい天気ですね。")
+    send([.completed("こんにちは。今日は良い天気です。")], to: writer)
+    await writer.settle()
+
+    #expect(field.value == "メモ: こんにちは。今日は良い天気です。")
+    #expect(field.selection == FieldSnapshot.Selection(location: 20, length: 0))
+    #expect(axWrites == 1)
+    #expect(log.sentInsertions.count == 4)
+    #expect(writer.completion == .finished)
+    #expect(pasteboard.plainText == "元の内容")
+    #expect(log.previews.isEmpty)
+
+    // 元に戻すは、選択して Delete で取り除く
+    #expect(writer.undo() == .reverting)
+    await writer.settle()
+    #expect(field.value == "メモ: ")
+    #expect(log.events.contains(.deleteKey))
+    #expect(writer.undo() == .noSession)
+  }
+
+  @Test("AC-15: AX で書き込めない入力欄では、待たずに貼り付けに切り替える")
+  func pastesWithoutWaitingWhenRejected() async throws {
+    let writer = try startedPasting()
+    field.axSettable = false
+    send([.completed("こんにちは。")], to: writer)
+    #expect(writer.completion == nil)
+
+    await writer.settle()
+
+    #expect(field.value == "メモ: こんにちは。")
+    #expect(writer.completion == .finished)
+    #expect(clock.now < InsertionTiming().readBackTimeout)
+  }
+
+  @Test("AC-15: AX の書き込みが遅れて反映されたら、貼り付けずに AX のまま続ける")
+  func keepsAccessibilityWhenLandingLate() async throws {
+    let writer = try startedPasting()
+    send([.confirmed("こんにちは。")], to: writer)
+    clock.onSleep = { [field] in
+      field.value = "メモ: こんにちは。"
+      field.selection = FieldSnapshot.Selection(location: 10, length: 0)
+      field.axBehavior = .applies
+    }
+    send([.completed("こんにちは。今日は")], to: writer)
+    await writer.settle()
+
+    #expect(field.value == "メモ: こんにちは。今日は")
+    #expect(writer.completion == .finished)
+    #expect(!log.events.contains(.commandV))
+  }
+
+  @Test("AC-15, INS-03: 貼り付けても値が変わらなければ、二重に入れないようやめて全体をプレビューに出す")
+  func stopsWhenPasteIsUnconfirmed() async throws {
+    let writer = try startedPasting()
+    field.pasteBehavior = .ignored
+    send([.confirmed("こんにちは。"), .confirmed("今日は"), .completed("こんにちは。今日は")], to: writer)
+    await writer.settle()
+
+    #expect(log.sentInsertions.filter { $0 == .commandV }.count == 1)
+    #expect(writer.completion == .stoppedAfterWriting(.writeFailed))
+    #expect(
+      log.previews == [
+        .preview("こんにちは。今日は", .realtimeDirectStopped(.writeFailed, wroteText: true))
+      ])
+  }
+
+  @Test("AC-15: 貼り付ける前に利用者が書き足したら、送らずに一括の挿入を呼び出し側に任せる")
+  func doesNotPasteIntoChangedField() async throws {
+    let writer = try startedPasting()
+    field.axSettable = false
+    pasteboard.onCapture = { [field] in field.value += "追記" }
+    send([.completed("こんにちは。")], to: writer)
+    await writer.settle()
+
+    #expect(!log.events.contains(.commandV))
+    #expect(field.value == "メモ: 追記")
+    #expect(writer.completion == .stoppedBeforeWriting(.writeFailed))
+    #expect(log.previews.isEmpty)
+  }
+
+  @Test("AC-15, REC-04: 貼り付けの途中でキャンセルしたら、終えてから取り除く。その間は次のセッションを始めない")
+  func cancelDuringPasteReverts() async throws {
+    let writer = try startedPasting()
+    field.axSettable = false
+    send([.confirmed("こんにちは。")], to: writer)
+    var outcome: RealtimeDirectUndoOutcome?
+    var restart: RealtimeDirectStartFailure?
+    clock.onSleep = { [session] in
+      outcome = writer.cancel(session)
+      restart = writer.begin(
+        sessionID: SessionID(), recordedTarget: Self.recorded, isEnabled: true)
+    }
+    await writer.settle()
+    await writer.settle()
+
+    #expect(outcome == .reverting)
+    #expect(restart == .unavailable([.fieldUnreadable]))
+    #expect(field.value == "メモ: ")
+    #expect(log.previews.isEmpty)
+  }
+
+  @Test("INS-03: Electron 製のアプリへは、改行を含む文を貼り付けない")
+  func doesNotPasteNewlineIntoElectron() async throws {
+    inspector.targets = [
+      FocusedInsertionTarget(
+        id: Self.recorded, app: Self.app, secureField: .off, isElectronApp: true)
+    ]
+    let writer = try startedPasting()
+    send([.completed("ls\nrm")], to: writer)
+    await writer.settle()
+
+    #expect(!log.events.contains(.commandV))
+    #expect(writer.completion == .stoppedBeforeWriting(.interrupted))
+  }
+
+  @Test("AC-15, PERM-01: イベントの送信が未許可なら貼り付けず、一括の挿入を呼び出し側に任せる")
+  func doesNotPasteWithoutPermission() async throws {
+    permissions.postEvents = false
+    let writer = try startedPasting()
+    send([.completed("こんにちは。")], to: writer)
+    await writer.settle()
+
+    #expect(writer.completion == .stoppedBeforeWriting(.fieldChanged))
+    #expect(!log.events.contains(.commandV))
   }
 
   @Test("AC-15: 完了の確定テキストが空なら、書き込んだ確定済みチャンクを消さない")

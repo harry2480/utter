@@ -18,6 +18,8 @@ enum RealtimeDirectUndoOutcome: Hashable, Sendable {
   case nothingToRevert
   /// 範囲を確かめられない、または機密入力に変わったため、入力欄に触れなかった
   case unavailable(RealtimeDirectStopReason)
+  /// 貼り付けで書き込んだため、続けて取り除く（終わるのを待たずに返す）
+  case reverting
   /// 取り除く書き込みに失敗した。入力欄の状態は確かめられない
   case writeFailed
   /// 取り消せるセッションがない（始めていない・取り消し済み）
@@ -47,20 +49,25 @@ enum RealtimeDirectCompletion: Hashable, Sendable {
 /// - やめた後も認識は続け、入力欄へ書き込みを送っていたら、終わったときに確定テキスト全体をコピー可能なプレビューに出す
 ///   （AC-09）。それまでの書き込みは入力欄に残す（範囲を確かめられないため取り除かない）。何も送らないうちにやめた場合は
 ///   プレビューに出さず、呼び出し側が `completion` を見て一括で挿入する（Instant と同じ, AC-15）
-/// - 成功を返しても反映しないアプリ（Safari・Chrome など。docs/挿入互換性表.md）では、書き込みが一度も反映されなかったことを
-///   `settle()` で確かめ、何も書き込んでいない扱いにする。呼び出し側が一括で挿入する（INS-05）
+/// - AX の書き込みが成功を返しても反映されないアプリ（Safari・Chrome など。docs/挿入互換性表.md）では、反映を待って
+///   入力欄が始める前のままなら、以後は貼り付け（`RealtimeDirectPaster`）に切り替える。反映されないと分かっているアプリ（`RealtimeDirectPasteApps`）では
+///   始めから貼り付け、待たない。貼り付けは反映を待つ間に
+///   次の確定が届きうるため、`queue` で1つずつ行い、待つ間に届いた分は最新の全体だけを書き込む。`settle()` でその終わりを待つ
+/// - 貼り付けを使えない（イベントの送信が未許可）ときは、何も書き込んでいない扱いにし、呼び出し側が一括で挿入する。
+///   貼り付けを送っても反映を確かめられなければ、二重に入れないようやめて全体をプレビューに出す（INS-03）
 /// - 完了時は書き込んだ直後にもう一度照合し、成功を返して反映しなかった場合もプレビューに出す。完了の確定テキストが
 ///   空なら、確定済みのチャンクを消さない
 /// - 認識の失敗では、それまでに書き込んだ途中経過を残す（見えていた文字を失わせない）
 /// - セッションのキャンセルでは、書き込んだテキストを照合のうえ取り除く。照合に失敗したら入力欄に触れない
 ///
-/// 読み取りと置き換えは `@MainActor` の同期処理の中で続けて行い、間に利用者の入力を挟まない。
+/// AX の読み取りと置き換えは `@MainActor` の同期処理の中で続けて行い、間に利用者の入力を挟まない。
 /// 入力欄の値・認識テキストはメモリ上の照合にだけ使い、ログ・`description` に出さない。
 @MainActor
 final class RealtimeDirectWriter {
   private let inspector: any InsertionTargetInspector
   private let field: any RealtimeDirectFieldAccess
   private let preview: any InsertionPreviewPresenting
+  private let paster: RealtimeDirectPaster?
   private let exclusions: RealtimeDirectExclusions
   private let policy: InsertionPolicy
   private let clock: any InsertionClock
@@ -82,6 +89,20 @@ final class RealtimeDirectWriter {
   private var unlandedSince: Duration?
   /// 反映を確かめるまでプレビューに出すのを待っている確定テキスト（`settle()` で決める）
   private var unsettledText: String?
+  /// AX の書き込みが反映されず、貼り付けに切り替えたか
+  private var usesPaste = false
+  /// 始めから貼り付けるアプリ。反映されないと分かったアプリを、起動している間だけ覚えて足す
+  private var pasteApps = RealtimeDirectPasteApps.known
+  /// このセッションの入力対象のアプリ
+  private var app: String?
+  /// 順に書き込む処理。反映を確かめる間と、貼り付けの間だけある
+  private var queue: Task<Void, Never>?
+  /// 次に書き込む確定テキスト全体。待つ間に新しい確定が届いたら置き換える
+  private var queuedText: String?
+  /// 認識が終わったときの確定テキスト全体。`queue` が書き終えたら締める
+  private var endingText: String?
+  /// 貼り付けの途中でキャンセルされた。貼り付けを終えてから取り除く
+  private var isCancelled = false
   /// 確かめる間に、キャンセルや次のセッションの開始があったかを見分ける
   private var generation = 0
 
@@ -89,6 +110,7 @@ final class RealtimeDirectWriter {
     inspector: any InsertionTargetInspector,
     field: any RealtimeDirectFieldAccess,
     preview: any InsertionPreviewPresenting,
+    paster: RealtimeDirectPaster? = nil,
     exclusions: RealtimeDirectExclusions,
     policy: InsertionPolicy = InsertionPolicy(),
     clock: any InsertionClock = ContinuousInsertionClock(),
@@ -98,6 +120,7 @@ final class RealtimeDirectWriter {
     self.inspector = inspector
     self.field = field
     self.preview = preview
+    self.paster = paster
     self.exclusions = exclusions
     self.policy = policy
     self.clock = clock
@@ -118,7 +141,7 @@ final class RealtimeDirectWriter {
 
   /// 認識セッションの開始時に呼び、Realtime Direct を使えるか確かめて始める（AC-15）。
   ///
-  /// 前のセッションは破棄する（その書き込みは取り消せなくなる）。使えなければ以後のイベントを書き込まず、
+  /// 前のセッションは破棄する（その書き込みは取り消せなくなる）。前の貼り付け・取り消しの途中なら、重ねずに使えない扱いにする。使えなければ以後のイベントを書き込まず、
   /// 失敗の理由を返す。呼び出し側は Realtime Preview で処理する。
   ///
   /// - Parameters:
@@ -128,8 +151,12 @@ final class RealtimeDirectWriter {
   func begin(sessionID: SessionID, recordedTarget: InsertionTargetID?, isEnabled: Bool)
     -> RealtimeDirectStartFailure?
   {
+    guard queue == nil || !usesPaste else { return .unavailable([.fieldUnreadable]) }
     session = nil
     sentWrite = false
+    usesPaste = false
+    app = nil
+    isCancelled = false
     resetLanding()
     transcript = TranscriptPreview()
     submittedText = ""
@@ -157,6 +184,8 @@ final class RealtimeDirectWriter {
       case .invalidTransition: return .unavailable([.fieldUnreadable])
       }
     }
+    app = focused?.app
+    usesPaste = canPaste && pasteApps.contains(app)
     filter.begin(sessionID)
     return nil
   }
@@ -172,15 +201,24 @@ final class RealtimeDirectWriter {
       // 後ろが欠けただけなら、書き込んだ文字を消さない（確定の直後に残りの暫定が届き直す。消すべきかは完了の確定テキストで決まる）
       guard !submittedText.hasPrefix(text) else { return }
       submittedText = text
-      write(text)
+      submit(text)
     case .completed(let text):
       // 確定済みのチャンクがあるのに完了の確定テキストが空なら、確定した文字を消さない
       let final = text.isEmpty ? confirmedBefore : text
-      write(final)
+      submittedText = final
+      submit(final)
+      if queue != nil {
+        endingText = final
+        return
+      }
       // 完了後は次の照合の機会がないため、書き込みが反映されたかをここで確かめる（成功を返して反映しないアプリ, INS-05）
       write(final)
       finish(previewText: final, settlesLater: true)
     case .failed:
+      if queue != nil {
+        endingText = submittedText
+        return
+      }
       // 失敗した後も次の照合の機会がない。送った分と同じテキストを渡し、新しく書き込まずに反映だけを確かめる（AC-09）
       if sentWrite { write(submittedText) }
       finish(previewText: submittedText)
@@ -191,6 +229,13 @@ final class RealtimeDirectWriter {
   @discardableResult
   func cancel(_ sessionID: SessionID) -> RealtimeDirectUndoOutcome? {
     guard filter.cancel(sessionID) else { return nil }
+    if usesPaste, queue != nil {
+      // 送った貼り付けとクリップボードの復元を終えてから取り除く
+      queuedText = nil
+      endingText = nil
+      isCancelled = true
+      return .reverting
+    }
     resetLanding()
     return undo()
   }
@@ -198,7 +243,7 @@ final class RealtimeDirectWriter {
   /// 書き込んだテキストを取り除き、開始前の入力欄に戻す（AC-15）。認識の終了後か、キャンセルのときに呼ぶ。一度だけ行える。
   @discardableResult
   func undo() -> RealtimeDirectUndoOutcome {
-    guard var session, session.state.kind != .undone else { return .noSession }
+    guard queue == nil, var session, session.state.kind != .undone else { return .noSession }
     defer { self.session = session }
     let focused = inspector.focusedTarget()
     // 機密入力に変わった入力欄には触れない（7章）。書き込み中なら直接の書き込みもやめる
@@ -223,6 +268,14 @@ final class RealtimeDirectWriter {
     case .unavailable(let reason):
       return .unavailable(reason)
     case .revert(let edit):
+      if usesPaste, let paster {
+        let reverted = session
+        queue = Task {
+          _ = await apply(edit, of: reverted, with: paster)
+          queue = nil
+        }
+        return .reverting
+      }
       let response = field.replace(
         edit.range, with: edit.replacement, caretLocation: edit.caretLocation,
         in: session.target)
@@ -232,7 +285,126 @@ final class RealtimeDirectWriter {
 
   // MARK: - 書き込み
 
-  /// テキスト全体を受け取り、差分を書き込む。照合に失敗したら直接の書き込みをやめる。
+  private var canPaste: Bool { paster?.isAvailable == true }
+
+  /// 確定済みテキスト全体を書き込む。順に書き込む処理の途中・貼り付けのときは、その処理に任せる
+  private func submit(_ text: String) {
+    if queue == nil, !usesPaste {
+      write(text)
+      // 反映されたことを確かめられなければ、確かめるまで次の書き込みを待たせる
+      guard unlandedSince != nil, canPaste, let session, case .writing = session.state
+      else { return }
+    }
+    queuedText = text
+    if queue == nil {
+      let current = generation
+      queue = Task { await drain(current) }
+    }
+  }
+
+  /// 反映を確かめてから、`queuedText` を1つずつ書き込む。認識が終わっていれば締める
+  private func drain(_ current: Int) async {
+    if !usesPaste {
+      await decideRoute(current)
+      guard generation == current else { return }
+    }
+    while queuedText != nil {
+      // 途中経過は1文字ずつ続けて届くため、少し待って1回の貼り付けにまとめる
+      if usesPaste, endingText == nil {
+        await clock.sleep(for: timing.readBackInterval)
+      }
+      guard let text = queuedText else { break }
+      queuedText = nil
+      if usesPaste {
+        await paste(text)
+      } else {
+        write(text)
+      }
+    }
+    queue = nil
+    if isCancelled {
+      isCancelled = false
+      undo()
+    } else if let text = endingText {
+      endingText = nil
+      if !usesPaste {
+        write(text)
+      }
+      finish(previewText: text)
+    }
+  }
+
+  /// 最初の AX の書き込みが反映されるのを待つ。挿入の読み戻しと同じ時間が過ぎても入力欄が始める前のままなら、貼り付けに切り替える。
+  /// 途中で変わった・確かめられないなら AX のまま続け、次の照合に任せる
+  private func decideRoute(_ current: Int) async {
+    guard let since = unlandedSince, let session, let paster else { return }
+    while isUntouched(session) {
+      guard clock.elapsed() < since + timing.readBackTimeout else {
+        usesPaste = true
+        pasteApps.insert(app)
+        AppLog.session.notice("Realtime Direct: 書き込みが反映されないため、貼り付けに切り替えます")
+        sentWrite = false
+        unlandedSince = nil
+        self.session?.discardWrites()
+        // 反映しない書き込みでもカーソルだけは動かすアプリがあるため、書き込みを始めた位置に戻す
+        _ = await paster.select(
+          FieldSnapshot.Selection(location: session.anchor, length: 0), in: session.target)
+        return
+      }
+      await clock.sleep(for: timing.readBackInterval)
+      guard generation == current else { return }
+    }
+    unlandedSince = nil
+  }
+
+  /// 確定済みテキスト全体を受け取り、差分を貼り付ける。照合に失敗した・反映を確かめられなければやめる
+  private func paste(_ text: String) async {
+    guard let paster, var next = session, case .writing = next.state else { return }
+    let focused = inspector.focusedTarget()
+    guard sensitiveReasons(focused, on: next.target).isEmpty else {
+      session?.stop(.interrupted)
+      return
+    }
+    guard let step = try? next.update(to: text, observation: observe(focused?.id)),
+      case .write(let edit) = step
+    else {
+      session = next
+      return
+    }
+    // 組み込みのターミナルと見分けられないアプリへは、改行を送らない（INS-03）
+    guard focused?.isElectronApp != true || !edit.replacement.contains(where: \.isNewline) else {
+      session?.stop(.interrupted)
+      return
+    }
+    let outcome = await apply(edit, of: next, with: paster)
+    if outcome != .landed {
+      next.stop(.writeFailed)
+    }
+    if outcome != .notSent {
+      if !sentWrite {
+        AppLog.session.notice("Realtime Direct: 最初の貼り付けを終えました")
+      }
+      sentWrite = true
+    }
+    session = next
+  }
+
+  /// `session` の記録を進めた置き換えを貼り付け、記録どおりの値になるまで待つ
+  private func apply(
+    _ edit: RealtimeDirectEdit, of session: RealtimeDirectSession,
+    with paster: RealtimeDirectPaster
+  ) async -> RealtimeDirectPasteOutcome {
+    await paster.apply(
+      edit, in: session.target,
+      isStillTargeting: {
+        let focused = inspector.focusedTarget()
+        return focused?.id == session.target
+          && sensitiveReasons(focused, on: session.target).isEmpty
+      },
+      isWritten: { session.isWritten($0) })
+  }
+
+  /// 確定済みテキスト全体を受け取り、差分を書き込む。照合に失敗したら直接の書き込みをやめる。
   private func write(_ text: String) {
     guard var session, case .writing = session.state else { return }
     defer { self.session = session }
@@ -251,6 +423,11 @@ final class RealtimeDirectWriter {
     guard case .write(let edit) = step else { return }
     let response = field.replace(
       edit.range, with: edit.replacement, caretLocation: edit.caretLocation, in: session.target)
+    if response == .rejectedBeforeSend, !sentWrite, canPaste {
+      // AX で書き込めない入力欄。何も送っていないため、待たずに貼り付けに切り替える
+      unlandedSince = clock.elapsed() - timing.readBackTimeout
+      return
+    }
     if response != .rejectedBeforeSend {
       if !sentWrite {
         unlandedSince = clock.elapsed()
@@ -261,7 +438,8 @@ final class RealtimeDirectWriter {
         unlandedSince = nil
       }
     }
-    if response != .succeeded {
+    // 失敗を返しても入力欄が元のままなら、反映しないアプリと同じく貼り付けに切り替えられる
+    if response != .succeeded, unlandedSince == nil || !canPaste {
       session.stop(.writeFailed)
     }
   }
@@ -287,12 +465,14 @@ final class RealtimeDirectWriter {
 
   // MARK: - 反映の確認
 
-  /// 認識の完了後、`completion` を読む前に呼ぶ。書き込みが一度も反映されていなければ、反映を待って確かめる（INS-05）。
+  /// 認識の完了後、`completion` を読む前に呼ぶ。順に書き込む処理が残っていれば終わるのを待つ。
+  /// 貼り付けを使えず、書き込みが一度も反映されていなければ、反映を待って確かめる（INS-05）。
   ///
   /// 送ってから挿入の読み戻しと同じ時間（`InsertionTiming.readBackTimeout`）が過ぎても入力欄が始める前のままなら、
   /// 何も書き込んでいない扱い（`stoppedBeforeWriting`）にする。途中で変わった・確かめられないなら、二重に入れないよう
   /// 書き込んだ扱いのまま全体をプレビューに出す。待つ間にキャンセルされたら何もしない
   func settle() async {
+    await queue?.value
     guard let text = unsettledText, let since = unlandedSince, let session,
       case .stopped(let reason) = session.state
     else { return }
@@ -312,6 +492,9 @@ final class RealtimeDirectWriter {
   private func resetLanding() {
     unlandedSince = nil
     unsettledText = nil
+    queue = nil
+    queuedText = nil
+    endingText = nil
     generation += 1
   }
 
@@ -363,7 +546,12 @@ extension RealtimeDirectWriter {
     sensitivePolicy: @escaping @MainActor () -> SensitiveInputPolicy = { SensitiveInputPolicy() }
   ) -> RealtimeDirectWriter {
     RealtimeDirectWriter(
-      inspector: target, field: target, preview: preview, exclusions: exclusions,
+      inspector: target, field: target, preview: preview,
+      paster: RealtimeDirectPaster(
+        field: target, pasteboard: SystemInsertionPasteboard(),
+        keyEvents: CGEventInsertionKeyEvents(), permissions: SystemInsertionPermissions(),
+        clock: ContinuousInsertionClock()),
+      exclusions: exclusions,
       policy: InsertionPolicy(profiles: KnownTerminalApps.profiles),
       sensitivePolicy: sensitivePolicy)
   }

@@ -11,6 +11,29 @@ enum RealtimeDirectPasteOutcome: Hashable, Sendable {
   case unconfirmed
 }
 
+/// AX の書き込みが反映されないため、始めから貼り付けるアプリ（2.2節, AC-15）。
+///
+/// 反映されたかは最初の書き込みから 1.5 秒待たないと決められず、短い発話では録音が先に終わるため、分かっているアプリでは待たない。
+/// 計測したアプリ（docs/Phase0検証-Accessibility挿入成功率.md）のほかは、使っている間に分かったものを足す。
+struct RealtimeDirectPasteApps: Hashable, Sendable {
+  /// bundle ID（小文字）
+  private var apps: Set<String>
+
+  init(apps: Set<String> = []) {
+    self.apps = Set(apps.map { $0.lowercased() })
+  }
+
+  static let known = RealtimeDirectPasteApps(apps: ["com.apple.Safari", "com.google.Chrome"])
+
+  func contains(_ app: String?) -> Bool {
+    app.map { apps.contains($0.lowercased()) } ?? false
+  }
+
+  mutating func insert(_ app: String?) {
+    if let app { apps.insert(app.lowercased()) }
+  }
+}
+
 /// Realtime Direct の置き換えを、範囲の選択と Cmd+V で行う（2.2節, AC-15）。
 ///
 /// AX の書き込みが成功を返しても反映されないアプリ（Safari・Chrome など。docs/挿入互換性表.md）で使う。
