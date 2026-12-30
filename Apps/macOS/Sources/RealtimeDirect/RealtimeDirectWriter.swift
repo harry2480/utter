@@ -193,6 +193,7 @@ final class RealtimeDirectWriter {
   /// 認識イベントを受け取る。別のセッション・順序の古いイベント・始められなかったセッションのイベントは無視する。
   func handle(_ event: RecognitionEvent) {
     guard session != nil, filter.accept(event) == nil else { return }
+    noteLateLanding()
     let confirmedBefore = transcript.confirmedText
     transcript.apply(event.kind)
     switch event.kind {
@@ -487,6 +488,16 @@ final class RealtimeDirectWriter {
       guard !Task.isCancelled, generation == current else { return }
     }
     showStopped(text, reason)
+  }
+
+  /// 遅れて反映されていたら記録する。書き込みをやめた後は次の照合がないため、認識イベントが届くたびに呼ぶ。
+  /// 後で利用者が送信して元の値に戻っても、反映されなかったと取り違えない（INS-03）。
+  /// フォーカスが外れているなどで読めないときは決めない
+  private func noteLateLanding() {
+    guard unlandedSince != nil, let session, inspector.focusedTarget()?.id == session.target,
+      !isUntouched(session)
+    else { return }
+    unlandedSince = nil
   }
 
   private func resetLanding() {
