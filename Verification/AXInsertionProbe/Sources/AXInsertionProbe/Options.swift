@@ -148,7 +148,11 @@ enum ArgumentParser {
       case "--title": options.title = value
       case "--file": options.file = value
       case "--label": options.label = value
-      case "--runs": options.runs = max(1, Int(value) ?? 0)
+      case "--runs":
+        guard let runs = Int(value) else {
+          throw UsageError(description: "\(flag) には整数を指定してください")
+        }
+        options.runs = max(1, runs)
       case "--interval": options.interval = try double(value, for: flag)
       case "--out": options.outputDirectory = value
       default: throw UsageError(description: "不明な引数: \(flag)")

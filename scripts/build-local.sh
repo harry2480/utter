@@ -6,7 +6,7 @@
 #
 # 使い方: scripts/build-local.sh [-c Release|Debug] [--install [--install-dir <dir>] [--replace]]
 #   既定は Release（配布物と同じ Hardened Runtime。Debug はデバッガ接続用）。
-#   成果物は build/local/DerivedData/Build/Products/<構成>/utter.app
+#   成果物は build/local/DerivedData.noindex/Build/Products/<構成>/utter.app
 #   --install: 成果物を、ビルドフォルダを消しても残る場所（既定は ~/Applications/utter.app）にも入れる。
 #     ビルドフォルダの中のアプリを使っていると、そのフォルダを消したときに許可（TCC）が「許可済み」にならなくなる（#391）。
 #     既にあるアプリは --replace を付けたときだけ置き換える。Bundle ID が違うアプリ（配布版など）と、起動中のアプリは置き換えない
@@ -224,7 +224,8 @@ if ! xcodebuild -version >/dev/null 2>&1; then
   exit 1
 fi
 
-derived_data="build/local/DerivedData"
+# .noindex で終わる名前は Spotlight の対象にならない（入れたアプリと並んで出ないようにする）
+derived_data="build/local/DerivedData.noindex"
 echo "==> プロジェクトを生成"
 xcodegen generate --spec Apps/macOS/project.yml --quiet
 
@@ -249,6 +250,9 @@ if [[ ! -d "$app" ]]; then
   echo "ビルド成果物が見つかりません: $app" >&2
   exit 1
 fi
+
+# Xcode がビルドのときにした登録を外す（入れたアプリと二重に出ないようにする）
+scripts/unregister-build-app.sh "$app"
 
 echo "==> 署名を確認"
 codesign --verify --strict "$app"

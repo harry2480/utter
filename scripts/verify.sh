@@ -18,6 +18,17 @@ set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
+# ビルド先は、名前を .noindex で終わらせて Spotlight の対象から外す（普段使う utter と並んで出ないようにする）。
+# Xcode がビルドのたびにするアプリの登録は、途中で失敗したときも含めて最後に外す
+mac_derived_data="build/DerivedData.noindex"
+ios_derived_data="$repo_root/build/DerivedData-iOS.noindex"
+unregister_built_apps() {
+  scripts/unregister-build-app.sh \
+    "$mac_derived_data/Build/Products/Debug/utter.app" \
+    "$ios_derived_data/App/Build/Products/Debug-iphonesimulator/utter.app" || true
+}
+trap unregister_built_apps EXIT
+
 swift_sources="$(git ls-files --cached --others --exclude-standard -- '*.swift' ':(exclude)Vendor/**')"
 
 # 送る API（iAC-14）。キーボード拡張のソース（Vendor/ を含む）は scripts/check-keyboard-network-sources.sh が確かめ、
@@ -96,7 +107,7 @@ fi
 
 if runs macos-app; then
   echo "==> アプリの署名なしビルド・テスト（xcodegen → xcodebuild）"
-  derived_data="build/DerivedData"
+  derived_data="$mac_derived_data"
   echo "--> Apps/macOS"
   xcodegen generate --spec Apps/macOS/project.yml --quiet
   xcodebuild \
@@ -262,7 +273,6 @@ if runs ios; then
     echo "iOS Simulator SDK が見つからないためスキップします（Xcode > Settings > Components で iOS を導入してください）。"
   else
     # Package 用と App 用で DerivedData を分ける（Package ごとに作られるワークスペースと App のプロジェクトで、ビルド設定のキャッシュを混ぜない）
-    ios_derived_data="$repo_root/build/DerivedData-iOS"
     for package_dir in ${ios_packages[@]+"${ios_packages[@]}"}; do
       echo "--> ${package_dir}（iOS Simulator）"
       # Package のディレクトリで実行すると、Package 名のスキームが自動で作られる
