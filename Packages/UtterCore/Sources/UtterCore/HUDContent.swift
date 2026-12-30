@@ -86,7 +86,7 @@ public enum HUDNotice: Hashable, Sendable {
   case refinementFellBack(RefinementFallbackNotice)
   /// 失敗の理由: クラウド STT を選んでいるが、送る条件がそろわない・認識できなかった（4章, AC-06, #188）
   case cloudSpeechRecognitionFailed(CloudSpeechRecognitionNotice)
-  /// 入力モードが Realtime Direct（実験機能）だが、このセッションでは自動で無効にした（2.2節, AC-15）
+  /// 入力モードが Realtime Directだが、このセッションでは自動で無効にした（2.2節, AC-15）
   case realtimeDirectDisabled(RealtimeDirectFallbackNotice)
   /// 入力先がパスワード欄・セキュア入力・機密アプリ・除外アプリ、または判定できないため、録音を始めなかった（7章, AC-12）
   case recordingSuppressed(SensitiveInputReason)
@@ -136,7 +136,7 @@ public enum CloudSpeechRecognitionNotice: Hashable, Sendable, CaseIterable {
   case invalidResponse
 }
 
-/// Realtime Direct（2.2節, AC-15。実験機能）を自動で無効にした理由のうち、HUD で区別して知らせる種類。
+/// Realtime Direct（2.2節, AC-15）を自動で無効にした理由のうち、HUD で区別して知らせる種類。
 ///
 /// 使えないと分かった時点で知らせ、Instant と同じく停止後にまとめて入力する（書き込んだ後にやめた場合はプレビューに出す）。
 /// Apps の判定結果（除外リスト・機密入力・照合の失敗）から導く。入力欄の内容・認識テキスト・アプリ名は持たない。

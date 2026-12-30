@@ -961,7 +961,7 @@ extension SettingsForm {
     }
   }
 
-  /// 「話しながら入れる」（AC-15。実験中）。オフに戻すと、変える前の「話した言葉を表示する」に戻す
+  /// 「話しながら入れる」（AC-15）。オフに戻すと、変える前の「話した言葉を表示する」に戻す
   var insertsWhileSpeaking: Bool {
     get { inputMode == .realtimeDirect }
     set {

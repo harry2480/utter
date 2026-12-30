@@ -174,6 +174,31 @@ final class RealtimeDirectWriterTests {
     #expect(writer.session?.state == .finished)
   }
 
+  @Test("AC-15, TXT-06: 書き込む前に全文を変換し、暫定の末尾のカタカナは続きが出るまで変えない")
+  func convertsBeforeWriting() async throws {
+    let writer = RealtimeDirectWriter(
+      inspector: inspector, field: fieldAccess, preview: StubPreview(log: log),
+      exclusions: .known, clock: clock,
+      conversion: { { $0.replacingOccurrences(of: "スラック", with: "Slack") } })
+    try #require(
+      writer.begin(sessionID: session, recordedTarget: Self.recorded, isEnabled: true) == nil)
+    // 変換の用意（設定と辞書の読み込み）が終わるのを待つ
+    for _ in 0..<10 { await Task.yield() }
+
+    send([.partial("今日スラック")], to: writer)
+    #expect(field.value == "メモ: 今日スラック")
+    send([.confirmed("今日スラック")], to: writer)
+    #expect(field.value == "メモ: 今日Slack")
+    send([.partial("で")], to: writer)
+    #expect(field.value == "メモ: 今日Slackで")
+    send([.completed("今日スラックで送る。")], to: writer)
+
+    #expect(field.value == "メモ: 今日Slackで送る。")
+    #expect(writer.finishedText == "今日Slackで送る。")
+    #expect(writer.undo() == .reverted)
+    #expect(field.value == "メモ: ")
+  }
+
   @Test("AC-15: 反映されないと分かっているアプリでは待たずに貼り付け、続けて届く途中経過は1回にまとめる")
   func pastesImmediatelyInKnownApps() async throws {
     inspector.targets = [Self.target(Self.recorded, app: "com.google.Chrome")]
@@ -188,6 +213,43 @@ final class RealtimeDirectWriterTests {
     await writer.settle()
     #expect(field.value == "メモ: 今日は晴れ。")
     #expect(writer.completion == .finished)
+  }
+
+  @Test("AC-15: 空の行に見えない文字を置く入力欄（Discord）でも、最後まで書き込み、訂正も取り消しもできる", arguments: ["", "一行目\n"])
+  func writesIntoFieldsMarkingEmptyLines(before: String) async throws {
+    field.value = before + "\u{FEFF}\n"
+    field.selection = FieldSnapshot.Selection(location: before.utf16.count + 1, length: 0)
+    field.marksEmptyLines = true
+    let writer = try startedPasting()
+
+    send([.partial("今日は言い")], to: writer)
+    await writer.settle()
+    #expect(field.value == before + "今日は言い")
+    send([.partial("今日は良い天気"), .completed("今日は良い天気です。")], to: writer)
+    await writer.settle()
+
+    #expect(field.value == before + "今日は良い天気です。")
+    #expect(writer.completion == .finished)
+    #expect(log.previews.isEmpty)
+    #expect(writer.undo() == .reverting)
+    await writer.settle()
+    #expect(!field.value.contains("今日"))
+  }
+
+  @Test("AC-15, INS-03: 照合した後に入力欄が短くなり、範囲が文字の外に出たら、別の文字を選ばず置き換えない")
+  func rejectsRangeOutsideShortenedField() throws {
+    field.value = "私\n\u{FEFF}\n"
+    field.selection = FieldSnapshot.Selection(location: 0, length: 0)
+    let range = try #require(UTF16TextRange(location: 0, length: 5))
+
+    #expect(
+      !fieldAccess.selectVisible(
+        FieldSnapshot.Selection(location: 0, length: 5), in: Self.recorded))
+    #expect(
+      fieldAccess.replaceVisible(range, with: "新", caretLocation: 1, in: Self.recorded)
+        == .rejectedBeforeSend)
+    #expect(field.value == "私\n\u{FEFF}\n")
+    #expect(field.selection == FieldSnapshot.Selection(location: 0, length: 0))
   }
 
   @Test("AC-15: 一度反映されないと分かったアプリでは、次のセッションから待たずに貼り付ける")
@@ -727,7 +789,7 @@ final class RealtimeDirectWriterTests {
     #expect(log.events.isEmpty)
   }
 
-  @Test("AC-15: 実験機能が無効、またはターミナル系のアプリでは始めない")
+  @Test("AC-15: 選んでいない、またはターミナル系のアプリでは始めない")
   func unavailableWhenDisabledOrTerminal() {
     var writer = makeWriter()
     #expect(

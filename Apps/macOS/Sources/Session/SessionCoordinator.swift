@@ -36,8 +36,8 @@ import os
 ///   録音を始める前に同意・API キー・予算を確かめる。そろわなければマイクを開かずに理由を HUD に出す。
 ///   送信の直前には、認識器が同意と入力先の機密入力の判定を確かめ直す（録音中に機密入力へ移っていれば送らない, 7章）。
 ///   クラウド STT の失敗では認識し直さない（Worker の異常終了の再処理は STT Worker のときだけ）
-/// - 入力モードが Realtime Direct（実験機能・MVP 外, AC-15）なら、録音開始時に `SessionRealtimeDirectWriting` で使えるか確かめ、
-///   録音中の認識イベントを渡して途中経過を入力欄へ逐次書き込む（整形はしない）。入力欄を読めないアプリ・除外したアプリ・機密入力・
+/// - 入力モードが Realtime Direct（MVP 外, AC-15）なら、録音開始時に `SessionRealtimeDirectWriting` で使えるか確かめ、
+///   録音中の認識イベントを渡して途中経過を入力欄へ逐次書き込む（端末の中の変換だけで、整形はしない）。入力欄を読めないアプリ・除外したアプリ・機密入力・
 ///   クラウド STT では自動で無効にして HUD で知らせ、Instant と同じく停止後に整形して一括挿入する。書き込む前の照合に
 ///   失敗した場合も同じ。書き込んだ後に照合に失敗したら、書き込みを残して全体をプレビューに出す（書き込み側が出す）。
 ///   キャンセルでは書き込んだ範囲を照合のうえ取り除き、完了後は `undoRealtimeDirect()` で取り除ける。
@@ -515,7 +515,8 @@ final class SessionCoordinator {
     switch directCompletion {
     case .finished, .stoppedAfterWriting:
       await finishRealtimeDirect(
-        session, text: text, completion: directCompletion, target: target, appName: appName,
+        session, text: realtimeDirect?.finishedText ?? text, completion: directCompletion,
+        target: target, appName: appName,
         forwarding: forwarding.task)
       return
     case .stoppedBeforeWriting, nil:
@@ -649,7 +650,7 @@ final class SessionCoordinator {
       // クラウド STT は一括認識で、録音中に途中経過を流さない（#188）
       notice = .cloudSpeechRecognition
     } else if let realtimeDirect {
-      // 入力モードで Realtime Direct を選んだことを、実験機能の有効化とみなす
+      // 入力モードで Realtime Direct を選んだことを、使う意思とみなす
       let failure = realtimeDirect.begin(
         sessionID: session, recordedTarget: target.id, isEnabled: true)
       switch failure {
@@ -666,7 +667,7 @@ final class SessionCoordinator {
 
   /// Realtime Direct で書き込んだセッションを、整形・一括挿入をせずに終える。
   ///
-  /// 全体を書き込んだら、入力履歴（有効で機密入力でないとき）に認識テキストを保存し、取り消せるようにする。
+  /// 全体を書き込んだら、入力履歴（有効で機密入力でないとき）に書き込んだテキストを保存し、取り消せるようにする。
   /// 途中でやめたら、書き込み側が全体をプレビューに出しているため HUD で知らせるだけにする
   private func finishRealtimeDirect(
     _ session: SessionID, text: String, completion: RealtimeDirectCompletion?,

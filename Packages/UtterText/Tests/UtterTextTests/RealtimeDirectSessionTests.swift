@@ -77,7 +77,7 @@ struct RealtimeDirectSessionTests {
     }
   }
 
-  @Test("AC-15: 実験機能が無効、またはターミナル系のアプリでは使えない")
+  @Test("AC-15: 選んでいない、またはターミナル系のアプリでは使えない")
   func disabledOrTerminalIsUnavailable() {
     var requirements = Self.supported
     requirements.isEnabled = false

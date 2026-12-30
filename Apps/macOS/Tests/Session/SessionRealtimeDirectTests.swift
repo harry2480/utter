@@ -36,7 +36,7 @@ private final class SelectedCloudRecognition: SessionCloudSpeechRecognizing {
   }
 }
 
-/// Realtime Direct（2.2節, AC-15。実験機能）の録音のセッションへの結線。
+/// Realtime Direct（2.2節, AC-15）の録音のセッションへの結線。
 /// 認識はテストのイベント、入力欄は Stub（`FakeTextField`）で進め、書き込みは本物の `RealtimeDirectWriter` で行う。
 @MainActor
 struct SessionRealtimeDirectTests {
