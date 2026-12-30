@@ -158,15 +158,22 @@ class CleanBuildsTests(unittest.TestCase):
 
     def test_実体のない_utter_の登録だけを選ぶ(self):
         existing = self.root / "utter.app"
-        existing.mkdir()
+        (existing / "Contents").mkdir(parents=True)
+        (existing / "Contents/Info.plist").write_text("plist")
+        ios = self.root / "ios/utter.app"
+        ios.mkdir(parents=True)
+        (ios / "Info.plist").write_text("plist")
         gone = self.root / "gone dir/utter.app"
+        hollow = self.root / "hollow/utter.app"
+        (hollow / "Contents/Frameworks").mkdir(parents=True)
         dump = "\n".join(f"path:                       {path} (0x1a2b)" for path in [
-            existing, gone, self.root / "Other.app", "/Volumes/外付け/utter.app"])
-        self.assertEqual(cb.stale_registrations(dump), [str(gone)])
+            existing, ios, gone, hollow, self.root / "Other.app", "/Volumes/外付け/utter.app"])
+        self.assertEqual(cb.stale_registrations(dump), [str(gone), str(hollow)])
 
     def test_読む許可がないものは無いとみなさない(self):
         with mock.patch.object(cb.os, "lstat", side_effect=PermissionError):
             self.assertFalse(cb.is_missing("/x"))
+            self.assertFalse(cb.is_missing_app("/x"))
 
     def test_使用中か調べられなければ止まる(self):
         with mock.patch.object(cb.subprocess, "run", return_value=mock.Mock(stdout="")):
