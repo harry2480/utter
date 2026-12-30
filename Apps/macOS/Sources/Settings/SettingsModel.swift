@@ -478,7 +478,8 @@ final class SettingsModel {
       }
       do {
         let summary = try CloudCostBridge.estimatedCostSummary(
-          configuration: configuration, usageStore: opened)
+          configuration: configuration, usageStore: opened,
+          usesStatistics: settings.usageStatisticsEnabled)
         return (opened, .summary(summary))
       } catch let reason as CloudCostBridge.Unavailable {
         return (opened, .unavailable(reason))

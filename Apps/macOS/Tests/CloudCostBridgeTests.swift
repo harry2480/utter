@@ -157,9 +157,15 @@ struct CloudCostBridgeTests {
       calendar: calendar)
 
     let summary = try CloudCostBridge.estimatedCostSummary(
-      configuration: configuration, usageStore: MonthlyUsageStore(database: database))
-
+      configuration: configuration, usageStore: MonthlyUsageStore(database: database),
+      usesStatistics: true)
     #expect(summary.excludesUnpricedUsage == !isPriced)
+
+    // 統計を記録しない設定では、残っている記録で判定しない
+    let withoutStatistics = try CloudCostBridge.estimatedCostSummary(
+      configuration: configuration, usageStore: MonthlyUsageStore(database: database),
+      usesStatistics: false)
+    #expect(!withoutStatistics.excludesUnpricedUsage)
   }
 
   @Test("AI-05: 円の予算はレートでドルに直し、多めに許さないよう切り捨てる")

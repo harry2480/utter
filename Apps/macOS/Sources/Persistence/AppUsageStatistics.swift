@@ -10,6 +10,7 @@ extension UsageEventRecorder {
     UsageEventRecorder(
       // UserDefaults の読み取りはスレッドを問わない
       isEnabled: { AppSettingsStore(defaults: .standard).load().usageStatisticsEnabled },
-      database: { try await database.database() }, calendar: calendar)
+      database: { try await database.database() }, calendar: calendar,
+      didRecordUnpriced: CloudCostBridge.notifyMonthlyCostChanged)
   }
 }

@@ -57,7 +57,7 @@ public struct MonthlyUsageStore: Sendable {
   }
 
   /// 指定した月に、単価がなく累計に含まれない送信があるか。同じデータベースの統計（`UsageEventStore`）から求めるため、
-  /// 統計を記録しない・消したときは `false`
+  /// 統計を消したときは `false`。統計を記録しない設定のときは、残っている記録で判定しないよう、呼び出し側で使わない
   public func excludesUnpricedUsage(in month: UsageMonth) throws -> Bool {
     try UsageEventStore(database: database).hasUnpricedEvents(in: month)
   }

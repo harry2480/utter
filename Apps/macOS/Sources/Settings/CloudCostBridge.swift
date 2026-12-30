@@ -150,8 +150,9 @@ enum CloudCostBridge {
   }
 
   /// 今月の推定費用の表示用の値（AI-05）。保存済みの累計を読むため、メインスレッドの外で呼ぶ
+  /// - Parameter usesStatistics: 「統計を記録する」設定か。オフなら、残っている記録で単価なしの送信の有無を判定しない
   static func estimatedCostSummary(
-    configuration: Configuration, usageStore: MonthlyUsageStore
+    configuration: Configuration, usageStore: MonthlyUsageStore, usesStatistics: Bool
   ) throws -> EstimatedCostSummary {
     let currency = configuration.budget.currency
     let entries = try usageStore.entries()
@@ -160,7 +161,8 @@ enum CloudCostBridge {
     return try EstimatedCostSummary(
       month: configuration.month, budget: configuration.budget, ledger: ledger,
       priceTable: configuration.priceTable,
-      excludesUnpricedUsage: try usageStore.excludesUnpricedUsage(in: configuration.usageMonth))
+      excludesUnpricedUsage: usesStatistics
+        && (try usageStore.excludesUnpricedUsage(in: configuration.usageMonth)))
   }
 
   /// 送信前の予算判定と推定費用の記録を行う `BudgetGuard` を、保存済みの累計から作る（AI-04, AI-05）。
@@ -171,11 +173,7 @@ enum CloudCostBridge {
   /// - Parameter didRecord: 累計を保存できたときに呼ぶ。既定では、開いている画面に知らせる
   static func makeBudgetGuard(
     configuration: Configuration, usageStore: MonthlyUsageStore,
-    didRecord: @escaping @Sendable () -> Void = {
-      Task { @MainActor in
-        NotificationCenter.default.post(name: .utterMonthlyCostRecorded, object: nil)
-      }
-    }
+    didRecord: @escaping @Sendable () -> Void = notifyMonthlyCostChanged
   ) throws -> BudgetGuard {
     let currency = configuration.budget.currency
     let entries = try usageStore.entries()
@@ -192,9 +190,16 @@ enum CloudCostBridge {
         didRecord()
       })
   }
+
+  /// 今月の推定費用の表示が変わったことを、開いている画面に知らせる
+  @Sendable static func notifyMonthlyCostChanged() {
+    Task { @MainActor in
+      NotificationCenter.default.post(name: .utterMonthlyCostRecorded, object: nil)
+    }
+  }
 }
 
 extension Notification.Name {
-  /// 推定費用の今月の累計を保存した。金額・モデルは載せない
+  /// 推定費用の今月の累計か、単価がなく累計に含まれない送信を保存した。金額・モデルは載せない
   static let utterMonthlyCostRecorded = Notification.Name("UtterMonthlyCostRecorded")
 }

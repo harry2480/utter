@@ -131,13 +131,26 @@ struct UsageEventStoreTests {
       UsageEvent(
         occurredAt: day, purpose: .refinement, destination: .claude, model: "m",
         outcome: .fellBack(.budgetExceeded)),
+      // 受け付けられず課金されなかった音声の送信は、秒数が残っていても単価なしにしない
+      cloudSpeech(at: day, outcome: .failed(.authenticationExpired)),
+      cloudSpeech(at: day, outcome: .failed(.quotaExceeded)),
     ]
+    #expect(!ignored.contains(where: UsageStatisticsReport.isUnpriced))
     for event in ignored { try store.record(event, calendar: calendar) }
     #expect(try !store.hasUnpricedEvents(in: month(2026, 12)))
 
-    try store.record(refinement(at: day, cost: nil), calendar: calendar)
+    // 課金されている可能性がある失敗は含める
+    let timedOut = cloudSpeech(at: day, outcome: .failed(.timeout))
+    #expect(UsageStatisticsReport.isUnpriced(timedOut))
+    try store.record(timedOut, calendar: calendar)
     #expect(try store.hasUnpricedEvents(in: month(2026, 12)))
     #expect(try !store.hasUnpricedEvents(in: month(2026, 11)))
+  }
+
+  private func cloudSpeech(at date: Date, outcome: UsageEvent.Outcome) -> UsageEvent {
+    UsageEvent(
+      occurredAt: date, purpose: .cloudSpeechRecognition, destination: .openAIAPIKey, model: "m",
+      audioSeconds: 3, outcome: outcome)
   }
 
   @Test("AI-08, #435: どの用途の記録も読み戻せる（翻訳・質問を含む）", arguments: UsageEvent.Purpose.allCases)
@@ -329,6 +342,32 @@ struct UsageEventRecorderTests {
     await recorder.flush()
 
     #expect(try records().isEmpty)
+  }
+
+  @Test("AI-05: 単価なしの送信を書いた後だけ、表示の読み直しを知らせる")
+  func notifiesAfterRecordingUnpriced() async throws {
+    let database = database
+    let date = UsageTestClock.date(2026, 12, 1)
+    let month = try UsageMonth(year: 2026, month: 12)
+    let found = Mutex<[Bool]>([])
+    let recorder = UsageEventRecorder(
+      isEnabled: { true }, database: { database }, calendar: calendar,
+      now: { UsageTestClock.date(2026, 12, 15) },
+      didRecordUnpriced: {
+        let saved = (try? UsageEventStore(database: database).hasUnpricedEvents(in: month)) ?? false
+        found.withLock { $0.append(saved) }
+      })
+
+    recorder.record(event(date))
+    await recorder.flush()
+    #expect(found.withLock { $0 }.isEmpty)
+
+    recorder.record(
+      UsageEvent(
+        occurredAt: date, purpose: .translation, destination: .claude, model: "m",
+        inputTokens: 10, outputTokens: 5, outcome: .succeeded))
+    await recorder.flush()
+    #expect(found.withLock { $0 } == [true])
   }
 
   @Test("AI-08: 記録の前に 13 か月より古い記録を消す")

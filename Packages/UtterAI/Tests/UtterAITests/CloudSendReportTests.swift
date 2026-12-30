@@ -214,6 +214,16 @@ struct CloudSendReportTests {
     #expect(notSent.inputTokens == nil)
   }
 
+  @Test(
+    "AI-05: 課金されない失敗の分け方は、予算の予約と統計で同じ",
+    arguments: [
+      AIProviderError.timeout, .authenticationExpired, .quotaExceeded, .budgetExceeded,
+      .budgetUnverifiable, .networkUnavailable, .invalidResponse, .cancelled,
+    ])
+  func unbilledFailuresMatch(_ error: AIProviderError) {
+    #expect(UsageEvent.Failure(error).isUnbilled == error.isUnbilled)
+  }
+
   @Test("AI-06, AI-08: 送信の失敗と退避の理由を統計の区分にする")
   func mapsFailures() {
     #expect(UsageEvent.Failure(AIProviderError.cancelled) == .providerCancelled)

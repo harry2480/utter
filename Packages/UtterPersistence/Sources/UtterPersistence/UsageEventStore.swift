@@ -70,7 +70,8 @@ public struct UsageEventStore: Sendable {
 
   /// `month` に、単価がなく推定費用を出せなかった送信があるか。条件は `UsageStatisticsReport.isUnpriced` と同じ
   public func hasUnpricedEvents(in month: UsageMonth) throws -> Bool {
-    try database.writer.read { db in
+    let unbilled = UsageEvent.Failure.allCases.filter(\.isUnbilled).map(\.rawValue)
+    return try database.writer.read { db in
       try Bool.fetchOne(
         db,
         sql: """
@@ -78,12 +79,13 @@ public struct UsageEventStore: Sendable {
             SELECT 1 FROM usageEvent
             WHERE monthIndex = ? AND purpose <> ? AND destination <> ? AND costAmount IS NULL
               AND COALESCE(inputTokens, outputTokens, audioSeconds) IS NOT NULL
+              AND COALESCE(failure, '') NOT IN (\(databaseQuestionMarks(count: unbilled.count)))
           )
           """,
         arguments: [
           month.index, UsageEvent.Purpose.dictation.rawValue,
           UsageEvent.Destination.chatGPTSignIn.rawValue,
-        ]) ?? false
+        ] + StatementArguments(unbilled)) ?? false
     }
   }
 
