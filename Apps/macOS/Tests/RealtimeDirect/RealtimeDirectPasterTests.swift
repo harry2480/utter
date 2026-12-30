@@ -40,8 +40,8 @@ struct RealtimeDirectPasterTests {
         isEnabled: true, isExcludedApp: false, isTerminal: false),
       observation: observation("メモ: "))
     _ = try session.update(to: "三時に", observation: observation("メモ: "))
-    guard
-      case .write(let edit) = try session.update(to: text, observation: observation(field.value))
+    let written = try #require(fieldAccess.visibleSnapshot(of: Self.target).value)
+    guard case .write(let edit) = try session.update(to: text, observation: observation(written))
     else {
       Issue.record("書き込む差分がない")
       return .notSent
@@ -72,6 +72,15 @@ struct RealtimeDirectPasterTests {
     #expect(field.value == "メモ: 四時に")
     #expect(field.selection == moved)
     #expect(pasteboard.contents == Self.original)
+  }
+
+  @Test("AC-15: 見えない文字が残る入力欄でも、途中だけを直した後にカーソルを末尾へ戻す")
+  func restoresCaretPastInvisibleCharacter() async throws {
+    field.value = "\u{FEFF}メモ: 三時に"
+    field.selection = FieldSnapshot.Selection(location: 8, length: 0)
+    #expect(try await rewrite(to: "四時に") == .landed)
+    #expect(field.value == "\u{FEFF}メモ: 四時に")
+    #expect(field.selection == FieldSnapshot.Selection(location: 8, length: 0))
   }
 
   @Test("AC-15: 消すだけなら、クリップボードに触れずに Delete を送る")

@@ -160,13 +160,8 @@ final class SessionRefinementPipeline: SessionRefining {
     // 置換・記号の名前の変換（TXT-05）・辞書語は `RefinementRequestPreparer` で作り、スタイルはサイト別を含めて選んだ値を使う。
     // 辞書を読めなければ、置換・辞書語なしで整形を続ける（発話を失わない）。記号の名前の変換は辞書がなくても行い、
     // 設定（全体のオン・オフと記号ごとのオフ, #289）はこの録音の整形の時点で読んだ値を使う
-    let request = RefinementRequestPreparer(
-      dictionary: dictionary, styleResolver: styleResolver.app,
-      spokenSymbols: SpokenSymbolSettings(
-        isEnabled: settings.spokenSymbolConversionEnabled,
-        disabledSymbolNames: settings.disabledSpokenSymbols)
-    )
-    .prepare(transcript: transcript, mode: mode, style: style)
+    let request = Self.preparer(dictionary, settings: settings)
+      .prepare(transcript: transcript, mode: mode, style: style)
 
     func local(_ reason: SessionRefinementRoute.LocalReason) -> SessionRefinementResult {
       SessionRefinementResult(text: localRefiner.refine(request), route: .localOnly(reason))
@@ -504,6 +499,36 @@ final class SessionRefinementPipeline: SessionRefining {
     _ context: SensitiveInputContext, settings: AppSettings
   ) -> SensitiveInputDecision {
     SensitiveInputPolicy(excludedApps: Set(settings.excludedApps)).decide(context)
+  }
+
+  /// 設定と辞書から、整形の入力を作る処理を組み立てる
+  private static func preparer(
+    _ dictionary: UserDictionary?, settings: AppSettings
+  ) -> RefinementRequestPreparer {
+    RefinementRequestPreparer(
+      dictionary: dictionary, styleResolver: settings.contextStyleResolver.app,
+      spokenSymbols: SpokenSymbolSettings(
+        isEnabled: settings.spokenSymbolConversionEnabled,
+        disabledSymbolNames: settings.disabledSpokenSymbols))
+  }
+
+  /// Realtime Direct で書き込む前にかける、端末の中だけの変換（TXT-02, TXT-03, TXT-05, TXT-06, AC-15）。
+  ///
+  /// 整形の入力と同じ置換・変換と、フィラー・合図のある言い直しの除去、数字の前後の空白の除去だけを行い、
+  /// 句点や段落の整形はしない。クラウドには送らない。Raw では変えないため `nil`。
+  /// 辞書を読めなければ、置換なしで変換する
+  func directConversion() async -> RealtimeDirectConversion? {
+    let settings = settingsStore.load()
+    let mode = RefinementMode(settings.refinementMode)
+    guard mode != .raw else { return nil }
+    let preparer = Self.preparer(await loadDictionary(), settings: settings)
+    return {
+      let request = preparer.prepare(transcript: $0, mode: mode)
+      // 「5月 5日いや 5月 4日」のような空白を詰め、日付をひと続きとして扱う。空白を含む置換ルールに当てた後に行う
+      let text = FillerRemover(dictionaryTerms: request.termsToPreserve)
+        .removingFillers(from: NumberSpacing.removingSpaces(from: request.text))
+      return SelfCorrectionRemover().remove(from: text)
+    }
   }
 
   /// 保存した辞書。読めない・組み立てられない（競合するルールが保存されているなど）場合は `nil`

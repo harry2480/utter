@@ -21,6 +21,8 @@ final class FakeTextField {
   var axBehavior = Behavior.applies
   var pasteBehavior = Behavior.applies
   var typeBehavior = Behavior.applies
+  /// 空の行に見えない文字（U+FEFF）を置き、文字が入ると末尾の改行とともに取り除く入力欄（Discord）
+  var marksEmptyLines = false
 
   init(value: String = "", selection: FieldSnapshot.Selection? = nil) {
     self.value = value
@@ -43,6 +45,13 @@ final class FakeTextField {
     if let selection {
       self.selection = FieldSnapshot.Selection(
         location: selection.location + inserted.utf16.count, length: 0)
+    }
+    if marksEmptyLines {
+      let text = value.replacingOccurrences(of: "\u{FEFF}", with: "")
+      let isEmptyLine = text.isEmpty || text.allSatisfy(\.isNewline)
+      value =
+        isEmptyLine ? "\u{FEFF}\n" : String(text.reversed().drop(while: \.isNewline).reversed())
+      selection = FieldSnapshot.Selection(location: isEmptyLine ? 1 : value.utf16.count, length: 0)
     }
   }
 }
