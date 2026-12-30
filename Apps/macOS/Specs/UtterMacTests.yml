@@ -56,6 +56,7 @@ targets:
       - path: Sources/MenuBar/MenuBarModel.swift
       # メニューのパネルの高さ（中身が上限を超えても潰さない）
       - path: Sources/AppMenuLayout.swift
+      - path: Sources/AppRelauncher.swift
       # 初回セットアップの手順・進み具合と権限オンボーディングの状態（画面と OS の権限 API のアダプターは含めない, #198）
       - path: Sources/Permissions
         excludes:

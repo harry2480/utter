@@ -142,14 +142,16 @@ enum Stream {
     }
 
     var written = ""
+    var hasSent = false
     for chunk in chunks {
       guard isSafe(target, options) else {
         record.stopped = "target-changed"
         return
       }
       written += chunk
-      let ms = paste(
+      let (ms, sent) = paste(
         chunk, expecting: spliced(original, at: anchor, written), in: target, &record)
+      hasSent = hasSent || sent
       record.chunkMs.append(ms)
       guard ms >= 0 else {
         record.stopped = "chunk-mismatch"
@@ -158,7 +160,9 @@ enum Stream {
         if let file = options.file {
           Thread.sleep(forTimeInterval: 1.0)
           let saved = try? String(contentsOfFile: file, encoding: .utf8)
-          record.landedInFile = saved?.contains(written) == true
+          // 前の回の残りを今回の分と数えないよう、始める前の欄にあった回数より増えたかを見る
+          record.landedInFile =
+            saved.map { count(of: written, in: $0) > count(of: written, in: original) } ?? false
         }
         break
       }
@@ -168,7 +172,8 @@ enum Stream {
     if record.stopped.isEmpty {
       correct(&record, target, options, original, anchor, written)
     }
-    undo(&record, target, options, original)
+    // ⌘V を一度も送っていなければ、⌘Z は検証前の編集を取り消してしまう
+    if hasSent { undo(&record, target, options, original) }
   }
 
   /// 本体（InsertionExecutor）と同じ `InsertionPolicy` と判定で経路を順に試す
@@ -215,7 +220,7 @@ enum Stream {
       Thread.sleep(forTimeInterval: 0.5)
       let saved = (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
       steps.append(
-        "\(route):\(response)/\(readBack)/\(saved.components(separatedBy: text).count - 1)回")
+        "\(route):\(response)/\(readBack)/\(count(of: text, in: saved))回")
       attempts.append(.classify(route: route, response: response, readBack: readBack))
     }
     record.planSteps = steps
@@ -244,11 +249,18 @@ enum Stream {
     if ignored, isSafe(target, options) {
       _ = AX.setSelectedRange(target.element, CFRange(location: anchor, length: 0))
       steps.append("戻せた=\(poll { isSelected(anchor, 0) })")
-      let ms = paste(text, expecting: spliced(original, at: anchor, text), in: target, &record)
+      let (ms, _) = paste(
+        text, expecting: spliced(original, at: anchor, text), in: target, &record)
       steps.append("貼り付け=\(Int(ms))ms 直後のカーソル=\(poll { isSelected(end, 0) })")
     }
     guard isSafe(target, options) else {
       record.stopped = "target-changed"
+      record.planSteps = steps
+      return
+    }
+    // 今回の文が入っていなければ、選択して消すと元からある文を壊す
+    guard same(value(), spliced(original, at: anchor, text)) else {
+      record.stopped = "not-inserted"
       record.planSteps = steps
       return
     }
@@ -281,7 +293,7 @@ enum Stream {
       return
     }
     let final = (written as NSString).replacingCharacters(in: offset, with: fixed)
-    let ms = paste(fixed, expecting: spliced(original, at: anchor, final), in: target, &record)
+    let (ms, _) = paste(fixed, expecting: spliced(original, at: anchor, final), in: target, &record)
     record.correctionMs = ms
     guard ms >= 0 else {
       record.stopped = "correction-mismatch"
@@ -312,11 +324,11 @@ enum Stream {
     record.undoCount = -1
   }
 
-  /// 貼り付けて、期待どおりの値になるまでの時間（ms）を返す。ならなければ -1
+  /// 貼り付けて、期待どおりの値になるまでの時間（ms。ならなければ -1）と、⌘V を送ったかを返す
   private static func paste(
     _ text: String, expecting expected: String, in target: FocusedTarget,
     _ record: inout StreamRecord
-  ) -> Double {
+  ) -> (ms: Double, sent: Bool) {
     let insertion = Inserter.pasteboard(text: text, markers: .both)
     let clock = ContinuousClock()
     let start = insertion.sentAt ?? clock.now
@@ -331,7 +343,7 @@ enum Stream {
           pending.snapshot, on: .general, policy: pending.policy
         ).rawValue)
     }
-    return landed ? elapsed : -1
+    return (landed ? elapsed : -1, insertion.sentAt != nil)
   }
 
   // MARK: - 対象の確認
@@ -379,6 +391,10 @@ enum Stream {
   private static func spliced(_ value: String, at location: Int, _ text: String) -> String {
     (value as NSString).replacingCharacters(
       in: NSRange(location: location, length: 0), with: text)
+  }
+
+  private static func count(of text: String, in value: String) -> Int {
+    value.components(separatedBy: text).count - 1
   }
 
   /// contenteditable は末尾に改行を足すことがあるため、末尾の改行だけは無視して比べる
