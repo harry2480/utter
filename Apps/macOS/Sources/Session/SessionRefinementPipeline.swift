@@ -523,11 +523,10 @@ final class SessionRefinementPipeline: SessionRefining {
     guard mode != .raw else { return nil }
     let preparer = Self.preparer(await loadDictionary(), settings: settings)
     return {
-      // 「5月 5日いや 5月 4日」のような空白を先に詰め、日付をひと続きとして扱う
-      let request = preparer.prepare(
-        transcript: NumberSpacing.removingSpaces(from: $0), mode: mode)
+      let request = preparer.prepare(transcript: $0, mode: mode)
+      // 「5月 5日いや 5月 4日」のような空白を詰め、日付をひと続きとして扱う。空白を含む置換ルールに当てた後に行う
       let text = FillerRemover(dictionaryTerms: request.termsToPreserve)
-        .removingFillers(from: request.text)
+        .removingFillers(from: NumberSpacing.removingSpaces(from: request.text))
       return SelfCorrectionRemover().remove(from: text)
     }
   }
