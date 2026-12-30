@@ -34,13 +34,14 @@ enum RealtimeDirectCompletion: Hashable, Sendable {
   case stoppedBeforeWriting(RealtimeDirectStopReason)
 }
 
-/// 認識イベントの列を受けて、確定済みチャンクを入力欄へ逐次書き込む（2.2節 Realtime Direct, AC-15）。
+/// 認識イベントの列を受けて、認識の途中経過を入力欄へ逐次書き込む（2.2節 Realtime Direct, AC-15）。
 ///
 /// 範囲の追跡・差分・照合は UtterText の `RealtimeDirectSession` が決め、この型は AX での読み書きと
 /// 認識イベントの受け付け（`RecognitionEventFilter` / `TranscriptPreview`）をつなぐ。
 ///
-/// - 暫定の認識結果（`partial`）は書き込まない。`confirmed` を受けるたびに確定済みテキスト全体を、`completed` で
-///   全体の確定テキストを渡し、差分だけを置き換える
+/// - 録音中は、確定済みテキストと暫定の認識結果をつなげた全体を、認識結果が届くたびに書き込む（SpeechAnalyzer は約2秒
+///   黙るまで確定しないため、確定を待つと話している間は何も入らない）。`completed` では全体の確定テキストを渡す。
+///   どれも差分だけを置き換え、後の結果で変わった部分は直す
 /// - 書き込む直前ごとに、フォーカス中の入力対象・値全体・カーソル位置を読み、記録と合わなければ（範囲外の編集・
 ///   フォーカスの移動など）入力欄に触れずに直接の書き込みをやめる。機密入力（7章）に変わった場合も同じ
 /// - やめた後も認識は続け、入力欄へ書き込みを送っていたら、終わったときに確定テキスト全体をコピー可能なプレビューに出す
@@ -48,7 +49,7 @@ enum RealtimeDirectCompletion: Hashable, Sendable {
 ///   プレビューに出さず、呼び出し側が `completion` を見て一括で挿入する（Instant と同じ, AC-15）
 /// - 完了時は書き込んだ直後にもう一度照合し、成功を返して反映しなかった場合もプレビューに出す。完了の確定テキストが
 ///   空なら、確定済みのチャンクを消さない
-/// - 認識の失敗では、それまでの書き込みを確定済みとして残す（Realtime Preview と同じく確定済みテキストは残す）
+/// - 認識の失敗では、それまでに書き込んだ途中経過を残す（見えていた文字を失わせない）
 /// - セッションのキャンセルでは、書き込んだテキストを照合のうえ取り除く。照合に失敗したら入力欄に触れない
 ///
 /// 読み取りと置き換えは `@MainActor` の同期処理の中で続けて行い、間に利用者の入力を挟まない。
@@ -67,6 +68,8 @@ final class RealtimeDirectWriter {
 
   private var filter = RecognitionEventFilter()
   private var transcript = TranscriptPreview()
+  /// 録音中に書き込みを頼んだ最新のテキスト全体
+  private var submittedText = ""
   /// 書き込み中・書き込み後のセッション。始められなかった・取り消した後は `nil`
   private(set) var session: RealtimeDirectSession?
   /// このセッションで入力欄へ送った書き込みがあるか（送信後の失敗を含む）。プレビューの文言に使う
@@ -114,6 +117,7 @@ final class RealtimeDirectWriter {
     session = nil
     sentWrite = false
     transcript = TranscriptPreview()
+    submittedText = ""
     filter = RecognitionEventFilter()
     sensitivePolicy = makeSensitivePolicy()
 
@@ -148,22 +152,23 @@ final class RealtimeDirectWriter {
     let confirmedBefore = transcript.confirmedText
     transcript.apply(event.kind)
     switch event.kind {
-    case .partial:
-      // 暫定の認識結果は後から変わるため、入力欄には書き込まない（2.2節: 確定済みチャンクだけ）
-      break
-    case .confirmed:
-      write(transcript.confirmedText)
+    case .partial, .confirmed:
+      let text = transcript.confirmedText + transcript.provisionalText
+      // 後ろが欠けただけなら、書き込んだ文字を消さない（確定の直後に残りの暫定が届き直す。消すべきかは完了の確定テキストで決まる）
+      guard !submittedText.hasPrefix(text) else { return }
+      submittedText = text
+      write(text)
     case .completed(let text):
-      // 確定済みのチャンクがあるのに完了の確定テキストが空なら、見えていた文字を消さないよう書き換えない
-      let final = text.isEmpty && !confirmedBefore.isEmpty ? confirmedBefore : text
+      // 確定済みのチャンクがあるのに完了の確定テキストが空なら、確定した文字を消さない
+      let final = text.isEmpty ? confirmedBefore : text
       write(final)
       // 完了後は次の照合の機会がないため、書き込みが反映されたかをここで確かめる（成功を返して反映しないアプリ, INS-05）
       write(final)
       finish(previewText: final)
     case .failed:
       // 失敗した後も次の照合の機会がない。送った分と同じテキストを渡し、新しく書き込まずに反映だけを確かめる（AC-09）
-      if sentWrite { write(transcript.confirmedText) }
-      finish(previewText: transcript.confirmedText)
+      if sentWrite { write(submittedText) }
+      finish(previewText: submittedText)
     }
   }
 
@@ -211,7 +216,7 @@ final class RealtimeDirectWriter {
 
   // MARK: - 書き込み
 
-  /// 確定済みテキスト全体を受け取り、差分を書き込む。照合に失敗したら直接の書き込みをやめる。
+  /// テキスト全体を受け取り、差分を書き込む。照合に失敗したら直接の書き込みをやめる。
   private func write(_ text: String) {
     guard var session, case .writing = session.state else { return }
     defer { self.session = session }
