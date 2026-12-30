@@ -1,0 +1,131 @@
+import UtterCore
+import UtterText
+
+/// 1回の置き換えを貼り付けで行った結果。
+enum RealtimeDirectPasteOutcome: Hashable, Sendable {
+  /// 期待どおりの値になった
+  case landed
+  /// 何も送らなかった（範囲を選べない・送る直前に入力欄が変わった・クリップボードを使えないなど）
+  case notSent
+  /// 送ったが、期待どおりの値になったことを確かめられない。二重に入れないよう再試行しない（INS-03）
+  case unconfirmed
+}
+
+/// Realtime Direct の置き換えを、範囲の選択と Cmd+V で行う（2.2節, AC-15）。
+///
+/// AX の書き込みが成功を返しても反映されないアプリ（Safari・Chrome など。docs/挿入互換性表.md）で使う。
+/// 値・選択範囲の読み取りと選択は AX で行う。クリップボードは1回の置き換えごとに退避し、一時データの印を付けて書き込み、
+/// 他のアプリが書き換えていなければ元に戻す（INS-04, INS-06）。文字の削除は、範囲を選べたことを確かめてから Delete キーで行う。
+@MainActor
+final class RealtimeDirectPaster {
+  private let field: any RealtimeDirectFieldAccess
+  private let pasteboard: any InsertionPasteboard
+  private let keyEvents: any InsertionKeyEvents
+  private let permissions: any InsertionPermissions
+  private let clock: any InsertionClock
+  private let timing: InsertionTiming
+
+  init(
+    field: any RealtimeDirectFieldAccess, pasteboard: any InsertionPasteboard,
+    keyEvents: any InsertionKeyEvents, permissions: any InsertionPermissions,
+    clock: any InsertionClock, timing: InsertionTiming = InsertionTiming()
+  ) {
+    self.field = field
+    self.pasteboard = pasteboard
+    self.keyEvents = keyEvents
+    self.permissions = permissions
+    self.clock = clock
+    self.timing = timing
+  }
+
+  /// イベントの送信が許可済みか（PERM-01）
+  var isAvailable: Bool { permissions.canPostEvents() }
+
+  /// `edit` の範囲を置き換え、反映されるまで待つ。
+  ///
+  /// - Parameters:
+  ///   - isStillTargeting: 送る直前に確かめる。入力対象が同じで機密入力でなければ `true`
+  ///   - isWritten: 読み取った値が、置き換えた後の期待どおりの値か
+  func apply(
+    _ edit: RealtimeDirectEdit, in target: InsertionTargetID,
+    isStillTargeting: () -> Bool, isWritten: (String) -> Bool
+  ) async -> RealtimeDirectPasteOutcome {
+    let before = field.snapshot(of: target).value
+    let range = FieldSnapshot.Selection(location: edit.range.location, length: edit.range.length)
+    // 選択の反映に時間がかかるアプリがあるため、選べたことを読み戻して確かめる
+    guard await select(range, in: target) else { return .notSent }
+    // 選ぶ間に利用者が入力した・別の入力欄へ移った場合は送らない
+    func isReady() -> Bool {
+      isStillTargeting()
+        && field.snapshot(of: target) == FieldSnapshot(value: before, selection: range)
+    }
+    let outcome =
+      edit.replacement.isEmpty
+      ? await delete(in: target, isReady: isReady, isWritten: isWritten)
+      : await paste(edit.replacement, in: target, isReady: isReady, isWritten: isWritten)
+    guard outcome == .landed else { return outcome }
+    // 送った後に利用者がカーソルを動かした・入力した・別の入力欄へ移った場合は、選び直さない。次の照合で止まる
+    let sentEnd = FieldSnapshot.Selection(
+      location: edit.range.location + edit.replacement.utf16.count, length: 0)
+    let isUntouched = await poll {
+      let current = field.snapshot(of: target)
+      return current.selection == sentEnd && current.value.map(isWritten) == true
+    }
+    guard isUntouched, isStillTargeting() else { return .landed }
+    // 途中だけを直したときは、カーソルを書き込んだ範囲の末尾に戻す。戻らなければ次の照合で止まる
+    _ = await select(
+      FieldSnapshot.Selection(location: edit.caretLocation, length: 0), in: target)
+    return .landed
+  }
+
+  private func delete(
+    in target: InsertionTargetID, isReady: () -> Bool, isWritten: (String) -> Bool
+  ) async -> RealtimeDirectPasteOutcome {
+    guard isReady(), keyEvents.sendDelete() else { return .notSent }
+    return await waitUntilWritten(in: target, isWritten) ? .landed : .unconfirmed
+  }
+
+  private func paste(
+    _ text: String, in target: InsertionTargetID, isReady: () -> Bool,
+    isWritten: (String) -> Bool
+  ) async -> RealtimeDirectPasteOutcome {
+    let changeCount = pasteboard.changeCount
+    let snapshot = pasteboard.capture()
+    // 退避の途中で書き換えられていたら、退避した内容は最新ではないため上書きしない
+    guard pasteboard.changeCount == changeCount else { return .notSent }
+    let wrote = pasteboard.write(text, markers: ClipboardMarker.all)
+    let pending = PendingClipboardRestore(
+      snapshot: snapshot,
+      policy: ClipboardRestorePolicy(changeCountAfterWrite: pasteboard.changeCount))
+    guard wrote, isReady(), keyEvents.sendPaste() else {
+      _ = pending.restore(on: pasteboard)
+      return .notSent
+    }
+    let landed = await waitUntilWritten(in: target, isWritten)
+    await clock.sleep(for: timing.clipboardRestoreDelay)
+    _ = pending.restore(on: pasteboard)
+    return landed ? .landed : .unconfirmed
+  }
+
+  /// `selection` を選び、選べたことを確かめる。すでに選んでいれば何もしない
+  func select(_ selection: FieldSnapshot.Selection, in target: InsertionTargetID) async -> Bool {
+    if field.snapshot(of: target).selection == selection { return true }
+    guard field.select(selection, in: target) else { return false }
+    return await poll { field.snapshot(of: target).selection == selection }
+  }
+
+  private func waitUntilWritten(in target: InsertionTargetID, _ isWritten: (String) -> Bool) async
+    -> Bool
+  {
+    await poll { field.snapshot(of: target).value.map(isWritten) ?? false }
+  }
+
+  private func poll(_ condition: () -> Bool) async -> Bool {
+    let deadline = clock.elapsed() + timing.readBackTimeout
+    while !condition() {
+      guard clock.elapsed() < deadline else { return false }
+      await clock.sleep(for: timing.readBackInterval)
+    }
+    return true
+  }
+}

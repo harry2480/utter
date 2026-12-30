@@ -61,6 +61,8 @@ protocol InsertionPasteboard: AnyObject {
 protocol InsertionKeyEvents: AnyObject {
   /// Cmd+V を送る。送れたら `true`
   func sendPaste() -> Bool
+  /// Delete（後退）キーを送る。選択中のテキストを消すために使い、選択を確かめてから呼ぶ。送れたら `true`
+  func sendDelete() -> Bool
   /// 文字列をキー入力として1文字ずつ送る。改行・Tab などの制御文字を含む文字列は渡さない。
   ///
   /// 各文字を送る直前に `isStillTargeting` を呼び、`false` なら残りを送らずに止める（途中でフォーカスが移った場合, INS-01）。

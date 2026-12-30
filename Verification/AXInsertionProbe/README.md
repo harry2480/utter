@@ -46,6 +46,17 @@ $BIN inspect          # 3秒後にフォーカス中の要素の role・書き�
 $BIN help             # オプション一覧
 ```
 
+### 分けて入れる方式の計測
+
+`stream.sh` は、文を分けて順に貼り付ける方式（AC-15）を Safari・Chrome・VS Code でまとめて計測する。検証用のページ・文書を自分で開くので、
+終わるまでキーボードとマウスに触れない。結果は `results/` に残る。
+
+```sh
+./stream.sh           # 各5回
+./stream.sh 2 direct  # AX の書き込み → 反映されなければ貼り付け、の順を Safari・Chrome で2回ずつ
+./stream.sh 5 plan    # VS Code のエディタで、1文が二重に入らないかを確かめる
+```
+
 ### 計測の例
 
 ```sh
