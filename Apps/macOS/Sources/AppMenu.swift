@@ -121,7 +121,8 @@ func bringToFront() {
   NSApplication.shared.activate()
 }
 
-/// アプリの再起動。録音中・処理中は、話した内容を失わないよう押せない
+/// アプリの再起動。録音中・処理中と Edit Mode の間は、話した内容を失わないよう押せない
+/// （Edit Mode の間も録音のセッションは待機中のままのため、別に見る）
 private struct RelaunchMenuItem: View {
   @Environment(AppComposition.self) private var composition
 
@@ -129,7 +130,7 @@ private struct RelaunchMenuItem: View {
     Button("utter を再起動") {
       AppRelauncher.relaunch()
     }
-    .disabled(composition.session.phase != .idle)
+    .disabled(composition.session.phase != .idle || composition.editMode.phase != .idle)
   }
 }
 
