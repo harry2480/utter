@@ -118,6 +118,8 @@ final class SessionCoordinator {
   @ObservationIgnored private var retainedSession: SessionID?
   /// 録音の停止を順に行うためのタスク。次の録音はこれを待ってから始める（REC-04 の連打）
   @ObservationIgnored private var recorderStop: Task<Void, Never>?
+  /// 今のセッションで始まった録音。始まる前は `nil`
+  @ObservationIgnored private var recordingID: UUID?
 
   /// - Parameters:
   ///   - recognizer: 音声認識。エンジンが選ばれていなければ `nil`（Phase 0 の判定待ちで既定のエンジンを持たない）
@@ -299,6 +301,7 @@ final class SessionCoordinator {
     sounds?.stopAll()
     // 波形が出るのに合わせて鳴らす。マイクを開く（`run` の `startRecorder`）より前に鳴らし、録音に入りにくくする
     play(.start)
+    recordingID = nil
     retainedSession = session
     audioRetention?.begin(session)
     // 前のセッションの書き込みは、次のセッションを始めたら取り消せない（入力欄の状態を確かめ直せないため）
@@ -392,10 +395,11 @@ final class SessionCoordinator {
       return
     }
     guard isActive(session) else {
-      // 開始を待つ間にキャンセルされた
-      stopRecorder()
+      // 開始を待つ間にキャンセルされた。後から始まった別の録音は止めない
+      stopRecorder(recording.id)
       return
     }
+    recordingID = recording.id
     guard machine.phase == .recording else {
       // 開始を待つ間（マイクの使用許可を待つ間など）に停止された。録音は今始まったばかりで音声がないため、
       // 停止の届き方（開始の前か後か）によらず、何も処理せずに待機へ戻る
@@ -943,13 +947,20 @@ final class SessionCoordinator {
     audioRetention?.end(session, completed: completed)
   }
 
+  /// 録音を止める。このセッションの録音が始まっていれば、その録音だけを止める（遅れて届いた停止で、後から始まった
+  /// 次のセッションや Edit Mode の録音を止めないため）。始まる前なら、開始を取りやめる
   @discardableResult
-  private func stopRecorder() -> Task<Void, Never> {
+  private func stopRecorder(_ id: UUID? = nil) -> Task<Void, Never> {
     let previous = recorderStop
     let recorder = recorder
+    let id = id ?? recordingID
     let task = Task {
       await previous?.value
-      await recorder.stop()
+      if let id {
+        await recorder.stop(recordingID: id)
+      } else {
+        await recorder.stop()
+      }
     }
     recorderStop = task
     return task

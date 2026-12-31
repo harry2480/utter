@@ -1,3 +1,4 @@
+import Foundation
 import Synchronization
 import UtterCore
 
@@ -15,7 +16,7 @@ public final class StubAudioRecorder: AudioRecorder {
   private enum Phase {
     case idle
     case starting(attempt: UInt64)
-    case recording(AudioRecordingPipeline)
+    case recording(AudioRecordingPipeline, id: UUID)
   }
 
   /// - Parameters:
@@ -42,7 +43,7 @@ public final class StubAudioRecorder: AudioRecorder {
       switch state.phase {
       case .idle: break
       case .starting: throw .alreadyRecording
-      case .recording(let pipeline):
+      case .recording(let pipeline, _):
         // 終わった録音は片付けて、新しい録音を始められるようにする
         guard pipeline.isEnded else { throw .alreadyRecording }
       }
@@ -71,7 +72,7 @@ public final class StubAudioRecorder: AudioRecorder {
       }
       let (pipeline, recording) = AudioRecordingPipeline.make(
         buffer: buffer, sampleRate: sampleRate)
-      state.phase = .recording(pipeline)
+      state.phase = .recording(pipeline, id: recording.id)
       return recording
     }
   }
@@ -84,10 +85,19 @@ public final class StubAudioRecorder: AudioRecorder {
       case .starting:
         state.phase = .idle
         return nil
-      case .recording(let pipeline):
+      case .recording(let pipeline, _):
         state.phase = .idle
         return pipeline
       }
+    }
+    pipeline?.end(.finished)
+  }
+
+  public func stop(recordingID: UUID) async {
+    let pipeline = state.withLock { state -> AudioRecordingPipeline? in
+      guard case .recording(let pipeline, recordingID) = state.phase else { return nil }
+      state.phase = .idle
+      return pipeline
     }
     pipeline?.end(.finished)
   }
@@ -105,7 +115,7 @@ public final class StubAudioRecorder: AudioRecorder {
   /// 終わっていない録音
   private func pipeline() -> AudioRecordingPipeline? {
     state.withLock { state in
-      guard case .recording(let pipeline) = state.phase, !pipeline.isEnded else { return nil }
+      guard case .recording(let pipeline, _) = state.phase, !pipeline.isEnded else { return nil }
       return pipeline
     }
   }

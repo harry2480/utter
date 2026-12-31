@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 import UtterAI
 import UtterCore
@@ -63,6 +64,8 @@ final class EditModeController {
   @ObservationIgnored private var runTask: Task<Void, Never>?
   /// 音声指示の試行の番号。キャンセル・やり直しで進め、古い試行の結果を捨てる
   @ObservationIgnored private var attempt = 0
+  /// 今の試行で始まった録音。始まる前は `nil`
+  @ObservationIgnored private var recordingID: UUID?
   /// 録音のセッションを止めているか（`gate.resume()` を1回だけ呼ぶため）
   @ObservationIgnored private var holdsGate = false
 
@@ -181,6 +184,7 @@ final class EditModeController {
     guard let recognizer else { return }
     attempt += 1
     let current = attempt
+    recordingID = nil
     phase = .listening
     presenter.showStatus(.listening)
     runTask = Task { [weak self] in
@@ -193,8 +197,7 @@ final class EditModeController {
     guard phase == .listening else { return }
     phase = .recognizing
     presenter.showStatus(.recognizing)
-    let recorder = recorder
-    Task { await recorder.stop() }
+    stopRecorder()
   }
 
   private func run(attempt current: Int, recognizer: any SpeechRecognizer) async {
@@ -215,13 +218,14 @@ final class EditModeController {
       return
     }
     guard isCurrent(current) else {
-      // 始めるのを待つ間にキャンセルされた
-      await recorder.stop()
+      // 始めるのを待つ間にキャンセルされた。後から始まった別の録音は止めない
+      await recorder.stop(recordingID: recording.id)
       return
     }
+    recordingID = recording.id
     if phase == .recognizing {
       // 始めるのを待つ間に止められた。止める操作が録音の開始より先に届いていても、ここで確実に止める
-      await recorder.stop()
+      await recorder.stop(recordingID: recording.id)
     }
 
     let session = makeSessionID()
@@ -238,7 +242,7 @@ final class EditModeController {
       if case .failed = event.kind { break }
     }
     // 認識が先に終わった（失敗・上限）ときも、マイクを開いたままにしない
-    await recorder.stop()
+    await recorder.stop(recordingID: recording.id)
     guard isCurrent(current) else { return }
     guard let text else {
       instructionEnded(notice: .instructionNotRecorded(.recognitionFailed))
@@ -286,8 +290,7 @@ final class EditModeController {
     runTask = nil
     switch phase {
     case .listening, .recognizing:
-      let recorder = recorder
-      Task { await recorder.stop() }
+      stopRecorder()
     case .idle, .requesting, .reviewing, .replacing:
       break
     }
@@ -307,6 +310,19 @@ final class EditModeController {
 
   private func isCurrent(_ value: Int) -> Bool {
     value == attempt && phase != .idle
+  }
+
+  /// 録音を止める。今の試行の録音が始まっていれば、その録音だけを止める。始まる前なら、開始を取りやめる
+  private func stopRecorder() {
+    let recorder = recorder
+    let id = recordingID
+    Task {
+      if let id {
+        await recorder.stop(recordingID: id)
+      } else {
+        await recorder.stop()
+      }
+    }
   }
 
   /// 録音を始める。直前の録音のセッションの停止が録音側に遅れて届いて録音中と言われたら、それを止めてから1回だけやり直す

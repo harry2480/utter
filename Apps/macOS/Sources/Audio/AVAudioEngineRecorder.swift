@@ -31,6 +31,7 @@ actor AVAudioEngineRecorder: AudioRecorder {
 
   private struct ActiveRecording {
     let attempt: UInt64
+    let recordingID: UUID
     let engine: AVAudioEngine
     let resampler: MonoResampler
     let pipeline: AudioRecordingPipeline
@@ -89,6 +90,11 @@ actor AVAudioEngineRecorder: AudioRecorder {
     }
   }
 
+  func stop(recordingID: UUID) {
+    guard case .recording(let active) = phase, active.recordingID == recordingID else { return }
+    tearDown(active.attempt)
+  }
+
   private func isStarting(_ attempt: UInt64) -> Bool {
     guard case .starting(let current) = phase else { return false }
     return current == attempt
@@ -128,7 +134,8 @@ actor AVAudioEngineRecorder: AudioRecorder {
       }
     }
     let active = ActiveRecording(
-      attempt: attempt, engine: engine, resampler: resampler, pipeline: pipeline,
+      attempt: attempt, recordingID: recording.id, engine: engine, resampler: resampler,
+      pipeline: pipeline,
       configurationObserver: configurationObserver, sleepObserver: sleepObserver)
 
     // 倍率は録音を始める時点の値で決め、値としてコールバックに渡す（オーディオのスレッドからアクターを読まない）
