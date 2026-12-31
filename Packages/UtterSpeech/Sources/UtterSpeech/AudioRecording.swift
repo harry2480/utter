@@ -1,3 +1,4 @@
+import Foundation
 import Synchronization
 import UtterCore
 
@@ -28,6 +29,8 @@ public struct AudioRecordingEnd: Hashable, Sendable {
 
 /// 録音中の音声と、録音の終わりを受け取る口（REC-04, REC-05）。
 public struct AudioRecording: Sendable {
+  /// この録音の識別子。`AudioRecorder.stop(recordingID:)` で、この録音だけを止めるのに使う
+  public let id = UUID()
   /// 音声認識へ渡す音声。録音が終わると、それまでの音声をすべて流してから終わる
   public let chunks: AsyncStream<AudioChunk>
   /// 録音の終わり。どの理由で終わっても1回だけ流して終わる

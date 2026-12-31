@@ -1,3 +1,5 @@
+import Foundation
+
 /// マイクから録音する口（REC-04, REC-05）。
 ///
 /// 本番実装は OS の録音 API を使うため各アプリに置き（macOS: Apps/macOS の `AVAudioEngineRecorder`）、
@@ -17,6 +19,10 @@ public protocol AudioRecorder: Sendable {
   /// 録音を終える。それまでの音声は `AudioRecording.chunks` からすべて読める。
   /// 開始の途中なら開始を取りやめる（`start` は `.cancelled` を投げる）。録音していなければ何もしない
   func stop() async
+
+  /// 指定した録音だけを終える。その録音がすでに終わっている・別の録音に替わっているなら何もしない。
+  /// 遅れて届いた停止が、後から始まった別の録音を止めないようにする
+  func stop(recordingID: UUID) async
 }
 
 /// 録音を始められなかった理由。音声は含めない。

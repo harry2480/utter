@@ -46,7 +46,8 @@ struct EditModeControllerTests {
   private func controller(
     consent: ConsentState = EditModeControllerTests.editSelectionGranted,
     recognizerAvailable: Bool = true,
-    gate: (any EditModeSessionGate)? = nil
+    gate: (any EditModeSessionGate)? = nil,
+    recorder: (any AudioRecorder)? = nil
   ) throws -> EditModeController {
     let coordinator = EditModeCoordinator(
       inspector: inspector,
@@ -57,7 +58,7 @@ struct EditModeControllerTests {
       router: try EditRouter(provider: provider),
       consent: { consent })
     return EditModeController(
-      coordinator: coordinator, recorder: recorder,
+      coordinator: coordinator, recorder: recorder ?? self.recorder,
       recognizer: recognizerAvailable ? recognizer : nil, gate: gate ?? self.gate,
       presenter: presenter)
   }
@@ -268,6 +269,46 @@ struct EditModeControllerTests {
     session.startRecording()
     #expect(session.phase == .recording)
     session.cancel()
+  }
+
+  @Test("REC-04, AC-14: 録音の開始を待つ間に録音のセッションをキャンセルしても、後から始まった録音を止めない")
+  func lateStopOfSessionKeepsNextRecording() async throws {
+    let late = LateReturningRecorder()
+    let session = SessionCoordinator(
+      recorder: late,
+      recognizer: StubSpeechRecognizer(steps: [.confirmed("こんにちは")]),
+      refiner: StubSessionRefiner(),
+      inserter: StubSessionInserter(),
+      hud: HUDController(presenter: StubHUDPresenter(), scheduler: StubScheduler()),
+      deadlineScheduler: StubScheduler())
+
+    session.startRecording()
+    try await expectLateStopKeepsNextRecording(late) { session.cancel() }
+  }
+
+  @Test("AC-14: 録音の開始を待つ間に Edit をキャンセルしても、後から始まった録音を止めない")
+  func lateStopOfEditKeepsNextRecording() async throws {
+    let late = LateReturningRecorder()
+    let controller = try controller(recorder: late)
+
+    controller.toggle()
+    try await expectLateStopKeepsNextRecording(late) { controller.cancel() }
+  }
+
+  /// 録音は始まったが `start` が戻る前にキャンセルし、次の録音を始めてから、前の開始の後片付けの停止を届かせる
+  private func expectLateStopKeepsNextRecording(
+    _ late: LateReturningRecorder, cancel: () -> Void
+  ) async throws {
+    #expect(await eventually { late.base.isRecording })
+    cancel()
+    #expect(await eventually { late.stopCount == 1 })
+    #expect(!late.base.isRecording)
+
+    let next = try await late.start(buffer: AudioStreamBuffer())
+    late.release()
+    #expect(await eventually { late.stopCount == 2 })
+    #expect(late.base.isRecording)
+    await late.stop(recordingID: next.id)
   }
 }
 
