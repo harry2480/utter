@@ -234,12 +234,18 @@ final class RealtimeDirectWriter {
       // 後ろが欠けただけなら、書き込んだ文字を消さない（確定の直後に残りの暫定が届き直す。消すべきかは完了の確定テキストで決まる）
       // 同じ本文でも、暫定から確定に変わったら、残しておいた末尾のカタカナを変換する
       let isProvisional = !transcript.provisionalText.isEmpty
-      guard !recognizedText.hasPrefix(text) || (text == recognizedText && !isProvisional)
-      else { return }
+      guard !recognizedText.hasPrefix(text) || (text == recognizedText && !isProvisional) else {
+        logEvent("後ろが欠けたため見送り", length: text.utf16.count)
+        return
+      }
       recognizedText = text
       let converted = convert(text, isProvisional: isProvisional)
-      guard converted != submittedText else { return }
+      guard converted != submittedText else {
+        logEvent("変換後が同じため見送り", length: converted.utf16.count)
+        return
+      }
       submittedText = converted
+      logEvent("書き込みへ", length: converted.utf16.count)
       submit(converted)
     case .completed(let text):
       // 確定済みのチャンクがあるのに完了の確定テキストが空なら、確定した文字を消さない
@@ -310,12 +316,12 @@ final class RealtimeDirectWriter {
       return .unavailable(reason)
     case .revert(let edit):
       if usesPaste, let paster {
-        let reverted = session
+        var reverted = session
         queue = Task {
           // 照合してからここまでに利用者が編集していたら、古い範囲を消さないよう入力欄に触れない
           let current = observe(inspector.focusedTarget()?.id)
           if current.target == observation.target, current.value == observation.value {
-            _ = await apply(edit, of: reverted, with: paster)
+            _ = await apply(edit, of: &reverted, with: paster)
           }
           queue = nil
         }
@@ -424,6 +430,15 @@ final class RealtimeDirectWriter {
     unlandedSince = nil
   }
 
+  /// 認識の途中経過をどう扱ったかを残す（途切れの調査用。本文は出さず、文字数だけ）
+  private func logEvent(_ handling: StaticString, length: Int) {
+    AppLog.session.notice(
+      """
+      Realtime Direct: 認識=\(handling.description, privacy: .public) 文字数=\(length, privacy: .public) \
+      書き込み待ち=\(self.queue != nil, privacy: .public)
+      """)
+  }
+
   /// 確定済みテキスト全体を受け取り、差分を貼り付ける。照合に失敗した・反映を確かめられなければやめる
   private func paste(_ text: String) async {
     guard let paster, var next = session, case .writing = next.state else { return }
@@ -435,17 +450,31 @@ final class RealtimeDirectWriter {
     guard let step = try? next.update(to: text, observation: observe(focused?.id)),
       case .write(let edit) = step
     else {
+      logMismatch(of: next)
       session = next
       return
     }
     // 組み込みのターミナルと見分けられないアプリへは、改行を送らない（INS-03）
     guard focused?.isElectronApp != true || !edit.replacement.contains(where: \.isNewline) else {
+      AppLog.session.notice("Realtime Direct: 改行を含むため、貼り付けをやめます")
       session?.stop(.interrupted)
       return
     }
-    let outcome = await apply(edit, of: next, with: paster)
+    let startedAt = clock.elapsed()
+    let outcome = await apply(edit, of: &next, with: paster)
+    AppLog.session.notice(
+      """
+      Realtime Direct: 貼り付け=\(AppLog.label(outcome), privacy: .public) \
+      置き換え=\(edit.range.length, privacy: .public)を\(edit.replacement.utf16.count, privacy: .public)に \
+      所要ms=\(Self.milliseconds(self.clock.elapsed() - startedAt), privacy: .public)
+      """)
     if outcome != .landed {
+      logUnlanded("貼り付け=\(AppLog.label(outcome))", edit, of: next)
       next.stop(.writeFailed)
+    } else if let rebase = next.rebase, rebase != session?.rebase {
+      AppLog.session.notice(
+        "Realtime Direct: 読み戻した値を基準に取り直しました: 位置のずれ=\(rebase.shift, privacy: .public) 長さの増減=\(rebase.lengthChange, privacy: .public)"
+      )
     }
     if outcome != .notSent {
       if !sentWrite {
@@ -456,19 +485,28 @@ final class RealtimeDirectWriter {
     session = next
   }
 
-  /// `session` の記録を進めた置き換えを貼り付け、記録どおりの値になるまで待つ
+  static func milliseconds(_ duration: Duration) -> Int {
+    Int(duration.components.seconds) * 1000
+      + Int(duration.components.attoseconds / 1_000_000_000_000_000)
+  }
+
+  /// `session` の記録を進めた置き換えを貼り付け、記録どおりの値になるまで待つ。最初の貼り付けが、値と選択範囲の数え方の
+  /// 違いで記録と違う位置に入っていたら、`session` の記録をその位置に合わせる
   private func apply(
-    _ edit: RealtimeDirectEdit, of session: RealtimeDirectSession,
+    _ edit: RealtimeDirectEdit, of session: inout RealtimeDirectSession,
     with paster: RealtimeDirectPaster
   ) async -> RealtimeDirectPasteOutcome {
-    await paster.apply(
-      edit, in: session.target,
+    let target = session.target
+    var confirmed = session
+    let outcome = await paster.apply(
+      edit, in: target,
       isStillTargeting: {
         let focused = inspector.focusedTarget()
-        return focused?.id == session.target
-          && sensitiveReasons(focused, on: session.target).isEmpty
+        return focused?.id == target && sensitiveReasons(focused, on: target).isEmpty
       },
-      isWritten: { session.isWritten($0) })
+      isWritten: { confirmed.confirmWritten($0) })
+    session = confirmed
+    return outcome
   }
 
   /// 確定済みテキスト全体を受け取り、差分を書き込む。照合に失敗したら直接の書き込みをやめる。
@@ -487,7 +525,10 @@ final class RealtimeDirectWriter {
     } catch {
       return
     }
-    guard case .write(let edit) = step else { return }
+    guard case .write(let edit) = step else {
+      logMismatch(of: session)
+      return
+    }
     let response = field.replaceVisible(
       edit.range, with: edit.replacement, caretLocation: edit.caretLocation, in: session.target)
     if response == .rejectedBeforeSend, !sentWrite, canPaste {
@@ -507,8 +548,50 @@ final class RealtimeDirectWriter {
     }
     // 失敗を返しても入力欄が元のままなら、反映しないアプリと同じく貼り付けに切り替えられる
     if response != .succeeded, unlandedSince == nil || !canPaste {
+      logUnlanded("AX=\(AppLog.label(response))", edit, of: session)
       session.stop(.writeFailed)
     }
+  }
+
+  /// 照合に失敗してやめたとき、入力欄の状態と記録の食い違いを残す
+  private func logMismatch(of session: RealtimeDirectSession) {
+    guard case .stopped(let reason) = session.state else { return }
+    logUnlanded("照合=\(AppLog.label(reason))", nil, of: session)
+  }
+
+  /// 書き込みを確かめられずにやめるとき、入力欄の状態と記録の食い違いを残す。本文は出さず、長さと位置だけを出す。
+  /// 機密入力に変わった入力欄は読まない（7章）
+  private func logUnlanded(
+    _ result: String, _ edit: RealtimeDirectEdit?, of session: RealtimeDirectSession
+  ) {
+    let focused = inspector.focusedTarget()
+    guard sensitiveReasons(focused, on: session.target).isEmpty else {
+      AppLog.session.notice(
+        "Realtime Direct: 書き込みを確かめられませんでした: \(result, privacy: .public) 機密入力のため読みません")
+      return
+    }
+    let found = session.diagnose(observe(focused?.id))
+    func number(_ value: Int?) -> String { value.map(String.init) ?? "なし" }
+    AppLog.session.notice(
+      """
+      Realtime Direct: 書き込みを確かめられませんでした: \(result, privacy: .public) \
+      置き換え=\(number(edit?.range.location), privacy: .public)から\
+      \(number(edit?.range.length), privacy: .public)を\
+      \(number(edit?.replacement.utf16.count), privacy: .public)に \
+      貼り付けに切り替え済み=\(self.usesPaste, privacy: .public) \
+      入力対象が同じ=\(found.isSameTarget, privacy: .public) \
+      開始位置=\(found.anchor, privacy: .public) 値の開始位置=\(found.valueAnchor, privacy: .public) \
+      書き込んだ文字の出現=\(number(found.writtenOccurrences), privacy: .public) 開始時=\(found.initialLength, privacy: .public) \
+      期待=\(found.expectedLength, privacy: .public) \
+      実際=\(number(found.actualLength), privacy: .public) \
+      先頭の一致=\(number(found.matchingPrefixLength), privacy: .public) \
+      末尾の一致=\(number(found.matchingSuffixLength), privacy: .public) \
+      今は記録どおり=\(found.isWritten, privacy: .public) \
+      開始時のまま=\(found.isUntouched, privacy: .public) \
+      期待するカーソル=\(found.expectedCaretLocation, privacy: .public) \
+      選択=\(number(found.selection?.location), privacy: .public)から\
+      \(number(found.selection?.length), privacy: .public)
+      """)
   }
 
   /// 認識を終え、書き込みを送った後に直接の書き込みをやめていたら確定テキスト全体をプレビューに出す（AC-09）。
