@@ -740,7 +740,7 @@ private struct StyleSections: View {
     SettingsCardSection(title: "サイトごとの文体") {
       UtterToggleRow(
         title: "サイトごとに文体を変える",
-        detail: "ブラウザで開いているサイトの名前を読みます。外へは送りません。オフにしても一覧は残ります。",
+        detail: "ブラウザで開いているサイトの名前を読みます。外へは送りません。話しながら入れるのが合わないサイトの見分けにも使います。オフにしても一覧は残ります。",
         isOn: $model.form.siteIdentificationAllowed)
       UtterCardDivider()
       ForEach($model.form.siteStyleRows) { $row in

@@ -7,7 +7,8 @@ import UtterCore
 ///
 /// 本番は `AccessibilitySiteHostReader`、テストは Stub を使う。呼び出し側（`SessionRefinementPipeline`）は、
 /// サイト単位の識別が許可され、サイト別の上書きがあるとき（`SiteStyleResolver.needsSiteHost`）だけ呼ぶ。
-/// 返すのはホスト名だけで、URL は返さない。ホスト名はスタイルの判定にだけ使い、保持・送信・記録しない。
+/// 返すのはホスト名だけで、URL は返さない。ホスト名はスタイルの判定と、Realtime Direct が合わないサイトの
+/// 見分け（`RealtimeDirectReliabilityStore`。ハッシュだけを端末に覚える）にだけ使い、ホスト名そのものは保持・送信・記録しない。
 protocol FrontmostSiteHostReading: Sendable {
   /// `bundleID` のアプリが前面にあるとき、そのアプリで表示中のページのホスト名。
   /// 前面のアプリが違う・ブラウザでない・読めない・Accessibility が未許可なら `nil`（アプリ別のスタイルに戻る）

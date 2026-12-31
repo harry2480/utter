@@ -74,6 +74,18 @@ final class RealtimeDirectWriter {
   private let preview: any InsertionPreviewPresenting
   private let paster: RealtimeDirectPaster?
   private let exclusions: RealtimeDirectExclusions
+  /// 書き込みを続けて確かめられなかったアプリの記録。なければ覚えない
+  private let reliability: RealtimeDirectReliabilityStore?
+  /// このセッションの結果を `reliability` に記録したか
+  private var recordedReliability = false
+  /// 前面のブラウザで表示中のサイト。サイト単位の識別が許可されていない・読めないときは `nil`
+  private let readSite: @MainActor (String) -> SiteHost?
+  /// `reliability` の記録先のサイト。このアプリの記録があれば始めたときに、なければ確かめられずにやめたときに読む
+  private var site: SiteHost?
+  /// このセッションで `site` を読んだか。読めなかった（`nil`）ときも、終わるまで同じ記録先（アプリごと）を使う
+  private var hasReadSite = false
+  /// 書き込みを確かめられずにやめたとき、入力対象が変わっていなかったか。変わっていたら利用者の操作とみなし、失敗に数えない
+  private var isFailureCounted = false
   private let policy: InsertionPolicy
   private let clock: any InsertionClock
   private let timing: InsertionTiming
@@ -129,6 +141,8 @@ final class RealtimeDirectWriter {
     preview: any InsertionPreviewPresenting,
     paster: RealtimeDirectPaster? = nil,
     exclusions: RealtimeDirectExclusions,
+    reliability: RealtimeDirectReliabilityStore? = nil,
+    site: @escaping @MainActor (String) -> SiteHost? = { _ in nil },
     policy: InsertionPolicy = InsertionPolicy(),
     clock: any InsertionClock = ContinuousInsertionClock(),
     timing: InsertionTiming = InsertionTiming(),
@@ -140,6 +154,8 @@ final class RealtimeDirectWriter {
     self.preview = preview
     self.paster = paster
     self.exclusions = exclusions
+    self.reliability = reliability
+    readSite = site
     self.policy = policy
     self.clock = clock
     self.timing = timing
@@ -181,6 +197,10 @@ final class RealtimeDirectWriter {
     self.sessionID = nil
     app = nil
     isCancelled = false
+    recordedReliability = false
+    site = nil
+    hasReadSite = false
+    isFailureCounted = false
     resetLanding()
     transcript = TranscriptPreview()
     recognizedText = ""
@@ -190,8 +210,19 @@ final class RealtimeDirectWriter {
     sensitivePolicy = makeSensitivePolicy()
 
     let focused = inspector.focusedTarget()
+    // 書き込みを続けて確かめられなかったアプリでは、途中で切れるのを繰り返さないよう停止後にまとめて入力する
+    // サイトは、このアプリの記録があるときだけ読む（記録がなければ、始めるたびに読む手間をかけない）
+    if isEnabled, let app = focused?.app, reliability?.hasRecords(for: app) == true {
+      site = readSite(app)
+      hasReadSite = true
+    }
+    let isUnreliable =
+      focused?.app.map { reliability?.isUnreliable($0, site: site) ?? false } ?? false
+    if isUnreliable, isEnabled {
+      AppLog.session.notice("Realtime Direct: 書き込みを続けて確かめられなかったアプリのため、使いません")
+    }
     let requirements = RealtimeDirectRequirements(
-      isEnabled: isEnabled, isExcludedApp: exclusions.excludes(focused?.app),
+      isEnabled: isEnabled, isExcludedApp: exclusions.excludes(focused?.app) || isUnreliable,
       profile: policy.profile(for: focused?.app))
     // 使えないアプリ・無効のときは、入力欄の値を読まずに終える
     let reasons = requirements.unavailableReasons
@@ -471,6 +502,7 @@ final class RealtimeDirectWriter {
     if outcome != .landed {
       logUnlanded("貼り付け=\(AppLog.label(outcome))", edit, of: next)
       next.stop(.writeFailed)
+      noteFailure(of: next)
     } else if let rebase = next.rebase, rebase != session?.rebase {
       AppLog.session.notice(
         "Realtime Direct: 読み戻した値を基準に取り直しました: 位置のずれ=\(rebase.shift, privacy: .public) 長さの増減=\(rebase.lengthChange, privacy: .public)"
@@ -550,6 +582,7 @@ final class RealtimeDirectWriter {
     if response != .succeeded, unlandedSince == nil || !canPaste {
       logUnlanded("AX=\(AppLog.label(response))", edit, of: session)
       session.stop(.writeFailed)
+      noteFailure(of: session)
     }
   }
 
@@ -557,6 +590,25 @@ final class RealtimeDirectWriter {
   private func logMismatch(of session: RealtimeDirectSession) {
     guard case .stopped(let reason) = session.state else { return }
     logUnlanded("照合=\(AppLog.label(reason))", nil, of: session)
+    noteFailure(of: session)
+  }
+
+  /// 書き込みを確かめられずにやめた時点で、失敗に数えるかと記録先のサイトを決める。認識が終わるころには別のサイトや
+  /// 入力欄に移っていることがあるため、後からは決めない。やめる前に入力対象が変わった・機密入力になった回は数えない
+  private func noteFailure(of session: RealtimeDirectSession) {
+    guard let app, reliability != nil, case .stopped(let reason) = session.state else { return }
+    switch reason {
+    case .writeFailed, .fieldChanged, .rangeUnverifiable: break
+    default: return
+    }
+    let focused = inspector.focusedTarget()
+    guard focused?.id == session.target, sensitiveReasons(focused, on: session.target).isEmpty
+    else { return }
+    if !hasReadSite {
+      site = readSite(app)
+      hasReadSite = true
+    }
+    isFailureCounted = true
   }
 
   /// 書き込みを確かめられずにやめるとき、入力欄の状態と記録の食い違いを残す。本文は出さず、長さと位置だけを出す。
@@ -622,6 +674,28 @@ final class RealtimeDirectWriter {
   /// 何も書き込んでいない扱い（`stoppedBeforeWriting`）にする。途中で変わった・確かめられないなら、二重に入れないよう
   /// 書き込んだ扱いのまま全体をプレビューに出す。待つ間にキャンセルされたら何もしない
   func settle() async {
+    await settleLanding()
+    recordReliability()
+  }
+
+  /// 最後まで書き込めたか、書き込みを確かめられずに途中でやめたかを、アプリごとに覚える。利用者の操作でやめた回
+  /// （フォーカスの移動・カーソルの移動・機密入力）は数えない（`noteFailure(of:)`）
+  private func recordReliability() {
+    guard !recordedReliability, let app, let reliability, sentWrite else { return }
+    switch completion {
+    case .finished:
+      // 始めたときにサイトを読んでいなければ、このアプリの記録はなく、消すものもない
+      guard hasReadSite else { break }
+      reliability.recordSuccess(app, site: site)
+    case .stoppedAfterWriting where isFailureCounted:
+      reliability.recordFailure(app, site: site)
+    default:
+      return
+    }
+    recordedReliability = true
+  }
+
+  private func settleLanding() async {
     await queue?.value
     guard let text = unsettledText, let since = unlandedSince, let session,
       case .stopped(let reason) = session.state
@@ -708,6 +782,8 @@ extension RealtimeDirectWriter {
     target: AccessibilityInsertionTarget,
     preview: any InsertionPreviewPresenting,
     exclusions: RealtimeDirectExclusions = .known,
+    reliability: RealtimeDirectReliabilityStore? = RealtimeDirectReliabilityStore(),
+    site: @escaping @MainActor (String) -> SiteHost? = { _ in nil },
     sensitivePolicy: @escaping @MainActor () -> SensitiveInputPolicy = { SensitiveInputPolicy() },
     conversion: @escaping @MainActor () async -> RealtimeDirectConversion? = { nil }
   ) -> RealtimeDirectWriter {
@@ -717,7 +793,7 @@ extension RealtimeDirectWriter {
         field: target, pasteboard: SystemInsertionPasteboard(),
         keyEvents: CGEventInsertionKeyEvents(), permissions: SystemInsertionPermissions(),
         clock: ContinuousInsertionClock()),
-      exclusions: exclusions,
+      exclusions: exclusions, reliability: reliability, site: site,
       policy: InsertionPolicy(profiles: KnownTerminalApps.profiles),
       sensitivePolicy: sensitivePolicy, conversion: conversion)
   }

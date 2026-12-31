@@ -49,6 +49,8 @@ final class RealtimeDirectWriterTests {
   let permissions = StubPermissions()
   let session = SessionID()
   private var sequence: UInt64 = 0
+  /// 前面のブラウザで表示中のサイト。途中で別のサイトへ移る場合に使う
+  private var currentSite: SiteHost?
 
   init() {
     clock = StubClock(log: log)
@@ -82,7 +84,9 @@ final class RealtimeDirectWriterTests {
   }
 
   /// AX の書き込みが反映されず、貼り付けに切り替わる入力欄（Safari・Chrome）で始める
-  private func startedPasting() throws -> RealtimeDirectWriter {
+  private func startedPasting(
+    reliability: RealtimeDirectReliabilityStore? = nil, site: SiteHost? = nil
+  ) throws -> RealtimeDirectWriter {
     field.axBehavior = .ignored
     let writer = RealtimeDirectWriter(
       inspector: inspector, field: fieldAccess, preview: StubPreview(log: log),
@@ -90,7 +94,7 @@ final class RealtimeDirectWriterTests {
         field: fieldAccess, pasteboard: pasteboard,
         keyEvents: StubKeyEvents(field: field, pasteboard: pasteboard, log: log),
         permissions: permissions, clock: clock),
-      exclusions: .known, clock: clock)
+      exclusions: .known, reliability: reliability, site: { _ in site }, clock: clock)
     try #require(
       writer.begin(sessionID: session, recordedTarget: Self.recorded, isEnabled: true) == nil)
     return writer
@@ -467,6 +471,94 @@ final class RealtimeDirectWriterTests {
     #expect(writer.undo() == .reverting)
     await writer.settle()
     #expect(field.value == "一行目\n\n二行")
+  }
+
+  @Test("AC-15: 書き込みを確かめられずにやめた回が続いたアプリでは、次から使わずにまとめて入力へ回す")
+  func stopsUsingAppAfterRepeatedFailures() async throws {
+    let name = "RealtimeDirectWriterTests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let reliability = RealtimeDirectReliabilityStore(defaults: defaults)
+    field.pasteBehavior = .ignored
+    var writer = try startedPasting(reliability: reliability)
+    for _ in 0..<RealtimeDirectReliabilityStore.threshold {
+      writer = try startedPasting(reliability: reliability)
+      send([.confirmed("こんにちは。"), .completed("こんにちは。")], to: writer)
+      await writer.settle()
+      #expect(writer.completion == .stoppedAfterWriting(.writeFailed))
+    }
+
+    let failure = writer.begin(sessionID: session, recordedTarget: Self.recorded, isEnabled: true)
+    #expect(failure == .unavailable([.excludedApp]))
+  }
+
+  @Test("AC-15: サイトを読めるブラウザでは、やめた回が続いたサイトだけで使わず、ほかのサイトでは使える")
+  func stopsUsingOnlyTheSiteThatFailed() async throws {
+    let name = "RealtimeDirectWriterTests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let reliability = RealtimeDirectReliabilityStore(defaults: defaults)
+    let failing = try #require(SiteHost(host: "editor.example.com"))
+    field.pasteBehavior = .ignored
+    var writer = try startedPasting(reliability: reliability, site: failing)
+    for _ in 0..<RealtimeDirectReliabilityStore.threshold {
+      writer = try startedPasting(reliability: reliability, site: failing)
+      send([.confirmed("こんにちは。"), .completed("こんにちは。")], to: writer)
+      await writer.settle()
+    }
+
+    let failure = writer.begin(sessionID: session, recordedTarget: Self.recorded, isEnabled: true)
+    #expect(failure == .unavailable([.excludedApp]))
+    _ = try startedPasting(reliability: reliability, site: SiteHost(host: "chat.example.com"))
+  }
+
+  @Test("AC-15: やめた後、認識が終わる前に別のサイトへ移っても、やめたサイトの失敗として覚える")
+  func recordsFailureForSiteWhereItStopped() async throws {
+    let name = "RealtimeDirectWriterTests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let reliability = RealtimeDirectReliabilityStore(defaults: defaults)
+    let failing = try #require(SiteHost(host: "editor.example.com"))
+    let other = try #require(SiteHost(host: "chat.example.com"))
+    let writer = RealtimeDirectWriter(
+      inspector: inspector, field: fieldAccess, preview: StubPreview(log: log),
+      exclusions: .known, reliability: reliability, site: { [self] _ in currentSite }, clock: clock)
+    for _ in 0..<RealtimeDirectReliabilityStore.threshold {
+      currentSite = failing
+      field.value = "メモ: "
+      field.selection = FieldSnapshot.Selection(location: 4, length: 0)
+      try #require(
+        writer.begin(sessionID: session, recordedTarget: Self.recorded, isEnabled: true) == nil)
+      send([.confirmed("こんにちは。")], to: writer)
+      // 入力欄の値が記録と食い違ってやめる
+      field.value = "メモ: こんばんは。"
+      send([.confirmed("お元気ですか。")], to: writer)
+      #expect(writer.completion == .stoppedAfterWriting(.fieldChanged))
+      currentSite = other
+      send([.completed("こんにちは。お元気ですか。")], to: writer)
+      await writer.settle()
+    }
+
+    #expect(reliability.isUnreliable(Self.app, site: failing))
+    #expect(!reliability.isUnreliable(Self.app, site: other))
+  }
+
+  @Test("AC-15: 貼り付けの準備の間に別の入力欄へ移ってやめた回は、書き込みの失敗に数えない")
+  func ignoresStopsCausedByFocusChange() async throws {
+    let name = "RealtimeDirectWriterTests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let reliability = RealtimeDirectReliabilityStore(defaults: defaults)
+    let writer = try startedPasting(reliability: reliability)
+    send([.confirmed("こんにちは。")], to: writer)
+    await writer.settle()
+    // 2回目の貼り付けの、クリップボードの退避中にフォーカスが移る
+    pasteboard.onCapture = { [self] in inspector.targets = [Self.target(Self.other)] }
+    send([.confirmed("お元気ですか。"), .completed("こんにちは。お元気ですか。")], to: writer)
+    await writer.settle()
+
+    #expect(writer.completion == .stoppedAfterWriting(.writeFailed))
+    #expect(!reliability.hasRecords(for: Self.app))
   }
 
   @Test("AC-15, AC-09: 途中の訂正で範囲を選べなければ、貼り付けを送らずにやめて全体をプレビューに出す")

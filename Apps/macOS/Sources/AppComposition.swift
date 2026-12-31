@@ -175,7 +175,15 @@ final class AppComposition {
         settingsStore: settingsStore, apiKeyStore: openAIAPIKeyStore, database: openDatabase,
         usage: usage),
       realtimeDirect: RealtimeDirectWriter.system(
-        target: target, preview: preview, sensitivePolicy: Self.savedSensitivePolicy,
+        target: target, preview: preview,
+        // サイト単位の識別を許可しているときだけ、表示中のサイトを読む（CTX-02）
+        site: { app in
+          guard AppSettingsStore(defaults: .standard).load().siteIdentificationAllowed else {
+            return nil
+          }
+          return AccessibilitySiteHostReader().siteHost(inFrontmostApp: app)
+        },
+        sensitivePolicy: Self.savedSensitivePolicy,
         conversion: { await refinement.directConversion() }),
       sensitivePolicy: Self.savedSensitivePolicy,
       measurer: measurer,
