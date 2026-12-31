@@ -80,8 +80,12 @@ final class RealtimeDirectWriter {
   private var recordedReliability = false
   /// 前面のブラウザで表示中のサイト。サイト単位の識別が許可されていない・読めないときは `nil`
   private let readSite: @MainActor (String) -> SiteHost?
-  /// 始めたときに読んだサイト。`reliability` にこのアプリの記録がなければ読まない
+  /// `reliability` の記録先のサイト。このアプリの記録があれば始めたときに、なければ確かめられずにやめたときに読む
   private var site: SiteHost?
+  /// このセッションで `site` を読んだか。読めなかった（`nil`）ときも、終わるまで同じ記録先（アプリごと）を使う
+  private var hasReadSite = false
+  /// 書き込みを確かめられずにやめたとき、入力対象が変わっていなかったか。変わっていたら利用者の操作とみなし、失敗に数えない
+  private var isFailureCounted = false
   private let policy: InsertionPolicy
   private let clock: any InsertionClock
   private let timing: InsertionTiming
@@ -195,6 +199,8 @@ final class RealtimeDirectWriter {
     isCancelled = false
     recordedReliability = false
     site = nil
+    hasReadSite = false
+    isFailureCounted = false
     resetLanding()
     transcript = TranscriptPreview()
     recognizedText = ""
@@ -208,6 +214,7 @@ final class RealtimeDirectWriter {
     // サイトは、このアプリの記録があるときだけ読む（記録がなければ、始めるたびに読む手間をかけない）
     if isEnabled, let app = focused?.app, reliability?.hasRecords(for: app) == true {
       site = readSite(app)
+      hasReadSite = true
     }
     let isUnreliable =
       focused?.app.map { reliability?.isUnreliable($0, site: site) ?? false } ?? false
@@ -495,6 +502,7 @@ final class RealtimeDirectWriter {
     if outcome != .landed {
       logUnlanded("貼り付け=\(AppLog.label(outcome))", edit, of: next)
       next.stop(.writeFailed)
+      noteFailure(of: next)
     } else if let rebase = next.rebase, rebase != session?.rebase {
       AppLog.session.notice(
         "Realtime Direct: 読み戻した値を基準に取り直しました: 位置のずれ=\(rebase.shift, privacy: .public) 長さの増減=\(rebase.lengthChange, privacy: .public)"
@@ -574,6 +582,7 @@ final class RealtimeDirectWriter {
     if response != .succeeded, unlandedSince == nil || !canPaste {
       logUnlanded("AX=\(AppLog.label(response))", edit, of: session)
       session.stop(.writeFailed)
+      noteFailure(of: session)
     }
   }
 
@@ -581,6 +590,25 @@ final class RealtimeDirectWriter {
   private func logMismatch(of session: RealtimeDirectSession) {
     guard case .stopped(let reason) = session.state else { return }
     logUnlanded("照合=\(AppLog.label(reason))", nil, of: session)
+    noteFailure(of: session)
+  }
+
+  /// 書き込みを確かめられずにやめた時点で、失敗に数えるかと記録先のサイトを決める。認識が終わるころには別のサイトや
+  /// 入力欄に移っていることがあるため、後からは決めない。やめる前に入力対象が変わった・機密入力になった回は数えない
+  private func noteFailure(of session: RealtimeDirectSession) {
+    guard let app, reliability != nil, case .stopped(let reason) = session.state else { return }
+    switch reason {
+    case .writeFailed, .fieldChanged, .rangeUnverifiable: break
+    default: return
+    }
+    let focused = inspector.focusedTarget()
+    guard focused?.id == session.target, sensitiveReasons(focused, on: session.target).isEmpty
+    else { return }
+    if !hasReadSite {
+      site = readSite(app)
+      hasReadSite = true
+    }
+    isFailureCounted = true
   }
 
   /// 書き込みを確かめられずにやめるとき、入力欄の状態と記録の食い違いを残す。本文は出さず、長さと位置だけを出す。
@@ -651,17 +679,16 @@ final class RealtimeDirectWriter {
   }
 
   /// 最後まで書き込めたか、書き込みを確かめられずに途中でやめたかを、アプリごとに覚える。利用者の操作でやめた回
-  /// （フォーカスの移動・カーソルの移動・機密入力）は数えない
+  /// （フォーカスの移動・カーソルの移動・機密入力）は数えない（`noteFailure(of:)`）
   private func recordReliability() {
     guard !recordedReliability, let app, let reliability, sentWrite else { return }
     switch completion {
     case .finished:
-      // 記録がなければ消すものがないため、サイトも読まない
-      guard reliability.hasRecords(for: app) else { break }
-      reliability.recordSuccess(app, site: site ?? readSite(app))
-    case .stoppedAfterWriting(.writeFailed), .stoppedAfterWriting(.fieldChanged),
-      .stoppedAfterWriting(.rangeUnverifiable):
-      reliability.recordFailure(app, site: site ?? readSite(app))
+      // 始めたときにサイトを読んでいなければ、このアプリの記録はなく、消すものもない
+      guard hasReadSite else { break }
+      reliability.recordSuccess(app, site: site)
+    case .stoppedAfterWriting where isFailureCounted:
+      reliability.recordFailure(app, site: site)
     default:
       return
     }
