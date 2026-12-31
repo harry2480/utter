@@ -232,6 +232,38 @@ struct RealtimeDirectSessionTests {
     #expect(session.rebase == nil)
   }
 
+  @Test("AC-15: 書き込む文字がもとから入力欄にあっても、開始時の文字が残って1回だけ増えていれば基準に取り直す")
+  func rebasesWhenExistingTextIsKept() throws {
+    var session = try RealtimeDirectSession(
+      requirements: Self.supported, observation: Self.shifted("はい\n\n後", caret: 3))
+    _ = try session.update(to: "はい", observation: Self.shifted("はい\n\n後", caret: 3))
+
+    #expect(Self.readBack("はい\n\n後はい", into: &session))
+    #expect(session.valueAnchor == 5)
+  }
+
+  @Test("AC-15, INS-03: 書き込む文字を含む案内文が消えて二重に入った値は、基準に取り直さない")
+  func doesNotRebaseOntoDoubledTextAfterPlaceholder() throws {
+    var session = try RealtimeDirectSession(
+      requirements: Self.supported, observation: Self.shifted("ここに入力", caret: 0))
+    _ = try session.update(to: "入力", observation: Self.shifted("ここに入力", caret: 0))
+
+    #expect(!Self.readBack("入力入力", into: &session))
+    #expect(session.rebase == nil)
+  }
+
+  @Test("AC-15: 見た目が同じでも UTF-16 の並びが違う値は、続けて読み取った同じ値とみなさない")
+  func comparesSettledValueByCodeUnits() throws {
+    var session = try RealtimeDirectSession(
+      requirements: Self.supported, observation: Self.shifted("abc", caret: 0))
+    _ = try session.update(to: "X", observation: Self.shifted("abc", caret: 0))
+
+    let decomposed = session.confirmWritten("e\u{301}X?")
+    let composed = session.confirmWritten("\u{E9}X?")
+    #expect(!decomposed && !composed)
+    #expect(session.rebase == nil)
+  }
+
   @Test("AC-15: 反映の途中の値を基準にしないよう、同じ値を続けて読み取るまで取り直さない")
   func rebasesOnlyOntoSettledValue() throws {
     var session = try Self.writingWithShiftedSelection()
