@@ -229,6 +229,15 @@ public struct UtterDatabase: Sendable {
         table.column("value", .integer)
       }
     }
+    // 単価がないモデルへの送信に 0 円と記録していた統計（AI-05, AI-08）を、費用なし（単価なし）に直す。金額は計算し直さない。
+    // トークン数が 0 と分かっている記録は、単価があっても 0 円のため変えない
+    migrator.registerMigration("v17") { db in
+      try db.execute(
+        sql: """
+          UPDATE usageEvent SET costAmount = NULL, currencyCode = NULL, priceTableUpdatedOn = NULL
+          WHERE costAmount = '0' AND NOT (inputTokens IS 0 AND outputTokens IS 0)
+          """)
+    }
     return migrator
   }
 }

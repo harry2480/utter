@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import UtterAI
@@ -205,6 +206,46 @@ struct BudgetGuardTests {
     #expect(reservation.amount == 30)
     #expect(recorded?.cost.amount == 20)
     #expect(await budgetGuard.ledger.spent(in: october) == 1_000_020)
+  }
+
+  @Test(
+    "AI-05: 上限なしで単価表にないモデルへ送ったら、応答の使用量の有無によらず、0 円としては記録しない",
+    arguments: [true, false])
+  func unlimitedDoesNotRecordUnpricedModel(hasUsage: Bool) async throws {
+    let recordedCount = Mutex(0)
+    let budgetGuard = BudgetGuard(
+      budget: .unlimited(currency: yen),
+      estimator: CostEstimator(
+        priceTable: try PriceTable(
+          currency: yen, updatedOn: try CivilDate(year: 2026, month: 10, day: 1), prices: [])),
+      ledger: MonthlyUsageLedger(currency: yen),
+      onRecord: { _ in recordedCount.withLock { $0 += 1 } })
+
+    let reservation = try await budgetGuard.reserve(
+      model: "unknown", expectedUsage: usage(30), in: october)
+    let recorded = await budgetGuard.settle(
+      reservation, actualUsage: hasUsage ? usage(20) : nil)
+
+    #expect(recorded == nil)
+    #expect(recordedCount.withLock { $0 } == 0)
+  }
+
+  @Test("AI-05: 単価が 0 のモデルは、推定できた 0 円として記録する")
+  func recordsZeroPricedModel() async throws {
+    let budgetGuard = BudgetGuard(
+      budget: .unlimited(currency: yen),
+      estimator: CostEstimator(
+        priceTable: try PriceTable(
+          currency: yen, updatedOn: try CivilDate(year: 2026, month: 10, day: 1),
+          prices: [
+            try ModelPrice(model: "m", inputPerMillionTokens: 0, outputPerMillionTokens: 0)
+          ])),
+      ledger: MonthlyUsageLedger(currency: yen))
+
+    let reservation = try await budgetGuard.reserve(
+      model: "m", expectedUsage: usage(30), in: october)
+
+    #expect(await budgetGuard.settle(reservation, actualUsage: usage(20))?.cost.amount == 0)
   }
 
   @Test("AI-04: 上限なしの予算は、単価表にないモデルでも許可し、見込み費用は 0 にする")

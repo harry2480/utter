@@ -232,6 +232,16 @@ struct SettingsModelTests {
     #expect(model.costInputsVersion == before + 1)
   }
 
+  @Test("AI-05: 使用量の記録の有無を変えて保存したら、費用を読み直す印を進める")
+  func statisticsToggleRequestsCostRefresh() {
+    let model = makeModel()
+    let before = model.costInputsVersion
+
+    model.form.usageStatisticsEnabled.toggle()
+    #expect(model.save())
+    #expect(model.costInputsVersion == before + 1)
+  }
+
   @Test("AI-04, AC-12: 予算や除外アプリを打ち直す途中の値は保存せず、打ち終えたときに保存する")
   func savesTextWhenEditingEnds() throws {
     let budget = MonthlyBudgetSetting(limitAmount: 5000, currencyCode: "JPY")
@@ -446,7 +456,10 @@ struct SettingsModelTests {
 
   @Test("AI-05: 円で保存した予算を、取ったレートでドルに直して推定費用の表示に使う")
   func savedBudgetIsUsedForCost() async throws {
-    try store.save(AppSettings(yenPerDollar: 150))
+    var settings = try costSettings()
+    settings.monthlyBudget = nil
+    settings.yenPerDollar = 150
+    try store.save(settings)
     let model = makeModel()
     model.form.budgetLimit = "3000"
     model.form.priceUpdatedOn = CalendarDay(year: 2026, month: 10, day: 20)

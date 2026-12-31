@@ -219,11 +219,17 @@ public struct UsageStatisticsReport: Hashable, Sendable {
     self.priceTableDates = priceTableDates.sorted(by: >)
   }
 
-  /// トークン課金の送信先へ送り、トークン数（音声の秒数）が分かったのに推定費用がない（単価表がない・単価表にモデルがない）
+  /// トークン課金の送信先へ送り、トークン数（音声の秒数）が分かったのに推定費用がない（単価表がない・単価表にモデルがない）。
+  /// 課金されない失敗（認証の失効・利用枠の不足など）は、送った音声の秒数が残っていても含めない
   static func isUnpriced(_ event: UsageEvent) -> Bool {
     guard event.purpose != .dictation, event.estimatedCost == nil,
       let destination = event.destination, destination != .chatGPTSignIn
     else { return false }
+    switch event.outcome {
+    case .failed(let failure), .fellBack(let failure?):
+      if failure.isUnbilled { return false }
+    case .succeeded, .fellBack(nil), .cancelled: break
+    }
     return event.inputTokens != nil || event.outputTokens != nil || event.audioSeconds != nil
   }
 

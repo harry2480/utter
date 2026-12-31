@@ -49,6 +49,15 @@ public struct UsageEvent: Hashable, Sendable {
     case providerCancelled
     /// 応答が検証を通らなかった
     case validationFailed
+
+    /// 課金されないとわかっている失敗か（送っていない・受け付けられなかった）。`AIProviderError.isUnbilled` と同じ分け方
+    public var isUnbilled: Bool {
+      switch self {
+      case .authenticationExpired, .quotaExceeded, .budgetExceeded, .budgetUnverifiable: true
+      case .timeout, .networkUnavailable, .invalidResponse, .providerCancelled, .validationFailed:
+        false
+      }
+    }
   }
 
   /// 結果の区分
