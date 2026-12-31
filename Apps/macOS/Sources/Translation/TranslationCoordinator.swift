@@ -140,6 +140,8 @@ final class TranslationCoordinator {
   /// 読み上げの番号。止めた後に届いた「読み終えた」を今の読み上げのものと取り違えない
   private var speechNumber = 0
 
+  /// ウィンドウを開いたときに1回呼ぶ。画像の文字認識の準備に使う（TRN-14）
+  var onOpen: (() -> Void)?
   /// パネルを閉じた（始められなかったときを含む）ときに1回呼ぶ。調停の終了に使う
   var onFinish: (() -> Void)?
 
@@ -321,6 +323,7 @@ final class TranslationCoordinator {
     presenter.showWritingStyles(sender.preferences().writingStyles)
     reloadHistory()
     reloadUsage()
+    onOpen?()
   }
 
   // MARK: - 空のウィンドウ・打った文・履歴
