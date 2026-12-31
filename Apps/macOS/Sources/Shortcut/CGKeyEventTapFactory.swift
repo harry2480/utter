@@ -143,6 +143,19 @@ final class CGKeyEventTap: KeyEventTap {
     }
   }
 
+  /// utter が送ったキー（Realtime Direct の Cmd+V など）か。利用者の操作ではないため、判定に使わずに通す。
+  ///
+  /// OS がタップを止めた通知はキーではないため、送信元によらず `false`（必ず処理する）。
+  /// 自分のキーの処理中に止められた通知を通すだけにすると、タップが止まったままになり、ショートカットが反応しなくなる
+  nonisolated static func isOwnKey(type: CGEventType, sourceProcessID: Int64, ownProcessID: Int64)
+    -> Bool
+  {
+    switch type {
+    case .tapDisabledByTimeout, .tapDisabledByUserInput: false
+    default: sourceProcessID == ownProcessID
+    }
+  }
+
   fileprivate nonisolated static func kind(for type: CGEventType) -> KeyTapEventKind? {
     switch type {
     case .keyDown: .keyDown
@@ -170,10 +183,12 @@ private func keyEventTapCallback(
   event: CGEvent,
   userInfo: UnsafeMutableRawPointer?
 ) -> Unmanaged<CGEvent>? {
-  // utter が送ったキー（Realtime Direct の Cmd+V など）は、利用者の操作ではないため判定に使わずに通す。
-  // 修飾キー単独のショートカットを押している間に送ると、他のキーとの組み合わせとみなされて録音を止められなくなる
+  // utter が送ったキーは判定に使わずに通す（タップの停止の通知は除く）。修飾キー単独のショートカットを押している
+  // 間に送ると、他のキーとの組み合わせとみなされて録音を止められなくなる
   guard let userInfo,
-    event.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid())
+    !CGKeyEventTap.isOwnKey(
+      type: type, sourceProcessID: event.getIntegerValueField(.eventSourceUnixProcessID),
+      ownProcessID: Int64(getpid()))
   else { return Unmanaged.passUnretained(event) }
   let tapEvent = CGKeyEventTap.kind(for: type).map { kind in
     // マウス操作は種類だけを渡す（位置・キーコードは読まない）

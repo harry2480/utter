@@ -249,6 +249,50 @@ struct FunctionChordTests {
     #expect(tap.send(keyUp(kVK_ANSI_J, flags: 0)) == true)
   }
 
+  @Test("REC-02: 停止の通知を受け取れずにタップが止まっていたら、定期的な確認で再開し、Fn＋J がまた使える")
+  func resumesTapStoppedWithoutNotice() throws {
+    permissions.granted = [.accessibility]
+    var pressed = 0
+    let registrar = makeRegistrar()
+    let translation = FeatureShortcut(
+      registrar: StubHotKeyRegistrar(), systemShortcuts: { [] }, onPress: { pressed += 1 },
+      bindingID: FeatureShortcut.translationBindingID, label: "翻訳", chordRegistrar: registrar)
+    let fnJ = try combination("fn+j")
+    #expect(
+      translation.apply(fnJ, recordingShortcut: nil, heldByRecording: nil) == .active(fnJ))
+    let tap = try #require(taps.live(.filter))
+    tap.stopWithoutNotice()
+    tap.send(keyDown(kVK_ANSI_J))
+    #expect(pressed == 0)
+
+    // 再開できなければ、次の確認でもう一度試す
+    tap.canEnable = false
+    translation.refreshChordPermission()
+    #expect(!tap.isEnabled)
+    tap.canEnable = true
+    translation.refreshChordPermission()
+    #expect(tap.isEnabled)
+    tap.send(keyDown(kVK_ANSI_J))
+    #expect(pressed == 1)
+    #expect(translation.status == .active(fnJ))
+    #expect(taps.created.count == 1)
+  }
+
+  @Test("REC-02: utter が送ったキーは判定から外すが、タップの停止の通知は送信元によらず処理する")
+  func ownKeyExcludesDisabledNotice() {
+    func isOwnKey(_ type: CGEventType, from source: Int64) -> Bool {
+      CGKeyEventTap.isOwnKey(type: type, sourceProcessID: source, ownProcessID: 100)
+    }
+    for type in [CGEventType.keyDown, .keyUp, .flagsChanged] {
+      #expect(isOwnKey(type, from: 100))
+      #expect(!isOwnKey(type, from: 200))
+    }
+    for type in [CGEventType.tapDisabledByTimeout, .tapDisabledByUserInput] {
+      #expect(!isOwnKey(type, from: 100))
+      #expect(!isOwnKey(type, from: 200))
+    }
+  }
+
   // MARK: - 録音の Fn 単独との併用
 
   /// Fn 単独の録音（Toggle）と Fn＋J を併用する組み立て。Fn＋J のタップが止めたキーは、録音の監視のタップには届かない想定

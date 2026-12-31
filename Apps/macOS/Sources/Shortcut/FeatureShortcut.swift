@@ -126,6 +126,7 @@ final class FeatureShortcut {
   ///
   /// - 許可を待っている（または許可の直後でタップを作れなかった）なら登録し直す
   /// - 登録中に許可が取り消されたら、登録を外して理由を出す（反応しないのに有効と見せない）
+  /// - 許可はあるのにタップが止まっていたら、再開する
   ///
   /// 許可の変化を知らせる OS の通知はないため、Fn＋キーを割り当てている間は定期的に、またアプリが前面に来たときに呼ぶ
   /// （`ShortcutAssignments.refreshChordPermissions`）。Fn＋キーでなければ何もしない
@@ -137,7 +138,10 @@ final class FeatureShortcut {
       unregister()
       setStatus(register(assignment))
     case .active(let shortcut) where chordRegistration != nil:
-      guard !chordRegistrar.isPermissionGranted else { return }
+      guard !chordRegistrar.isPermissionGranted else {
+        chordRegistrar.resumeTapIfStopped()
+        return
+      }
       unregister()
       setStatus(.unavailable(shortcut, .chordUnavailable(.permissionMissing)))
     default:
