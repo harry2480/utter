@@ -532,6 +532,9 @@ private struct EstimatedCostView: View {
         value:
           "\(String(summary.priceTableUpdatedOn.year))/\(summary.priceTableUpdatedOn.month)/\(summary.priceTableUpdatedOn.day)"
       )
+      if summary.excludesUnpricedUsage {
+        SettingsCaption("今月は、送信したときに単価がなかったモデルの分を含みません。後から単価を入れても、その分は計算し直しません。")
+      }
       SettingsCaption("トークン使用量とモデルの単価から計算した推定値です。プロバイダーの請求額や API クレジットの残高ではありません。")
     case .unavailable(let reason):
       SettingsPlainRow {
@@ -551,7 +554,7 @@ private struct EstimatedCostView: View {
     case .exchangeRateUnavailable:
       "円の上限をドルに直す為替レートをまだ取れていません。取れるまで、クラウドへの送信は止めています。"
     case .priceTableIncomplete:
-      "モデルの単価の更新日を入れると、推定費用を表示します。"
+      "モデルの単価と更新日を入れると、推定費用を表示します。"
     case .currencyMismatch:
       "月の上限とモデルの単価の通貨が異なるため、推定費用を表示できません。"
     case .invalidMonth:

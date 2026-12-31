@@ -28,11 +28,14 @@ public final class UsageEventRecorder: UsageEventRecording {
   ///   - database: 統計を保存するデータベース
   ///   - calendar: 日・月の区切りに使う暦。予算の月の判定と同じもの（端末の暦とタイムゾーン）を渡す
   ///   - now: 実時刻（古い記録を消す基準）
+  ///   - didRecordUnpriced: 単価がなく推定費用を出せない送信を書いた後に呼ぶ（`UsageStatisticsReport.isUnpriced`）。
+  ///     この送信は月の累計に足されず、累計の側からは画面に知らせられないため
   public init(
     isEnabled: @escaping @Sendable () -> Bool,
     database: @escaping @Sendable () async throws -> UtterDatabase,
     calendar: Calendar = .current,
-    now: @escaping @Sendable () -> Date = { Date() }
+    now: @escaping @Sendable () -> Date = { Date() },
+    didRecordUnpriced: @escaping @Sendable () -> Void = {}
   ) {
     self.isEnabled = isEnabled
     let (stream, continuation) = AsyncStream.makeStream(of: Job.self)
@@ -41,7 +44,8 @@ public final class UsageEventRecorder: UsageEventRecording {
     Task.detached(priority: .utility) {
       for await job in stream {
         await Self.run(
-          job, isEnabled: isEnabled, database: database, calendar: calendar, now: now)
+          job, isEnabled: isEnabled, database: database, calendar: calendar, now: now,
+          didRecordUnpriced: didRecordUnpriced)
       }
     }
   }
@@ -82,7 +86,7 @@ public final class UsageEventRecorder: UsageEventRecording {
   private static func run(
     _ job: Job, isEnabled: @Sendable () -> Bool,
     database: @Sendable () async throws -> UtterDatabase, calendar: Calendar,
-    now: @Sendable () -> Date
+    now: @Sendable () -> Date, didRecordUnpriced: @Sendable () -> Void
   ) async {
     switch job {
     case .flush(let continuation):
@@ -96,7 +100,8 @@ public final class UsageEventRecorder: UsageEventRecording {
       try? store.removeExpired(asOf: now(), calendar: calendar)
       // データベースを開くのを待つ間に「記録しない」へ変わっていたら記録しない
       guard isEnabled() else { return }
-      try? store.record(event, calendar: calendar)
+      guard (try? store.record(event, calendar: calendar)) != nil else { return }
+      if UsageStatisticsReport.isUnpriced(event) { didRecordUnpriced() }
     case .removeAll(let continuation):
       guard let opened = try? await database() else {
         continuation.resume(returning: false)

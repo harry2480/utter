@@ -107,7 +107,8 @@ final class TranslationUsageReader: TranslationUsageReading {
     // 今月の分だけを読む小さな問い合わせのため、メインスレッドで読む（設定画面の「AIと料金」と同じ計算）
     guard
       let summary = try? CloudCostBridge.estimatedCostSummary(
-        configuration: configuration, usageStore: usageStore)
+        configuration: configuration, usageStore: usageStore,
+        usesStatistics: settings.usageStatisticsEnabled)
     else { return nil }
     return CostDisplay(summary: summary, settings: settings).amount(summary.estimatedSpent)
   }

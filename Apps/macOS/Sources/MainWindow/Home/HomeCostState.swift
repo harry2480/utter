@@ -16,13 +16,15 @@ struct HomeCostState: Equatable, Sendable {
     case .summary(let summary):
       let display = display(summary)
       value = display.amount(summary.estimatedSpent)
+      let base: String
       if let limit = display.limit, let remaining = display.remaining {
-        detail =
+        base =
           summary.estimatedRemaining > 0
           ? "上限 \(limit) まで、あと \(remaining)" : "上限 \(limit) に達したため、料金がかかる送信を止めています"
       } else {
-        detail = "月の上限は決めていません"
+        base = "月の上限は決めていません"
       }
+      detail = summary.excludesUnpricedUsage ? "\(base)。単価がないモデルの分は含みません" : base
     case .unavailable(.priceTableIncomplete):
       value = "—"
       detail = "「AIと料金」でモデルの単価を入れると表示します。この Mac の中だけで使うなら要りません"

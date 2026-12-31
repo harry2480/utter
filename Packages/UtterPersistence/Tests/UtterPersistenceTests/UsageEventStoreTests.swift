@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Synchronization
 import Testing
 import UtterCore
@@ -76,6 +77,80 @@ struct UsageEventStoreTests {
     // 東京の 12月1日 0時（UTC では 11月30日）は、記録した暦で 12月1日に数える
     #expect(records.first?.day == UsageDate(year: 2026, month: 12, day: 1))
     #expect(records.allSatisfy { $0.month == (try? month(2026, 12)) })
+  }
+
+  @Test("AI-05, AI-08: 0 円で残っていた以前の記録は、移行で1回だけ「単価なし」にする。費用のある記録とトークン数が 0 の記録は変えない")
+  func migratesZeroCostToUnpriced() throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("v16.sqlite")
+    let queue = try DatabaseQueue(path: url.path)
+    try UtterDatabase.migrator.migrate(queue, upTo: "v16")
+    // 費用・入力・出力のトークン数。最後はトークン数の届かなかった失敗
+    let rows: [(cost: String, input: Int?, output: Int?)] = [
+      ("0", 100, 20), ("0.0125", 100, 20), ("0", 0, 0), ("0", nil, nil),
+    ]
+    try queue.write { db in
+      for (index, row) in rows.enumerated() {
+        try db.execute(
+          sql: """
+            INSERT INTO usageEvent (
+              occurredAt, monthIndex, dayIndex, purpose, destination, model, inputTokens,
+              outputTokens, costAmount, currencyCode, priceTableUpdatedOn, outcome
+            ) VALUES (?, ?, 20261205, 'refinement', 'claude', 'm', ?, ?, ?, 'USD', 20261205, 'succeeded')
+            """,
+          arguments: [index, 2026 * 12 + 11, row.input, row.output, row.cost])
+      }
+    }
+    try queue.close()
+
+    let migrated = UsageEventStore(database: try UtterDatabase.open(at: url))
+    let events = try migrated.records(from: month(2026, 12), through: month(2026, 12)).map(\.event)
+
+    #expect(events.map { $0.estimatedCost?.amount } == [nil, Decimal(string: "0.0125")!, 0, nil])
+    #expect(events.map(\.inputTokens) == [100, 100, 0, nil])
+
+    // 移行の後に、単価 0 で記録した 0 円は、開き直しても消えない
+    let free = refinement(at: UsageTestClock.date(2026, 12, 6), cost: "0")
+    try migrated.record(free, calendar: calendar)
+    let reopened = UsageEventStore(database: try UtterDatabase.open(at: url))
+    #expect(
+      try reopened.records(from: month(2026, 12), through: month(2026, 12)).last?.event == free)
+  }
+
+  @Test("AI-05: 単価なしの送信の有無は、月ごとに、音声入力・ChatGPT プラン・送らなかったものを除いて調べる")
+  func findsUnpricedEvents() throws {
+    let day = UsageTestClock.date(2026, 12, 5)
+    let ignored = [
+      refinement(at: day), dictation(at: day, seconds: 1, characters: 1),
+      UsageEvent(
+        occurredAt: day, purpose: .refinement, destination: .chatGPTSignIn, model: "m",
+        inputTokens: 1, outputTokens: 1, outcome: .succeeded),
+      UsageEvent(
+        occurredAt: day, purpose: .refinement, destination: .claude, model: "m",
+        outcome: .fellBack(.budgetExceeded)),
+      // 受け付けられず課金されなかった音声の送信は、秒数が残っていても単価なしにしない
+      cloudSpeech(at: day, outcome: .failed(.authenticationExpired)),
+      cloudSpeech(at: day, outcome: .failed(.quotaExceeded)),
+    ]
+    #expect(!ignored.contains(where: UsageStatisticsReport.isUnpriced))
+    for event in ignored { try store.record(event, calendar: calendar) }
+    #expect(try !store.hasUnpricedEvents(in: month(2026, 12)))
+
+    // 課金されている可能性がある失敗は含める
+    let timedOut = cloudSpeech(at: day, outcome: .failed(.timeout))
+    #expect(UsageStatisticsReport.isUnpriced(timedOut))
+    try store.record(timedOut, calendar: calendar)
+    #expect(try store.hasUnpricedEvents(in: month(2026, 12)))
+    #expect(try !store.hasUnpricedEvents(in: month(2026, 11)))
+  }
+
+  private func cloudSpeech(at date: Date, outcome: UsageEvent.Outcome) -> UsageEvent {
+    UsageEvent(
+      occurredAt: date, purpose: .cloudSpeechRecognition, destination: .openAIAPIKey, model: "m",
+      audioSeconds: 3, outcome: outcome)
   }
 
   @Test("AI-08, #435: どの用途の記録も読み戻せる（翻訳・質問を含む）", arguments: UsageEvent.Purpose.allCases)
@@ -267,6 +342,32 @@ struct UsageEventRecorderTests {
     await recorder.flush()
 
     #expect(try records().isEmpty)
+  }
+
+  @Test("AI-05: 単価なしの送信を書いた後だけ、表示の読み直しを知らせる")
+  func notifiesAfterRecordingUnpriced() async throws {
+    let database = database
+    let date = UsageTestClock.date(2026, 12, 1)
+    let month = try UsageMonth(year: 2026, month: 12)
+    let found = Mutex<[Bool]>([])
+    let recorder = UsageEventRecorder(
+      isEnabled: { true }, database: { database }, calendar: calendar,
+      now: { UsageTestClock.date(2026, 12, 15) },
+      didRecordUnpriced: {
+        let saved = (try? UsageEventStore(database: database).hasUnpricedEvents(in: month)) ?? false
+        found.withLock { $0.append(saved) }
+      })
+
+    recorder.record(event(date))
+    await recorder.flush()
+    #expect(found.withLock { $0 }.isEmpty)
+
+    recorder.record(
+      UsageEvent(
+        occurredAt: date, purpose: .translation, destination: .claude, model: "m",
+        inputTokens: 10, outputTokens: 5, outcome: .succeeded))
+    await recorder.flush()
+    #expect(found.withLock { $0 } == [true])
   }
 
   @Test("AI-08: 記録の前に 13 か月より古い記録を消す")

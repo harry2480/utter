@@ -360,7 +360,8 @@ public struct RealtimeDirectSession: Hashable, Sendable {
       return true
     }
     guard canRealign, state == .writing else { return false }
-    guard unsettledValue == value else {
+    // 照合と同じく UTF-16 のコード単位で比べる（見た目が同じでも、並びが違えば位置が変わる）
+    guard let unsettled = unsettledValue, unsettled.utf16.elementsEqual(value.utf16) else {
       unsettledValue = value
       return false
     }
@@ -383,6 +384,10 @@ public struct RealtimeDirectSession: Hashable, Sendable {
     value.utf16.count - value.reversed().prefix(while: \.isNewline).map(\.utf16.count).reduce(0, +)
   }
 
+  private static func withoutNewlines(_ value: String) -> [UInt16] {
+    Array(value.filter { !$0.isNewline }.utf16)
+  }
+
   /// 入った位置の候補として調べる数。同じ文字が長く続く値でも重くならないよう、食い違い始める位置に近いものだけを調べる
   private static let landingCandidateLimit = 8
 
@@ -396,17 +401,43 @@ public struct RealtimeDirectSession: Hashable, Sendable {
     let before = Self.positions(of: text, in: initial).count
     let positions = Self.positions(of: text, in: actual)
     guard positions.count > before else { return nil }
-    let changedAt = zip(actual, initial).prefix { $0 == $1 }.count
+    let changedAt = Self.firstDifference(in: actual, from: initial)
     let nearest = positions.sorted { abs($0 - changedAt) < abs($1 - changedAt) }
     for position in nearest.prefix(Self.landingCandidateLimit) {
       let rest = Array(actual[..<position]) + actual[(position + text.count)...]
       guard Self.positions(of: text, in: rest).count <= before else { continue }
       let restValue = String(decoding: rest, as: UTF16.self)
+      // 書き込んだ文字がもとから開始時の値にあれば、残りの出現がもとのものか二重に入ったものかを回数では見分けられない。
+      // 改行のほかは開始時のままのときだけ認める（その文字を含む案内文が消えたときは認めない, INS-03）
+      guard before == 0 || Self.withoutNewlines(restValue) == Self.withoutNewlines(initialValue)
+      else { continue }
       if Self.isCharacterBoundary(position, in: restValue) {
         return (position, restValue)
       }
     }
     return nil
+  }
+
+  /// `actual` が `initial` と食い違い始める位置。改行の有無の違いは飛ばす（空の行の改行が消えただけの所を食い違いと
+  /// みなすと、そこに近い同じ文字ばかりを調べ、実際に入った位置に届かない）
+  private static func firstDifference(in actual: [UInt16], from initial: [UInt16]) -> Int {
+    func skippingNewlines(_ units: [UInt16], from start: Int) -> Int {
+      var index = start
+      while index < units.count, Unicode.Scalar(units[index]).map(Character.init)?.isNewline == true
+      {
+        index += 1
+      }
+      return index
+    }
+    var actualIndex = skippingNewlines(actual, from: 0)
+    var initialIndex = skippingNewlines(initial, from: 0)
+    while actualIndex < actual.count, initialIndex < initial.count,
+      actual[actualIndex] == initial[initialIndex]
+    {
+      actualIndex = skippingNewlines(actual, from: actualIndex + 1)
+      initialIndex = skippingNewlines(initial, from: initialIndex + 1)
+    }
+    return actualIndex
   }
 
   /// `units` の中で `sought` が現れる位置（重なりも数える）
