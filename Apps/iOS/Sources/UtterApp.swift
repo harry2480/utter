@@ -55,6 +55,8 @@ struct UtterApp: App {
   private let keyboardCustomization: KeyboardCustomizationModel
   /// 翻訳のタブ（iTRN-01〜07）
   private let translation: TranslationScreenModel
+  /// 画像を翻訳（iTRN-11）の文字認識の準備。起動時と、翻訳のタブを開いたときに使う
+  private let imageTextPreparation: TranslationImageTextPreparation
   /// 共有から翻訳（iTRN-15）の受け渡し。App Group を設定したときだけ
   private let translationShare: TranslationShareHandoffStore?
 
@@ -120,6 +122,10 @@ struct UtterApp: App {
       database: { try historyDatabase.database() })
     // 保持期間を過ぎた翻訳の履歴を起動時に消す（保存のときにも消す, iTRN-14）
     Task { await translationHistory.removeExpired() }
+    // 画像を翻訳（iTRN-11）の文字認識を裏で準備する（起動時は、アプリか OS が替わった後の最初の起動だけ）
+    let imageTextPreparation = TranslationImageTextPreparation(reader: VisionImageTextReader())
+    self.imageTextPreparation = imageTextPreparation
+    Task(priority: .utility) { await imageTextPreparation.prepareAtLaunch() }
     translation = TranslationScreenModel(
       sender: cloudTranslation, detector: NaturalLanguageDetector(),
       // 送る文脈は辞書語だけ（iTRN-03 / CTX-03）。送るたびにメインスレッドの外で読む
@@ -253,7 +259,8 @@ struct UtterApp: App {
         signingExpiry: signingExpiry, history: history, usageStatistics: usageStatistics,
         dailyCharacterCounts: dailyCharacterCounts, dictionary: dictionary,
         keyboardInput: keyboardInput, keyboardCustomization: keyboardCustomization,
-        translation: translation, translationShare: translationShare
+        translation: translation, imageTextPreparation: imageTextPreparation,
+        translationShare: translationShare
       )
       .onOpenURL { url in openedByURL(url) }
       .sheet(item: $editingResult) { editing in

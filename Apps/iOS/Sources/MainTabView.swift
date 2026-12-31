@@ -43,6 +43,8 @@ struct MainTabView: View {
   let keyboardCustomization: KeyboardCustomizationModel
   /// 翻訳のタブ（iTRN-01〜07）
   let translation: TranslationScreenModel
+  /// 画像を翻訳（iTRN-11）の文字認識の準備
+  let imageTextPreparation: TranslationImageTextPreparation
   /// 共有から翻訳（iTRN-15）の受け渡し。App Group を設定したときだけ
   let translationShare: TranslationShareHandoffStore?
   @Environment(\.scenePhase) private var scenePhase
@@ -50,6 +52,12 @@ struct MainTabView: View {
   @State private var isShowingSetup = false
   /// ホームの「準備があと N つ」のカードを閉じたか。設定の「準備をやり直す」で戻す
   @AppStorage("homeSetupCardDismissed") private var setupCardDismissed = false
+
+  /// 画像の文字認識を裏で準備する（前の準備から1日たっていなければ何もしない, iTRN-11）
+  private func prepareImageText() {
+    let preparation = imageTextPreparation
+    Task(priority: .utility) { await preparation.prepareOnOpen() }
+  }
 
   var body: some View {
     TabView(selection: $selection) {
@@ -104,6 +112,7 @@ struct MainTabView: View {
       if arrival > 0 { selection = .translation }
     }
     .onChange(of: selection) { _, destination in
+      if destination == .translation { prepareImageText() }
       // 設定で変えた整形先・同意・処理系を、ほかのタブとキーボード拡張の案内に反映する（iAC-07）
       if destination != .settings {
         reloadHome()
@@ -130,6 +139,8 @@ struct MainTabView: View {
         Task { await hostAppStatus?.publish() }
       }
       if phase == .active {
+        // 翻訳のタブを開いたまま戻ったとき
+        if selection == .translation { prepareImageText() }
         // 共有拡張から開けなかったとき（利用者が自分で開いたとき）も、期限内の受け渡しを翻訳のタブに入れる（iTRN-15）
         if let handoff = translationShare?.takeLatest(now: Date()) {
           Task { await translation.receiveShared(handoff) }

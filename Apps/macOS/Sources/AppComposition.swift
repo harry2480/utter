@@ -265,10 +265,11 @@ final class AppComposition {
     let settingsOpener = self.settingsOpener
     // 翻訳と聞くは、録音・Edit Mode・互いと同じ調停で1つずつにする（#438）
     let panelArbiter = PanelFeatureArbiter(gate: session)
+    let imageTextPreparation = TranslationImageTextPreparation(reader: VisionImageTextReader())
     let translation = Self.makeTranslation(
       arbiter: panelArbiter, settingsStore: settingsStore, apiKeyStore: claudeAPIKeyStore,
       database: openDatabase, usage: usage, preview: preview,
-      historyGate: translationHistoryGate,
+      historyGate: translationHistoryGate, imageTextPreparation: imageTextPreparation,
       openSettings: { [weak settingsOpener] in settingsOpener?.open($0) },
       openHome: { [weak settingsOpener] in settingsOpener?.openHome() })
     self.translation = translation
@@ -302,6 +303,9 @@ final class AppComposition {
     self.exchangeRates = exchangeRates
     Self.removeExpiredAskHistory(database: openDatabase, gate: askHistoryGate)
     Self.removeExpiredTranslationHistory(database: openDatabase, gate: translationHistoryGate)
+    if initialSettings.translationEnabled {
+      Self.prepareImageTextReading { await imageTextPreparation.prepareAtLaunch() }
+    }
     #if DEBUG
       InteractivePanelProbe.showIfRequested()
     #endif
@@ -351,7 +355,7 @@ final class AppComposition {
     arbiter: PanelFeatureArbiter, settingsStore: AppSettingsStore, apiKeyStore: any APIKeyStore,
     database: @escaping @MainActor () async throws -> UtterDatabase,
     usage: any UsageEventRecording, preview: InsertionPreviewPanel,
-    historyGate: InputHistoryRemovalGate,
+    historyGate: InputHistoryRemovalGate, imageTextPreparation: TranslationImageTextPreparation,
     openSettings: @escaping @MainActor (PanelSettingsDestination) -> Void,
     openHome: @escaping @MainActor () -> Void
   ) -> TranslationController {
@@ -372,6 +376,9 @@ final class AppComposition {
     let controller = TranslationController(
       coordinator: coordinator, arbiter: arbiter, presenter: window)
     window.onClose = { [weak coordinator] in coordinator?.close() }
+    coordinator.onOpen = {
+      prepareImageTextReading { await imageTextPreparation.prepareOnOpen() }
+    }
     controller.mainWindowContent = { [weak window] in
       window?.mainWindowView() ?? AnyView(EmptyView())
     }
@@ -469,6 +476,18 @@ final class AppComposition {
       let store = TranslationHistoryStore(database: opened, removalGate: gate)
       _ = try? await Task.detached { try store.removeExpired(retention: retention, now: Date()) }
         .value
+    }
+  }
+
+  /// 画像を翻訳（TRN-14）の文字認識を裏で準備する。準備が要らなければ何もしない
+  private static func prepareImageTextReading(
+    _ prepare: @escaping @MainActor () async -> Bool
+  ) {
+    Task(priority: .utility) {
+      let started = ContinuousClock.now
+      guard await prepare() else { return }
+      let seconds = (ContinuousClock.now - started).components.seconds
+      AppLog.translation.notice("画像の文字認識を準備しました: \(seconds, privacy: .public)秒")
     }
   }
 

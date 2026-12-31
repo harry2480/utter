@@ -84,6 +84,19 @@ struct TranslationWindowFlowTests {
     #expect(presenter.events.contains(.usage("¥120")))
   }
 
+  @Test("TRN-14: ウィンドウを開いたときに1回だけ、画像の文字認識の準備を頼む")
+  func openingRequestsImageTextPreparation() {
+    let coordinator = coordinator()
+    var count = 0
+    coordinator.onOpen = { count += 1 }
+    coordinator.openWindow()
+    coordinator.openWindow()
+    #expect(count == 1)
+    coordinator.close()
+    coordinator.openWindow()
+    #expect(count == 2)
+  }
+
   @Test("TRN-14: 本体ウィンドウの入口から開くと、録音・ほかのパネルと調停する。開いていれば前に出すだけ")
   func controllerOpensWindowThroughArbiter() async {
     let arbiter = PanelFeatureArbiter(gate: gate)
