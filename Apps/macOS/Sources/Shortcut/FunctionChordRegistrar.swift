@@ -10,6 +10,8 @@ protocol FunctionChordRegistering: AnyObject {
   func unregister(_ id: HotKeyRegistrationID)
   /// タップに要る許可（アクセシビリティ）があるか。後から取り消されたことの検出に使う
   var isPermissionGranted: Bool { get }
+  /// タップが止まったままなら再開する。OS の停止の通知を受け取れなかったときに備えて、定期的に呼ぶ
+  func resumeTapIfStopped()
 }
 
 /// Fn＋キーを登録できない理由
@@ -44,6 +46,8 @@ final class FunctionChordRegistrar: FunctionChordRegistering {
   private var nextID: UInt32 = 1
   private var tap: (any KeyEventTap)?
   private var filter = FunctionChordFilter()
+  /// 再開できなかったことを記録したか（約5秒ごとに確かめるため、同じ失敗を繰り返し残さない）
+  private var hasLoggedResumeFailure = false
 
   private struct Chord {
     let spec: FunctionChordSpec
@@ -133,6 +137,22 @@ final class FunctionChordRegistrar: FunctionChordRegistering {
       // 呼ぶまでの間に解除されたら呼ばない
       schedule { [weak self] in self?.chords[id]?.onPress() }
       return false
+    }
+  }
+
+  func resumeTapIfStopped() {
+    guard let tap else { return }
+    guard !tap.isEnabled else {
+      hasLoggedResumeFailure = false
+      return
+    }
+    tapDisabled()
+    if tap.isEnabled {
+      hasLoggedResumeFailure = false
+      ShortcutLog.notice(ShortcutLogMessage.tapFoundStopped(purpose: .functionChord, resumed: true))
+    } else if !hasLoggedResumeFailure {
+      hasLoggedResumeFailure = true
+      ShortcutLog.error(ShortcutLogMessage.tapFoundStopped(purpose: .functionChord, resumed: false))
     }
   }
 

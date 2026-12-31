@@ -136,6 +136,12 @@ enum ShortcutLogMessage {
     )
   }
 
+  /// 定期的な確認で、停止の通知を処理しないまま止まっているタップを見つけた
+  static func tapFoundStopped(purpose: KeyEventTapPurpose, resumed: Bool) -> ShortcutLogLine {
+    ShortcutLogLine(
+      "止まったままのイベントタップを見つけました: \(tapName(.filter, purpose)), \(resumed ? "再開しました" : "再開できません")")
+  }
+
   static func firstEventReceived(
     mode: KeyEventTapMode, purpose: KeyEventTapPurpose, kind: KeyTapEventKind
   ) -> ShortcutLogLine {

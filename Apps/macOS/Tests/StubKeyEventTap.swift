@@ -35,6 +35,8 @@ final class StubKeyEventTap: KeyEventTap {
   let events: Set<KeyTapEventKind>
   private(set) var isEnabled: Bool
   private(set) var isInvalidated = false
+  /// `false` なら有効にできない（OS が受け付けない想定）
+  var canEnable = true
   private let handler: @MainActor (KeyTapEvent) -> Bool
   private let onDisabled: @MainActor () -> Void
 
@@ -53,7 +55,7 @@ final class StubKeyEventTap: KeyEventTap {
   }
 
   func setEnabled(_ enabled: Bool) {
-    isEnabled = enabled
+    isEnabled = enabled && canEnable
   }
 
   func invalidate() {
@@ -66,6 +68,11 @@ final class StubKeyEventTap: KeyEventTap {
   func send(_ event: KeyTapEvent) -> Bool {
     guard isEnabled, !isInvalidated else { return true }
     return handler(event)
+  }
+
+  /// OS がタップを無効化したが、その通知が届かなかった想定
+  func stopWithoutNotice() {
+    isEnabled = false
   }
 
   /// OS がタップを無効化した想定
