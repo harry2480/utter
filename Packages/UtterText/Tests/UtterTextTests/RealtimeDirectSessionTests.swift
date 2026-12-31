@@ -242,6 +242,18 @@ struct RealtimeDirectSessionTests {
     #expect(session.valueAnchor == 5)
   }
 
+  @Test("AC-15: 改行が消えた所と入った位置の間に同じ文字がいくつあっても、入った位置を見つけて基準に取り直す")
+  func rebasesPastManyExistingOccurrences() throws {
+    let body = String(repeating: "ab", count: 20)
+    var session = try RealtimeDirectSession(
+      requirements: Self.supported, observation: Self.shifted("\n" + body, caret: 41))
+    _ = try session.update(to: "a", observation: Self.shifted("\n" + body, caret: 41))
+
+    #expect(Self.readBack(body + "a", into: &session))
+    #expect(session.valueAnchor == 40)
+    #expect(session.rebase == RealtimeDirectRebase(shift: -1, lengthChange: -1))
+  }
+
   @Test("AC-15, INS-03: 書き込む文字を含む案内文が消えて二重に入った値は、基準に取り直さない")
   func doesNotRebaseOntoDoubledTextAfterPlaceholder() throws {
     var session = try RealtimeDirectSession(

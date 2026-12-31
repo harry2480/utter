@@ -401,7 +401,7 @@ public struct RealtimeDirectSession: Hashable, Sendable {
     let before = Self.positions(of: text, in: initial).count
     let positions = Self.positions(of: text, in: actual)
     guard positions.count > before else { return nil }
-    let changedAt = zip(actual, initial).prefix { $0 == $1 }.count
+    let changedAt = Self.firstDifference(in: actual, from: initial)
     let nearest = positions.sorted { abs($0 - changedAt) < abs($1 - changedAt) }
     for position in nearest.prefix(Self.landingCandidateLimit) {
       let rest = Array(actual[..<position]) + actual[(position + text.count)...]
@@ -416,6 +416,28 @@ public struct RealtimeDirectSession: Hashable, Sendable {
       }
     }
     return nil
+  }
+
+  /// `actual` が `initial` と食い違い始める位置。改行の有無の違いは飛ばす（空の行の改行が消えただけの所を食い違いと
+  /// みなすと、そこに近い同じ文字ばかりを調べ、実際に入った位置に届かない）
+  private static func firstDifference(in actual: [UInt16], from initial: [UInt16]) -> Int {
+    func skippingNewlines(_ units: [UInt16], from start: Int) -> Int {
+      var index = start
+      while index < units.count, Unicode.Scalar(units[index]).map(Character.init)?.isNewline == true
+      {
+        index += 1
+      }
+      return index
+    }
+    var actualIndex = skippingNewlines(actual, from: 0)
+    var initialIndex = skippingNewlines(initial, from: 0)
+    while actualIndex < actual.count, initialIndex < initial.count,
+      actual[actualIndex] == initial[initialIndex]
+    {
+      actualIndex = skippingNewlines(actual, from: actualIndex + 1)
+      initialIndex = skippingNewlines(initial, from: initialIndex + 1)
+    }
+    return actualIndex
   }
 
   /// `units` の中で `sought` が現れる位置（重なりも数える）
