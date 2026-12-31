@@ -17,6 +17,8 @@ public struct EstimatedCostSummary: Hashable, Sendable {
   public let isUnlimited: Bool
   /// 推定費用の計算に使った単価表の更新日
   public let priceTableUpdatedOn: CivilDate
+  /// 今月、単価がなく推定費用に含まれない送信がある（AI-05）
+  public let excludesUnpricedUsage: Bool
 
   /// 予算・台帳・単価表の通貨が一致しない場合は `currencyMismatch` を投げる。予約中の額が負・非数なら `negativeAmount` / `invalidAmount`
   public init(
@@ -24,7 +26,8 @@ public struct EstimatedCostSummary: Hashable, Sendable {
     budget: MonthlyBudget,
     ledger: MonthlyUsageLedger,
     reserved: Decimal = 0,
-    priceTable: PriceTable
+    priceTable: PriceTable,
+    excludesUnpricedUsage: Bool = false
   ) throws(PricingError) {
     guard ledger.currency == budget.currency, priceTable.currency == budget.currency else {
       throw .currencyMismatch
@@ -42,6 +45,7 @@ public struct EstimatedCostSummary: Hashable, Sendable {
     self.limitAmount = budget.limitAmount
     self.isUnlimited = budget.isUnlimited
     self.priceTableUpdatedOn = priceTable.updatedOn
+    self.excludesUnpricedUsage = excludesUnpricedUsage
   }
 
   /// 上限から推定累計と予約中の額を引いた推定の残り。上限を超えていても負にせず 0 にする。上限なしでは意味を持たない

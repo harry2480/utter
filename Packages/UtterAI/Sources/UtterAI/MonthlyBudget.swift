@@ -50,6 +50,7 @@ public struct MonthlyBudget: Hashable, Sendable {
   }
 
   /// `reserved` は送信中でまだ記録されていない見込み費用の合計。許可した場合は今回の見込み費用も返す。
+  /// 上限なしで単価がなく推定できない場合は、許可して見込み費用を `nil` にする。
   func decide(
     model: String,
     expectedUsage: TokenUsage,
@@ -66,7 +67,7 @@ public struct MonthlyBudget: Hashable, Sendable {
       pending = try estimator.estimate(model: model, usage: expectedUsage)
     } catch {
       guard isUnlimited else { return (.cannotEstimate(.estimationFailed(error)), nil) }
-      return (.allowed, EstimatedCost(amount: 0, currency: currency))
+      return (.allowed, nil)
     }
     guard !isUnlimited else { return (.allowed, pending) }
     let spent = ledger.spent(in: month) + reserved
