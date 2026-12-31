@@ -91,7 +91,8 @@ if runs macos-packages; then
     for manifest in "${packages[@]}"; do
       package_dir="$(dirname -- "$manifest")"
       echo "--> $package_dir"
-      swift build --package-path "$package_dir"
+      # 先に swift build を流さない。swift test が実行ファイルを含む全ターゲットをビルドするうえ、
+      # カバレッジ付きではビルドの設定が変わり、先に作った分をすべて作り直すため
       if [[ "${UTTER_VERIFY_COVERAGE:-}" == 1 ]]; then
         swift test --package-path "$package_dir" --enable-code-coverage
       else
@@ -272,6 +273,9 @@ if runs ios; then
     fi
     echo "iOS Simulator SDK が見つからないためスキップします（Xcode > Settings > Components で iOS を導入してください）。"
   else
+    # この Mac の CPU 向けだけを作る。generic の行き先は arm64 と x86_64（Intel Mac のシミュレータ）の両方を作り、
+    # ビルドの量が約2倍になるため。x86_64 は iPhone には使わない
+    ios_simulator_arch="$(uname -m)"
     # Package 用と App 用で DerivedData を分ける（Package ごとに作られるワークスペースと App のプロジェクトで、ビルド設定のキャッシュを混ぜない）
     for package_dir in ${ios_packages[@]+"${ios_packages[@]}"}; do
       echo "--> ${package_dir}（iOS Simulator）"
@@ -280,6 +284,7 @@ if runs ios; then
         -scheme "$(basename -- "$package_dir")" \
         -destination 'generic/platform=iOS Simulator' \
         -derivedDataPath "$ios_derived_data/Packages" \
+        ARCHS="$ios_simulator_arch" \
         CODE_SIGNING_ALLOWED=NO \
         -quiet build)
     done
@@ -292,6 +297,7 @@ if runs ios; then
       -destination 'generic/platform=iOS Simulator' \
       -derivedDataPath "$ios_derived_data/App" \
       -disableAutomaticPackageResolution \
+      ARCHS="$ios_simulator_arch" \
       CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=NO \
       UTTER_APP_GROUP_ENABLED=NO UTTER_HOST_APP_URL_SCHEME= \
       -quiet build
