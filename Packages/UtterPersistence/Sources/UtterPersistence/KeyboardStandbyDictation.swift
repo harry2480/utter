@@ -771,6 +771,13 @@ public final class KeyboardStandbyDictation {
     var mode =
       resumedSessions.contains(id) || revisionSessions.contains(id) || composeSessions.contains(id)
       ? .preview : mode
+    // 出している未確定の文字は、結果を確保する前に消す。消えたと確かめられなければ、アプリが確定して残っているかも
+    // しれないため、自動では入れずに確かめる画面に出す
+    if streaming?.id == id, streaming?.showedProvisional == true, let streamingField {
+      let isCleared = await streamingField.clearProvisional()
+      guard startEpoch == epoch, isFollowing(id) else { return }
+      if !isCleared { streaming?.isStopped = true }
+    }
     // 話しながら入れた分があれば、残りだけを結果に残す。途中でやめた・カーソルが動いたなら、残りは確かめてから入れる
     let streamed = streaming?.id == id ? streaming : nil
     let continuesStream: @MainActor () -> Bool = { [weak self] in

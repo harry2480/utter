@@ -50,8 +50,6 @@ final class TextDocumentProxyInserter: SharedResultTextInserter, KeyboardStreami
   private var provisional: KeyboardProvisionalText?
   /// 自分で入力欄を変えている途中か。その間の変更の知らせは、利用者の操作とみなさない
   private var isEditing = false
-  /// `forgetLastInsertion()` を呼んだ回数。待つ間にキーボードが閉じられたかを見分ける
-  private var forgetCount = 0
 
   /// 最後に入れた本文。取り消した・忘れたら `nil`
   var lastInsertedText: String? { lastInsertion?.text }
@@ -82,11 +80,6 @@ final class TextDocumentProxyInserter: SharedResultTextInserter, KeyboardStreami
       return .unknown
     }
     wasDisturbed = !earlier.isEmpty && disturbed
-    if provisional != nil {
-      let current = forgetCount
-      // 消えたと確かめられなければ、アプリが確定して残っているかもしれないため入れない（二重に入れない）
-      guard await clearProvisional(), current == forgetCount else { return .unknown }
-    }
     return insert(text, into: proxy, after: earlier)
   }
 
@@ -250,7 +243,6 @@ final class TextDocumentProxyInserter: SharedResultTextInserter, KeyboardStreami
 
   /// 最後に入れた本文を忘れる（キーボードを閉じた・次の録音を始めたとき）
   func forgetLastInsertion() {
-    forgetCount += 1
     lastInsertion = nil
     earlierStreamedText = ""
     isStreaming = false

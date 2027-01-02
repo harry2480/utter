@@ -24,10 +24,12 @@ struct KeyboardStreamingTests {
 
     /// 消すのを待つ間に起きること
     var whileClearing: (() async -> Void)?
+    /// 消えたと確かめられない（反映が遅い・アプリが確定した）
+    var failsToClear = false
 
     func clearProvisional() async -> Bool {
       await whileClearing?()
-      guard isUntouched else { return false }
+      guard isUntouched, !failsToClear else { return false }
       provisional = ""
       return true
     }
@@ -317,6 +319,20 @@ struct KeyboardStreamingTests {
     #expect(dictation.isStreamingStopped)
   }
 
+  @Test("iOS-13: 止めた後に未確定の文字が消えたと確かめられなければ、結果を確保せずに確かめる画面に出す")
+  func previewsWhenProvisionalRemains() async throws {
+    let field = Field()
+    let dictation = keyboard(field).dictation
+    let id = try await startRecording(dictation)
+    await dictation.receiveStreamedText("", provisional: "明日", for: id)
+    field.failsToClear = true
+
+    try await finish(dictation, id, text: "明日は休み")
+    #expect(field.text.isEmpty)
+    #expect(dictation.state == .resultReady(id))
+    #expect(dictation.isStreamingStopped)
+  }
+
   @Test("iOS-13: 変わりうる部分がなくなったら消し、消すのを待つ間に止めたら、確定した分は止めた後に一度だけ入れる")
   func clearsProvisionalBeforeInserting() async throws {
     let field = Field()
@@ -359,6 +375,10 @@ struct KeyboardStreamingTests {
     #expect(check(&replaced, "明日の"))
     #expect(check(&replaced, "明日の会議"))
     #expect(!check(&replaced, nil))
+    // 長い未確定の文字の途中からしか見えない
+    var truncated = KeyboardProvisionalText(base: base, text: "明日の会議は10時です")
+    #expect(check(&truncated, "会議は10時です"))
+    #expect(!check(&truncated, "明日の会議"))
     var hidden = KeyboardProvisionalText(base: base, text: "明日の")
     #expect(check(&hidden, nil))
     #expect(!check(&hidden, nil, after: "明日の"))

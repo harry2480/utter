@@ -38,15 +38,15 @@ public struct KeyboardProvisionalText: Hashable, Sendable {
       (base.contextAfterAfterInsertion ?? "") == (contextAfterInput ?? "")
     else { return false }
     let before = contextBeforeInput ?? ""
+    if !wasVisible, before == baseBefore { return true }
     for shown in [text, previousText].compactMap({ $0 }) {
-      let whole = baseBefore + shown
-      // 文脈は長さの上限で先頭が切れることがある
-      if before == whole || (before.hasSuffix(shown) && whole.hasSuffix(before)) {
+      // 文脈は長さの上限や改行で先頭が切れ、未確定の文字の途中からしか見えないこともある
+      if !before.isEmpty, (baseBefore + shown).hasSuffix(before) {
         wasVisible = true
         return true
       }
     }
-    return !wasVisible && before == baseBefore
+    return false
   }
 }
 
