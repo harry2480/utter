@@ -118,7 +118,8 @@ public final class KeyboardStandbyDictation {
   private weak var streamingField: (any KeyboardStreamingField)?
   private let streamProgress: (any KeyboardStreamProgressStoring)?
   /// 話しながら入れている録音と、入れ終えた量。途中でやめたら `isStopped` にし、残りは確かめてから入れる
-  private var streaming: (id: SessionID, insertedScalars: Int, isStopped: Bool)?
+  private var streaming:
+    (id: SessionID, insertedScalars: Int, showedProvisional: Bool, isStopped: Bool)?
   private let heartbeatInterval: TimeInterval
   private let startTimeout: TimeInterval
   private let processingTimeout: TimeInterval
@@ -440,29 +441,65 @@ public final class KeyboardStandbyDictation {
   /// 後ろの部分だけを入れる（iOS-13）。
   ///
   /// このキーボードが始めた音声入力を録音している間だけ入れる。引き継いだ録音・声で直す・Compose では入れない。
-  /// 前に入れた分の直後にカーソルがなければ、その録音ではもう入れない
-  public func receiveStreamedText(_ text: String, for id: SessionID) async {
-    guard case .recording(let current) = state, current == id, ownSessions.contains(id),
-      !resumedSessions.contains(id), !revisionSessions.contains(id), !composeSessions.contains(id),
-      !relinquishedSessions.contains(id), canInsert(), let streamingField
-    else { return }
-    var progress = streaming ?? (id, 0, false)
-    if progress.id != id { progress = (id, 0, false) }
+  /// 前に入れた分の直後にカーソルがなければ、その録音ではもう入れない。
+  /// `provisional`（まだ変わりうる部分）は、入れた分の後ろに未確定の文字として出し、入れ終えた量には数えない
+  public func receiveStreamedText(
+    _ text: String, provisional: String = "", for id: SessionID
+  ) async {
+    guard canStream(id), let streamingField else { return }
+    var progress = streaming ?? (id, 0, false, false)
+    if progress.id != id { progress = (id, 0, false, false) }
     guard !progress.isStopped else { return }
     let rest = KeyboardStreamProgress.remainder(of: text, after: progress.insertedScalars)
-    guard !rest.isEmpty else { return }
-    guard streamingField.insertStreamed(rest, isFirst: progress.insertedScalars == 0) else {
-      progress.isStopped = true
-      streaming = progress
-      onChange?()
-      return
+    // 確定した分を入れる前と、変わりうる部分がなくなったときは、出している未確定の文字を消す
+    if progress.showedProvisional, !rest.isEmpty || provisional.isEmpty {
+      let isCleared = await streamingField.clearProvisional()
+      // 待つ間に止めた・取り消した・閉じられたら入れない（残りは止めた後の結果から入れる）
+      guard canStream(id) else { return }
+      guard isCleared else {
+        stopStreaming(progress)
+        return
+      }
     }
-    // 入れてから量を覚えるまで待ちを挟まない（重ねて呼ばれても二重に入れない）
-    progress.insertedScalars = text.unicodeScalars.count
-    streaming = progress
+    if !rest.isEmpty {
+      guard streamingField.insertStreamed(rest, isFirst: progress.insertedScalars == 0) else {
+        stopStreaming(progress)
+        return
+      }
+      // 入れてから量を覚えるまで待ちを挟まない（重ねて呼ばれても二重に入れない）
+      progress.insertedScalars = text.unicodeScalars.count
+      streaming = progress
+    }
+    if !provisional.isEmpty {
+      progress.showedProvisional = true
+      if streamingField.showProvisional(provisional) {
+        streaming = progress
+      } else {
+        stopStreaming(progress)
+      }
+    }
+    guard !rest.isEmpty else { return }
     // 書けなくても、このキーボードが覚えている量で続ける
     try? await streamProgress?.saveStreamProgress(
       KeyboardStreamProgress(sessionID: id, insertedScalars: progress.insertedScalars))
+  }
+
+  /// 話しながら入れてよいか。このキーボードが始めた音声入力を、今も録音している間だけ
+  private func canStream(_ id: SessionID) -> Bool {
+    guard case .recording(let current) = state else { return false }
+    return current == id && ownSessions.contains(id) && !resumedSessions.contains(id)
+      && !revisionSessions.contains(id) && !composeSessions.contains(id)
+      && !relinquishedSessions.contains(id) && canInsert()
+  }
+
+  /// この録音では、もう入れない。残りは止めた後に確かめて入れる
+  private func stopStreaming(
+    _ progress: (id: SessionID, insertedScalars: Int, showedProvisional: Bool, isStopped: Bool)
+  ) {
+    var progress = progress
+    progress.isStopped = true
+    streaming = progress
+    onChange?()
   }
 
   /// 保存済みの結果から、話しながら入れ終えた分を除く（iOS-13）。結果を出す・入れる前に呼ぶ。
@@ -739,7 +776,8 @@ public final class KeyboardStandbyDictation {
     let continuesStream: @MainActor () -> Bool = { [weak self] in
       guard let streamed else { return true }
       return !streamed.isStopped
-        && (streamed.insertedScalars == 0 || self?.streamingField?.canContinueStreaming() == true)
+        && ((streamed.insertedScalars == 0 && !streamed.showedProvisional)
+          || self?.streamingField?.canContinueStreaming() == true)
     }
     let settlement = await settleStreamedResult(id)
     guard startEpoch == epoch, isFollowing(id) else { return }
@@ -751,7 +789,11 @@ public final class KeyboardStandbyDictation {
     case .unavailable: mode = .preview
     }
     // 結果から除くのを待つ間にカーソルが動くこともあるため、待った後に確かめる
-    if !continuesStream() { mode = .preview }
+    if !continuesStream() {
+      mode = .preview
+      // 未確定の文字はアプリが確定して残っていることがある。残りの先頭がすでに入っているかもしれないことを知らせる
+      if streaming?.id == id, streaming?.showedProvisional == true { streaming?.isStopped = true }
+    }
     switch mode {
     case .preview:
       set(.resultReady(id))

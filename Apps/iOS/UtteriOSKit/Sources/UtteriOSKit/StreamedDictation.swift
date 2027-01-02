@@ -4,7 +4,7 @@ import UtterCore
 /// 話しながら入れる録音（iOS-13）で、入力欄に入れてよい文字の全体を組み立てる。
 ///
 /// 認識が確定した部分ごとに、端末内のルールベースの処理（フィラーの除去・辞書の置換・記号の名前の変換）をかけて
-/// 後ろに足す。前に足した部分は変えない（キーボードが入れた文字を後から変えないため）。クラウドには送らない。
+/// 後ろに足す。前に足した部分は変えない（キーボードが確定して入れた文字を後から変えないため）。まだ変わりうる部分は足さずに、処理した文字だけを返す。クラウドには送らない。
 /// 言葉の途中の間で確定することがあるため、文の終わりの「。」は補わない。Raw では何も変えない
 struct StreamedDictation {
   let preparer: RefinementRequestPreparer
@@ -28,6 +28,11 @@ struct StreamedDictation {
   mutating func append(confirmed chunk: String) {
     confirmed += chunk
     text += processed(chunk)
+  }
+
+  /// まだ変わりうる部分を、確定したときと同じように処理したもの。後ろに足さない
+  func provisional(_ chunk: String) -> String {
+    processed(chunk)
   }
 
   /// 認識の完了で、まだ確定として受け取っていない末尾を足す。

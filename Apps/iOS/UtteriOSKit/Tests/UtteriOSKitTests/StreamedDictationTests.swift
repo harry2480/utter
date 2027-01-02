@@ -126,7 +126,7 @@ struct StreamedDictationTests {
     #expect(
       await waitUntilAsync {
         let latest = await writer.latest
-        return latest?.streamedText == "明日の会議は" && latest?.transcript.hasSuffix("10時") == true
+        return latest?.streamedText == "明日の会議は" && latest?.provisionalText == "10時"
       })
     #expect(await capture.finishCapture(sessionID) == nil)
 

@@ -162,7 +162,7 @@ struct StandbySection: View {
     switch insertionMode {
     case .preview: "話し終えたら止める。確かめて「カーソルの位置に入れる」を押す"
     case .automatic: "話し終えたら止める。文章が自動で入る"
-    case .streaming: "話すと、間を置くたびに文章が入る。話し終えたら止める"
+    case .streaming: "話すそばから文章が入る。話し終えたら止める"
     }
   }
 
@@ -233,7 +233,7 @@ struct StandbySection: View {
       .background(Color.utterCard, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
       if insertionMode == .streaming {
         Text(
-          "「話しながら入れる」では、Claude で文章を整えません。「えーと」などを除き、辞書の置き換えだけをして入れます（文体が「そのまま」のときは、認識した文のまま入れます）。入れた文字は後から変わりません。途中でカーソルを動かすと止まり、残りは確かめてから入れます。"
+          "「話しながら入れる」では、話している途中の文字から入れ、後で変わった部分は直します。間を置くと確定し、その後は変わりません。Claude では文章を整えません。「えーと」などを除き、辞書の置き換えだけをして入れます（文体が「そのまま」のときは、認識した文のまま入れます）。途中でカーソルを動かすと止まり、残りは確かめてから入れます。"
         )
         .font(.system(size: 13))
         .lineSpacing(3)

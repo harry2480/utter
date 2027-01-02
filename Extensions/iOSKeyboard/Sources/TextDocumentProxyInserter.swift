@@ -46,6 +46,12 @@ final class TextDocumentProxyInserter: SharedResultTextInserter, KeyboardStreami
   private var streamingStart: KeyboardInsertionUndo?
   /// 話しながら入れた後に、カーソルや文字が変わったことがあるか。あれば、まとめて消す前に全体を確かめる
   private var wasDisturbed = false
+  /// 出している未確定の文字（iOS-13）。出していなければ `nil`
+  private var provisional: KeyboardProvisionalText?
+  /// 自分で入力欄を変えている途中か。その間の変更の知らせは、利用者の操作とみなさない
+  private var isEditing = false
+  /// `forgetLastInsertion()` を呼んだ回数。待つ間にキーボードが閉じられたかを見分ける
+  private var forgetCount = 0
 
   /// 最後に入れた本文。取り消した・忘れたら `nil`
   var lastInsertedText: String? { lastInsertion?.text }
@@ -76,6 +82,11 @@ final class TextDocumentProxyInserter: SharedResultTextInserter, KeyboardStreami
       return .unknown
     }
     wasDisturbed = !earlier.isEmpty && disturbed
+    if provisional != nil {
+      let current = forgetCount
+      // 消えたと確かめられなければ、アプリが確定して残っているかもしれないため入れない（二重に入れない）
+      guard await clearProvisional(), current == forgetCount else { return .unknown }
+    }
     return insert(text, into: proxy, after: earlier)
   }
 
@@ -85,6 +96,8 @@ final class TextDocumentProxyInserter: SharedResultTextInserter, KeyboardStreami
   ) -> SharedResultInsertionConfirmation {
     let before = proxy.documentContextBeforeInput
     let document = proxy.currentDocumentIdentifier
+    isEditing = true
+    defer { isEditing = false }
     proxy.insertText(text)
     let after = proxy.documentContextBeforeInput
     let confirmation = SharedResultInsertionConfirmation(
@@ -115,7 +128,7 @@ final class TextDocumentProxyInserter: SharedResultTextInserter, KeyboardStreami
 
   /// カーソルや文字が変わった知らせを受けた。入れた直後のままでなければ、変わったことを覚える
   func fieldDidChange() {
-    if !streamedText.isEmpty, !canContinueStreaming() { wasDisturbed = true }
+    if !isEditing, !streamedText.isEmpty, !canContinueStreaming() { wasDisturbed = true }
   }
 
   func insertStreamed(_ text: String, isFirst: Bool) -> Bool {
@@ -136,7 +149,57 @@ final class TextDocumentProxyInserter: SharedResultTextInserter, KeyboardStreami
   }
 
   func canContinueStreaming() -> Bool {
-    isUntouched(lastInsertion)
+    provisional == nil ? isUntouched(lastInsertion ?? streamingStart) : isProvisionalUntouched()
+  }
+
+  func showProvisional(_ text: String) -> Bool {
+    guard canContinueStreaming(), let proxy = controller?.textDocumentProxy else { return false }
+    guard !text.isEmpty, text != provisional?.text else { return true }
+    guard let base = lastInsertion ?? streamingStart else { return false }
+    isEditing = true
+    defer { isEditing = false }
+    provisional =
+      provisional?.replacing(with: text) ?? KeyboardProvisionalText(base: base, text: text)
+    proxy.setMarkedText(text, selectedRange: NSRange(location: text.utf16.count, length: 0))
+    // 出した直後の見え方を覚える（未確定の文字を文脈に含めるアプリか）。反映が遅れるアプリもあるため、結果は見ない
+    _ = isProvisionalUntouched()
+    return true
+  }
+
+  /// 出している未確定の文字を消す。入力欄が変わっていれば触れない
+  /// - Returns: 消したか、もともと出していなければ `true`
+  @discardableResult
+  func discardProvisional() -> Bool {
+    guard provisional != nil else { return true }
+    let isUntouched = isProvisionalUntouched()
+    provisional = nil
+    guard isUntouched, let proxy = controller?.textDocumentProxy else { return false }
+    isEditing = true
+    defer { isEditing = false }
+    proxy.setMarkedText("", selectedRange: NSRange(location: 0, length: 0))
+    proxy.unmarkText()
+    return true
+  }
+
+  func clearProvisional() async -> Bool {
+    guard let base = provisional?.base else { return true }
+    guard discardProvisional() else { return false }
+    // 未確定の文字の反映が遅れるアプリがあるため、出す前の文脈に戻るまで少し待つ
+    for _ in 0..<6 {
+      if isUntouched(base) { return true }
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    return isUntouched(base)
+  }
+
+  private func isProvisionalUntouched() -> Bool {
+    guard controller?.viewIfLoaded?.window != nil, let proxy = controller?.textDocumentProxy,
+      KeyboardInputField(proxy).restrictions.isEmpty
+    else { return false }
+    return provisional?.isUntouched(
+      currentDocument: proxy.currentDocumentIdentifier,
+      contextBeforeInput: proxy.documentContextBeforeInput,
+      contextAfterInput: proxy.documentContextAfterInput) ?? false
   }
 
   private func isUntouched(_ insertion: KeyboardInsertionUndo?) -> Bool {
@@ -151,6 +214,7 @@ final class TextDocumentProxyInserter: SharedResultTextInserter, KeyboardStreami
 
   /// 録音が終わった。次に入れる文を続きとして扱わない（入れた分の取り消しは残す）
   func endStreaming() {
+    discardProvisional()
     isStreaming = false
     streamingStart = nil
   }
@@ -186,6 +250,7 @@ final class TextDocumentProxyInserter: SharedResultTextInserter, KeyboardStreami
 
   /// 最後に入れた本文を忘れる（キーボードを閉じた・次の録音を始めたとき）
   func forgetLastInsertion() {
+    forgetCount += 1
     lastInsertion = nil
     earlierStreamedText = ""
     isStreaming = false
