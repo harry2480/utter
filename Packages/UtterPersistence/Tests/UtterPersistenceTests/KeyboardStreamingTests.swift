@@ -333,6 +333,34 @@ struct KeyboardStreamingTests {
     #expect(dictation.isStreamingStopped)
   }
 
+  /// 結果を確保する間に、キーボードが閉じ始める
+  @MainActor
+  private final class ClosingInserter: KeyboardStandbyInserting {
+    var isClosing = false
+    var wasStillTarget: Bool?
+
+    func insertResult(
+      sessionID: SessionID, isStillTarget: @escaping SharedResultInsertionTargetCheck
+    ) async throws -> SharedResultInsertionOutcome {
+      isClosing = true
+      let isTarget = isStillTarget()
+      wasStillTarget = isTarget
+      return isTarget ? .inserted : .insertionUnknown
+    }
+  }
+
+  @Test("iOS-06: 結果を確保する間にキーボードが閉じ始めたら、表示が終わる前でも入れない")
+  func doesNotInsertOnceClosingStarts() async throws {
+    let inserter = ClosingInserter()
+    let now = now
+    let dictation = KeyboardStandbyDictation(
+      signals: signals, inserter: inserter, canInsert: { !inserter.isClosing }, now: { now })
+    let id = try await startRecording(dictation)
+
+    try await finish(dictation, id, text: "明日", mode: .automatic)
+    #expect(inserter.wasStillTarget == false)
+  }
+
   @Test("iOS-13: 変わりうる部分がなくなったら消し、消すのを待つ間に止めたら、確定した分は止めた後に一度だけ入れる")
   func clearsProvisionalBeforeInserting() async throws {
     let field = Field()

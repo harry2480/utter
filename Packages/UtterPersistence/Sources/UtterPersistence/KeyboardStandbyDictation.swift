@@ -818,7 +818,8 @@ public final class KeyboardStandbyDictation {
       guard displayCloses == closes else { return }
       let outcome = try? await inserter.insertResult(sessionID: id) { [weak self] in
         guard let self else { return false }
-        return epoch == startEpoch && displayCloses == closes && continuesStream()
+        // 表示が終わる前でも、閉じ始めていれば入れない（`canInsert`）
+        return epoch == startEpoch && displayCloses == closes && canInsert() && continuesStream()
       }
       // 閉じられた後に済んだ（または入れずに終えた）挿入の結果は、閉じた後の画面に出さない。挿入しなかった結果は
       // 挿入結果不明として残り、次の表示で確かめてもらう
