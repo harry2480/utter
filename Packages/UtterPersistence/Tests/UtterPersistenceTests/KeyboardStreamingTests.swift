@@ -14,9 +14,29 @@ struct KeyboardStreamingTests {
   private final class Field: KeyboardStreamingField, SharedResultTextInserter {
     var text = ""
     var isUntouched = true
+    private(set) var provisional = ""
+
+    func showProvisional(_ text: String) -> Bool {
+      guard isUntouched else { return false }
+      provisional = text
+      return true
+    }
+
+    /// 消すのを待つ間に起きること
+    var whileClearing: (() async -> Void)?
+    /// 消えたと確かめられない（反映が遅い・アプリが確定した）
+    var failsToClear = false
+
+    func clearProvisional() async -> Bool {
+      await whileClearing?()
+      guard isUntouched, !failsToClear else { return false }
+      provisional = ""
+      return true
+    }
 
     func insertStreamed(_ text: String, isFirst: Bool) -> Bool {
       guard isFirst || isUntouched else { return false }
+      provisional = ""
       self.text += text
       return true
     }
@@ -36,6 +56,7 @@ struct KeyboardStreamingTests {
       _ text: String, isStillTarget: @escaping SharedResultInsertionTargetCheck
     ) async -> SharedResultInsertionConfirmation {
       guard isStillTarget() else { return .unknown }
+      provisional = ""
       self.text += text
       return .confirmed
     }
@@ -265,11 +286,139 @@ struct KeyboardStreamingTests {
     #expect(field.text.isEmpty)
   }
 
+  @Test("iOS-13: まだ変わりうる部分は未確定として差し替え、確定したら入れる。止めたら未確定の分も結果から入れる")
+  func replacesProvisionalText() async throws {
+    let field = Field()
+    let dictation = keyboard(field).dictation
+    let id = try await startRecording(dictation)
+
+    await dictation.receiveStreamedText("", provisional: "あすの", for: id)
+    #expect(field.text.isEmpty && field.provisional == "あすの")
+    await dictation.receiveStreamedText("", provisional: "明日の会議", for: id)
+    #expect(field.text.isEmpty && field.provisional == "明日の会議")
+    await dictation.receiveStreamedText("明日の会議は", provisional: "10時", for: id)
+    #expect(field.text == "明日の会議は" && field.provisional == "10時")
+
+    try await finish(dictation, id, text: "明日の会議は10時です")
+    #expect(field.text == "明日の会議は10時です" && field.provisional.isEmpty)
+    #expect(dictation.state == .inserted)
+  }
+
+  @Test("iOS-13: 未確定の文字だけを出した後にカーソルが動いたら、止めた後に自動で入れず確かめる画面に出す")
+  func stopsWhenMovedDuringProvisional() async throws {
+    let field = Field()
+    let dictation = keyboard(field).dictation
+    let id = try await startRecording(dictation)
+    await dictation.receiveStreamedText("", provisional: "明日の", for: id)
+    field.isUntouched = false
+
+    try await finish(dictation, id, text: "明日の会議")
+    #expect(field.text.isEmpty)
+    #expect(dictation.state == .resultReady(id))
+    // 残りの先頭がすでに入っているかもしれないことを知らせる
+    #expect(dictation.isStreamingStopped)
+  }
+
+  @Test("iOS-13: 止めた後に未確定の文字が消えたと確かめられなければ、結果を確保せずに確かめる画面に出す")
+  func previewsWhenProvisionalRemains() async throws {
+    let field = Field()
+    let dictation = keyboard(field).dictation
+    let id = try await startRecording(dictation)
+    await dictation.receiveStreamedText("", provisional: "明日", for: id)
+    field.failsToClear = true
+
+    try await finish(dictation, id, text: "明日は休み")
+    #expect(field.text.isEmpty)
+    #expect(dictation.state == .resultReady(id))
+    #expect(dictation.isStreamingStopped)
+  }
+
+  /// 結果を確保する間に、キーボードが閉じ始める
+  @MainActor
+  private final class ClosingInserter: KeyboardStandbyInserting {
+    var isClosing = false
+    var wasStillTarget: Bool?
+
+    func insertResult(
+      sessionID: SessionID, isStillTarget: @escaping SharedResultInsertionTargetCheck
+    ) async throws -> SharedResultInsertionOutcome {
+      isClosing = true
+      let isTarget = isStillTarget()
+      wasStillTarget = isTarget
+      return isTarget ? .inserted : .insertionUnknown
+    }
+  }
+
+  @Test("iOS-06: 結果を確保する間にキーボードが閉じ始めたら、表示が終わる前でも入れない")
+  func doesNotInsertOnceClosingStarts() async throws {
+    let inserter = ClosingInserter()
+    let now = now
+    let dictation = KeyboardStandbyDictation(
+      signals: signals, inserter: inserter, canInsert: { !inserter.isClosing }, now: { now })
+    let id = try await startRecording(dictation)
+
+    try await finish(dictation, id, text: "明日", mode: .automatic)
+    #expect(inserter.wasStillTarget == false)
+  }
+
+  @Test("iOS-13: 変わりうる部分がなくなったら消し、消すのを待つ間に止めたら、確定した分は止めた後に一度だけ入れる")
+  func clearsProvisionalBeforeInserting() async throws {
+    let field = Field()
+    let dictation = keyboard(field).dictation
+    let id = try await startRecording(dictation)
+    await dictation.receiveStreamedText("", provisional: "えー", for: id)
+    await dictation.receiveStreamedText("", provisional: "", for: id)
+    #expect(field.provisional.isEmpty)
+
+    await dictation.receiveStreamedText("", provisional: "明日", for: id)
+    field.whileClearing = { await dictation.toggle() }
+    await dictation.receiveStreamedText("明日は", provisional: "", for: id)
+    #expect(field.text.isEmpty)
+
+    try await results.save(
+      SharedResult(sessionID: id, text: "明日は休み", createdAt: now), expectedRevision: nil)
+    try await host(.done, id)
+    await dictation.tick()
+    #expect(field.text == "明日は休み")
+  }
+
+  @Test("iOS-13: 未確定の文字が入力欄に残っているかを、文脈に含めるアプリでも含めないアプリでも見分ける")
+  func detectsProvisionalChanges() {
+    let document = UUID()
+    let base = KeyboardInsertionUndo(
+      text: "", documentIdentifier: document, contextBeforeAfterInsertion: "",
+      contextAfterAfterInsertion: nil)
+    var visible = KeyboardProvisionalText(base: base, text: "明日の")
+    func check(_ text: inout KeyboardProvisionalText, _ before: String?, after: String? = nil)
+      -> Bool
+    {
+      text.isUntouched(
+        currentDocument: document, contextBeforeInput: before, contextAfterInput: after)
+    }
+    #expect(check(&visible, "明日の"))
+    // 送信などで入力欄が空になった
+    #expect(!check(&visible, nil))
+    // 差し替えの反映が遅れて前の文字が見えていても続け、差し替えた後に空になれば止める
+    var replaced = visible.replacing(with: "明日の会議")
+    #expect(check(&replaced, "明日の"))
+    #expect(check(&replaced, "明日の会議"))
+    #expect(!check(&replaced, nil))
+    // 長い未確定の文字の途中からしか見えない
+    var truncated = KeyboardProvisionalText(base: base, text: "明日の会議は10時です")
+    #expect(check(&truncated, "会議は10時です"))
+    #expect(!check(&truncated, "明日の会議"))
+    var hidden = KeyboardProvisionalText(base: base, text: "明日の")
+    #expect(check(&hidden, nil))
+    #expect(!check(&hidden, nil, after: "明日の"))
+    #expect(!check(&hidden, "別の文"))
+    #expect(!String(reflecting: visible).contains("明日"))
+  }
+
   @Test("iOS-13: 入れてよい文字は長くても全体を往復し、文字列表現には出さない")
   func liveCaptureKeepsWholeStreamedText() async throws {
     let text = String(repeating: "あ", count: StandbyLiveCapture.transcriptCapacity * 2)
     let live = StandbyLiveCapture(
-      sessionID: SessionID(), levels: [], streamedText: text, updatedAt: now)
+      sessionID: SessionID(), levels: [], streamedText: text, provisionalText: text, updatedAt: now)
     try await signals.saveLiveCapture(live)
     #expect(try await signals.loadLiveCapture() == live)
     #expect(!String(reflecting: live).contains("あ"))

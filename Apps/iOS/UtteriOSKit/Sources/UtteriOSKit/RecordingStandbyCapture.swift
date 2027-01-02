@@ -70,7 +70,8 @@ public final class RecordingStandbyCapture: StandbyCapturing {
       .save(
         StandbyLiveCapture(
           sessionID: sessionID, levels: model.levels.levels, transcript: transcript,
-          streamedText: model.streamedText, updatedAt: date())))
+          streamedText: model.streamedText, provisionalText: model.streamedProvisionalText,
+          updatedAt: date())))
   }
 
   /// 録音を止めた・捨てたときに、録音中の様子を消す

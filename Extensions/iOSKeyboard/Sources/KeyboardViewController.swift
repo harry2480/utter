@@ -206,6 +206,8 @@ final class KeyboardViewController: UIInputViewController {
   private var pane = Pane.voice
   /// 録音中のカードを出している間は、面を音声入力に留める（カードを出すかどうかと同じ条件）
   private var paneLocked = false
+  /// 閉じる途中か。閉じ始めてから閉じ終わるまでは、入力欄に何も入れない
+  private var isClosing = false
   /// 最後に画面へ反映した面と固定。変わったときだけ描き直す
   private var appliedPane: (pane: Pane, locked: Bool)?
   /// 本体アプリを開くボタンを出せる入力欄・ビルドか（`render()` で決める）
@@ -298,6 +300,7 @@ final class KeyboardViewController: UIInputViewController {
 
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
+    isClosing = false
     statusMessage = nil
     hostAppOpenFailed = false
     isOpeningHostAppToStartStandby = false
@@ -331,6 +334,9 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   override func viewWillDisappear(_ animated: Bool) {
+    // 話している途中の未確定の文字は、文字の面が確定させる前に消し、閉じ終わるまでに出し直さない（iOS-13）
+    isClosing = true
+    textInserter.discardProvisional()
     // 入力中の文字を確定し、変換の状態を片付ける
     textPane.willDisappear()
     super.viewWillDisappear(animated)
@@ -422,7 +428,10 @@ final class KeyboardViewController: UIInputViewController {
       let dictation = KeyboardStandbyDictation(
         signals: NotifyingKeyboardStandbySignals(store: standbyStore, groupIdentifier: appGroupID),
         inserter: coordinator, streamingField: textInserter, streamProgress: standbyStore,
-        canInsert: { [weak self] in self?.viewIfLoaded?.window != nil })
+        canInsert: { [weak self] in
+          guard let self else { return false }
+          return !isClosing && viewIfLoaded?.window != nil
+        })
       dictation.onChange = { [weak self] in self?.standbyStateChanged() }
       return dictation
     }
@@ -886,9 +895,10 @@ final class KeyboardViewController: UIInputViewController {
           bandTranscriptLabel.text = transcript
           bandTranscriptLabel.isHidden = false
         }
-        // 話しながら入れる録音なら、確定した部分のうちまだ入れていない分を入れる（iOS-13）
+        // 話しながら入れる録音なら、確定した部分のうちまだ入れていない分を入れ、変わりうる部分を未確定の文字で出す（iOS-13）
         if let text = current?.streamedText {
-          await standby?.receiveStreamedText(text, for: sessionID)
+          await standby?.receiveStreamedText(
+            text, provisional: current?.provisionalText ?? "", for: sessionID)
         }
         try? await Task.sleep(for: .milliseconds(100))
       }

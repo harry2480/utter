@@ -44,6 +44,12 @@ public protocol KeyboardStreamingField: AnyObject {
   /// 前に入れた分の直後にカーソルがあるままなら `text` を入れて `true` を返す。
   /// 入力欄・カーソルが変わった、入ったと確かめられないなら `false` を返す。`isFirst` なら前に入れた分はない
   func insertStreamed(_ text: String, isFirst: Bool) -> Bool
-  /// 前に入れた分の直後にカーソルがあるままか（続けて入れてよいか）
+  /// まだ変わりうる部分を、前に入れた分の後ろに未確定の文字として出す。出ていれば差し替え、空なら消す。
+  /// 入力欄・カーソルが変わっていれば何もせず `false` を返す
+  func showProvisional(_ text: String) -> Bool
+  /// 出している未確定の文字を消し、消えたことが入力欄に反映されるまで少し待つ。出していなければ何もせず `true`。
+  /// 入力欄が変わっていた・消えたと確かめられない（アプリが確定したなど）ときは `false` を返す
+  func clearProvisional() async -> Bool
+  /// 前に入れた分（未確定の文字を出していればその分）の直後にカーソルがあるままか（続けて入れてよいか）
   func canContinueStreaming() -> Bool
 }

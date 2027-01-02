@@ -77,6 +77,9 @@ public final class RecordingSessionModel {
   @ObservationIgnored private var streamed: StreamedDictation?
   /// 話しながら入れる録音で、入力欄に入れてよい文字の全体。ほかの録音では `nil`
   public var streamedText: String? { streams ? streamed?.text ?? "" : nil }
+  /// 話しながら入れる録音で、`streamedText` の後ろに続く、まだ変わりうる部分。ほかの録音では `nil`
+  public var streamedProvisionalText: String? { streams ? streamedProvisional : nil }
+  @ObservationIgnored private var streamedProvisional = ""
   /// 録音中の途中の文字を Claude で整形して表示に使うか（iOS-04）。整形は表示のためだけで、保存する結果は止めた後の整形で作る
   @ObservationIgnored public var refinesLiveTranscript = false
   /// 録音中に整形した途中の文字。`source` は整形に送った途中の文字
@@ -282,6 +285,7 @@ public final class RecordingSessionModel {
     self.composing = revising == nil && composing
     streams = streaming && revising == nil && !composing
     streamed = nil
+    streamedProvisional = ""
     liveRefineTask?.cancel()
     liveRefineTask = nil
     liveRefinement = nil
@@ -644,9 +648,10 @@ public final class RecordingSessionModel {
     case .partial, .confirmed:
       // 途中の文字は画面（待機セッションではキーボード）に出すだけで、保存・記録しない
       transcript.apply(event.kind)
-      if streams, case .confirmed(let chunk) = event.kind {
+      if streams {
         guard await prepareStreamedDictation(for: event.sessionID) else { return }
-        streamed?.append(confirmed: chunk)
+        if case .confirmed(let chunk) = event.kind { streamed?.append(confirmed: chunk) }
+        streamedProvisional = streamed?.provisional(transcript.provisionalText) ?? ""
       }
       onLiveCaptureChanged?(event.sessionID)
       scheduleLiveRefinement(for: event.sessionID)
